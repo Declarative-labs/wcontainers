@@ -11,6 +11,21 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-17 (fourth): a keyword ending its line; the Win32 front and the C header reader measured whole
+
+His main is f23032a82, merged as 603a547d6, then 7bc9e8d58, merged as b7432f9f2; neither conflicted. All his interface
+files, the root manifest, reviewable-answers.toml and AGENTS.md are byte-identical to it. Evidence: d3d/evidence/run-1250/.
+
+- The C header reader matches a keyword or a conditional directive followed by any white space, a line end or a tab as
+  well as a space (C11 6.4): `struct`, `union`, `enum`, `typedef`, `#if`, `#ifdef`, `#ifndef` and `#elif`. The scan for
+  fields' values reads a `struct`, `union` or `unsigned` alone on its line with the next line. Before, a keyword ending
+  its line was missed; no header read has that shape, and the written tree is the same.
+- The cleaned text keeps each line that is no preprocessor line with its line end; a test states it.
+- The keywords are named constants.
+- Measured whole with cargo-mutants (tested / caught / missed / timeouts, unviable): emit.rs 691 / 647 / 0 / 0 (44),
+  glue.rs 368 / 336 / 0 / 0 (32), glue_write.rs 370 / 346 / 0 / 0 (24), glue_c_caller.rs 182 / 169 / 0 / 0 (13),
+  glue_hostile.rs 584 / 555 / 0 / 0 (29), cheader.rs 228 / 222 / 0 / 0 (6).
+
 ## Run of 2026-12-17 (third): the check's survivors closed; one lookup per exception pair; the Win32 front measured whole
 
 His main is 6ca7614f3 (his inline type parameters), merged as f7068bb6a: in the 20 graphics files where both sides
