@@ -4204,6 +4204,7 @@ dependencies = [
  "vstd",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
+ "wcontainers-translation-records",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4921,6 +4922,13 @@ dependencies = [
  "wcontainers-test-window",
  "wcontainers-test-window-conformance",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "wcontainers-translation-records"
+version = "0.1.0"
+dependencies = [
+ "vstd",
 ]
 
 [[package]]
