@@ -38,6 +38,6 @@ done
 for e in gs_two_streams gs_layer_first; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p gs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
-for e in cs_flow cs_udiv cs_gather_offsets; do
+for e in cs_flow cs_udiv cs_gather_offsets cs_arithmetic cs_atomic_ops; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p cs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done

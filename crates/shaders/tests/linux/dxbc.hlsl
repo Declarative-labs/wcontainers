@@ -100,3 +100,59 @@ static const int gather_x[6] = { 63, 1, -1, 66, 33, 18 };
 void cs_gather_offsets(uint3 id : SV_DispatchThreadID) {
     gathered_out[id.x] = gathered.GatherRed(gather_point, float2(0.5, 0.5), int2(gather_x[id.x], 0));
 }
+
+// Arithmetic whose result Direct3D defines exactly, each on values read from the buffer so that no
+// compiler folds it: words 0 to 7 are the inputs, words 8 on the results.
+RWStructuredBuffer<uint> worked : register(u0);
+[numthreads(1, 1, 1)]
+void cs_arithmetic(uint3 id : SV_DispatchThreadID) {
+    float3 x = asfloat(uint3(worked[0], worked[1], worked[2]));
+    int n = asint(worked[3]);
+    uint u = worked[4];
+    uint s = worked[5];
+    float big = asfloat(worked[6]);
+    float inf = asfloat(worked[7]);
+    worked[8] = asuint(trunc(x.x)); worked[9] = asuint(floor(x.x));
+    worked[10] = asuint(ceil(x.x)); worked[11] = asuint(round(x.x));
+    worked[12] = asuint(trunc(x.y)); worked[13] = asuint(floor(x.y));
+    worked[14] = asuint(ceil(x.y)); worked[15] = asuint(round(x.y));
+    worked[16] = asuint(trunc(x.z)); worked[17] = asuint(floor(x.z));
+    worked[18] = asuint(ceil(x.z)); worked[19] = asuint(round(x.z));
+    worked[20] = asuint(n >> s);
+    worked[21] = u >> s;
+    worked[22] = firstbitlow(u);
+    worked[23] = asuint(firstbithigh(n));
+    worked[24] = firstbithigh(u);
+    worked[25] = -u;
+    worked[26] = f32tof16(big);
+    worked[27] = f32tof16(-big);
+    worked[28] = f32tof16(inf);
+}
+
+// Atomic operations on signed and unsigned words, values read from the buffers: word 0 of each is
+// the operand, the others start as the test sets them and end as the operations leave them.
+RWStructuredBuffer<int> signed_atomics : register(u0);
+RWStructuredBuffer<uint> unsigned_atomics : register(u1);
+[numthreads(1, 1, 1)]
+void cs_atomic_ops(uint3 id : SV_DispatchThreadID) {
+    int a = signed_atomics[0];
+    uint b = unsigned_atomics[0];
+    uint old;
+    int signed_old;
+    InterlockedMin(signed_atomics[1], a);
+    InterlockedMax(signed_atomics[2], a);
+    InterlockedMin(unsigned_atomics[1], b);
+    InterlockedMax(unsigned_atomics[2], b);
+    InterlockedAdd(unsigned_atomics[3], b, old);
+    unsigned_atomics[4] = old;
+    InterlockedExchange(unsigned_atomics[5], b, old);
+    unsigned_atomics[6] = old;
+    InterlockedCompareExchange(unsigned_atomics[7], 9u, b, old);
+    unsigned_atomics[8] = old;
+    InterlockedMin(signed_atomics[3], a, signed_old);
+    signed_atomics[4] = signed_old;
+    InterlockedMin(unsigned_atomics[9], asuint(a));
+    InterlockedMax(signed_atomics[5], asint(b));
+    InterlockedMin(signed_atomics[6], b);
+    InterlockedMax(unsigned_atomics[10], a);
+}
