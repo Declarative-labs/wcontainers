@@ -102,7 +102,8 @@ pub(crate) fn array_length(header: &Header, text: &str) -> Option<usize> {
         return usize::try_from(*known).ok();
     }
     let mut value = header.defines.get(text)?.trim_start_matches('(').trim_end_matches(')').to_string();
-    let mut followed = vec![text.to_string()];
+    // The defines followed so far: a loop is met again once it is in them (the define asked for need not be).
+    let mut followed: Vec<String> = Vec::new();
     loop {
         if let Ok(number) = value.parse() {
             return Some(number);
@@ -323,7 +324,7 @@ fn keys_of(field: &Field, place: &str, siblings: &[Field], depth: usize, out: &m
 fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize) -> String {
     if depth < field.dims.len() {
         // A plain array of numbers without a width to check is copied whole.
-        if depth == 0 && matches!(field.kind, Kind::Number { bits: None, value: None, .. } | Kind::Color) {
+        if depth == 0 && matches!(field.kind, Kind::Number { bits: None, value: None, .. }) {
             return place.to_string();
         }
         let element = format!("element{depth}");

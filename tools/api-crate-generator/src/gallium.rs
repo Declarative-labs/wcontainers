@@ -390,7 +390,7 @@ fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, head
         // A handle's own structure passed as const is a template (resource_create's, create_sampler_view's).
         ("struct pipe_resource" | "struct pipe_sampler_view", 1) if is_const => "a template naming objects, read during the call: each handle a reference of its kind, or none",
         (handle, 1) if HANDLES.contains(&handle) && !returned => "an object of the pointer's kinds: by reference, or by value where it gives it back",
-        ("unsigned" | "bool" | "uint64_t" | "uint32_t" | "uint8_t" | "double" | "uint" | "int" | "uintptr_t", 0) => "number by value",
+        ("unsigned" | "bool" | "uint64_t" | "uint32_t" | "uint8_t" | "double" | "uint" | "uintptr_t", 0) => "number by value",
         ("unsigned", 1) if is_const => "numbers read during the call, the count beside them",
         (declared, 0) if declared.starts_with("enum ") || declared == "mesa_shader_stage" => "a declared value, checked",
         ("struct pipe_shader_state" | "struct pipe_compute_state", 1) if is_const => "a program: mesa-compiler's Received taken from it, the rest plain data",

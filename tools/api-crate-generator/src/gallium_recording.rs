@@ -9,7 +9,8 @@ use std::path::Path;
 
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
 
-/// One parameter text split at its top-level commas (`program: P, state: &S` is two).
+/// One parameter text split at its top-level commas (`program: P, state: &S` is two): a comma inside `<>` or `()` is
+/// the type's (no Rust type has a comma directly inside `[]`).
 fn split_params(params: &[String]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for text in params {
@@ -17,8 +18,8 @@ fn split_params(params: &[String]) -> Vec<(String, String)> {
         let mut current = String::new();
         for character in text.chars() {
             match character {
-                '<' | '(' | '[' => depth += 1,
-                '>' | ')' | ']' => depth -= 1,
+                '<' | '(' => depth += 1,
+                '>' | ')' => depth -= 1,
                 ',' if depth == 0 => {
                     out.push(std::mem::take(&mut current));
                     continue;
@@ -39,7 +40,7 @@ fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
         "" => String::new(),
         "bool" => "true".to_string(),
         "Vec<u8>" => "b\"recording\".to_vec()".to_string(),
-        "u8" | "u16" | "u32" | "u64" | "i32" | "i64" => "0".to_string(),
+        "u64" => "0".to_string(),
         // Only the screen's trait has `Self::Context`.
         "Option<Self::Context>" => "Some(RecordingContext { log: Arc::clone(&self.log) })".to_string(),
         values if values.starts_with("values::") => format!("{values}(0)"),
@@ -111,8 +112,8 @@ mod tests {
     /// Checks that parameter texts split only at their top-level commas, each into its name and its type.
     #[test]
     fn parameters_split_at_top_level_commas() {
-        let split = split_params(&["dst: &Surface<'_, Resource>, x: u32".to_string(), "list: &[(u8, u8)]".to_string()]);
-        let expected = [("dst", "&Surface<'_, Resource>"), ("x", "u32"), ("list", "&[(u8, u8)]")].map(|(name, ty)| (name.to_string(), ty.to_string()));
+        let split = split_params(&["dst: &Surface<'_, Resource>, x: u32".to_string(), "list: &[(u8, u8)], y: u32".to_string()]);
+        let expected = [("dst", "&Surface<'_, Resource>"), ("x", "u32"), ("list", "&[(u8, u8)]"), ("y", "u32")].map(|(name, ty)| (name.to_string(), ty.to_string()));
         assert_eq!(split, expected);
     }
 
