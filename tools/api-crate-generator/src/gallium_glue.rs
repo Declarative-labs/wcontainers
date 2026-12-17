@@ -525,13 +525,15 @@ mod made_up_lengths {
     }
 
     /// Checks that a define is followed through any number of defines, and a loop of defines names no length, whether
-    /// the lookup starts in the loop or at a define naming it. Run in a process of its own, so that a lookup that never
-    /// ends fails this test.
+    /// the lookup starts in the loop or one or two defines before it. Run in a process of its own, so that a lookup that
+    /// never ends fails this test.
     #[test]
     fn a_chain_of_defines_is_followed_and_a_loop_names_none() {
         crate::own_process::run(module_path!(), "a_chain_of_defines_is_followed_and_a_loop_names_none", || {
-            let header = read(&["#define D1 D2\n#define D2 D3\n#define D3 D4\n#define D4 D5\n#define D5 D6\n#define D6 12\n#define LOOP_A LOOP_B\n#define LOOP_B LOOP_A\n#define WC_X LOOP_A\n".to_string()]);
-            assert_eq!(["D1", "LOOP_A", "WC_X"].map(|text| array_length(&header, text)), [Some(12), None, None]);
+            let mut text: String = (1..9).map(|at| format!("#define D{at} D{}\n", at + 1)).collect();
+            text.push_str("#define D9 12\n#define LOOP_A LOOP_B\n#define LOOP_B LOOP_A\n#define WC_X LOOP_A\n#define WC_Y WC_X\n");
+            let header = read(&[text]);
+            assert_eq!(["D1", "LOOP_A", "WC_X", "WC_Y"].map(|text| array_length(&header, text)), [Some(12), None, None, None]);
         });
     }
 
