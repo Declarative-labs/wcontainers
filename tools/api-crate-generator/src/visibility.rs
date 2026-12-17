@@ -330,6 +330,8 @@ pub struct Top {
 }
 pub struct Hidden {
     pub inner: u8,
+
+    pub value: u8,
 }
 pub fn unused_here() {}
 fn uses(_: Bottom, _: Middle, _: Top, _: Hidden) {}
@@ -349,6 +351,8 @@ pub struct Top {
 }
 pub(crate) struct Hidden {
     pub(crate) inner: u8,
+
+    pub(crate) value: u8,
 }
 pub fn unused_here() {}
 fn uses(_: Bottom, _: Middle, _: Top, _: Hidden) {}
@@ -357,8 +361,9 @@ fn uses(_: Bottom, _: Middle, _: Top, _: Hidden) {}
     /// Checks what a direct crate keeps public.
     ///
     /// Another crate names `Top`; `Top`'s declaration names `Middle`, and `Middle`'s names `Bottom`, which is declared
-    /// before both, so only a second pass finds it. A field after a blank line is still its structure's. An item the
-    /// crate never uses stays as it is; `Hidden`, which only its own crate uses, is narrowed with its field.
+    /// before both, so only a second pass finds it. A field after a blank line is still its structure's, though another
+    /// structure's public field has its name. An item the crate never uses stays as it is; `Hidden`, which only its own
+    /// crate uses, is narrowed with its fields.
     #[test]
     fn only_what_no_other_crate_reaches_is_narrowed() {
         let out = std::env::temp_dir().join(format!("gac-narrow-{}", std::process::id()));
@@ -371,7 +376,7 @@ fn uses(_: Bottom, _: Middle, _: Top, _: Hidden) {}
         let report = narrow(&out, &["x"]);
         let written = std::fs::read_to_string(direct.join("lib.rs"));
         let _ = std::fs::remove_dir_all(&out);
-        assert_eq!(report, Ok("VISIBILITY: 2 items and fields of the direct crates narrowed to the crate, 8 kept public (named by another crate or by a public item's declaration)\n".to_string()));
+        assert_eq!(report, Ok("VISIBILITY: 3 items and fields of the direct crates narrowed to the crate, 8 kept public (named by another crate or by a public item's declaration)\n".to_string()));
         assert_eq!(written.expect("the narrowed file"), NARROWED);
     }
 }
