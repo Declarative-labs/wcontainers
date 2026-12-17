@@ -1801,6 +1801,41 @@ mod tests {
         crate::validate(&module).expect("the module validates");
     }
 
+    /// The conversions of every entry point are rewritten, not only of the first: in a module of two
+    /// entry points and no function, each converting an f32 to an i32, each entry point calls the
+    /// helper `d3d_ftoi`, and the module validates.
+    #[test]
+    fn the_conversions_of_every_entry_point_call_the_helper() {
+        let mut module = naga::front::wgsl::parse_str(
+            "@fragment fn a(@builtin(position) p: vec4<f32>) -> @location(0) vec4<i32> {
+                 return vec4<i32>(p);
+             }
+             @fragment fn b(@builtin(position) p: vec4<f32>) -> @location(0) vec4<i32> {
+                 return vec4<i32>(i32(p.x * 0.5));
+             }",
+        )
+        .expect("parses");
+        direct3d_float_to_int(&mut module).expect("converted");
+        let called: Vec<Vec<String>> = module
+            .entry_points
+            .iter()
+            .map(|ep| {
+                let mut body = ep.function.body.clone();
+                let mut names = Vec::new();
+                each_block(&mut body, &mut |b| {
+                    for s in b.iter() {
+                        if let Statement::Call { function, .. } = s {
+                            names.extend(module.functions[*function].name.clone());
+                        }
+                    }
+                });
+                names
+            })
+            .collect();
+        assert_eq!(called, [["d3d_ftoi"], ["d3d_ftoi"]]);
+        crate::validate(&module).expect("the module validates");
+    }
+
     /// Registers the resource list declares but the program leaves unused still take their slots, as
     /// a front reading the container numbers them.
     #[test]
