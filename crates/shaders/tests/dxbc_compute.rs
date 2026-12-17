@@ -323,16 +323,16 @@ fn only_memory_taking_both_signednesses_loops() {
     );
 }
 
-/// The words of a 2D storage texture of 32-bit texels after the Linux DXBC program `name` reads and
+/// The words of a 2D storage texture of 32-bit texels in `format` after the Linux DXBC program `name` reads and
 /// writes it through a buffer of its texels (`VariantKey::texels_through_buffer`), the buffer holding
 /// `texels` at first in `layout` (`HelperValue::TexelLayout`: row pitch, rows per layer, width,
 /// height, layers).
-fn run_through(name: &str, texels: &[u32], layout: [u32; 5]) -> Vec<u32> {
+fn run_through(name: &str, format: Format, texels: &[u32], layout: [u32; 5]) -> Vec<u32> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxbc"));
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let key = VariantKey {
         texels_through_buffer: 1,
-        storage_formats: vec![(0, Format::R32Uint)],
+        storage_formats: vec![(0, format)],
         ..Default::default()
     };
     let c = convert(Source::Dxbc(&bytes), &key, None)
@@ -432,11 +432,30 @@ fn run_through(name: &str, texels: &[u32], layout: [u32; 5]) -> Vec<u32> {
 fn a_storage_texture_through_its_buffer_reads_and_writes_its_own_texels() {
     let (pitch, rows) = (6u32, 5u32);
     let seeded: Vec<u32> = (0..pitch * rows).map(|i| 100 + i).collect();
-    let got = run_through("cs_through_2d", &seeded, [pitch, rows, 4, 4, 1]);
+    let got = run_through(
+        "cs_through_2d",
+        Format::R32Uint,
+        &seeded,
+        [pitch, rows, 4, 4, 1],
+    );
     let at = |x: u32, y: u32| (x + y * pitch) as usize;
     let mut want = seeded.clone();
     want[at(2, 1)] = seeded[at(1, 2)] + 1;
     want[at(3, 3)] = 7;
     assert_eq!(got, want);
     assert_eq!((want[8], want[21], want[11]), (114, 7, 111), "worked out");
+}
+
+/// A float texel written through the buffer is the value's own bits: in a 2 by 2 view of 32-bit
+/// floats laid out tightly, (1, 1) takes twice (0, 0)'s 1.5, 3.0, and the rest stay.
+#[test]
+fn a_float_storage_texture_through_its_buffer_takes_its_values_bits() {
+    let seeded = [1.5f32, 5.0, 6.0, 7.0].map(f32::to_bits).to_vec();
+    let got = run_through(
+        "cs_through_float",
+        Format::R32Float,
+        &seeded,
+        [2, 2, 2, 2, 1],
+    );
+    assert_eq!(got, [1.5f32, 5.0, 6.0, 3.0].map(f32::to_bits));
 }
