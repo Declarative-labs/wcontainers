@@ -11,6 +11,24 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-17 (second): the check's two survivors closed; layout, visibility and main measured whole
+
+His main is 19c2f632d, merged (56a648599 for 118263972, c2bb878f0 for 19c2f632d); all 44 interface files of his, the
+root manifest, reviewable-answers.toml and AGENTS.md are byte-identical to it. Evidence: d3d/evidence/run-1248/.
+
+- The C reader keeps a character of several bytes and all the text after it. A comment becomes a space, as the C
+  preprocessor makes it, and a line comment keeps its line's end, so a define before it ends there.
+- An array of numbers is copied whole only when it has no width and no declared type; a made-up test states all three.
+- The packing rule is tested in all three layout walks (wingdi.h's `BITMAPFILEHEADER` offsets), and a function pointer
+  field (winuser.h's `WNDCLASSW`).
+- `layout-check` and `once-check` are each reached by a test: the C file of assertions, which compiles against
+  MinGW's headers, is kept in tests/ and compared; once-check's output is the report's section. The unused `census`
+  command and two debug prints are removed. The set names and a trait-only set are tested.
+- The export narrowing is tested on a made-up crate pair: a chain found only by a second pass, a field after a blank
+  line, a narrowed structure's fields.
+- own_process's guards each decide a test: a body that never ends fails at the 10 s limit (watched from a thread), a
+  name that is no test fails, a process that ends badly fails, a body past the memory limit fails.
+
 ## Run of 2026-12-17: the check's six survivors closed; the backlog measured past Gallium
 
 His main is 800d759c7, merged (e2d8f95a9); all 43 interface files of his, the root manifest, reviewable-answers.toml
