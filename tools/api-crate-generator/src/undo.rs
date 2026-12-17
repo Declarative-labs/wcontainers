@@ -5,7 +5,7 @@
 //! return of every method by its type (default deny), and judges every interface's effects and every enumeration's
 //! values; the rows of src/api.rs name, for an exact method, the fact they hold.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -170,9 +170,9 @@ pub fn check(out: &Path) -> Result<String, String> {
     marks_under(&out.join("crates"), &mut marks)?;
     let mut failures: Vec<String> = Vec::new();
     let mut by_reliance: BTreeMap<Reliance, usize> = BTreeMap::new();
-    let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
+    let mut reasons: BTreeSet<&str> = BTreeSet::new();
     for (reason, file) in &marks {
-        *reasons.entry(reason.clone()).or_default() += 1;
+        reasons.insert(reason.as_str());
         match reliances_of(reason) {
             Some(reliances) => reliances.iter().for_each(|reliance| *by_reliance.entry(*reliance).or_default() += 1),
             None => failures.push(format!("UNMATCHED MARK: \"{reason}\" ({file}): no line of src/undo.rs's REASONS says what it relies on")),
