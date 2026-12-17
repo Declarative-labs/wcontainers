@@ -223,3 +223,10 @@ void cs_through_2d(uint3 id : SV_DispatchThreadID) {
     through[uint2(3, 3)] = through[uint2(9, 0)] + 7;
     through[uint2(5, 1)] = 99;
 }
+
+// A 2D storage texture of floats read and written in place.
+RWTexture2D<float> through_float : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_float(uint3 id : SV_DispatchThreadID) {
+    through_float[uint2(1, 1)] = through_float[uint2(0, 0)] * 2.0;
+}
