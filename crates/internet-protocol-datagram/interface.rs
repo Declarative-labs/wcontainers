@@ -120,10 +120,12 @@ pub open spec fn ones_complement_add(sum: u16, word: u16) -> u16 {
 
 /// The checksum of https://www.rfc-editor.org/rfc/rfc1071 over the bytes.
 pub open spec fn internet_checksum(bytes: Seq<u8>) -> u16 {
-    (u16::MAX - words(bytes).fold_left(
-        u16::MIN,
-        |sum: u16, word: u16| ones_complement_add(sum, word),
-    )) as u16
+    (u16::MAX - ones_complement_sum(bytes)) as u16
+}
+
+/// The sum in one's complement of the 16-bit words of the bytes.
+pub open spec fn ones_complement_sum(bytes: Seq<u8>) -> u16 {
+    words(bytes).fold_left(u16::MIN, |sum: u16, word: u16| ones_complement_add(sum, word))
 }
 
 } // verus!
