@@ -5152,5 +5152,5 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - dxil.rs's 12 left: 6 with a reason (the compute arm of the register layout, three function names, the entry
   point index with one entry point, a resource class dxil-spirv never mismatches) and 6 open (the result struct
   arm, AGS's subgroup barrier, `outline` with a read in the entry point beside other functions, `placed_value`'s
-  own mask 3). variant.rs's 62 left: 5 with a reason (Uniform's first binding is 0, twice; three function names)
-  and 57 open, nearly all arithmetic of the programs a variant writes, which only the Windows draw suites run.
+  own mask 3). variant.rs's 63 left: 5 with a reason (Uniform's first binding is 0, twice; three function names)
+  and 58 open, nearly all arithmetic of the programs a variant writes, which only the Windows draw suites run.
