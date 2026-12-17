@@ -100,8 +100,10 @@ fn run(name: &str, buffers: &[Vec<u32>]) -> Vec<Vec<u32>> {
                 &mut out,
             )
             .expect("read_back_now");
-            out.chunks_exact(4)
-                .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            out.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|w| u32::from_le_bytes(*w))
                 .collect()
         })
         .collect()
@@ -445,8 +447,10 @@ fn run_through(name: &str, format: Format, texels: &[u32], layout: [u32; 5]) -> 
         &mut out,
     )
     .expect("read_back_now");
-    out.chunks_exact(4)
-        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+    out.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
         .collect()
 }
 
