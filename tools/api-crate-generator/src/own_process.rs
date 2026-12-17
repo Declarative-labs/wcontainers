@@ -85,12 +85,15 @@ fn run_within(module: &str, name: &str, limit: Duration, body: impl FnOnce()) {
 mod checks {
     use std::io::Write;
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::{ONE_PASSED, run, run_within};
 
     /// Seconds the never-ending body is given.
     const SHORT_LIMIT_SECONDS: u64 = 1;
+
+    /// Seconds within which its failure must come: the limit, and the time to start and stop a process.
+    const FAILED_WITHIN_SECONDS: u64 = 10;
 
     /// Bytes a body asks for beyond the address-space limit (8 GiB, twice the limit).
     const BEYOND_THE_LIMIT_BYTES: usize = 8 << 30;
@@ -105,8 +108,10 @@ mod checks {
     #[test]
     fn a_body_that_never_ends_fails_at_the_limit() {
         let limit = Duration::from_secs(SHORT_LIMIT_SECONDS);
+        let start = Instant::now();
         let message = failure(|| run_within(module_path!(), "a_body_that_never_ends_fails_at_the_limit", limit, || loop { std::thread::sleep(limit) }));
         assert!(message.ends_with("its process did not end within 1s"), "{message}");
+        assert!(start.elapsed() < Duration::from_secs(FAILED_WITHIN_SECONDS), "it failed only after {:?}", start.elapsed());
     }
 
     /// Checks that a name that is no test fails, though its process ends well, since no test passed.
