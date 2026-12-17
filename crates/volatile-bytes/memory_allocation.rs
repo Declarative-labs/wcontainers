@@ -24,6 +24,8 @@ pub ghost enum MemoryWriter {
 pub tracked struct MemoryWriteLogs {
     pub ghost allocation: MemoryAllocationIdentifier,
     pub tracked logs: GhostMapAuth<MemoryWriter, Seq<MemoryWrite>>,
+    /// For each writer that has closed, how many writes every writer had made when it last closed.
+    pub ghost counts_at_close: Map<MemoryWriter, Map<MemoryWriter, nat>>,
 }
 
 impl MemoryWriteLogs {
@@ -43,14 +45,50 @@ impl MemoryWriteLogs {
         }
     }
 
+    /// How many writes the other writer had made when the writer last closed.
+    pub open spec fn count_at_close(self, writer: MemoryWriter, other: MemoryWriter) -> nat {
+        if self.counts_at_close.index(writer).contains_key(other) {
+            self.counts_at_close.index(writer).index(other)
+        } else {
+            0
+        }
+    }
+
+    /// Whether the writer has never closed, or has written since it last closed.
+    pub open spec fn has_written_since_close(self, writer: MemoryWriter) -> bool {
+        ||| !self.counts_at_close.contains_key(writer)
+        ||| self.count_at_close(writer, writer) != self.writes().index(writer).len()
+    }
+
+    /// Whether the writer closed after its last write to the byte at the position, and another writer has written the byte since.
+    pub open spec fn is_replaced(self, writer: MemoryWriter, position: int) -> bool {
+        &&& self.counts_at_close.contains_key(writer)
+        &&& last_value_written_to(
+            self.writes().index(writer).skip(self.count_at_close(writer, writer) as int),
+            self.allocation,
+            position,
+        ) is None
+        &&& exists|other: MemoryWriter|
+            {
+                &&& other != writer
+                &&& self.writes().contains_key(other)
+                &&& #[trigger] last_value_written_to(
+                    self.writes().index(other).skip(self.count_at_close(writer, other) as int),
+                    self.allocation,
+                    position,
+                ) is Some
+            }
+    }
+
     /// Makes the logs of an allocation that no writer has a log in yet.
     pub proof fn new(allocation: MemoryAllocationIdentifier) -> (tracked logs: Self)
         ensures
             logs.allocation == allocation,
             logs.writes() == Map::<MemoryWriter, Seq<MemoryWrite>>::empty(),
+            logs.counts_at_close == Map::<MemoryWriter, Map<MemoryWriter, nat>>::empty(),
     {
         let tracked (logs, _) = GhostMapAuth::new(Map::empty());
-        MemoryWriteLogs { allocation, logs }
+        MemoryWriteLogs { allocation, logs, counts_at_close: Map::empty() }
     }
 
     /// Gives a writer that has no log yet its own log, with no write in it.
@@ -60,6 +98,7 @@ impl MemoryWriteLogs {
         ensures
             final(self).allocation == old(self).allocation,
             final(self).logs.id() == old(self).logs.id(),
+            final(self).counts_at_close == old(self).counts_at_close,
             final(self).writes() == old(self).writes().insert(writer, Seq::empty()),
             log.is_log_in(*final(self)),
             log.writer() == writer,
@@ -105,6 +144,7 @@ impl WriterLog {
             ),
             final(logs).allocation == old(logs).allocation,
             final(logs).logs.id() == old(logs).logs.id(),
+            final(logs).counts_at_close == old(logs).counts_at_close,
             final(logs).writes() == old(logs).writes().insert(
                 old(self).writer(),
                 final(self).writes(),
@@ -116,6 +156,31 @@ impl WriterLog {
         );
         self.log.update(&mut logs.logs, longer);
         assert(logs.logs@ =~= old(logs).logs@.insert(old(self).log.key(), longer));
+    }
+
+    /// Records that the writer was closed, and what all other writers have done at the same instant of the close.
+    pub proof fn observe_close(tracked &self, tracked logs: &mut MemoryWriteLogs)
+        requires
+            self.is_log_in(*old(logs)),
+        ensures
+            final(logs).allocation == old(logs).allocation,
+            final(logs).logs.id() == old(logs).logs.id(),
+            final(logs).writes() == old(logs).writes(),
+            final(logs).counts_at_close == if old(logs).has_written_since_close(self.writer()) {
+                old(logs).counts_at_close.insert(
+                    self.writer(),
+                    old(logs).writes().map_values(|writes: Seq<MemoryWrite>| writes.len()),
+                )
+            } else {
+                old(logs).counts_at_close
+            },
+    {
+        if logs.has_written_since_close(self.writer()) {
+            logs.counts_at_close = logs.counts_at_close.insert(
+                self.writer(),
+                logs.writes().map_values(|writes: Seq<MemoryWrite>| writes.len()),
+            );
+        }
     }
 
     /// Shows that the logs have exactly this log for the writer.
@@ -143,10 +208,27 @@ impl WriterLog {
     }
 }
 
-/// Whether the byte at the position may have the value: it is a writer's last write to the byte, or the initial value if no writer has written it.
+/// The value of the last of the writes to the byte at the position, if one of them is to it.
+pub open spec fn last_value_written_to(
+    writes: Seq<MemoryWrite>,
+    allocation: MemoryAllocationIdentifier,
+    position: int,
+) -> Option<u8> {
+    let writes_to_byte = writes.filter(is_write_to(allocation, position));
+    if writes_to_byte.len() == 0 {
+        None
+    } else {
+        Some(writes_to_byte.last().value)
+    }
+}
+
+/// Whether the byte may have the value: a writer's last write to it that no later write replaced, or its initial value if no writer has written it.
 pub open spec fn is_possible_value(logs: MemoryWriteLogs, position: int, value: u8) -> bool {
     ||| exists|writer: MemoryWriter| #[trigger]
-        logs.last_written_value(writer, position) == Some(value)
+        logs.last_written_value(writer, position) == Some(value) && !logs.is_replaced(
+            writer,
+            position,
+        )
     ||| logs.allocation.initial_contents[position] == value && forall|writer: MemoryWriter|
      #[trigger]
         logs.last_written_value(writer, position) is None
