@@ -367,3 +367,31 @@ RWBuffer<uint> typed_words : register(u0);
 void cs_typed_signed_min(uint3 id : SV_DispatchThreadID) {
     InterlockedMin(typed_words[id.x], asint(typed_words[1]));
 }
+
+// Atomic operations that only read or only write a typed view taking atomics through a buffer of its
+// texels: an addition of 0 whose old value is used and an exchange whose old value is not.
+RWTexture2D<uint> through_forms : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_forms(uint3 id : SV_DispatchThreadID) {
+    uint added, unused;
+    InterlockedAdd(through_forms[uint2(0, 0)], 0, added);
+    InterlockedExchange(through_forms[uint2(1, 0)], 77, unused);
+    through_forms[uint2(0, 1)] = added + 1;
+}
+
+// The minimum and maximum of a typed view of signed texels and of one of unsigned texels, each by
+// texel (1, 1): vkd3d-compiler takes each operation's signedness from the view.
+RWTexture2D<int> through_signed_extremes : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_signed_extremes(uint3 id : SV_DispatchThreadID) {
+    int v = through_signed_extremes[uint2(1, 1)];
+    InterlockedMin(through_signed_extremes[uint2(0, 0)], v);
+    InterlockedMax(through_signed_extremes[uint2(1, 0)], v);
+}
+RWTexture2D<uint> through_unsigned_extremes : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_unsigned_extremes(uint3 id : SV_DispatchThreadID) {
+    uint v = through_unsigned_extremes[uint2(1, 1)];
+    InterlockedMin(through_unsigned_extremes[uint2(0, 0)], v);
+    InterlockedMax(through_unsigned_extremes[uint2(1, 0)], v);
+}

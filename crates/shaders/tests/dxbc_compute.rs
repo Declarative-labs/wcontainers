@@ -809,52 +809,138 @@ fn atomics_that_only_read_or_only_write_keep_their_meaning() {
     assert_eq!(got, [vec![10, 20, 0, 77, 50], vec![10, 20, 50]]);
 }
 
-/// A signed minimum or maximum of a typed view whose texels are unsigned (or the other way) has no
-/// common form, which takes a texel's atomic in its format's signedness only, and is refused by
-/// name: `cs_typed_signed_min` with its one `atomic_umin` made `atomic_imin` (Direct3D's opcodes
-/// 177 and 175; fxc's build of the same source, which takes the signedness from the value), its
-/// checksum made again, into a typed view of `uint` bound as `R32Uint` and read through storage
-/// words. vkd3d-compiler's own build, the unsigned minimum, converts.
+/// Atomic operations that only read or only write a typed view taking atomics through a buffer of its
+/// texels give Direct3D's results: in a 2 by 2 view of unsigned words seeded 10, 20, 30, 40,
+/// `cs_through_forms` adds 0 to (0, 0) and stores the old value plus one at (0, 1), and exchanges 77
+/// into (1, 0) with the old value unused; (0, 0) and (1, 1) keep their values.
 #[test]
-fn a_typed_atomic_of_the_other_signedness_is_refused_by_name() {
+fn typed_atomics_that_only_read_or_only_write_keep_their_meaning() {
+    let got = run_through(
+        "cs_through_forms",
+        Format::R32Uint,
+        &[10, 20, 30, 40],
+        [2, 2, 2, 2, 1],
+    );
+    assert_eq!(got, [10, 77, 11, 40]);
+}
+
+/// A typed view's minimum and maximum compare as its texels' signedness says (Direct3D's
+/// `atomic_imin`/`imax` on `int` texels, `atomic_umin`/`umax` on `uint` ones; vkd3d-compiler takes
+/// the signedness from the view), each by texel (1, 1), in a 2 by 2 view: signed texels 5, 3, 0, -2
+/// give min(5, -2) = -2 and max(3, -2) = 3; unsigned texels 5, 3, 0, 0xfffffffe give 5 and 0xfffffffe.
+/// The other signedness would give the other answer in each of the four.
+#[test]
+fn typed_minimum_and_maximum_compare_as_the_views_texels() {
+    let signed = [5i32, 3, 0, -2].map(i32::cast_unsigned);
+    let got = run_through(
+        "cs_through_signed_extremes",
+        Format::R32Sint,
+        &signed,
+        [2, 2, 2, 2, 1],
+    );
+    let want = [5i32.min(-2), 3i32.max(-2), 0, -2].map(i32::cast_unsigned);
+    assert_eq!(got, want);
+    let unsigned = [5u32, 3, 0, 0xffff_fffe];
+    let got = run_through(
+        "cs_through_unsigned_extremes",
+        Format::R32Uint,
+        &unsigned,
+        [2, 2, 2, 2, 1],
+    );
+    assert_eq!(
+        got,
+        [5u32.min(0xffff_fffe), 3u32.max(0xffff_fffe), 0, 0xffff_fffe]
+    );
+}
+
+/// `cs_typed_signed_min` (vkd3d-compiler's build: `atomic_umin` into a typed view of `uint`, return
+/// type UINT, 0x4444) with its view's return type made `ret` (SINT is 0x3333) and its one operation
+/// made `opcode`, its checksum made again, converted for a view bound in the matching format.
+fn typed_extreme(ret: u32, opcode: u32) -> Result<(), wcontainers_shaders::ConvertError> {
     use wcontainers_gpu::reflect::TexelBufferRoute;
     use wcontainers_shaders::container;
-    const ATOMIC_IMIN: u32 = 175;
-    const ATOMIC_UMIN: u32 = 177;
     const OPCODE: u32 = 0x7ff;
+    const DCL_UAV_TYPED: u32 = 156;
+    const ATOMIC_UMIN: u32 = 177;
+    let format = match ret {
+        0x4444 => Format::R32Uint,
+        0x3333 => Format::R32Sint,
+        _ => panic!("return type {ret:#x}"),
+    };
     let key = VariantKey {
         texel_buffers: TexelBufferRoute::Storage,
-        storage_formats: vec![(0, Format::R32Uint)],
+        storage_formats: vec![(0, format)],
         ..Default::default()
     };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_typed_signed_min.dxbc");
-    let unsigned = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    convert(Source::Dxbc(&unsigned), &key, None).expect("the unsigned minimum converts");
-    let code = unsigned
+    let mut bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let code = bytes
         .windows(4)
         .position(|w| w == b"SHDR")
         .expect("a SHDR chunk")
         + 8;
     let word = |b: &[u8], i: usize| u32::from_le_bytes(b[code + 4 * i..][..4].try_into().unwrap());
-    let mut at = Vec::new();
+    let (mut ops, mut decls) = (Vec::new(), Vec::new());
     let mut i = 2;
-    while i < word(&unsigned, 1) as usize {
-        let token = word(&unsigned, i);
-        if token & OPCODE == ATOMIC_UMIN {
-            at.push(code + 4 * i);
+    while i < word(&bytes, 1) as usize {
+        let token = word(&bytes, i);
+        let len = ((token >> 24) & 0x7f).max(1) as usize;
+        match token & OPCODE {
+            ATOMIC_UMIN => ops.push(i),
+            DCL_UAV_TYPED => decls.push(i + len - 1),
+            _ => {}
         }
-        i += ((token >> 24) & 0x7f).max(1) as usize;
+        i += len;
     }
-    assert_eq!(at.len(), 1, "one atomic_umin");
-    let mut signed = unsigned.clone();
-    let token = word(&unsigned, (at[0] - code) / 4) & !OPCODE | ATOMIC_IMIN;
-    signed[at[0]..][..4].copy_from_slice(&token.to_le_bytes());
-    let digest = container::checksum(&signed);
-    signed[4..4 + digest.len()].copy_from_slice(&digest);
     assert_eq!(
-        convert(Source::Dxbc(&signed), &key, None).err(),
-        Some(wcontainers_shaders::ConvertError::Unsupported(
-            wcontainers_shaders::refusal::ATOMIC_SIGNEDNESS
-        ))
+        (ops.len(), decls.len()),
+        (1, 1),
+        "one atomic_umin, one dcl_uav_typed"
+    );
+    assert_eq!(word(&bytes, decls[0]), 0x4444, "a view of uint");
+    let op = word(&bytes, ops[0]) & !OPCODE | opcode;
+    bytes[code + 4 * ops[0]..][..4].copy_from_slice(&op.to_le_bytes());
+    bytes[code + 4 * decls[0]..][..4].copy_from_slice(&ret.to_le_bytes());
+    let digest = container::checksum(&bytes);
+    bytes[4..4 + digest.len()].copy_from_slice(&digest);
+    convert(Source::Dxbc(&bytes), &key, None).map(|_| ())
+}
+
+/// A minimum or maximum of a typed view whose signedness is not its texels' has no common form, which
+/// takes a texel's atomic in its format's signedness only, and is refused by name; one of the same
+/// signedness converts. fxc takes the signedness from the value, so it writes either: Direct3D's
+/// opcodes are 174 `atomic_imax`, 175 `atomic_imin`, 176 `atomic_umax` and 177 `atomic_umin`, each
+/// tried on a view of `uint` (UINT, 0x4444, bound as `R32Uint`) and of `int` (SINT, 0x3333, as
+/// `R32Sint`), read through storage words.
+#[test]
+fn a_typed_atomic_of_the_other_signedness_is_refused_by_name() {
+    use wcontainers_shaders::ConvertError::Unsupported;
+    use wcontainers_shaders::refusal::ATOMIC_SIGNEDNESS;
+    let (uint, int) = (0x4444, 0x3333);
+    let (imax, imin, umax, umin) = (174, 175, 176, 177);
+    let got = [
+        (uint, umin),
+        (uint, umax),
+        (uint, imin),
+        (uint, imax),
+        (int, imin),
+        (int, imax),
+        (int, umin),
+        (int, umax),
+    ]
+    .map(|(ret, op)| typed_extreme(ret, op).err());
+    let refused = Some(Unsupported(ATOMIC_SIGNEDNESS));
+    assert_eq!(
+        got,
+        [
+            None,
+            None,
+            refused.clone(),
+            refused.clone(),
+            None,
+            None,
+            refused.clone(),
+            refused
+        ]
     );
 }
