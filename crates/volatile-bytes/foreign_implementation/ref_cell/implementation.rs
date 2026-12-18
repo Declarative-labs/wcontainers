@@ -14,11 +14,18 @@ impl VolatileBytes for RefCell<&mut [u8]> {
         arbitrary()
     }
 
-    spec fn writer(&self) -> crate::memory_allocation::MemoryWriter {
+    spec fn writer(&self) -> crate::memory_allocation::MemoryWriterIdentifier {
         arbitrary()
     }
 
     spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite> {
+        arbitrary()
+    }
+
+    spec fn closed_writer_logs(&self) -> Map<
+        crate::memory_allocation::MemoryWriterIdentifier,
+        crate::memory_allocation::WriterLogContents,
+    > {
         arbitrary()
     }
 
