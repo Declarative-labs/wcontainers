@@ -18,10 +18,16 @@ pub trait VolatileBytes {
     spec fn spec_view_target(&self) -> MemoryViewTarget;
 
     /// Who writes to memory through these bytes.
-    spec fn writer(&self) -> crate::memory_allocation::MemoryWriter;
+    spec fn writer(&self) -> crate::memory_allocation::MemoryWriterIdentifier;
 
     /// The writes that the owner of these bytes has made to the allocation that backs this instance, in chronological order.
     spec fn write_log_sequence(&self) -> Seq<crate::memory_allocation::MemoryWrite>;
+
+    /// The log of each writer whose bytes were taken into these, as it closed.
+    spec fn closed_writer_logs(&self) -> Map<
+        crate::memory_allocation::MemoryWriterIdentifier,
+        crate::memory_allocation::ClosedWriterLog,
+    >;
 
     fn len(&self) -> (length: u64)
         ensures
@@ -47,6 +53,14 @@ pub trait VolatileBytes {
                 offset,
                 bytes@,
                 self.write_log_sequence(),
+            ),
+            holds_possible_values(
+                self.spec_view_target(),
+                offset,
+                bytes@,
+                self.writer(),
+                self.write_log_sequence(),
+                self.closed_writer_logs(),
             ),
         no_unwind
     ;
@@ -133,6 +147,8 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
         ensures
             final(self).spec_view_target() == old(self).spec_view_target(),
             final(self).final_write_log_sequence() == old(self).final_write_log_sequence(),
+            final(self).writer() == old(self).writer(),
+            final(self).closed_writer_logs() == old(self).closed_writer_logs(),
             ever_holds(old(self).spec_view_target(), offset, bytes@),
             holds_since_last_write(
                 old(self).spec_view_target(),
@@ -155,6 +171,8 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
         ensures
             final(self).spec_view_target() == old(self).spec_view_target(),
             final(self).final_write_log_sequence() == old(self).final_write_log_sequence(),
+            final(self).writer() == old(self).writer(),
+            final(self).closed_writer_logs() == old(self).closed_writer_logs(),
             ever_holds(old(self).spec_view_target(), offset, bytes@),
             final(self).write_log_sequence() == old(self).write_log_sequence() + writes_to(
                 old(self).spec_view_target(),
@@ -170,6 +188,8 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                 index <= bytes@.len(),
                 self.spec_view_target() == old(self).spec_view_target(),
                 self.final_write_log_sequence() == old(self).final_write_log_sequence(),
+                self.writer() == old(self).writer(),
+                self.closed_writer_logs() == old(self).closed_writer_logs(),
                 offset + bytes@.len() <= self.spec_view_target().length,
                 ever_holds(old(self).spec_view_target(), offset, bytes@.take(index as int)),
                 self.write_log_sequence() == old(self).write_log_sequence() + writes_to(
@@ -194,6 +214,8 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
         ensures
             final(self).spec_view_target() == old(self).spec_view_target(),
             final(self).final_write_log_sequence() == old(self).final_write_log_sequence(),
+            final(self).writer() == old(self).writer(),
+            final(self).closed_writer_logs() == old(self).closed_writer_logs(),
             ever_holds(old(self).spec_view_target(), 0, bytes@),
             final(self).write_log_sequence() == old(self).write_log_sequence() + writes_to(
                 old(self).spec_view_target(),
@@ -213,6 +235,8 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
         ensures
             final(self).spec_view_target() == old(self).spec_view_target(),
             final(self).final_write_log_sequence() == old(self).final_write_log_sequence(),
+            final(self).writer() == old(self).writer(),
+            final(self).closed_writer_logs() == old(self).closed_writer_logs(),
             exists|bytes: Seq<u8>|
                 {
                     &&& bytes.len() == length
@@ -253,8 +277,13 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
         ensures
             views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
             views_bytes_of(sliced, *old(self), offset as int, length as int),
+            final(self).writer() == old(self).writer(),
             final(self).write_log_sequence() == old(self).write_log_sequence(),
+            final(self).closed_writer_logs() == old(self).closed_writer_logs(),
+            sliced.writer() != final(self).writer(),
+            !final(self).closed_writer_logs().contains_key(sliced.writer()),
             sliced.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
+            sliced.closed_writer_logs() == old(self).closed_writer_logs(),
             final(self).spec_view_target().ownership.frac()
                 + sliced.spec_view_target().ownership.frac() == old(
                 self,
@@ -275,8 +304,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             final(self).spec_view_target().ownership.frac() == old(
                 self,
             ).spec_view_target().ownership.frac() + other.spec_view_target().ownership.frac(),
-            final(self).write_log_sequence() == old(self).write_log_sequence()
-                + other.write_log_sequence(),
+            closes_writer_of(*final(self), *old(self), other),
         no_unwind
     ;
 
@@ -292,8 +320,13 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
                 offset as int,
                 old(self).spec_view_target().length - offset,
             ),
+            final(self).writer() == old(self).writer(),
             final(self).write_log_sequence() == old(self).write_log_sequence(),
+            final(self).closed_writer_logs() == old(self).closed_writer_logs(),
+            rest.writer() != final(self).writer(),
+            !final(self).closed_writer_logs().contains_key(rest.writer()),
             rest.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
+            rest.closed_writer_logs() == old(self).closed_writer_logs(),
             final(self).spec_view_target().ownership.frac()
                 + rest.spec_view_target().ownership.frac() == old(
                 self,
@@ -319,8 +352,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             final(self).spec_view_target().ownership.frac() == old(
                 self,
             ).spec_view_target().ownership.frac() + rest.spec_view_target().ownership.frac(),
-            final(self).write_log_sequence() == old(self).write_log_sequence()
-                + rest.write_log_sequence(),
+            closes_writer_of(*final(self), *old(self), rest),
         no_unwind
     ;
 }
@@ -345,6 +377,29 @@ pub open spec fn ever_holds(target: MemoryViewTarget, offset: u64, bytes: Seq<u8
         )
 }
 
+/// Whether each value from the offset on was possible for its byte at one moment, as the memory write logs of the allocation were then.
+pub open spec fn holds_possible_values(
+    target: MemoryViewTarget,
+    offset: u64,
+    bytes: Seq<u8>,
+    writer: crate::memory_allocation::MemoryWriterIdentifier,
+    write_log: Seq<crate::memory_allocation::MemoryWrite>,
+    closed_writer_logs: Map<
+        crate::memory_allocation::MemoryWriterIdentifier,
+        crate::memory_allocation::ClosedWriterLog,
+    >,
+) -> bool {
+    forall|index: int|
+        0 <= index < bytes.len() ==> crate::memory_allocation::allocation_holds_possible_value(
+            target.ownership@,
+            target.start as int + offset + index,
+            #[trigger] bytes[index],
+            writer,
+            write_log,
+            closed_writer_logs,
+        )
+}
+
 /// Whether each value was read in its own byte of the target from the offset on when the reader's writes to that byte were exactly the log's.
 pub open spec fn holds_since_last_write(
     target: MemoryViewTarget,
@@ -359,6 +414,27 @@ pub open spec fn holds_since_last_write(
             #[trigger] bytes[index],
             write_log,
         )
+}
+
+/// Whether bytes that took in other bytes write on as before, and have the other's closed writer logs and the log its writer closed with at that instant.
+pub open spec fn closes_writer_of(
+    bytes: impl VolatileBytes,
+    before: impl VolatileBytes,
+    other: impl VolatileBytes,
+) -> bool {
+    let closed = bytes.closed_writer_logs().index(other.writer());
+
+    &&& bytes.writer() == before.writer()
+    &&& bytes.write_log_sequence() == before.write_log_sequence()
+    &&& other.writer() != before.writer()
+    &&& bytes.closed_writer_logs().contains_key(other.writer())
+    &&& bytes.closed_writer_logs().remove(other.writer())
+        == before.closed_writer_logs().union_prefer_right(other.closed_writer_logs())
+    &&& closed.writes == other.write_log_sequence()
+    &&& closed.counts_at_close.contains_key(other.writer())
+    &&& closed.counts_at_close.index(other.writer()) == other.write_log_sequence().len()
+    &&& closed.counts_at_close.contains_key(before.writer())
+    &&& closed.counts_at_close.index(before.writer()) == before.write_log_sequence().len()
 }
 
 /// The log entries of the values, each written to its own byte of the target from the offset on.

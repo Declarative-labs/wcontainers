@@ -131,6 +131,15 @@ pub trait LogicalCore<
                 &&& target.ownership.frac() == 1real
                 &&& target.ownership@.machine == old(self).machine()
                 &&& target.ownership@.length == length
+                &&& target.ownership@.initial_contents.len() == length
+                &&& view.write_log_sequence().len() == 0
+                &&& view.closed_writer_logs() == Map::<
+                    wcontainers_volatile_bytes::memory_allocation::MemoryWriterIdentifier,
+                    wcontainers_volatile_bytes::memory_allocation::ClosedWriterLog,
+                >::empty()
+                &&& Memory::allocated_byte_expectation() matches Some(byte) ==> forall|offset: int|
+                    0 <= offset < length ==> #[trigger] target.ownership@.initial_contents[offset]
+                        == byte
                 &&& forall|offset: u64, byte: u8|
                     offset < length && Memory::allocated_byte_expectation() == Some(byte)
                         ==> #[trigger] wcontainers_volatile_bytes::ever_holds(
@@ -224,7 +233,7 @@ pub trait LogicalCore<
             ),
             final(self).write_log_sequence() == old(self).write_log_sequence(),
             borrowed matches Ok(bytes) ==> bytes.writer()
-                == wcontainers_volatile_bytes::memory_allocation::MemoryWriter::LogicalCore(
+                == wcontainers_volatile_bytes::memory_allocation::MemoryWriterIdentifier(
                 old(self).index(),
             ),
             borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
@@ -271,7 +280,7 @@ pub trait LogicalCore<
                 old(self).memory_capabilities(),
             ),
             borrowed matches Ok(bytes) ==> bytes.writer()
-                == wcontainers_volatile_bytes::memory_allocation::MemoryWriter::LogicalCore(
+                == wcontainers_volatile_bytes::memory_allocation::MemoryWriterIdentifier(
                 old(self).index(),
             ),
             borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
@@ -306,7 +315,7 @@ pub trait LogicalCore<
         no_unwind
     ;
 
-    /// Takes the memory shards over each address space's ranges out of this core's row of it, dropping its old copies of them.
+    /// Clears all state from this core's TLB, without dropping anything semantically (so things like buffered writes are expected to be completed once this returns).
     fn invalidate_translation_lookaside_buffer(
         &mut self,
         address_spaces: &mut [AddressSpaceRanges<'_, MemoryCapabilities::AddressSpace>],
@@ -640,7 +649,7 @@ pub open spec fn copy_lends_bytes<
             shard.backing,
             address - start_in_task - start,
             length as int,
-        )
+        ) && bytes.closed_writer_logs() == shard.backing.closed_writer_logs()
 }
 
 /// Whether the value was read at the address through a copy the core holds that allows the access, when the core's writes to that byte were the log's.

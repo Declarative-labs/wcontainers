@@ -13,28 +13,31 @@ pub ghost struct MemoryAllocationIdentifier {
     pub initial_contents: Seq<u8>,
 }
 
-/// Who writes to memory.
-pub ghost enum MemoryWriter {
-    LogicalCore(nat),
-    /// A device writing via [DMA](https://en.wikipedia.org/wiki/Direct_memory_access).
-    Device(nat),
-}
+/// The identity of one serial stream of writes to memory: within it, every write happens strictly after the one before.
+pub ghost struct MemoryWriterIdentifier(pub nat);
 
 /// A proof primitive for tracking byte write operations to a buffer that may be written to in parallel, without forcing runtime coordination cost.
 pub tracked struct MemoryWriteLogs {
     pub ghost allocation: MemoryAllocationIdentifier,
-    pub tracked logs: GhostMapAuth<MemoryWriter, Seq<MemoryWrite>>,
+    pub tracked logs: GhostMapAuth<MemoryWriterIdentifier, Seq<MemoryWrite>>,
     /// For each writer that has closed, how many writes every writer had made when it last closed.
-    pub ghost counts_at_close: Map<MemoryWriter, Map<MemoryWriter, nat>>,
+    pub tracked counts_at_close: GhostMapAuth<
+        MemoryWriterIdentifier,
+        Map<MemoryWriterIdentifier, nat>,
+    >,
 }
 
 impl MemoryWriteLogs {
-    pub open spec fn writes(self) -> Map<MemoryWriter, Seq<MemoryWrite>> {
+    pub open spec fn writes(self) -> Map<MemoryWriterIdentifier, Seq<MemoryWrite>> {
         self.logs@
     }
 
-    /// The last thing the given MemoryWriter wrote at the given position, if it wrote anything at all.
-    pub open spec fn last_written_value(self, writer: MemoryWriter, position: int) -> Option<u8> {
+    /// The last thing the given memory writer wrote at the given position, if it wrote anything at all.
+    pub open spec fn last_written_value(
+        self,
+        writer: MemoryWriterIdentifier,
+        position: int,
+    ) -> Option<u8> {
         let writes_to_byte = self.writes().index(writer).filter(
             is_write_to(self.allocation, position),
         );
@@ -46,29 +49,39 @@ impl MemoryWriteLogs {
     }
 
     /// How many writes the other writer had made when the writer last closed.
-    pub open spec fn count_at_close(self, writer: MemoryWriter, other: MemoryWriter) -> nat {
-        if self.counts_at_close.index(writer).contains_key(other) {
-            self.counts_at_close.index(writer).index(other)
+    pub open spec fn count_at_close(
+        self,
+        writer: MemoryWriterIdentifier,
+        other: MemoryWriterIdentifier,
+    ) -> nat {
+        if self.counts_at_close@.index(writer).contains_key(other) {
+            self.counts_at_close@.index(writer).index(other)
         } else {
             0
         }
     }
 
+    /// Whether the writer has closed at least once, from which on its counts have a count of its own writes.
+    pub open spec fn has_closed(self, writer: MemoryWriterIdentifier) -> bool {
+        &&& self.counts_at_close@.contains_key(writer)
+        &&& self.counts_at_close@.index(writer).contains_key(writer)
+    }
+
     /// Whether the writer has never closed, or has written since it last closed.
-    pub open spec fn has_written_since_close(self, writer: MemoryWriter) -> bool {
-        ||| !self.counts_at_close.contains_key(writer)
+    pub open spec fn has_written_since_close(self, writer: MemoryWriterIdentifier) -> bool {
+        ||| !self.has_closed(writer)
         ||| self.count_at_close(writer, writer) != self.writes().index(writer).len()
     }
 
     /// Whether the writer closed after its last write to the byte at the position, and another writer has written the byte since.
-    pub open spec fn is_replaced(self, writer: MemoryWriter, position: int) -> bool {
-        &&& self.counts_at_close.contains_key(writer)
+    pub open spec fn is_replaced(self, writer: MemoryWriterIdentifier, position: int) -> bool {
+        &&& self.has_closed(writer)
         &&& last_value_written_to(
             self.writes().index(writer).skip(self.count_at_close(writer, writer) as int),
             self.allocation,
             position,
         ) is None
-        &&& exists|other: MemoryWriter|
+        &&& exists|other: MemoryWriterIdentifier|
             {
                 &&& other != writer
                 &&& self.writes().contains_key(other)
@@ -80,42 +93,87 @@ impl MemoryWriteLogs {
             }
     }
 
+    /// Whether the writer is closed with exactly this log and these counts.
+    pub open spec fn has_closed_writer_log(
+        self,
+        writer: MemoryWriterIdentifier,
+        closed: ClosedWriterLog,
+    ) -> bool {
+        &&& self.writes().contains_key(writer)
+        &&& self.writes().index(writer) == closed.writes
+        &&& self.counts_at_close@.contains_key(writer)
+        &&& self.counts_at_close@.index(writer) == closed.counts_at_close
+    }
+
+    /// Whether no count recorded at a close is past the end of the log it counts, so a later close never moves a count back.
+    pub open spec fn counts_are_within_logs(self) -> bool {
+        forall|writer: MemoryWriterIdentifier, other: MemoryWriterIdentifier|
+            self.counts_at_close@.contains_key(writer) && #[trigger] self.counts_at_close@.index(
+                writer,
+            ).contains_key(other) ==> {
+                &&& self.writes().contains_key(other)
+                &&& self.counts_at_close@.index(writer).index(other) <= self.writes().index(
+                    other,
+                ).len()
+            }
+    }
+
     /// Makes the logs of an allocation that no writer has a log in yet.
     pub proof fn new(allocation: MemoryAllocationIdentifier) -> (tracked logs: Self)
         ensures
+            logs.counts_are_within_logs(),
             logs.allocation == allocation,
-            logs.writes() == Map::<MemoryWriter, Seq<MemoryWrite>>::empty(),
-            logs.counts_at_close == Map::<MemoryWriter, Map<MemoryWriter, nat>>::empty(),
+            logs.writes() == Map::<MemoryWriterIdentifier, Seq<MemoryWrite>>::empty(),
+            logs.counts_at_close@ == Map::<
+                MemoryWriterIdentifier,
+                Map<MemoryWriterIdentifier, nat>,
+            >::empty(),
     {
         let tracked (logs, _) = GhostMapAuth::new(Map::empty());
-        MemoryWriteLogs { allocation, logs, counts_at_close: Map::empty() }
+        let tracked (counts_at_close, _) = GhostMapAuth::new(Map::empty());
+        MemoryWriteLogs { allocation, logs, counts_at_close }
     }
 
-    /// Gives a writer that has no log yet its own log, with no write in it.
-    pub proof fn add_writer(tracked &mut self, writer: MemoryWriter) -> (tracked log: WriterLog)
+    /// Gives a writer that has no log yet its own log, with no write in it and no close.
+    pub proof fn add_writer(tracked &mut self, writer: MemoryWriterIdentifier) -> (tracked log:
+        WriterLog)
         requires
             !old(self).writes().contains_key(writer),
+            !old(self).counts_at_close@.contains_key(writer),
+            old(self).counts_are_within_logs(),
         ensures
+            final(self).counts_are_within_logs(),
             final(self).allocation == old(self).allocation,
             final(self).logs.id() == old(self).logs.id(),
-            final(self).counts_at_close == old(self).counts_at_close,
+            final(self).counts_at_close.id() == old(self).counts_at_close.id(),
             final(self).writes() == old(self).writes().insert(writer, Seq::empty()),
+            final(self).counts_at_close@ == old(self).counts_at_close@.insert(writer, Map::empty()),
             log.is_log_in(*final(self)),
             log.writer() == writer,
             log.writes() == Seq::<MemoryWrite>::empty(),
+            log.counts_at_close() == Map::<MemoryWriterIdentifier, nat>::empty(),
     {
         let tracked log = self.logs.insert(writer, Seq::empty());
-        WriterLog { log }
+        let tracked counts = self.counts_at_close.insert(writer, Map::empty());
+        WriterLog { log, counts }
     }
+}
+
+/// The log of a writer that is closed, which cannot write until it is opened again, with how many writes every writer had made when it closed.
+pub ghost struct ClosedWriterLog {
+    pub writes: Seq<MemoryWrite>,
+    pub counts_at_close: Map<MemoryWriterIdentifier, nat>,
 }
 
 /// The log of one writer in the memory write logs of an allocation, which only the holder of this value adds to.
 pub tracked struct WriterLog {
-    pub tracked log: GhostPointsTo<MemoryWriter, Seq<MemoryWrite>>,
+    pub tracked log: GhostPointsTo<MemoryWriterIdentifier, Seq<MemoryWrite>>,
+    /// How many writes every writer had made when this writer last closed, which only its own close changes.
+    pub tracked counts: GhostPointsTo<MemoryWriterIdentifier, Map<MemoryWriterIdentifier, nat>>,
 }
 
 impl WriterLog {
-    pub open spec fn writer(self) -> MemoryWriter {
+    pub open spec fn writer(self) -> MemoryWriterIdentifier {
         self.log.key()
     }
 
@@ -123,11 +181,17 @@ impl WriterLog {
         self.log.value()
     }
 
-    pub open spec fn is_log_in(self, logs: MemoryWriteLogs) -> bool {
-        self.log.id() == logs.logs.id()
+    pub open spec fn counts_at_close(self) -> Map<MemoryWriterIdentifier, nat> {
+        self.counts.value()
     }
 
-    /// Records the given write into the appropriately MemoryWriter scoped log.
+    pub open spec fn is_log_in(self, logs: MemoryWriteLogs) -> bool {
+        &&& self.log.id() == logs.logs.id()
+        &&& self.counts.id() == logs.counts_at_close.id()
+        &&& self.counts.key() == self.log.key()
+    }
+
+    /// Records the given write into the appropriately memory writer scoped log.
     pub proof fn observe_write(
         tracked &mut self,
         tracked logs: &mut MemoryWriteLogs,
@@ -136,12 +200,15 @@ impl WriterLog {
     )
         requires
             old(self).is_log_in(*old(logs)),
+            old(logs).counts_are_within_logs(),
         ensures
+            final(logs).counts_are_within_logs(),
             final(self).is_log_in(*final(logs)),
             final(self).writer() == old(self).writer(),
             final(self).writes() == old(self).writes().push(
                 MemoryWrite { allocation: old(logs).allocation, position, value },
             ),
+            final(self).counts == old(self).counts,
             final(logs).allocation == old(logs).allocation,
             final(logs).logs.id() == old(logs).logs.id(),
             final(logs).counts_at_close == old(logs).counts_at_close,
@@ -159,39 +226,59 @@ impl WriterLog {
     }
 
     /// Records that the writer was closed, and what all other writers have done at the same instant of the close.
-    pub proof fn observe_close(tracked &self, tracked logs: &mut MemoryWriteLogs)
+    pub proof fn observe_close(tracked &mut self, tracked logs: &mut MemoryWriteLogs)
         requires
-            self.is_log_in(*old(logs)),
+            old(self).is_log_in(*old(logs)),
+            old(logs).counts_are_within_logs(),
         ensures
+            final(logs).counts_are_within_logs(),
+            forall|other: MemoryWriterIdentifier|
+                #![trigger final(logs).count_at_close(old(self).writer(), other)]
+                old(logs).count_at_close(old(self).writer(), other) <= final(logs).count_at_close(
+                    old(self).writer(),
+                    other,
+                ),
+            final(self).is_log_in(*final(logs)),
+            final(self).log == old(self).log,
+            final(self).counts_at_close() == final(logs).counts_at_close@.index(old(self).writer()),
             final(logs).allocation == old(logs).allocation,
-            final(logs).logs.id() == old(logs).logs.id(),
-            final(logs).writes() == old(logs).writes(),
-            final(logs).counts_at_close == if old(logs).has_written_since_close(self.writer()) {
-                old(logs).counts_at_close.insert(
-                    self.writer(),
+            final(logs).logs == old(logs).logs,
+            final(logs).counts_at_close.id() == old(logs).counts_at_close.id(),
+            final(logs).counts_at_close@ == if old(logs).has_written_since_close(
+                old(self).writer(),
+            ) {
+                old(logs).counts_at_close@.insert(
+                    old(self).writer(),
                     old(logs).writes().map_values(|writes: Seq<MemoryWrite>| writes.len()),
                 )
             } else {
-                old(logs).counts_at_close
+                old(logs).counts_at_close@
             },
     {
+        self.log.agree(&logs.logs);
+        self.counts.agree(&logs.counts_at_close);
         if logs.has_written_since_close(self.writer()) {
-            logs.counts_at_close = logs.counts_at_close.insert(
-                self.writer(),
-                logs.writes().map_values(|writes: Seq<MemoryWrite>| writes.len()),
-            );
+            let counts = logs.writes().map_values(|writes: Seq<MemoryWrite>| writes.len());
+            self.counts.update(&mut logs.counts_at_close, counts);
+            assert(logs.counts_at_close@ =~= old(logs).counts_at_close@.insert(
+                old(self).writer(),
+                counts,
+            ));
         }
     }
 
-    /// Shows that the logs have exactly this log for the writer.
+    /// Shows that the logs have exactly this log and these counts for the writer.
     pub proof fn lemma_is_the_log_of_its_writer(tracked &self, tracked logs: &MemoryWriteLogs)
         requires
             self.is_log_in(*logs),
         ensures
             logs.writes().contains_key(self.writer()),
             logs.writes().index(self.writer()) == self.writes(),
+            logs.counts_at_close@.contains_key(self.writer()),
+            logs.counts_at_close@.index(self.writer()) == self.counts_at_close(),
     {
         self.log.agree(&logs.logs);
+        self.counts.agree(&logs.counts_at_close);
     }
 
     /// Shows that two logs in the same memory write logs are of two writers.
@@ -202,6 +289,7 @@ impl WriterLog {
             final(self).log.id() == old(self).log.id(),
             final(self).writer() == old(self).writer(),
             final(self).writes() == old(self).writes(),
+            final(self).counts == old(self).counts,
             final(self).writer() != other.writer(),
     {
         self.log.disjoint(&other.log);
@@ -224,14 +312,49 @@ pub open spec fn last_value_written_to(
 
 /// Whether the byte may have the value: a writer's last write to it that no later write replaced, or its initial value if no writer has written it.
 pub open spec fn is_possible_value(logs: MemoryWriteLogs, position: int, value: u8) -> bool {
-    ||| exists|writer: MemoryWriter| #[trigger]
+    ||| exists|writer: MemoryWriterIdentifier| #[trigger]
         logs.last_written_value(writer, position) == Some(value) && !logs.is_replaced(
             writer,
             position,
         )
-    ||| logs.allocation.initial_contents[position] == value && forall|writer: MemoryWriter|
-     #[trigger]
+    ||| logs.allocation.initial_contents[position] == value && forall|
+        writer: MemoryWriterIdentifier,
+    | #[trigger]
         logs.last_written_value(writer, position) is None
+}
+
+/// Whether the memory write logs of the allocation were these at one moment, which only a read of the allocation can claim.
+// VERUS: no spec function without a body in strict mode, so this one has the body `true`, which no code outside this file can see.
+pub closed spec fn allocation_logs_were(
+    allocation: MemoryAllocationIdentifier,
+    logs: MemoryWriteLogs,
+) -> bool {
+    true
+}
+
+/// Whether the value was possible for the byte at one moment, when the memory write logs had exactly these logs for the writer and the closed writers.
+pub open spec fn allocation_holds_possible_value(
+    allocation: MemoryAllocationIdentifier,
+    position: int,
+    value: u8,
+    writer: MemoryWriterIdentifier,
+    write_log: Seq<MemoryWrite>,
+    closed_writer_logs: Map<MemoryWriterIdentifier, ClosedWriterLog>,
+) -> bool {
+    exists|logs: MemoryWriteLogs|
+        {
+            &&& #[trigger] allocation_logs_were(allocation, logs)
+            &&& logs.allocation == allocation
+            &&& logs.counts_are_within_logs()
+            &&& logs.writes().contains_key(writer)
+            &&& logs.writes().index(writer) == write_log
+            &&& forall|closed_writer: MemoryWriterIdentifier| #[trigger]
+                closed_writer_logs.contains_key(closed_writer) ==> logs.has_closed_writer_log(
+                    closed_writer,
+                    closed_writer_logs.index(closed_writer),
+                )
+            &&& is_possible_value(logs, position, value)
+        }
 }
 
 /// Whether the byte at the position in the allocation ever holds the value, which only bytes that read or wrote it there can claim.
