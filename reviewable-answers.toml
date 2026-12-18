@@ -12187,6 +12187,7 @@ restates_name = "The paragraph only says again what the name and the declaration
 "trait\tBehaviorSource\tpub trait BehaviorSource {\tSomething whose behavior can be measured one instruction at a time, such as a live chip or a recording of one." = { answer = "adds_information", confidence = 0.9510576556435256, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tBits\ttrait Bits: Float + FloatConvert<Half> + FloatConvert<Single> + FloatConvert<Double> {\tThe raw bits of a format's parts." = { answer = "adds_information", confidence = 0.13272761068842565, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "trait\tBits\ttrait Bits: Float + FloatConvert<Quad> {\tThe raw bits of a format's parts." = { answer = "adds_information", confidence = 0.30701458525294645, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+"trait\tByteArrayRef\tpub trait ByteArrayRef: View<V = Seq<u8>> + sealed::Sealed {\tA fixed-size array of bytes that can be borrowed as a slice, which is what `AsRef<[u8]>` is for an array." = { answer = "adds_information", confidence = 0.47600125632604295, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "trait\tCallableOnce\ttrait CallableOnce: Send + Sync {\tThe boxed form the interrupter keeps, as in the crate." = { answer = "adds_information", confidence = 0.4625895355014451, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "trait\tCallingConvention\tpub trait CallingConvention<ProcessorState> {\tA schema that defines a way to pass inputs into a function and to allow that function to return outputs, through registers." = { answer = "adds_information", confidence = 0.9004340216285638, model = "perplexity/pplx-decider-v1.2-20261016" }
 "trait\tChannel\tpub trait Channel<\tA carrier of messages from a writer to a reader." = { answer = "adds_information", confidence = 0.7639828449811663, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -13429,6 +13430,7 @@ other = 'Neither a noun phrase nor a clause, such as "Used for parsing."'
 "A fault of a guest CPU other than those the abi's exits name." = { answer = "noun_phrase", confidence = 0.959222721183546, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A field of a form: its lowest bit and its width." = { answer = "noun_phrase", confidence = 0.8568123262124389, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A file the test reads back: the bytes appended." = { answer = "noun_phrase", confidence = 0.4657029164326058, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
+"A fixed-size array of bytes that can be borrowed as a slice, which is what `AsRef<[u8]>` is for an array." = { answer = "noun_phrase", confidence = 0.9586068095575656, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A flat blob and how much of its start is code." = { answer = "noun_phrase", confidence = 0.8769290009511631, model = "perplexity/pplx-decider-v1.2-20261016" }
 "A form the native output writes: its place in [`form::ALL`]." = { answer = "noun_phrase", confidence = 0.33864068126002406, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "A format's GL sized internal format and the format and type its texels are written in." = { answer = "noun_phrase", confidence = 0.8717857301249675, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -14755,6 +14757,7 @@ as_declared = { answer = "later_word", confidence = 0.7741283999500432, model = 
 as_dxgi10 = { answer = "first_word", confidence = 0.43248358915238255, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 as_kind = { answer = "first_word", confidence = 0.2512352422818883, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 as_one = { answer = "no_verb", confidence = 0.6962508357323351, model = "perplexity/pplx-decider-v1.2-20261016" }
+as_ref = { answer = "first_word", confidence = 0.4574532464934332, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 as_slice = { answer = "first_word", confidence = 0.8584482748773842, model = "perplexity/pplx-decider-v1.2-20261016" }
 as_slot = { answer = "no_verb", confidence = 0.4524020333979196, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 as_two_d = { answer = "first_word", confidence = 0.45977936682371734, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }

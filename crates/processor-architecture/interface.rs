@@ -66,6 +66,29 @@ pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::Call
     /// The address of the instruction that the processor runs next.
     spec fn next_instruction_address(processor: Self::ProcessorState) -> u64;
 
+    /// Establishes that the input and return location registers are independent: a ready processor has any given values for them at any address.
+    proof fn lemma_input_registers_are_independent(
+        values: Seq<u64>,
+        return_location: u64,
+        address: u64,
+    )
+        requires
+            values.len() == Self::INPUT_REGISTER_COUNT,
+            Self::ADDRESSABLE.start <= address < Self::ADDRESSABLE.end,
+        ensures
+            exists|processor: Self::ProcessorState|
+                {
+                    &&& #[trigger] Self::next_instruction_address(processor) == address
+                    &&& Self::is_ready_for_entry(processor)
+                    &&& Self::return_location_register_value(processor) == return_location
+                    &&& forall|index: nat|
+                        index < values.len() ==> #[trigger] Self::input_register_value(
+                            processor,
+                            index,
+                        ) == Some(values[index as int])
+                },
+    ;
+
     /// What the bytes start with: an instruction and its length, no instruction, or too few bytes to tell.
     spec fn decode_instruction(bytes: Seq<u8>) -> Decoded<Self::Instruction>;
 
