@@ -581,42 +581,52 @@ fn an_atomic_on_a_group_shared_structure_is_refused() {
 }
 
 /// A compute program's invocations read each of Direct3D's four places as it defines them, and the
-/// group's size is reflected in its order: `cs_thread_ids`, of 4 by 2 by 1 invocations dispatched as
-/// 2 by 1 by 1 groups, writes, at its place in the dispatch (y * 8 + x), x | y << 4 of its place in
-/// the group (`SV_GroupThreadID`), x << 8 | y << 12 of its group (`SV_GroupID`), its index in the
-/// group (`SV_GroupIndex`, y * 4 + x of its place in the group) << 16, and x << 20 | y << 24 of its
-/// place in the dispatch (`SV_DispatchThreadID`, the group times the group's size plus the place in
-/// the group).
+/// group's size is reflected in its order: `cs_thread_ids`, of 4 by 2 by 3 invocations dispatched as
+/// 2 by 2 by 2 groups (every side of each above 1 and the group's three sides apart), writes two
+/// words at twice its place in the dispatch ((z * 4 + y) * 8 + x): x | y << 4 | z << 8 of its place
+/// in the group (`SV_GroupThreadID`), x << 12 | y << 16 | z << 20 of its group (`SV_GroupID`) and
+/// its index in the group (`SV_GroupIndex`, (z * 2 + y) * 4 + x of its place in the group) << 24,
+/// then x | y << 8 | z << 16 of its place in the dispatch (`SV_DispatchThreadID`, the group times
+/// the group's size plus the place in the group).
 #[test]
 fn a_compute_programs_invocations_read_their_place_in_the_group() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_thread_ids.dxbc");
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let c = convert(Source::Dxbc(&bytes), &VariantKey::default(), None).expect("converts");
-    let size = [4u32, 2, 1];
+    let size = [4u32, 2, 3];
+    let groups = [2u32, 2, 2];
     assert_eq!(
         c.reflection.extras,
         wcontainers_gpu::reflect::StageExtras::Compute {
             workgroup_size: size
         }
     );
-    let mut want = vec![0u32; 16];
-    for group in 0..2u32 {
-        for y in 0..size[1] {
-            for x in 0..size[0] {
-                let global = [group * size[0] + x, y];
-                want[(global[1] * 8 + global[0]) as usize] = x
-                    | y << 4
-                    | group << 8
-                    | (y * size[0] + x) << 16
-                    | global[0] << 20
-                    | global[1] << 24;
-            }
+    let mut want = vec![0u32; 2 * 8 * 4 * 6];
+    for group in places_of_box(groups) {
+        for local in places_of_box(size) {
+            let global: Vec<u32> = (0..3).map(|i| group[i] * size[i] + local[i]).collect();
+            let at = (((global[2] * 4 + global[1]) * 8 + global[0]) * 2) as usize;
+            let index = (local[2] * size[1] + local[1]) * size[0] + local[0];
+            want[at] = local[0]
+                | local[1] << 4
+                | local[2] << 8
+                | group[0] << 12
+                | group[1] << 16
+                | group[2] << 20
+                | index << 24;
+            want[at + 1] = global[0] | global[1] << 8 | global[2] << 16;
         }
     }
     assert_eq!(
-        run_in_groups("cs_thread_ids", &[vec![0xdead_beef; 16]], [2, 1, 1]),
+        run_in_groups("cs_thread_ids", &[vec![0xdead_beef; want.len()]], groups),
         [want]
     );
+}
+
+/// Every place `[x, y, z]` of a box of `sides`, x fastest.
+fn places_of_box(sides: [u32; 3]) -> impl Iterator<Item = [u32; 3]> {
+    (0..sides[2])
+        .flat_map(move |z| (0..sides[1]).flat_map(move |y| (0..sides[0]).map(move |x| [x, y, z])))
 }
 
 /// A view's counter taken back (`imm_atomic_consume`, HLSL's `DecrementCounter`), which Direct3D
@@ -683,4 +693,115 @@ fn is_nan_is_true_of_nans_of_either_sign_only() {
     assert_eq!(want, [1, 1, 1, 0, 0, 0, 0, 0]);
     let got = run("cs_is_nan", &[inputs.to_vec(), vec![0xdead_beef; 8]]);
     assert_eq!(got[1], want);
+}
+
+/// Two floats unequal, as Direct3D's `ne` defines it (unordered: true where either is a NaN), on
+/// eight pairs of words read as floats: a NaN beside a number on either side, two NaNs of the same
+/// bits, two different numbers, two equal numbers, both zeros, two equal infinities and the two
+/// infinities (IEEE 754's unordered `!=` gives the same). The operands are two different
+/// registers, so no rewrite folds the comparison into a NaN test.
+#[test]
+fn not_equal_is_true_where_either_side_is_a_nan() {
+    let nan = 0x7fc0_0000u32;
+    let pairs = [
+        (nan, 1.0f32.to_bits()),
+        (2.0f32.to_bits(), 0xffc0_0001),
+        (nan, nan),
+        (1.0f32.to_bits(), 2.0f32.to_bits()),
+        (3.5f32.to_bits(), 3.5f32.to_bits()),
+        (0.0f32.to_bits(), (-0.0f32).to_bits()),
+        (f32::INFINITY.to_bits(), f32::INFINITY.to_bits()),
+        (f32::NEG_INFINITY.to_bits(), f32::INFINITY.to_bits()),
+    ];
+    let want = [1u32, 1, 1, 1, 0, 0, 0, 1];
+    let ieee: Vec<u32> = pairs
+        .iter()
+        .map(|&(l, r)| u32::from(f32::from_bits(l) != f32::from_bits(r)))
+        .collect();
+    assert_eq!(ieee, want);
+    let left: Vec<u32> = pairs.iter().map(|p| p.0).collect();
+    let right: Vec<u32> = pairs.iter().map(|p| p.1).collect();
+    let got = run("cs_not_equal", &[left, right, vec![0xdead_beef; 8]]);
+    assert_eq!(got[2], want);
+}
+
+/// Each of Direct3D's six barriers becomes the common form's barrier of the same memory and the same
+/// waiting, in order: `cs_barriers` calls `GroupMemoryBarrier` (group shared memory), then
+/// `DeviceMemoryBarrier` (views: buffers and textures), `AllMemoryBarrier` (both), and each again
+/// `WithGroupSync`, which also waits for every invocation of the group. The program's stores between
+/// them land as written.
+#[test]
+fn each_barrier_orders_its_memory_and_waits_only_when_synchronised() {
+    use naga::{Barrier, Block, Statement};
+    fn barriers(block: &Block, out: &mut Vec<(bool, Barrier)>) {
+        for s in block.iter() {
+            match s {
+                Statement::ControlBarrier(f) => out.push((true, *f)),
+                Statement::MemoryBarrier(f) => out.push((false, *f)),
+                Statement::Block(b) => barriers(b, out),
+                Statement::If { accept, reject, .. } => {
+                    barriers(accept, out);
+                    barriers(reject, out);
+                }
+                Statement::Loop {
+                    body, continuing, ..
+                } => {
+                    barriers(body, out);
+                    barriers(continuing, out);
+                }
+                Statement::Switch { cases, .. } => {
+                    for c in cases {
+                        barriers(&c.body, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_barriers.dxbc");
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let c = convert(Source::Dxbc(&bytes), &VariantKey::default(), None).expect("converts");
+    let module = &c.modules[0].module;
+    let mut got = Vec::new();
+    for (_, f) in module.functions.iter() {
+        barriers(&f.body, &mut got);
+    }
+    for e in &module.entry_points {
+        barriers(&e.function.body, &mut got);
+    }
+    let group = Barrier::WORK_GROUP;
+    let views = Barrier::STORAGE | Barrier::TEXTURE;
+    let all = group | views;
+    assert_eq!(
+        got,
+        [
+            (false, group),
+            (false, views),
+            (false, all),
+            (true, group),
+            (true, views),
+            (true, all)
+        ]
+    );
+    let mut want = vec![0u32; 24];
+    want[..4].fill(1);
+    want[4..8].fill(2);
+    want[8..12].fill(3);
+    want[12..16].fill(4);
+    want[16..20].fill(5);
+    for (i, w) in want[20..].iter_mut().enumerate() {
+        *w = 3 - i as u32;
+    }
+    assert_eq!(run("cs_barriers", &[vec![0xdead_beef; 24]]), [want]);
+}
+
+/// Atomic operations that only read or only write give Direct3D's results: `cs_atomic_forms` adds 0
+/// to word 0 and or-s 0 into word 1 (each giving the word as it was), ands 0 into word 2 (which
+/// leaves 0) and exchanges 77 into word 3 with the old value unused, then adds 0 to a group shared
+/// word copied from word 4. Words 0, 1 and 4 keep their values.
+#[test]
+fn atomics_that_only_read_or_only_write_keep_their_meaning() {
+    let words = vec![10, 20, 30, 40, 50];
+    let got = run("cs_atomic_forms", &[words, vec![0xdead_beef; 3]]);
+    assert_eq!(got, [vec![10, 20, 0, 77, 50], vec![10, 20, 50]]);
 }

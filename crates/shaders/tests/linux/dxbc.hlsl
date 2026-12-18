@@ -279,15 +279,17 @@ void cs_struct_atomic(uint3 id : SV_DispatchThreadID) {
     pair_out[2] = shared_pairs[0].a + uint(shared_pairs[0].b);
 }
 
-// Each invocation of a 4 by 2 group, dispatched as more than one group, writes its place in the
-// group, its group, its index in the group and its place in the dispatch, at its place in the
-// dispatch (y * 8 + x).
+// Each invocation of a 4 by 2 by 3 group, dispatched as 2 by 2 by 2 groups, writes two words at
+// twice its place in the dispatch ((z * 4 + y) * 8 + x): its place in the group, its group and its
+// index in the group in the first, its place in the dispatch in the second.
 RWStructuredBuffer<uint> thread_ids : register(u0);
-[numthreads(4, 2, 1)]
-void cs_thread_ids(uint2 local : SV_GroupThreadID, uint3 group : SV_GroupID, uint index : SV_GroupIndex,
-                   uint2 global : SV_DispatchThreadID) {
-    thread_ids[global.y * 8 + global.x] = local.x | (local.y << 4) | (group.x << 8) | (group.y << 12)
-        | (index << 16) | (global.x << 20) | (global.y << 24);
+[numthreads(4, 2, 3)]
+void cs_thread_ids(uint3 local : SV_GroupThreadID, uint3 group : SV_GroupID, uint index : SV_GroupIndex,
+                   uint3 global : SV_DispatchThreadID) {
+    uint at = ((global.z * 4 + global.y) * 8 + global.x) * 2;
+    thread_ids[at] = local.x | (local.y << 4) | (local.z << 8) | (group.x << 12) | (group.y << 16)
+        | (group.z << 20) | (index << 24);
+    thread_ids[at + 1] = global.x | (global.y << 8) | (global.z << 16);
 }
 
 // Each of eight invocations writes 1 where its input word, read as a float, is unequal to itself
@@ -298,4 +300,56 @@ RWStructuredBuffer<uint> nan_out : register(u1);
 void cs_is_nan(uint3 id : SV_DispatchThreadID) {
     float x = asfloat(nan_in[id.x]);
     nan_out[id.x] = x != x ? 1 : 0;
+}
+
+// Each of eight invocations writes 1 where its two input words, read as floats, are unequal (`ne`,
+// true where either is a NaN), else 0.
+RWStructuredBuffer<uint> ne_left : register(u0);
+RWStructuredBuffer<uint> ne_right : register(u1);
+RWStructuredBuffer<uint> ne_out : register(u2);
+[numthreads(8, 1, 1)]
+void cs_not_equal(uint3 id : SV_DispatchThreadID) {
+    ne_out[id.x] = asfloat(ne_left[id.x]) != asfloat(ne_right[id.x]) ? 1 : 0;
+}
+
+// Each of Direct3D's six barriers once, in the order of the test (group shared memory, views, both;
+// then each with the group's invocations synchronised), between stores of four invocations.
+RWStructuredBuffer<uint> barrier_out : register(u0);
+groupshared uint barrier_shared[4];
+[numthreads(4, 1, 1)]
+void cs_barriers(uint3 id : SV_GroupThreadID) {
+    barrier_shared[id.x] = id.x;
+    GroupMemoryBarrier();
+    barrier_out[id.x] = 1;
+    DeviceMemoryBarrier();
+    barrier_out[id.x + 4] = 2;
+    AllMemoryBarrier();
+    barrier_out[id.x + 8] = 3;
+    GroupMemoryBarrierWithGroupSync();
+    barrier_out[id.x + 12] = 4;
+    DeviceMemoryBarrierWithGroupSync();
+    barrier_out[id.x + 16] = 5;
+    AllMemoryBarrierWithGroupSync();
+    barrier_out[id.x + 20] = barrier_shared[3 - id.x];
+}
+
+// Atomic operations that only read or only write, which dxbc-spirv's synchronisation pass makes
+// plain atomic loads and stores: adding 0 and or-ing 0 with the result kept (on a view and on group
+// shared memory), and-ing 0 and exchanging with the result unused.
+RWStructuredBuffer<uint> forms_words : register(u0);
+RWStructuredBuffer<uint> forms_out : register(u1);
+groupshared uint forms_shared;
+[numthreads(1, 1, 1)]
+void cs_atomic_forms() {
+    uint added, ored, shared_added, unused;
+    forms_shared = forms_words[4];
+    GroupMemoryBarrierWithGroupSync();
+    InterlockedAdd(forms_words[0], 0, added);
+    InterlockedOr(forms_words[1], 0, ored);
+    InterlockedAnd(forms_words[2], 0);
+    InterlockedExchange(forms_words[3], 77, unused);
+    InterlockedAdd(forms_shared, 0, shared_added);
+    forms_out[0] = added;
+    forms_out[1] = ored;
+    forms_out[2] = shared_added;
 }
