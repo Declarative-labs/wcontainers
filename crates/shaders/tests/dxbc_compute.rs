@@ -388,15 +388,30 @@ fn only_memory_taking_both_signednesses_loops() {
 /// `texels` at first in `layout` (`HelperValue::TexelLayout`: row pitch, rows per layer, width,
 /// height, layers).
 fn run_through(name: &str, format: Format, texels: &[u32], layout: [u32; 5]) -> Vec<u32> {
+    run_through_bytes(name, &program(name), format, texels, layout)
+}
+
+/// The bytes of the Linux DXBC program `name`.
+fn program(name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxbc"));
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// [`run_through`] of the DXBC program `bytes` (named `name` in messages).
+fn run_through_bytes(
+    name: &str,
+    bytes: &[u8],
+    format: Format,
+    texels: &[u32],
+    layout: [u32; 5],
+) -> Vec<u32> {
     let key = VariantKey {
         texels_through_buffer: 1,
         storage_formats: vec![(0, format)],
         ..Default::default()
     };
-    let c = convert(Source::Dxbc(&bytes), &key, None)
-        .unwrap_or_else(|e| panic!("{name} converts: {e}"));
+    let c =
+        convert(Source::Dxbc(bytes), &key, None).unwrap_or_else(|e| panic!("{name} converts: {e}"));
     let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
         backends: wgpu::Backends::PRIMARY,
         lavapipe: true,
@@ -812,16 +827,115 @@ fn atomics_that_only_read_or_only_write_keep_their_meaning() {
 /// Atomic operations that only read or only write a typed view taking atomics through a buffer of its
 /// texels give Direct3D's results: in a 2 by 2 view of unsigned words seeded 10, 20, 30, 40,
 /// `cs_through_forms` adds 0 to (0, 0) and stores the old value plus one at (0, 1), and exchanges 77
-/// into (1, 0) with the old value unused; (0, 0) and (1, 1) keep their values.
+/// into (1, 0) with the old value unused; (0, 0) and (1, 1) keep their values. The same program with
+/// its view's return type made SINT (bound as `R32Sint`) or FLOAT (as `R32Float`) moves the same
+/// bits.
 #[test]
 fn typed_atomics_that_only_read_or_only_write_keep_their_meaning() {
+    for (ret, format) in [
+        (UINT, Format::R32Uint),
+        (SINT, Format::R32Sint),
+        (FLOAT, Format::R32Float),
+    ] {
+        let got = run_through_bytes(
+            &format!("cs_through_forms as {format:?}"),
+            &with_view_return("cs_through_forms", ret),
+            format,
+            &[10, 20, 30, 40],
+            [2, 2, 2, 2, 1],
+        );
+        assert_eq!(got, [10, 77, 11, 40], "{format:?}");
+    }
+}
+
+/// A typed view's atomic operations give the texel's value before them: in a 2 by 2 view seeded 10,
+/// 20, 30, 40, `cs_through_old_values` adds 5 to (0, 0), which gives 10, stored plus one at (0, 1);
+/// and compare-exchanges 99 into (1, 0) where 20 is expected and held, which gives 20, stored plus
+/// two at (1, 1). The same program with its view's return type made FLOAT (0x5555), bound as
+/// `R32Float`, exchanges the texels' bits as words, so its texels' bits are the same.
+#[test]
+fn typed_atomics_give_the_texels_old_value() {
+    let seeded = [10, 20, 30, 40];
+    let want = [10 + 5, 99, 10 + 1, 20 + 2];
     let got = run_through(
-        "cs_through_forms",
+        "cs_through_old_values",
+        Format::R32Uint,
+        &seeded,
+        [2, 2, 2, 2, 1],
+    );
+    assert_eq!(got, want);
+    let got = run_through_bytes(
+        "cs_through_old_values as float",
+        &with_view_return("cs_through_old_values", FLOAT),
+        Format::R32Float,
+        &seeded,
+        [2, 2, 2, 2, 1],
+    );
+    assert_eq!(got, want);
+}
+
+/// A typed view's atomic read takes the texel it names: in a 2 by 2 view seeded 10, 20, 30, 40,
+/// `cs_through_read_elsewhere` adds 0 to (1, 1), which gives 40, and stores it at (0, 0).
+#[test]
+fn a_typed_atomic_reads_the_texel_it_names() {
+    let got = run_through(
+        "cs_through_read_elsewhere",
         Format::R32Uint,
         &[10, 20, 30, 40],
         [2, 2, 2, 2, 1],
     );
-    assert_eq!(got, [10, 77, 11, 40]);
+    assert_eq!(got, [40, 20, 30, 40]);
+}
+
+/// A storage image is writable only where the program writes it and readable only where it reads it:
+/// `cs_image_access` only reads u0, only writes u1 and reads and writes u2, each bound as `R32Float`,
+/// so the converted module's images take the access LOAD, STORE and LOAD and STORE.
+#[test]
+fn a_storage_image_takes_the_access_the_program_makes() {
+    use naga::{ImageClass, StorageAccess, TypeInner};
+    let key = VariantKey {
+        storage_formats: (0..3).map(|r| (r, Format::R32Float)).collect(),
+        ..Default::default()
+    };
+    let c = convert(Source::Dxbc(&program("cs_image_access")), &key, None).expect("converts");
+    let m = &c.modules[0].module;
+    let mut got: Vec<_> = c
+        .reflection
+        .bindings
+        .iter()
+        .map(|r| {
+            let (_, g) = m
+                .global_variables
+                .iter()
+                .find(|(_, g)| {
+                    g.binding
+                        .as_ref()
+                        .is_some_and(|b| (b.group, b.binding) == (r.set, r.binding))
+                })
+                .unwrap_or_else(|| panic!("a variable bound as {r:?}"));
+            let TypeInner::Image {
+                class: ImageClass::Storage { access, .. },
+                ..
+            } = m.types[g.ty].inner
+            else {
+                panic!("{r:?} is {:?}", m.types[g.ty].inner);
+            };
+            (r.kind, r.register, access)
+        })
+        .collect();
+    got.sort_by_key(|&(_, register, _)| register);
+    assert_eq!(
+        got,
+        [
+            (SlotKind::Storage, 0, StorageAccess::LOAD),
+            (SlotKind::Storage, 1, StorageAccess::STORE),
+            (
+                SlotKind::Storage,
+                2,
+                StorageAccess::LOAD | StorageAccess::STORE
+            ),
+        ]
+    );
 }
 
 /// A typed view's minimum and maximum compare as its texels' signedness says (Direct3D's
@@ -860,13 +974,10 @@ fn extremes<T: Ord + Copy>(t: [T; 4]) -> [T; 4] {
 /// made `opcode`, its checksum made again, converted for a view bound in the matching format.
 fn typed_extreme(ret: u32, opcode: u32) -> Result<(), wcontainers_shaders::ConvertError> {
     use wcontainers_gpu::reflect::TexelBufferRoute;
-    use wcontainers_shaders::container;
-    const OPCODE: u32 = 0x7ff;
-    const DCL_UAV_TYPED: u32 = 156;
     const ATOMIC_UMIN: u32 = 177;
     let format = match ret {
-        0x4444 => Format::R32Uint,
-        0x3333 => Format::R32Sint,
+        UINT => Format::R32Uint,
+        SINT => Format::R32Sint,
         _ => panic!("return type {ret:#x}"),
     };
     let key = VariantKey {
@@ -874,38 +985,101 @@ fn typed_extreme(ret: u32, opcode: u32) -> Result<(), wcontainers_shaders::Conve
         storage_formats: vec![(0, format)],
         ..Default::default()
     };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_typed_signed_min.dxbc");
-    let mut bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let code = bytes
-        .windows(4)
-        .position(|w| w == b"SHDR")
-        .expect("a SHDR chunk")
-        + 8;
-    let word = |b: &[u8], i: usize| u32::from_le_bytes(b[code + 4 * i..][..4].try_into().unwrap());
-    let (mut ops, mut decls) = (Vec::new(), Vec::new());
-    let mut i = 2;
-    while i < word(&bytes, 1) as usize {
-        let token = word(&bytes, i);
-        let len = ((token >> 24) & 0x7f).max(1) as usize;
-        match token & OPCODE {
-            ATOMIC_UMIN => ops.push(i),
-            DCL_UAV_TYPED => decls.push(i + len - 1),
-            _ => {}
-        }
-        i += len;
-    }
+    let mut bytes = program("cs_typed_signed_min");
+    let code = code_start(&bytes);
+    let found = instructions(&bytes);
+    let ops: Vec<usize> = found
+        .iter()
+        .filter(|&&(_, op, _)| op == ATOMIC_UMIN)
+        .map(|&(at, ..)| at)
+        .collect();
+    let decls = view_returns(&bytes);
     assert_eq!(
         (ops.len(), decls.len()),
         (1, 1),
         "one atomic_umin, one dcl_uav_typed"
     );
-    assert_eq!(word(&bytes, decls[0]), 0x4444, "a view of uint");
-    let op = word(&bytes, ops[0]) & !OPCODE | opcode;
-    bytes[code + 4 * ops[0]..][..4].copy_from_slice(&op.to_le_bytes());
-    bytes[code + 4 * decls[0]..][..4].copy_from_slice(&ret.to_le_bytes());
-    let digest = container::checksum(&bytes);
-    bytes[4..4 + digest.len()].copy_from_slice(&digest);
+    assert_eq!(token(&bytes, code, decls[0]), UINT, "a view of uint");
+    let op = token(&bytes, code, ops[0]) & !OPCODE | opcode;
+    put_token(&mut bytes, code, ops[0], op);
+    put_token(&mut bytes, code, decls[0], ret);
+    seal(&mut bytes);
     convert(Source::Dxbc(&bytes), &key, None).map(|_| ())
+}
+
+/// The low bits of a DXBC instruction's first token that name its operation.
+const OPCODE: u32 = 0x7ff;
+/// `dcl_uav_typed`'s operation.
+const DCL_UAV_TYPED: u32 = 156;
+
+/// Where the instructions of the DXBC container `bytes` start: past its SHDR chunk's header.
+fn code_start(bytes: &[u8]) -> usize {
+    bytes
+        .windows(4)
+        .position(|w| w == b"SHDR")
+        .expect("a SHDR chunk")
+        + 8
+}
+
+/// The token `i` of the code starting at `code` in `bytes`.
+fn token(bytes: &[u8], code: usize, i: usize) -> u32 {
+    u32::from_le_bytes(bytes[code + 4 * i..][..4].try_into().unwrap())
+}
+
+/// Makes the token `i` of the code starting at `code` in `bytes` `v`.
+fn put_token(bytes: &mut [u8], code: usize, i: usize, v: u32) {
+    bytes[code + 4 * i..][..4].copy_from_slice(&v.to_le_bytes());
+}
+
+/// Each instruction of the DXBC container `bytes`: its first token's place, its operation and its
+/// length in tokens.
+fn instructions(bytes: &[u8]) -> Vec<(usize, u32, usize)> {
+    let code = code_start(bytes);
+    let mut found = Vec::new();
+    let mut i = 2;
+    while i < token(bytes, code, 1) as usize {
+        let first = token(bytes, code, i);
+        let len = ((first >> 24) & 0x7f).max(1) as usize;
+        found.push((i, first & OPCODE, len));
+        i += len;
+    }
+    found
+}
+
+/// The place of each `dcl_uav_typed`'s return type token (four components of four bits) in `bytes`.
+fn view_returns(bytes: &[u8]) -> Vec<usize> {
+    instructions(bytes)
+        .into_iter()
+        .filter(|&(_, op, _)| op == DCL_UAV_TYPED)
+        .map(|(at, _, len)| at + len - 1)
+        .collect()
+}
+
+/// A `dcl_uav_typed` return type of four components of `uint` (UINT).
+const UINT: u32 = 0x4444;
+/// A `dcl_uav_typed` return type of four components of `int` (SINT).
+const SINT: u32 = 0x3333;
+/// A `dcl_uav_typed` return type of four components of `float` (FLOAT).
+const FLOAT: u32 = 0x5555;
+
+/// The Linux DXBC program `name`, whose one typed view returns `uint`, with that view's return type
+/// made `ret` and its checksum made again.
+fn with_view_return(name: &str, ret: u32) -> Vec<u8> {
+    let mut bytes = program(name);
+    let code = code_start(&bytes);
+    let [at] = view_returns(&bytes)[..] else {
+        panic!("{name}: one dcl_uav_typed");
+    };
+    assert_eq!(token(&bytes, code, at), UINT, "{name}: a view of uint");
+    put_token(&mut bytes, code, at, ret);
+    seal(&mut bytes);
+    bytes
+}
+
+/// Makes the checksum of the DXBC container `bytes` again.
+fn seal(bytes: &mut [u8]) {
+    let digest = wcontainers_shaders::container::checksum(bytes);
+    bytes[4..4 + digest.len()].copy_from_slice(&digest);
 }
 
 /// A minimum or maximum of a typed view whose signedness is not its texels' has no common form, which
@@ -918,7 +1092,7 @@ fn typed_extreme(ret: u32, opcode: u32) -> Result<(), wcontainers_shaders::Conve
 fn a_typed_atomic_of_the_other_signedness_is_refused_by_name() {
     use wcontainers_shaders::ConvertError::Unsupported;
     use wcontainers_shaders::refusal::ATOMIC_SIGNEDNESS;
-    let (uint, int) = (0x4444, 0x3333);
+    let (uint, int) = (UINT, SINT);
     let (imax, imin, umax, umin) = (174, 175, 176, 177);
     let got = [
         (uint, umin),

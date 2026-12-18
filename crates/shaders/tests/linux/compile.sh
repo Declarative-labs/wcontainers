@@ -23,7 +23,7 @@ for e in gs_clip_two gs_cull_two gs_two_streams gs_streams_apart gs_both_streams
 done
 for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_images cs_texture_atomics \
     cs_line_arrays cs_vector_views cs_gather_offsets cs_gather_offsets_of_element cs_constant_component \
-    cs_float_to_int cs_constants_beside_views cs_constants_past_storage; do
+    cs_float_to_int cs_constants_beside_views cs_constants_past_storage cs_placed_views; do
   "$DXC" -T cs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 for e in ds_factors_none ds_cull_one; do
@@ -39,6 +39,7 @@ for e in gs_two_streams gs_layer_first; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p gs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
 for e in cs_flow cs_udiv cs_gather_offsets cs_arithmetic cs_atomic_ops cs_components cs_shared_atomics cs_extremes_apart cs_through_2d cs_through_float cs_through_atomic cs_through_signed cs_infinite_vector cs_many_branches cs_struct_atomic cs_thread_ids cs_is_nan cs_not_equal cs_barriers cs_atomic_forms cs_typed_signed_min \
-    cs_through_forms cs_through_signed_extremes cs_through_unsigned_extremes cs_buffer_access; do
+    cs_through_forms cs_through_signed_extremes cs_through_unsigned_extremes cs_buffer_access \
+    cs_through_old_values cs_through_read_elsewhere cs_image_access; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p cs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done

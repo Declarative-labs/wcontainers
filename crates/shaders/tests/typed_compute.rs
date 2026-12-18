@@ -58,6 +58,19 @@ fn run_with_constants(
     views: &[View],
     constants: &[(u32, Vec<u32>)],
 ) -> Vec<Vec<u32>> {
+    run_placed(name, c, views, constants, &[])
+}
+
+/// Runs `c` as [`run_with_constants`] does, each typed buffer of `places` (its register, the words
+/// of its buffer before it and its element count) placed so in its buffer; the others from their
+/// buffer's start, as many elements as its words.
+fn run_placed(
+    name: &str,
+    c: &Converted,
+    views: &[View],
+    constants: &[(u32, Vec<u32>)],
+    places: &[(u32, u32, u32)],
+) -> Vec<Vec<u32>> {
     let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
         backends: wgpu::Backends::PRIMARY,
         lavapipe: true,
@@ -107,9 +120,13 @@ fn run_with_constants(
             "{name}: register {} is no typed buffer",
             v.register
         );
+        let (first, length) = places
+            .iter()
+            .find(|p| p.0 == v.register)
+            .map_or((0, v.words.len() as u32), |p| (4 * p.1, p.2));
         let at = h.offset as usize;
-        helper_bytes[at..at + 4].copy_from_slice(&0u32.to_le_bytes());
-        helper_bytes[at + 4..at + 8].copy_from_slice(&(v.words.len() as u32).to_le_bytes());
+        helper_bytes[at..at + 4].copy_from_slice(&first.to_le_bytes());
+        helper_bytes[at + 4..at + 8].copy_from_slice(&length.to_le_bytes());
     }
     let constant_buffers: Vec<_> = constants
         .iter()
@@ -302,6 +319,182 @@ fn atomics_on_typed_buffers_each_take_their_own_operation_and_buffer() {
         "signs"
     );
     assert_eq!(got[3], returned, "returned");
+}
+
+/// `cs_buffer_atomics` as above, its `words` view placed 4 words into a buffer of 100 and 95 elements
+/// long: each operation takes the element of the view's place plus its index, and the one at index 95
+/// (invocation 15's or into `words[i + 80]`) is past the view's length, so it changes nothing and
+/// gives zero. The buffer's first 4 words and its last stay as they were; the odd invocations'
+/// compare-exchanges find what they expect, as above.
+#[test]
+fn atomics_on_a_typed_buffer_keep_to_the_views_place_and_length() {
+    let (first, length) = (4usize, 95usize);
+    // The view's element e holds 7 e, as in the test above; the words before it are apart.
+    let buffer: Vec<u32> = (0..100u32)
+        .map(|k| match k.checked_sub(first as u32) {
+            Some(e) => 7 * e,
+            None => 0xdead_0000 + k,
+        })
+        .collect();
+    let others: Vec<u32> = (0..32).map(|k| 2 * k).collect();
+    let signs: Vec<i32> = (0..32).map(|k| 10 - k).collect();
+    let views = [
+        View {
+            register: 0,
+            words: buffer.clone(),
+            typed: true,
+        },
+        View {
+            register: 1,
+            words: others.clone(),
+            typed: true,
+        },
+        View {
+            register: 2,
+            words: signs.iter().map(|&s| s as u32).collect(),
+            typed: true,
+        },
+        View {
+            register: 3,
+            words: vec![0; 64],
+            typed: false,
+        },
+    ];
+    let formats = [
+        (0, Format::R32Uint),
+        (1, Format::R32Uint),
+        (2, Format::R32Sint),
+    ];
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_buffer_atomics.dxil"),
+    )
+    .expect("cs_buffer_atomics");
+    let key = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        storage_formats: formats.to_vec(),
+        ..Default::default()
+    };
+    let c = convert(Source::Dxil(&bytes), &key, None).expect("converts");
+    let got = run_placed(
+        "cs_buffer_atomics",
+        &c,
+        &views,
+        &[],
+        &[(0, first as u32, length as u32)],
+    );
+    // The view's elements; an operation past its length does nothing and gives zero.
+    let mut w = buffer.clone();
+    let mut op = |e: usize, f: &dyn Fn(u32) -> u32| -> u32 {
+        if e >= length {
+            return 0;
+        }
+        let old = w[first + e];
+        w[first + e] = f(old);
+        old
+    };
+    let (mut o, mut s) = (others.clone(), signs.clone());
+    let mut returned = vec![0u32; 64];
+    for i in 0..16u32 {
+        let u = i as usize;
+        op(u, &|v| v + 1);
+        let a = op(u + 16, &|v| v + 2);
+        let b = op(u + 32, &|_| i + 5);
+        let expected = if i & 1 == 1 { (i + 48) * 7 } else { 0 };
+        let c = op(u + 48, &|v| if v == expected { i + 9 } else { v });
+        o[u] += 3;
+        op(u + 64, &|v| v.max(460));
+        let old = s[u];
+        s[u] -= 2;
+        s[u + 16] = s[u + 16].min(4);
+        o[u + 16] = o[u + 16].max(i);
+        let d = op(u + 80, &|v| v | (1 << i));
+        returned[4 * u..4 * u + 4].copy_from_slice(&[a, b, c, (old as u32).wrapping_add(d)]);
+    }
+    assert_eq!(w[..first], buffer[..first], "worked out");
+    assert_eq!(w[first + length..], buffer[first + length..], "worked out");
+    assert_eq!(got[0], w, "words");
+    assert_eq!(got[1], o, "others");
+    assert_eq!(
+        got[2],
+        s.iter().map(|&v| v as u32).collect::<Vec<_>>(),
+        "signs"
+    );
+    assert_eq!(got[3], returned, "returned");
+}
+
+/// `cs_placed_views`, eight invocations: invocation i stores element i of `placed_read` plus 100 into
+/// element i of `placed_written`. `placed_read` lies 3 words into a buffer of 12 and is 6 elements
+/// long, so elements 6 and 7 read zero; `placed_written` lies 2 words into a buffer of 12 and is 7
+/// elements long, so the store into element 7 is dropped. Every other word stays.
+#[test]
+fn loads_and_stores_of_a_typed_buffer_keep_to_the_views_place_and_length() {
+    let read: Vec<u32> = (0..12).map(|k| 10 * k).collect();
+    let written = vec![0xdead_beef; 12];
+    let views = [
+        View {
+            register: 0,
+            words: read.clone(),
+            typed: true,
+        },
+        View {
+            register: 1,
+            words: written.clone(),
+            typed: true,
+        },
+    ];
+    let formats = [(0, Format::R32Uint), (1, Format::R32Uint)];
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_placed_views.dxil"),
+    )
+    .expect("cs_placed_views");
+    let key = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        storage_formats: formats.to_vec(),
+        ..Default::default()
+    };
+    let c = convert(Source::Dxil(&bytes), &key, None).expect("converts");
+    let (read_at, read_length, written_at, written_length) = (3, 6, 2, 7);
+    let got = run_placed(
+        "cs_placed_views",
+        &c,
+        &views,
+        &[],
+        &[
+            (0, read_at as u32, read_length as u32),
+            (1, written_at as u32, written_length as u32),
+        ],
+    );
+    let mut want = written;
+    for i in 0..8 {
+        let value = if i < read_length {
+            read[read_at + i]
+        } else {
+            0
+        };
+        if i < written_length {
+            want[written_at + i] = value + 100;
+        }
+    }
+    assert_eq!(
+        want,
+        [
+            0xdead_beef,
+            0xdead_beef,
+            130,
+            140,
+            150,
+            160,
+            170,
+            180,
+            100,
+            0xdead_beef,
+            0xdead_beef,
+            0xdead_beef
+        ],
+        "worked out"
+    );
+    assert_eq!(got[0], read, "read");
+    assert_eq!(got[1], want, "written");
 }
 
 /// `cs_branch_stores`, sixteen invocations: the store each branch of an if names, at its own place and

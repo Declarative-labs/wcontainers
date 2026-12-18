@@ -476,3 +476,11 @@ void cs_constants_past_storage(uint3 id : SV_DispatchThreadID) {
     full56.Store(0, past_value + 56); full57.Store(0, past_value + 57); full58.Store(0, past_value + 58); full59.Store(0, past_value + 59);
     full60.Store(0, past_value + 60); full61.Store(0, past_value + 61); full62.Store(0, past_value + 62); full63.Store(0, past_value + 63);
 }
+
+// A typed buffer only read and one only written, eight invocations each on its own element.
+RWBuffer<uint> placed_read : register(u0);
+RWBuffer<uint> placed_written : register(u1);
+[numthreads(8, 1, 1)]
+void cs_placed_views(uint3 id : SV_DispatchThreadID) {
+    placed_written[id.x] = placed_read[id.x] + 100;
+}

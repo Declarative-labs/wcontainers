@@ -405,3 +405,35 @@ RWStructuredBuffer<uint> access_only_read : register(u1);
 void cs_buffer_access(uint3 id : SV_DispatchThreadID) {
     access_written.Store(0, access_read.Load(0) + access_only_read[0]);
 }
+
+// Atomic operations on a typed view taking atomics through a buffer of its texels whose old values are
+// used: an addition and a compare-exchange, each old value stored to another texel.
+RWTexture2D<uint> through_old_values : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_old_values(uint3 id : SV_DispatchThreadID) {
+    uint added, exchanged;
+    InterlockedAdd(through_old_values[uint2(0, 0)], 5, added);
+    through_old_values[uint2(0, 1)] = added + 1;
+    InterlockedCompareExchange(through_old_values[uint2(1, 0)], 20, 99, exchanged);
+    through_old_values[uint2(1, 1)] = exchanged + 2;
+}
+
+// An atomic read (an addition of 0 whose old value is used) of a typed view's texel other than its first,
+// stored to the first.
+RWTexture2D<uint> through_read_elsewhere : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_read_elsewhere(uint3 id : SV_DispatchThreadID) {
+    uint read;
+    InterlockedAdd(through_read_elsewhere[uint2(1, 1)], 0, read);
+    through_read_elsewhere[uint2(0, 0)] = read;
+}
+
+// Storage images only read, only written, and read and written.
+RWTexture2D<float> image_read : register(u0);
+RWTexture2D<float> image_written : register(u1);
+RWTexture2D<float> image_both : register(u2);
+[numthreads(1, 1, 1)]
+void cs_image_access(uint3 id : SV_DispatchThreadID) {
+    image_written[uint2(0, 0)] = image_read[uint2(0, 0)] + image_both[uint2(0, 0)];
+    image_both[uint2(1, 1)] = 1.0;
+}
