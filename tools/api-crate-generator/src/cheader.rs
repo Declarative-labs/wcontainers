@@ -767,6 +767,18 @@ mod made_up_headers {
         assert!(header.functions.iter().all(|function| function.params.is_empty() && function.ret.base == "int"));
     }
 
+    /// Checks each name that is not defined on Linux: its `#ifndef` branch is read, its `#ifdef` or `#if` branch is not.
+    ///
+    /// C11 6.10.1: `#ifndef NAME` holds when `NAME` is not defined, `defined NAME` needs no parentheses, and `#if 0`
+    /// never holds.
+    #[test]
+    fn a_name_not_defined_on_linux_holds_under_ifndef_only() {
+        let text = "#ifndef _WIN32\nint not_windows(void);\n#endif\n#ifndef __cplusplus\nint not_cpp(void);\n#endif\n#ifndef _MSC_VER\nint not_msc(void);\n#endif\n#ifndef DETECT_OS_WINDOWS\nint not_detect(void);\n#endif\n#ifndef UTIL_ARCH_BIG_ENDIAN\nint not_big(void);\n#endif\n#ifdef _MSC_VER\nint msc(void);\n#endif\n#if defined DETECT_OS_WINDOWS\nint detect(void);\n#endif\n#if 0\nint zero(void);\n#endif\n#if defined(__cplusplus)\nint cpp(void);\n#else\nint c(void);\n#endif\nint after(void);\n";
+        let header = read(&[text.to_string()]);
+        let names: Vec<&str> = header.functions.iter().map(|function| function.name.as_str()).collect();
+        assert_eq!(names, ["not_windows", "not_cpp", "not_msc", "not_detect", "not_big", "c", "after"]);
+    }
+
     /// Checks a structure's members: function pointers, a typedef'd function pointer, bit-fields, arrays and nested bodies.
     ///
     /// Each function pointer member is a callback named by its member, a `(void)` list taking nothing and a parameter's
