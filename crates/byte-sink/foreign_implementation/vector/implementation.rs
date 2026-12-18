@@ -11,17 +11,6 @@ verus! {
 
 /// Appends all the bytes to the vector.
 impl ByteSink for Vec<u8> {
-    /// The vector could not grow by the bytes.
-    type Error = TryReserveError;
-
-    open spec fn has_written(&self) -> Seq<u8> {
-        self@
-    }
-
-    open spec fn capacity(&self) -> Option<nat> {
-        Some(usize::MAX as nat)
-    }
-
     fn write(&mut self, bytes: &[u8]) -> Result<usize, TryReserveError> {
         let held = self.len();
         let free = usize::MAX - held;

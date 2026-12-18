@@ -8,10 +8,6 @@ publish = false
 path = "suite.rs"
 
 [[test]]
-name = "queue"
-path = "../foreign_implementation/queue/conformance_run.rs"
-
-[[test]]
 name = "slice"
 path = "../foreign_implementation/slice/conformance_run.rs"
 

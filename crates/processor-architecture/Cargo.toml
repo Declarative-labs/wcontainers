@@ -12,6 +12,7 @@ rangemap = { version = "1.8.0", default-features = false }
 thiserror = { version = "2.0.21", default-features = false }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 wcontainers-memory-shard = { path = "../memory-shard" }
+wcontainers-sink = { path = "../sink" }
 
 [package.metadata.verus]
 verify = true

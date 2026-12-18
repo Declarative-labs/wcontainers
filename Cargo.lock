@@ -3341,6 +3341,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-processor-architecture",
+ "wcontainers-sink",
 ]
 
 [[package]]
@@ -3361,8 +3362,8 @@ dependencies = [
 name = "wcontainers-byte-sink"
 version = "0.1.0"
 dependencies = [
- "thiserror",
  "vstd",
+ "wcontainers-sink",
  "wcontainers-slice",
  "wcontainers-standard-library-assumptions",
  "wcontainers-volatile-bytes",
@@ -4176,6 +4177,7 @@ dependencies = [
  "thiserror",
  "vstd",
  "wcontainers-memory-shard",
+ "wcontainers-sink",
 ]
 
 [[package]]
@@ -4286,7 +4288,10 @@ dependencies = [
 name = "wcontainers-sink"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
+ "wcontainers-slice",
+ "wcontainers-standard-library-assumptions",
 ]
 
 [[package]]

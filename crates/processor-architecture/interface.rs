@@ -4,11 +4,6 @@ pub mod calling_convention;
 
 extern crate alloc;
 
-mod foreign_implementation {
-    #[path = "vector/implementation.rs"]
-    mod vector;
-}
-
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -18,6 +13,7 @@ use rangemap::RangeMap;
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_memory_shard::{Access, MemoryPermissions};
+use wcontainers_sink::Sink;
 
 verus! {
 
@@ -377,15 +373,18 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
     /// Simulates applying this instruction to the given processor + memory.
     ///
     /// The processor expected afterwards is returned, memory changes are given to the memory sink.
-    fn simulate<Sink: MemorySink<Architecture>>(
+    fn simulate<SinkError>(
         &self,
         processor: &Architecture::ProcessorState,
         memory: MemorySnapshot<'_, '_, Architecture>,
         instruction_bytes: &[u8],
-        memory_sink: &mut Sink,
+        memory_sink: &mut impl for <'delta>Sink<
+            MemoryDelta<'delta, Architecture>,
+            Error = SinkError,
+        >,
     ) -> (simulated: Result<
         Architecture::ProcessorStateExpectation,
-        ExecuteToSinkError<Self::Error, Sink::Error>,
+        ExecuteToSinkError<Self::Error, SinkError>,
     >)
         requires
             are_instruction_bytes_of::<Architecture>(instruction_bytes@, self.instruction()),
@@ -408,31 +407,6 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
                         old(memory_sink).received().len() as int,
                     ),
                 )
-            },
-        no_unwind
-    ;
-}
-
-// VERUS: no contract on what a closure has received, so the memory sink is a trait.
-pub trait MemorySink<Architecture: ProcessorArchitecture> {
-    type Error;
-
-    /// Every memory change this sink has received, in order.
-    spec fn received(&self) -> Seq<MemoryDelta<'static, Architecture>>;
-
-    /// Processes one memory change.
-    fn receive(&mut self, mutation: MemoryDelta<'_, Architecture>) -> (received: Result<
-        (),
-        Self::Error,
-    >)
-        ensures
-            match received {
-                Ok(()) => {
-                    &&& final(self).received().len() == old(self).received().len() + 1
-                    &&& final(self).received().drop_last() == old(self).received()
-                    &&& is_same_assignment(final(self).received().last(), mutation)
-                },
-                Err(_) => final(self).received() == old(self).received(),
             },
         no_unwind
     ;
@@ -502,11 +476,11 @@ pub broadcast group group_processor_architecture_default {
 
 impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
     /// Gives the memory sink each mutation that turns this snapshot into the new one, bytes before permissions.
-    pub fn diff<Sink: MemorySink<Architecture>>(
+    pub fn diff<SinkError>(
         &self,
         new: &Self,
-        memory_sink: &mut Sink,
-    ) -> Result<(), Sink::Error> {
+        memory_sink: &mut impl for<'delta> Sink<MemoryDelta<'delta, Architecture>, Error = SinkError>,
+    ) -> Result<(), SinkError> {
         let (old, new) = (self.mutations, new.mutations);
         /// Returns whether the two mutations assign the same thing to the same addresses, the same slice of bytes first.
         fn is_same_mutation<Architecture: ProcessorArchitecture>(
@@ -706,10 +680,8 @@ impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
 /// Two snapshots are equal when they hold the same memory, regardless of the order of mutations.
 impl<Architecture: ProcessorArchitecture> PartialEq for MemorySnapshot<'_, '_, Architecture> {
     fn eq(&self, other: &Self) -> bool {
-        // VERUS: no closure that captures a mutable reference, so the mutations are collected and counted.
-        let mut mutations: Vec<MemoryDelta<'_, Architecture>> = Vec::new();
-        // The sink fails only on a change it is given, so a failure means the two memories differ.
-        self.diff(other, &mut mutations).is_ok() && mutations.is_empty()
+        // The unit sink is closed, so `diff` fails on the first change, which means the two memories differ.
+        self.diff(other, &mut ()).is_ok()
     }
 }
 
