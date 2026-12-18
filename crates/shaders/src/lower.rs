@@ -3609,21 +3609,16 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                 )
             }
             atomic_op::ADD => (A::Add, operand(self, b, 0)?),
-            atomic_op::SUB => (A::Subtract, operand(self, b, 0)?),
             atomic_op::S_MIN..=atomic_op::U_MAX => {
                 let signed = what <= atomic_op::S_MAX;
                 if signed != (s == Scalar::I32) {
                     if typed.is_some() {
                         return Err(unsupported(crate::refusal::ATOMIC_SIGNEDNESS));
                     }
+                    // Untyped memory an unsigned minimum or maximum reaches is declared unsigned
+                    // (`declared_ty`), so the operation here is a signed one.
                     let value = operand(self, b, 0)?;
-                    let v = self.exchange_loop(
-                        b,
-                        pointer,
-                        s,
-                        value,
-                        matches!(what, atomic_op::S_MIN | atomic_op::U_MIN),
-                    )?;
+                    let v = self.exchange_loop(b, pointer, s, value, what == atomic_op::S_MIN)?;
                     return Ok(want.is_some().then(|| self.retyped(b, v, s, want)));
                 }
                 let fun = match what {
@@ -3708,9 +3703,9 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         Ok(Some(self.retyped(b, v, s, want)))
     }
 
-    /// An atomic minimum (or maximum) of `value` into `pointer` in the other signedness than the
-    /// memory's scalar `s`, by a compare-exchange loop; gives the old value. Each try compares with
-    /// the value the last exchange gave, never with a plain load, which a cache may keep stale.
+    /// An atomic signed minimum (or maximum) of `value` into `pointer` of a scalar `s` that is not
+    /// signed, by a compare-exchange loop; gives the old value. Each try compares with the value
+    /// the last exchange gave, never with a plain load, which a cache may keep stale.
     fn exchange_loop(
         &mut self,
         b: &mut Block,
@@ -3730,10 +3725,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                 .slow_paths
                 .push(SlowPath::AtomicExchangeLoop);
         }
-        let other = match s {
-            Scalar::I32 => Scalar::U32,
-            _ => Scalar::I32,
-        };
+        let other = Scalar::I32;
         let ty = self.l.scalar_ty(s);
         let old = self.f.local_variables.append(
             LocalVariable {
