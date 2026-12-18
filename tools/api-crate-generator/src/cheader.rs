@@ -995,10 +995,11 @@ mod made_up_headers {
     /// Checks that a tag whose declaration ends before any body names no later body.
     ///
     /// C11 6.7.2.3: `struct pipe_x *` on the line before a function's name is that function's return type, and its
-    /// declaration ends at the `;`; the body of a later function belongs to no structure.
+    /// declaration ends at the `;`; a tag in a function's return type or in a local declaration names no block in the
+    /// body; the bodies of functions belong to no structure.
     #[test]
     fn a_tag_whose_declaration_has_ended_names_no_body() {
-        let text = "struct pipe_x *\nwc_make(void);\nstatic inline unsigned wc_after(void)\n{\n   unsigned mode; /**< PIPE_MODE_x */\n   return mode;\n}\nstruct holder\n{\n   unsigned kept:2; /**< PIPE_KEPT_x */\n};\n";
+        let text = "struct pipe_x *\nwc_make(void);\nstatic inline unsigned wc_after(void)\n{\n   unsigned mode; /**< PIPE_MODE_x */\n   return mode;\n}\nstruct pipe_y *wc_empty(void) { }\nstatic inline void wc_next(void)\n{\n   unsigned next; /**< PIPE_NEXT_x */\n}\nstatic inline void wc_local(void)\n{\n   struct pipe_z *z = 0;\n   if (z) {\n      unsigned inner; /**< PIPE_INNER_x */\n   }\n}\nstruct holder\n{\n   unsigned kept:2; /**< PIPE_KEPT_x */\n};\n";
         let expected = vec![("holder".to_string(), "kept".to_string(), "PIPE_KEPT_".to_string())];
         assert_eq!(read(&[text.to_string()]).field_families, expected);
     }
