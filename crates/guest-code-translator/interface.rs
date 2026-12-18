@@ -2,6 +2,7 @@
 
 use core::num::NonZeroU64;
 use vstd::prelude::*;
+use wcontainers_byte_array_ref::ByteArrayRef;
 use wcontainers_memory_shard::{DataPermission, MemoryPermissions};
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
 use wcontainers_precise_instruction_set::distinct_precise_instructions::DistinctPreciseInstructions;
@@ -99,12 +100,12 @@ pub trait GuestCodeTranslator<
     ;
 
     // VERUS: no slice constant in a trait, so each translator names the array type of its entry trampoline.
-    type EntryTrampoline: View<V = Seq<u8>> + 'static;
+    type EntryTrampoline: ByteArrayRef + 'static;
 
     /// The entry trampoline, as executable host code.
     const ENTRY_TRAMPOLINE: &'static Self::EntryTrampoline;
 
-    /// Establishes that the host has a run's 4 input registers, and that the entry trampoline, put at any address, enters translated code.
+    /// Establishes that the host has a run's 3 input registers, and that the entry trampoline, put at any address, enters translated code.
     proof fn lemma_entry_trampoline_enters(
         &self,
         host_precise_instruction_set: impl PreciseInstructionSet<HostArchitecture>,
@@ -117,7 +118,7 @@ pub trait GuestCodeTranslator<
                     (#[trigger] self.required_host_instructions()[index]).instruction(),
                 ) == self.required_host_instructions()[index],
         ensures
-            HostArchitecture::INPUT_REGISTER_COUNT >= 4,
+            HostArchitecture::INPUT_REGISTER_COUNT >= 3,
             is_entry_trampoline(
                 |
                     entry: RelativeMachineState<HostArchitecture>,
@@ -134,7 +135,7 @@ pub trait GuestCodeTranslator<
     ;
 
     // VERUS: no slice constant in a trait, so each translator names the array type of its exit trampoline.
-    type ExitTrampoline: View<V = Seq<u8>> + 'static;
+    type ExitTrampoline: ByteArrayRef + 'static;
 
     /// The exit trampoline, the host code that translated code returns to its caller through, which is the same wherever it is put.
     const EXIT_TRAMPOLINE: &'static Self::ExitTrampoline;
@@ -152,7 +153,7 @@ pub trait GuestCodeTranslator<
                     (#[trigger] self.required_host_instructions()[index]).instruction(),
                 ) == self.required_host_instructions()[index],
         ensures
-            HostArchitecture::INPUT_REGISTER_COUNT >= 4,
+            HostArchitecture::INPUT_REGISTER_COUNT >= 3,
             HostArchitecture::OUTPUT_REGISTER_COUNT >= 1,
             is_exit_trampoline(
                 |
@@ -451,13 +452,6 @@ pub open spec fn scratch_memory_address<HostArchitecture: ProcessorArchitecture>
     HostArchitecture::input_register_value(processor, 2)->Some_0
 }
 
-/// The address that the exit trampoline jumps to, which a run's caller gives in input register 3.
-pub open spec fn return_address<HostArchitecture: ProcessorArchitecture>(
-    processor: HostArchitecture::ProcessorState,
-) -> u64 {
-    HostArchitecture::input_register_value(processor, 3)->Some_0
-}
-
 /// The host addresses of the guest processor's bytes, from the address its caller gives.
 pub open spec fn guest_processor_block<
     GuestArchitecture: ProcessorArchitecture,
@@ -544,6 +538,7 @@ pub open spec fn enters_with_guest_processor<
         guest_processor,
     );
     let scratch = scratch_memory::<HostArchitecture>(entry.processor, scratch_memory_size);
+    &&& HostArchitecture::is_ready_for_entry(entry.processor)
     &&& points_at_guest_processor::<GuestArchitecture, HostArchitecture>(
         entry.processor,
         entry.memory_mutations,
@@ -669,7 +664,7 @@ pub open spec fn is_entry_trampoline<
 /// Whether the code, when run, does what an exit trampoline must do.
 ///
 /// A host that holds a guest state and runs the code raises no exception, writes only the run's memory, and reaches the
-/// return address that the run's caller gave in input register 3, with the guest processor's bytes at the address that
+/// return location that the run's caller gave in the return location register, with the guest processor's bytes at the address that
 /// the caller gave in input register 0 and that same address in output register 0.
 // VERUS: no clause of a trait may call a function bounded by that trait, so the translator's layout comes in as a function.
 #[allow(reviewable::comment_too_long, reason = "the comment states the whole behavior of the exit trampoline")]
@@ -718,6 +713,7 @@ pub open spec fn is_exit_trampoline<
                     host_count,
                 )
                 &&& returned.processor.exception_cause() is None
+                &&& HostArchitecture::is_ready_for_entry(returned.processor)
                 &&& stays_in_code_before(
                     host_precise_instruction_set,
                     host,
@@ -727,7 +723,7 @@ pub open spec fn is_exit_trampoline<
                     host_bytes.len(),
                 )
                 &&& HostArchitecture::next_instruction_address(returned.processor)
-                    == return_address::<HostArchitecture>(entry.processor)
+                    == HostArchitecture::return_location_register_value(entry.processor)
                 &&& HostArchitecture::output_register_value(returned.processor, 0) == Some(
                     guest_processor_address::<HostArchitecture>(entry.processor),
                 )

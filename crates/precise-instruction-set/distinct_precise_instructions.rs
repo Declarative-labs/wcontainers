@@ -5,7 +5,7 @@ verus! {
 
 /// A precise instruction set that maps 1:1 to an instruction set of the same length.
 pub struct DistinctPreciseInstructions<'instructions, Architecture: ProcessorArchitecture>(
-    &'instructions [Architecture::PreciseInstruction],
+    &'instructions [(Architecture::Instruction, Architecture::PreciseInstruction)],
 ) where Architecture::PreciseInstruction: InstructionBehavior<Architecture>;
 
 // VERUS: a type invariant is a function in an impl block, and its struct cannot have a public field, so the type is made and read here.
@@ -13,14 +13,16 @@ impl<'instructions, Architecture: ProcessorArchitecture> DistinctPreciseInstruct
     'instructions,
     Architecture,
 > where Architecture::PreciseInstruction: InstructionBehavior<Architecture> {
-    /// Whether no two of the precise instructions are behaviors of the same instruction.
+    /// Whether each precise instruction is a behavior of the instruction beside it, and no two instructions are the same.
     pub open spec fn are_distinct(
-        precise_instructions: Seq<Architecture::PreciseInstruction>,
+        measurements: Seq<(Architecture::Instruction, Architecture::PreciseInstruction)>,
     ) -> bool {
-        forall|first: int, second: int|
-            0 <= first < second < precise_instructions.len() ==> (
-            #[trigger] precise_instructions[first]).instruction() != (
-            #[trigger] precise_instructions[second]).instruction()
+        &&& forall|index: int|
+            0 <= index < measurements.len() ==> (#[trigger] measurements[index]).1.instruction()
+                == measurements[index].0
+        &&& forall|first: int, second: int|
+            0 <= first < second < measurements.len() ==> (#[trigger] measurements[first]).0 != (
+            #[trigger] measurements[second]).0
     }
 
     #[verifier::type_invariant]
@@ -28,22 +30,34 @@ impl<'instructions, Architecture: ProcessorArchitecture> DistinctPreciseInstruct
         Self::are_distinct(self.0@)
     }
 
-    pub fn new(precise_instructions: &'instructions [Architecture::PreciseInstruction]) -> (made:
-        Self)
+    pub fn new(
+        measurements: &'instructions [(
+            Architecture::Instruction,
+            Architecture::PreciseInstruction,
+        )],
+    ) -> (made: Self)
         requires
-            Self::are_distinct(precise_instructions@),
+            Self::are_distinct(measurements@),
         ensures
-            made@ == precise_instructions@,
+            made@ == measurements@.map_values(
+                |measurement: (Architecture::Instruction, Architecture::PreciseInstruction)|
+                    measurement.1,
+            ),
         no_unwind
     {
-        DistinctPreciseInstructions(precise_instructions)
+        DistinctPreciseInstructions(measurements)
     }
 
-    pub fn as_slice(&self) -> (precise_instructions:
-        &'instructions [Architecture::PreciseInstruction])
+    pub fn as_slice(&self) -> (measurements: &'instructions [(
+        Architecture::Instruction,
+        Architecture::PreciseInstruction,
+    )])
         ensures
-            precise_instructions@ == self@,
-            Self::are_distinct(precise_instructions@),
+            measurements@.map_values(
+                |measurement: (Architecture::Instruction, Architecture::PreciseInstruction)|
+                    measurement.1,
+            ) == self@,
+            Self::are_distinct(measurements@),
         no_unwind
     {
         proof {
@@ -60,7 +74,10 @@ impl<Architecture: ProcessorArchitecture> View for DistinctPreciseInstructions<
     type V = Seq<Architecture::PreciseInstruction>;
 
     closed spec fn view(&self) -> Seq<Architecture::PreciseInstruction> {
-        self.0@
+        self.0@.map_values(
+            |measurement: (Architecture::Instruction, Architecture::PreciseInstruction)|
+                measurement.1,
+        )
     }
 }
 

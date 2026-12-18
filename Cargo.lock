@@ -3351,6 +3351,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-byte-array-ref"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
 name = "wcontainers-byte-sink"
 version = "0.1.0"
 dependencies = [
@@ -3757,6 +3764,7 @@ name = "wcontainers-guest-code-translator"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-byte-array-ref",
  "wcontainers-memory-shard",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
