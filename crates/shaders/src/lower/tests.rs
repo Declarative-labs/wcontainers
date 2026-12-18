@@ -614,3 +614,18 @@ fn declarations_without_a_common_form_are_refused() {
         assert_eq!(l.declare_op(2, &op), Err(want), "opcode {c}");
     }
 }
+
+/// The binary32 fields the lowering's bit tests and the variants' float code are built from (IEEE
+/// 754: a sign bit, eight exponent bits biased by 127 above 23 fraction bits), and the largest half
+/// float with its exponent bias (binary16: 65504, 15).
+#[test]
+fn float_fields_are_ieee_754s() {
+    use crate::build;
+    assert_eq!(build::F32_SIGN_MASK, 0x8000_0000);
+    assert_eq!(build::F32_EXPONENT_MASK, 0x7f80_0000);
+    assert_eq!(build::F32_FRACTION_MASK, 0x007f_ffff);
+    assert_eq!(build::F32_FRACTION_BITS, 23);
+    assert_eq!(build::F32_EXPONENT_BIAS, 127);
+    assert_eq!(build::SMALL_FLOAT_EXPONENT_BIAS, 15);
+    assert_eq!(build::HALF_MAX, 65504.0);
+}
