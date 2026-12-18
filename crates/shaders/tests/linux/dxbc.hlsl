@@ -395,3 +395,13 @@ void cs_through_unsigned_extremes(uint3 id : SV_DispatchThreadID) {
     InterlockedMin(through_unsigned_extremes[uint2(0, 0)], v);
     InterlockedMax(through_unsigned_extremes[uint2(1, 0)], v);
 }
+
+// A raw buffer read through a shader resource view, one written through an unordered access view and a
+// structured one only read through another.
+ByteAddressBuffer access_read : register(t0);
+RWByteAddressBuffer access_written : register(u0);
+RWStructuredBuffer<uint> access_only_read : register(u1);
+[numthreads(1, 1, 1)]
+void cs_buffer_access(uint3 id : SV_DispatchThreadID) {
+    access_written.Store(0, access_read.Load(0) + access_only_read[0]);
+}

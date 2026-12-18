@@ -831,15 +831,14 @@ fn typed_atomics_that_only_read_or_only_write_keep_their_meaning() {
 /// The other signedness would give the other answer in each of the four.
 #[test]
 fn typed_minimum_and_maximum_compare_as_the_views_texels() {
-    let signed = [5i32, 3, 0, -2].map(i32::cast_unsigned);
+    let signed = [5i32, 3, 0, -2];
     let got = run_through(
         "cs_through_signed_extremes",
         Format::R32Sint,
-        &signed,
+        &signed.map(i32::cast_unsigned),
         [2, 2, 2, 2, 1],
     );
-    let want = [5i32.min(-2), 3i32.max(-2), 0, -2].map(i32::cast_unsigned);
-    assert_eq!(got, want);
+    assert_eq!(got, extremes(signed).map(i32::cast_unsigned));
     let unsigned = [5u32, 3, 0, 0xffff_fffe];
     let got = run_through(
         "cs_through_unsigned_extremes",
@@ -847,10 +846,13 @@ fn typed_minimum_and_maximum_compare_as_the_views_texels() {
         &unsigned,
         [2, 2, 2, 2, 1],
     );
-    assert_eq!(
-        got,
-        [5u32.min(0xffff_fffe), 3u32.max(0xffff_fffe), 0, 0xffff_fffe]
-    );
+    assert_eq!(got, extremes(unsigned));
+}
+
+/// The texels of a 2 by 2 view after (0, 0) takes the minimum and (1, 0) the maximum of itself and
+/// (1, 1), compared as `T` compares.
+fn extremes<T: Ord + Copy>(t: [T; 4]) -> [T; 4] {
+    [t[0].min(t[3]), t[1].max(t[3]), t[2], t[3]]
 }
 
 /// `cs_typed_signed_min` (vkd3d-compiler's build: `atomic_umin` into a typed view of `uint`, return
@@ -941,6 +943,52 @@ fn a_typed_atomic_of_the_other_signedness_is_refused_by_name() {
             None,
             refused.clone(),
             refused
+        ]
+    );
+}
+
+/// A buffer's memory is writable only through a view that writes it: `cs_buffer_access` reads a raw
+/// buffer through a shader resource view (t0, which Direct3D never lets a program write), writes
+/// one through an unordered access view (u0) and only reads a structured one through another (u1),
+/// so the converted module may load and store u0 and only load t0 and u1.
+#[test]
+fn a_buffer_is_writable_only_through_a_view_that_writes_it() {
+    use naga::{AddressSpace, StorageAccess};
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_buffer_access.dxbc");
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let c = convert(Source::Dxbc(&bytes), &VariantKey::default(), None).expect("converts");
+    let m = &c.modules[0].module;
+    let mut got: Vec<_> = c
+        .reflection
+        .bindings
+        .iter()
+        .map(|r| {
+            let (_, g) = m
+                .global_variables
+                .iter()
+                .find(|(_, g)| {
+                    g.binding
+                        .as_ref()
+                        .is_some_and(|b| (b.group, b.binding) == (r.set, r.binding))
+                })
+                .unwrap_or_else(|| panic!("a variable bound as {r:?}"));
+            let AddressSpace::Storage { access } = g.space else {
+                panic!("{r:?} in {:?}", g.space);
+            };
+            (r.kind, r.register, access)
+        })
+        .collect();
+    got.sort_by_key(|&(kind, register, _)| (kind == SlotKind::Storage, register));
+    assert_eq!(
+        got,
+        [
+            (SlotKind::Texture, 0, StorageAccess::LOAD),
+            (
+                SlotKind::Storage,
+                0,
+                StorageAccess::LOAD | StorageAccess::STORE
+            ),
+            (SlotKind::Storage, 1, StorageAccess::LOAD),
         ]
     );
 }

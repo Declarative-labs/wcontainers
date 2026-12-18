@@ -39,6 +39,6 @@ for e in gs_two_streams gs_layer_first; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p gs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
 for e in cs_flow cs_udiv cs_gather_offsets cs_arithmetic cs_atomic_ops cs_components cs_shared_atomics cs_extremes_apart cs_through_2d cs_through_float cs_through_atomic cs_through_signed cs_infinite_vector cs_many_branches cs_struct_atomic cs_thread_ids cs_is_nan cs_not_equal cs_barriers cs_atomic_forms cs_typed_signed_min \
-    cs_through_forms cs_through_signed_extremes cs_through_unsigned_extremes; do
+    cs_through_forms cs_through_signed_extremes cs_through_unsigned_extremes cs_buffer_access; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p cs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
