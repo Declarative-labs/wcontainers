@@ -1,16 +1,16 @@
 //! How a C name becomes a Rust name.
 
-/// Rust's separator of a path's parts, which the headers' texts also use (`ID3D11Device::GetDevice`).
+/// Rust's separator of a path's parts (`ID3D11Device::GetDevice`).
 pub(crate) const PATH_SEPARATOR: &str = "::";
-/// The character between two words of a snake case name, and after a name that is a Rust keyword.
+/// The character between two words, and after a name that is a Rust keyword.
 const WORD_SEPARATOR: char = '_';
-/// The letter after a number that names dimensions (`2D`, `3D`), which stays with its number.
+/// The letter that stays with the number before it (`2D`).
 const DIMENSION: char = 'D';
-/// The Hungarian prefixes the headers give a pointer's name (`pDesc`) and a pointer to a pointer's (`ppBuffer`).
+/// The Hungarian prefixes of a pointer's name (`pDesc`, `ppBuffer`).
 const HUNGARIAN_PREFIXES: &[&str] = &["pp", "p"];
-/// The start of an interface identifier's name in the headers (`IID_ID3D11Device`).
+/// The start of an interface identifier's name (`IID_ID3D11Device`).
 const INTERFACE_ID_PREFIX: &str = "IID_";
-/// The end of the name of the constant that holds a kind's text (`TEXTURE_2D_KIND`).
+/// The end of a kind's constant's name (`TEXTURE_2D_KIND`).
 const KIND_SUFFIX: &str = "_KIND";
 
 /// Rust's keywords that a C name may turn into.
@@ -28,7 +28,7 @@ pub fn escaped(name: String) -> String {
     if KEYWORDS.contains(&name.as_str()) { format!("{name}{WORD_SEPARATOR}") } else { name }
 }
 
-/// Writes a name in snake case: `IASetVertexBuffers` to `ia_set_vertex_buffers`, `CreateTexture2D` to `create_texture_2d`.
+/// Writes a name in snake case: `IASetVertexBuffers` to `ia_set_vertex_buffers`.
 ///
 /// A word starts at a capital after a small letter or a digit, at the last capital of a run of capitals followed by a
 /// small letter, and at a digit after a letter; a `D` right after a digit (2D) stays with it.
@@ -38,8 +38,7 @@ pub fn snake_case(name: &str) -> String {
     for (position, &character) in characters.iter().enumerate() {
         let previous = position.checked_sub(1).map(|before| characters[before]);
         let next = characters.get(position + 1).copied();
-        // Only a capital or a digit after a letter or a digit starts a word, so a separator already written never
-        // gets a second one.
+        // Only a capital or digit after a letter or digit starts a word: never two separators.
         let starts_word = previous.is_some_and(|before| {
             if character.is_ascii_uppercase() {
                 if before.is_ascii_digit() {
@@ -63,7 +62,7 @@ pub fn snake_case(name: &str) -> String {
     out
 }
 
-/// Writes an upper snake case name in Pascal case: `BUFFER_DESC` to `BufferDesc`, `TEXTURE2D_DESC` to `Texture2DDesc`.
+/// Writes an upper snake case name in Pascal case: `TEXTURE2D_DESC` to `Texture2DDesc`.
 pub fn pascal_case_of_upper_snake(name: &str) -> String {
     let mut out = String::new();
     for word in name.split(WORD_SEPARATOR).filter(|word| !word.is_empty()) {
@@ -82,7 +81,7 @@ pub fn pascal_case_of_upper_snake(name: &str) -> String {
     out
 }
 
-/// Returns a field or parameter name less the Hungarian prefix the headers give it (`pDesc`, `ppBuffer`, `pSysMem`).
+/// Returns a field or parameter name less its Hungarian prefix (`pDesc` to `desc`).
 pub fn value_name(name: &str) -> String {
     let stripped = HUNGARIAN_PREFIXES
         .iter()
@@ -93,17 +92,15 @@ pub fn value_name(name: &str) -> String {
     escaped(snake_case(stripped))
 }
 
-/// Returns an interface identifier's name: `ID3D11Device` with its prefix `ID3D11` to `IID_ID3D11_DEVICE`.
-///
-/// The prefix is kept as the header writes it.
+/// Returns an interface identifier's name, its prefix as the header writes it (`IID_ID3D11_DEVICE`).
 pub fn interface_id_name(prefix: &str, rest: &str) -> String {
     format!("{INTERFACE_ID_PREFIX}{}{WORD_SEPARATOR}{}", prefix.to_ascii_uppercase(), snake_case(rest).to_ascii_uppercase())
 }
 
-/// Returns the name of the constant of a `names` module that holds a method's text (`Interface::Method`) or an export's.
+/// Returns the name of the constant that holds a method's text (`Interface::Method`) or an export's.
 ///
-/// Each part is in capitals, words apart, a leading run of capitals and digits kept whole as the header writes it
-/// (`ID3D11DeviceChild::GetDevice` to `ID3D11_DEVICE_CHILD_GET_DEVICE`, `D3D11CreateDevice` to `D3D11_CREATE_DEVICE`).
+/// Each part is in capitals, words apart, a leading run of capitals and digits kept whole (`D3D11CreateDevice` to
+/// `D3D11_CREATE_DEVICE`).
 pub fn text_name(text: &str) -> String {
     text.split(PATH_SEPARATOR).map(upper_part).collect::<Vec<_>>().join(WORD_SEPARATOR.to_string().as_str())
 }
@@ -120,7 +117,7 @@ fn upper_part(part: &str) -> String {
     if whole.is_empty() { rest } else { format!("{whole}{WORD_SEPARATOR}{rest}") }
 }
 
-/// Returns the name of the constant of an API crate's `names` module that holds a kind's text (`TEXTURE_2D_KIND`).
+/// Returns the name of the constant that holds a kind's text (`TEXTURE_2D_KIND`).
 pub fn kind_name(kind: &str) -> String {
     format!("{}{KIND_SUFFIX}", snake_case(kind).to_ascii_uppercase())
 }
@@ -141,7 +138,7 @@ mod tests {
         assert_eq!(snake_case("GetDesc1"), "get_desc1");
         assert_eq!(snake_case("ByteWidth"), "byte_width");
         assert_eq!(snake_case("Texture2DArray"), "texture_2d_array");
-        // A separator the name already holds gets no second one, before or after it.
+        // A separator already there gets no second one.
         assert_eq!(snake_case("Max_Anisotropy"), "max_anisotropy");
         assert_eq!(snake_case("TEXTURE_2D"), "texture_2d");
         assert_eq!(value_name("pInitialData"), "initial_data");
