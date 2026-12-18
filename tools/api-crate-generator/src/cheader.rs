@@ -1,6 +1,6 @@
-//! The generator's front end for a C header (AC11's Mesa compiler bridge, and AC8's Gallium headers next): reads the
-//! subset of C those headers are written in (functions, structures, enumerations, numeric defines) and classifies
-//! every parameter and return of every function by one row of the Mesa compiler's mapping rule, or lists it unmapped.
+//! The generator's front end for a C header: the Mesa compiler bridge (AC11) and Gallium's headers (AC8).
+//!
+//! It reads the C those headers use and gives each parameter and return a row of the mapping rule, or lists it unmapped.
 //!
 //!   api-crate-generator c-header <header>...
 
@@ -33,34 +33,43 @@ pub struct Header {
     pub structures: BTreeMap<String, Vec<CParam>>,
     pub enumerations: BTreeMap<String, Vec<String>>,
     pub defines: BTreeMap<String, String>,
-    /// The structures declared without a body (`struct wc_spirv_shader;`): each a shader at one place of the bridge's
-    /// typed chain, opaque to Rust.
+    /// The structures declared without a body (`struct wc_spirv_shader;`).
+    ///
+    /// Each is a shader at one place of the bridge's typed chain, opaque to Rust.
     pub handles: Vec<String>,
     /// Function pointer types (`typedef void (*pipe_draw_func)(...)`), by name.
     pub function_types: BTreeMap<String, CFunction>,
-    /// A structure's function pointer members (Gallium's `struct pipe_screen`, `struct pipe_context`), each a function
-    /// named by its member.
+    /// The function pointer members of each structure, each a function named by its member.
+    ///
+    /// Gallium's `struct pipe_screen` and `struct pipe_context` hold them.
     pub callbacks: BTreeMap<String, Vec<CFunction>>,
-    /// The structures that are unions (a member `union { ... } index;` is recorded as the structure
-    /// `pipe_draw_info.index`, a union).
+    /// The structures that are unions.
+    ///
+    /// A member `union { ... } index;` is recorded as the structure `pipe_draw_info.index`, a union.
     pub unions: Vec<String>,
-    /// Every member declaration naming several fields (`float min_lod, max_lod;`): the structure and the names, each a
-    /// field of its own. Before 2026-11-27 the reader kept only the last name of such a declaration.
+    /// Every member declaration naming several fields: the structure and the names.
+    ///
+    /// Each name (`float min_lod, max_lod;`) is a field of its own; before 2026-11-27 the reader kept only the last.
     pub several_names: Vec<(String, Vec<String>)>,
-    /// Every enumeration's enumerators with the expression each is given (None where it takes the one before plus
-    /// one), in order; an anonymous enumeration is named `anonymous` with its place (`anonymous 3`), a `typedef enum
-    /// { ... } name;` by its typedef name, and `enum ENUM_PACKED mesa_prim` by its tag.
+    /// Every enumeration's enumerators in order, each with the expression it is given.
+    ///
+    /// None stands where it takes the one before plus one. An anonymous enumeration is named `anonymous` with its place
+    /// (`anonymous 3`), a `typedef enum { ... } name;` by its typedef name, and `enum ENUM_PACKED mesa_prim` by its tag.
     pub enumerators: Vec<(String, Enumerators)>,
     /// Each define's whole text after its name (`(PIPE_FACE_FRONT | PIPE_FACE_BACK)`), for a define without arguments.
     pub define_texts: BTreeMap<String, String>,
-    /// The type an API crate gives a C type that names one of its declared values (`enum pipe_format` to
-    /// `values::Format`), with the number it holds; filled by that crate's writer after reading.
+    /// The type an API crate gives a C type naming one of its declared values, with the number it holds.
+    ///
+    /// `enum pipe_format` becomes `values::Format`; the crate's writer fills it after reading.
     pub value_types: BTreeMap<String, (String, &'static str)>,
-    /// Every enumerator and define whose value the API crate's writer evaluated, for array lengths such as
-    /// `MESA_SHADER_MESH_STAGES` (`(MESA_SHADER_MESH + 1)`).
+    /// Every enumerator and define whose value the API crate's writer evaluated.
+    ///
+    /// Array lengths such as `MESA_SHADER_MESH_STAGES` (`(MESA_SHADER_MESH + 1)`) use them.
     pub known_numbers: BTreeMap<String, i64>,
-    /// Fields declared `unsigned` whose comment names the values they hold (`unsigned func:3; /**< PIPE_FUNC_x */`):
-    /// the structure, the field and the values' common prefix (`PIPE_FUNC_`).
+    /// Fields declared `unsigned` whose comment names the values they hold.
+    ///
+    /// Each is the structure, the field and the values' common prefix: `unsigned func:3; /**< PIPE_FUNC_x */` gives
+    /// `PIPE_FUNC_`.
     pub field_families: Vec<(String, String, String)>,
     /// The type an API crate gives such a field, by (structure, field), with its number; filled by that crate's writer.
     pub field_value_types: BTreeMap<(String, String), (String, &'static str)>,
@@ -70,12 +79,12 @@ pub struct Header {
 pub type Enumerators = Vec<(String, Option<String>)>;
 
 impl Header {
-    /// The API crate's type of a C type naming one of its declared values, with its number.
-    /// The API crate's type of a field declared `unsigned` whose comment names its values.
+    /// Returns the API crate's type of a field declared `unsigned` whose comment names its values.
     pub fn field_value_type(&self, structure: &str, field: &str) -> Option<(String, &'static str)> {
         self.field_value_types.get(&(structure.to_string(), field.to_string())).cloned()
     }
 
+    /// Returns the API crate's type of a C type naming one of its declared values, with its number.
     pub fn value_type(&self, base: &str) -> Option<(String, &'static str)> {
         let name = base.trim_start_matches(CONST_PREFIX).trim_start_matches(ENUM_PREFIX);
         self.value_types.get(name).cloned()
@@ -83,13 +92,13 @@ impl Header {
 }
 
 impl Header {
-    /// The handle a type names (`struct wc_made` or `const struct wc_made`), if it is one.
+    /// Returns the handle a type names (`struct wc_made` or `const struct wc_made`), if it is one.
     pub fn handle(&self, base: &str) -> Option<&str> {
         let name = base.trim_start_matches(CONST_PREFIX).strip_prefix(STRUCT_PREFIX)?;
         self.handles.iter().find(|handle| handle.as_str() == name).map(String::as_str)
     }
 
-    /// Whether the bridge declares `<name>_free`, which gives back what it filled into a structure of that name.
+    /// Says whether the bridge declares `<name>_free`, which gives back what it filled into a structure of that name.
     pub fn freed(&self, name: &str) -> bool {
         let free = format!("{name}{FREE_SUFFIX}");
         self.functions.iter().any(|function| function.name == free)
@@ -176,7 +185,7 @@ fn after_keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
     rest.starts_with(char::is_whitespace).then(|| rest.trim())
 }
 
-/// The text without comments, preprocessor lines (the defines kept apart) and `extern "C"` braces.
+/// Returns the text without comments, preprocessor lines (the defines kept apart) and `extern "C"` braces.
 fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut BTreeMap<String, String>) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -250,7 +259,8 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
     kept
 }
 
-/// Whether a conditional's condition holds where the headers are built (x86-64 and ARM64 Linux, by GCC or Clang, as C):
+/// Says whether a conditional's condition holds where the headers are built: x86-64 and ARM64 Linux, by GCC or Clang.
+///
 /// `__GNUC__`, little-endian and POSIX hold; C++, big-endian and Windows do not; any other condition is taken as
 /// holding, so that its first branch is read (the headers read here have none).
 fn condition_holds(condition: &str) -> bool {
@@ -258,7 +268,7 @@ fn condition_holds(condition: &str) -> bool {
     !NOT_DEFINED_ON_LINUX.contains(&name)
 }
 
-/// `void (*name)(struct pipe_context *, unsigned)` to a function named by the pointer's name.
+/// Reads `void (*name)(struct pipe_context *, unsigned)` as a function named by the pointer's name.
 fn function_pointer(text: &str) -> Option<CFunction> {
     let star = text.find(FUNCTION_POINTER_START)?;
     let close = star + text[star..].find(CLOSE_PARENTHESIS)?;
@@ -275,7 +285,7 @@ fn function_pointer(text: &str) -> Option<CFunction> {
     Some(CFunction { name, ret, params })
 }
 
-/// A parameter list split at its top-level commas.
+/// Splits a parameter list at its top-level commas.
 fn split_parameters(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = i32::default();
@@ -298,11 +308,11 @@ fn split_parameters(text: &str) -> Vec<String> {
     out
 }
 
-/// `const struct nir_shader *const sources[WC_STAGES]` to its parts.
+/// Splits `const struct nir_shader *const sources[WC_STAGES]` into its parts.
 fn declaration(text: &str) -> CParam {
     let text = text.trim();
     let (text, bits) = match text.rsplit_once(BIT_FIELD_WIDTH).map(|(before, width)| (before, width.trim())) {
-        Some((before, width)) if !width.is_empty() && width.chars().all(|c| c.is_ascii_alphanumeric() || c == IDENTIFIER_UNDERSCORE) => (before, Some(width.to_string())),
+        Some((before, width)) if width.chars().all(|c| c.is_ascii_alphanumeric() || c == IDENTIFIER_UNDERSCORE) => (before, Some(width.to_string())),
         _ => (text, None),
     };
     let (text, array) = match text.split_once(ARRAY_START) {
@@ -423,9 +433,10 @@ fn is_identifier_character(character: char) -> bool {
     character.is_alphanumeric() || character == IDENTIFIER_UNDERSCORE
 }
 
-/// The `unsigned` fields of the text whose comment names the values they hold, by a scan of its lines before the
-/// comments are dropped: the structure each sits in (the innermost named one around it), its name, and the prefix the
-/// comment names (`PIPE_FUNC_` of `/**< PIPE_FUNC_x */`).
+/// Returns the `unsigned` fields of the text whose comment names the values they hold.
+///
+/// A scan of its lines before the comments are dropped gives the structure each sits in (the innermost named one around
+/// it), its name, and the prefix the comment names (`PIPE_FUNC_` of `/**< PIPE_FUNC_x */`).
 fn field_families(text: &str) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
     let mut stack: Vec<Option<String>> = Vec::new();
@@ -468,7 +479,7 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
     out
 }
 
-/// The place of the brace closing the one at `open`.
+/// Returns the place of the brace closing the one at `open`.
 fn matching_brace(text: &str, open: usize) -> usize {
     let mut depth = usize::MIN;
     for (at, character) in text[open..].char_indices() {
@@ -486,7 +497,7 @@ fn matching_brace(text: &str, open: usize) -> usize {
     text.len()
 }
 
-/// A body's members split at its top-level semicolons.
+/// Splits a body's members at its top-level semicolons.
 fn split_members(body: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut depth, mut start) = (i32::default(), usize::MIN);
@@ -505,9 +516,10 @@ fn split_members(body: &str) -> Vec<&str> {
     out.into_iter().filter(|member| !member.is_empty()).collect()
 }
 
-/// A structure's (or union's) fields, its function pointer members recorded as callbacks, and each nested `struct {
-/// ... } name` or `union { ... } name` recorded as the structure `outer.name` (an anonymous one's fields are the outer
-/// structure's own).
+/// Returns a structure's (or union's) fields.
+///
+/// Its function pointer members are recorded as callbacks, and each nested `struct { ... } name` or `union { ... }
+/// name` as the structure `outer.name`; an anonymous one's fields are the outer structure's own.
 fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
     let mut fields = Vec::new();
     let mut callbacks = Vec::new();
@@ -575,7 +587,7 @@ fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
     fields
 }
 
-/// One row of the Mesa compiler's mapping rule, for the crate writer.
+/// Returns one row of the Mesa compiler's mapping rule, for the crate writer.
 pub fn row_of(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static str> {
     row(function, param, header)
 }
@@ -616,7 +628,7 @@ const ROW_MEMORY_GIVEN_BACK: &str = "the bridge's memory given back: inside the 
 const ROW_MEMORY_COPIED_OUT: &str = "the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure";
 const ROW_PLAIN_DATA_WRITTEN: &str = "plain data written during the call, as many as the capacity beside it: &mut [Mirror]";
 
-/// One row of the Mesa compiler's mapping rule.
+/// Returns one row of the Mesa compiler's mapping rule.
 fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static str> {
     let base = param.base.trim_start_matches(CONST_PREFIX);
     let is_const = param.base.starts_with(CONST_PREFIX);
@@ -692,9 +704,9 @@ const ROW_HEAD_END: char = ':';
 const ROWS_HEADING: &str = "ROWS";
 const NAME_LIST_SEPARATOR: &str = ", ";
 
-/// Gallium's census (AC8): every function pointer member of the structures that hold them, with its parameters'
-/// types, and how often each type is taken across them (the driver's objects among them are the kinds a stage-typed
-/// trait gives each its own type).
+/// Returns Gallium's census (AC8): each function pointer member with its parameters' types, and each type's count.
+///
+/// The driver's objects among those types are the kinds a stage-typed trait gives each its own type.
 pub fn gallium_census(header: &Header) -> String {
     let mut report = String::new();
     let mut types: BTreeMap<String, usize> = BTreeMap::new();
@@ -767,7 +779,7 @@ pub fn census(header: &Header) -> String {
     report
 }
 
-/// Every member declaration naming several fields, with the names the reader kept only the last of before 2026-11-27.
+/// Returns every member declaration naming several fields, with the names the reader dropped before 2026-11-27.
 pub fn several_names(header: &Header) -> String {
     let mut report = String::new();
     let dropped: usize = header.several_names.iter().map(|(_, names)| names.len() - 1).sum();
@@ -782,8 +794,10 @@ pub fn several_names(header: &Header) -> String {
 mod tests {
     use super::read;
 
-    /// Every name of a declaration naming several fields is a field of its own, with the type words of the first and
-    /// its own stars, array and width (the defect of p_state.h:487, `float min_lod, max_lod;`, which lost min_lod).
+    /// Checks that every name of a declaration naming several fields is a field of its own.
+    ///
+    /// Each has the first's type words and its own stars, array and width (the defect of p_state.h:487, `float min_lod,
+    /// max_lod;`, which lost min_lod).
     #[test]
     fn a_declaration_of_several_names_is_a_field_each() {
         let header = read(&["struct s { float min_lod, max_lod; unsigned a:1, b:3; const int *p, n[4]; struct inner x, *y; bool last; };".to_string()]);
