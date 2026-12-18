@@ -109,6 +109,10 @@ pub trait KernelCore<Machine: wcontainers_machine::Machine<Self::MemoryCapabilit
                 ).expected_allocation_share(allocation),
             created matches Ok(task) ==> holds_no_memory(task.memory_capabilities),
             created matches Ok(task) ==> task.memory_capabilities.machine() == old(self).machine(),
+            created matches Ok(task) ==> {
+                &&& task.memory_writer.writer_logs@.write_log_sequence().len() == 0
+                &&& task.memory_writer.writer_logs@.identifiers().dom().is_empty()
+            },
         no_unwind
     ;
 }
@@ -171,7 +175,7 @@ pub trait TaskRunner<
         no_unwind
     ;
 
-    /// Runs the task on the logical core from the processor state saved in it until it stops, and returns why.
+    /// Runs the task on the logical core under the task's own memory writer, from the processor state saved in it until it stops, and returns why.
     fn run<
         Architecture: wcontainers_processor_architecture::ProcessorArchitecture,
         Flag: wcontainers_interrupter::InterruptFlag,
@@ -190,15 +194,19 @@ pub trait TaskRunner<
         requires
             old(self).last_stop_is_accounted_for(),
             old(task).saved_processor_state is Some,
-            forall|core: &mut Core, processor_state: &mut Architecture::ProcessorState|
-                #![trigger call_requires(Run::run::<MemoryCapabilities, Core, PreciseSet>, (execution, core, &old(task).memory_capabilities, precise_instruction_set, processor_state))]
-                *core == old(self).logical_core() && Some(*processor_state) == old(
-                    task,
-                ).saved_processor_state ==> call_requires(
+            forall|
+                core: &mut Core,
+                memory_writer: &mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+                processor_state: &mut Architecture::ProcessorState,
+            |
+                #![trigger call_requires(Run::run::<MemoryCapabilities, Core, PreciseSet>, (execution, core, memory_writer, &old(task).memory_capabilities, precise_instruction_set, processor_state))]
+                *core == old(self).logical_core() && *memory_writer == old(task).memory_writer
+                    && Some(*processor_state) == old(task).saved_processor_state ==> call_requires(
                     Run::run::<MemoryCapabilities, Core, PreciseSet>,
                     (
                         execution,
                         core,
+                        memory_writer,
                         &old(task).memory_capabilities,
                         precise_instruction_set,
                         processor_state,
@@ -207,11 +215,17 @@ pub trait TaskRunner<
         ensures
             !final(self).last_stop_is_accounted_for(),
             final(task).memory_capabilities == old(task).memory_capabilities,
-            exists|core: &mut Core, processor_state: &mut Architecture::ProcessorState|
-                #![trigger call_ensures(Run::run::<MemoryCapabilities, Core, PreciseSet>, (execution, core, &old(task).memory_capabilities, precise_instruction_set, processor_state), ran)]
+            exists|
+                core: &mut Core,
+                memory_writer: &mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+                processor_state: &mut Architecture::ProcessorState,
+            |
+                #![trigger call_ensures(Run::run::<MemoryCapabilities, Core, PreciseSet>, (execution, core, memory_writer, &old(task).memory_capabilities, precise_instruction_set, processor_state), ran)]
                 {
                     &&& *core == old(self).logical_core()
                     &&& *final(core) == final(self).logical_core()
+                    &&& *memory_writer == old(task).memory_writer
+                    &&& *final(memory_writer) == final(task).memory_writer
                     &&& Some(*processor_state) == old(task).saved_processor_state
                     &&& Some(*final(processor_state)) == final(task).saved_processor_state
                     &&& call_ensures(
@@ -219,6 +233,7 @@ pub trait TaskRunner<
                         (
                             execution,
                             core,
+                            memory_writer,
                             &old(task).memory_capabilities,
                             precise_instruction_set,
                             processor_state,
@@ -260,50 +275,76 @@ pub trait TaskRunner<
     ;
 
     /// Lends bytes from an address for reading as the logical core's own `borrow_for_read` does.
-    fn borrow_for_read(
-        &mut self,
+    fn borrow_for_read<'memory>(
+        &'memory mut self,
+        memory_writer: &'memory mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
         address: u64,
         length: u64,
         access: wcontainers_memory_shard::Access,
-    ) -> (borrowed: Result<Core::ReadOnlyBytes<'_>, wcontainers_logical_core::BorrowForReadError>)
+    ) -> (borrowed: Result<
+        Core::ReadOnlyBytes<'memory>,
+        wcontainers_logical_core::BorrowForReadError,
+    >)
         requires
-            forall|core: &mut Core|
-                #![trigger call_requires(Core::borrow_for_read, (core, address, length, access))]
-                *core == old(self).logical_core() ==> call_requires(
+            forall|
+                core: &mut Core,
+                writer: &mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+            |
+                #![trigger call_requires(Core::borrow_for_read, (core, writer, address, length, access))]
+                *core == old(self).logical_core() && *writer == *old(memory_writer)
+                    ==> call_requires(
                     Core::borrow_for_read,
-                    (core, address, length, access),
+                    (core, writer, address, length, access),
                 ),
         ensures
             final(self).last_stop_is_accounted_for() == old(self).last_stop_is_accounted_for(),
-            exists|core: &mut Core|
-                #![trigger call_ensures(Core::borrow_for_read, (core, address, length, access), borrowed)]
+            exists|
+                core: &mut Core,
+                writer: &mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+            |
+                #![trigger call_ensures(Core::borrow_for_read, (core, writer, address, length, access), borrowed)]
                 *core == old(self).logical_core() && *final(core) == final(self).logical_core()
+                    && *writer == *old(memory_writer) && *final(writer) == *final(memory_writer)
                     && call_ensures(
                     Core::borrow_for_read,
-                    (core, address, length, access),
+                    (core, writer, address, length, access),
                     borrowed,
                 ),
         no_unwind
     ;
 
     /// Lends bytes from an address for writing as the logical core's own `borrow_for_write` does.
-    fn borrow_for_write(&mut self, address: u64, length: u64) -> (borrowed: Result<
-        Core::WritableBytes<'_>,
+    fn borrow_for_write<'memory>(
+        &'memory mut self,
+        memory_writer: &'memory mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+        address: u64,
+        length: u64,
+    ) -> (borrowed: Result<
+        Core::WritableBytes<'memory>,
         wcontainers_logical_core::BorrowForWriteError,
     >)
         requires
-            forall|core: &mut Core|
-                #![trigger call_requires(Core::borrow_for_write, (core, address, length))]
-                *core == old(self).logical_core() ==> call_requires(
-                    Core::borrow_for_write,
-                    (core, address, length),
-                ),
+            forall|
+                core: &mut Core,
+                writer: &mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+            |
+                #![trigger call_requires(Core::borrow_for_write, (core, writer, address, length))]
+                *core == old(self).logical_core() && *writer == *old(memory_writer)
+                    ==> call_requires(Core::borrow_for_write, (core, writer, address, length)),
         ensures
             final(self).last_stop_is_accounted_for() == old(self).last_stop_is_accounted_for(),
-            exists|core: &mut Core|
-                #![trigger call_ensures(Core::borrow_for_write, (core, address, length), borrowed)]
+            exists|
+                core: &mut Core,
+                writer: &mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+            |
+                #![trigger call_ensures(Core::borrow_for_write, (core, writer, address, length), borrowed)]
                 *core == old(self).logical_core() && *final(core) == final(self).logical_core()
-                    && call_ensures(Core::borrow_for_write, (core, address, length), borrowed),
+                    && *writer == *old(memory_writer) && *final(writer) == *final(memory_writer)
+                    && call_ensures(
+                    Core::borrow_for_write,
+                    (core, writer, address, length),
+                    borrowed,
+                ),
         no_unwind
     ;
 
@@ -645,6 +686,8 @@ pub struct Task<MemoryCapabilities, ProcessorState> {
     pub memory_capabilities: MemoryCapabilities,
     /// The registers of the processor as they were saved when a task last stopped running.
     pub saved_processor_state: Option<ProcessorState>,
+    /// The memory writer that the task's writes are made under.
+    pub memory_writer: wcontainers_volatile_bytes::memory_writer::MemoryWriter,
 }
 
 /// The share of the allocation that the address spaces have together.

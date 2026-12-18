@@ -64,6 +64,7 @@ pub trait Execution<
     >(
         self,
         core: &mut Core,
+        memory_writer: &mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
         // we have to pass memory in as a parameter since the executed instructions might touch memory directly (as opposed to through a syscall),
         // so the values need to be immediately available.
         memory_capabilities: &MemoryCapabilities,
@@ -83,6 +84,9 @@ pub trait Execution<
                     #[trigger] precise_instruction_set.pinned_behavior(instruction),
                 ),
         ensures
+            old(memory_writer).writer_logs@.identifiers().submap_of(
+                final(memory_writer).writer_logs@.identifiers(),
+            ),
             final(core).index() == old(core).index(),
             final(core).machine() == old(core).machine(),
             final(core).allocation_log_sequence() == old(core).allocation_log_sequence(),
@@ -112,8 +116,8 @@ pub trait Execution<
                     )
                     &&& processors[0] == *old(processor_state)
                     &&& processors.last() == *final(processor_state)
-                    &&& write_logs[0] == old(core).write_log_sequence()
-                    &&& write_logs.last() == final(core).write_log_sequence()
+                    &&& write_logs[0] == old(memory_writer).writer_logs@.write_log_sequence()
+                    &&& write_logs.last() == final(memory_writer).writer_logs@.write_log_sequence()
                     &&& is_expected_stop::<Architecture, _>(processors, stopped)
                 },
         no_unwind
