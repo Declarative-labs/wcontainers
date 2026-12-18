@@ -877,6 +877,17 @@ mod made_up_headers {
         assert_eq!(header.field_families, vec![inner, family("blend_mode", "PIPE_BLEND_"), family("func", "PIPE_FUNC_")]);
     }
 
+    /// Checks that only a whole declaration of one plain `unsigned` field names its values.
+    ///
+    /// A structure declared without a body names none, so a function body after it holds no fields; a parameter whose
+    /// line has no `;` is no field; a pointer is no plain field.
+    #[test]
+    fn only_a_whole_field_declaration_names_its_values() {
+        let text = "struct wc_ahead;\nstatic inline unsigned wc_first(void)\n{\n   unsigned mode; /**< PIPE_MODE_x */\n   return mode;\n}\nstruct holder {\n   void (*set)(struct holder *holder,\n               unsigned flags /**< PIPE_FLAG_x */);\n   unsigned *counts; /**< PIPE_COUNT_x */\n   unsigned kept:2; /**< PIPE_KEPT_x */\n};\n";
+        let expected = vec![("holder".to_string(), "kept".to_string(), "PIPE_KEPT_".to_string())];
+        assert_eq!(read(&[text.to_string()]).field_families, expected);
+    }
+
     /// Checks the census of a header.
     ///
     /// It gives the header's counts, each function's rows by parameter (a shader returned is made, so a const one has
