@@ -32,7 +32,8 @@ Evidence: d3d/evidence/run-1251/.
   gallium_glue.rs 141 / 136 / 0 / 0 (5), gallium_interface.rs 248 / 241 / 0 / 0 (7), gallium_values.rs
   127 / 124 / 0 / 0 (3). At da19fe06f: gallium_layouts.rs 74 / 72 / 0 / 0 (2), gallium_recording.rs 42 / 42 / 0 / 0,
   gallium_serve.rs 41 / 41 / 0 / 0, mesacompiler.rs 232 / 224 / 0 / 0 (8), khronos/classify.rs 75 / 71 / 0 / 0 (4),
-  khronos/registry.rs 45 / 44 / 0 / 0 (1); khronos/sets.rs gives no mutant.
+  khronos/registry.rs 45 / 44 / 0 / 0 (1), khronos/write.rs 225 / 223 / 0 / 0 (2), khronos/mod.rs 4 / 4 / 0 / 0,
+  kinds.rs 196 / 172 / 0 / 0 (24); khronos/sets.rs gives no mutant.
 
 His main is f23032a82, merged as 603a547d6, then 7bc9e8d58, merged as b7432f9f2; neither conflicted. All his interface
 files, the root manifest, reviewable-answers.toml and AGENTS.md are byte-identical to it. Evidence: d3d/evidence/run-1250/.
