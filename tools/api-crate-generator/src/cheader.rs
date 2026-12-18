@@ -122,84 +122,50 @@ const IFNDEF: &str = "#ifndef";
 const ELIF: &str = "#elif";
 /// The condition an `#ifndef` is read as: it holds, since no header read here defines its name before it.
 const ALWAYS_HOLDS: &str = "1";
-/// The directive of the branch read when no branch before it held (C11 6.10.1).
+/// The directives, operator and names of C11 6.10 the reader reads, and the names not defined on Linux (GCC, Clang).
 const ELSE: &str = "#else";
-/// The directive that closes a conditional (C11 6.10.1).
 const ENDIF: &str = "#endif";
-/// The directive that names a replacement text (C11 6.10.3).
 const DEFINE: &str = "#define";
-/// The character that starts a preprocessor line (C11 6.10).
 const DIRECTIVE_START: char = '#';
-/// The operator a condition asks whether a name is defined with (C11 6.10.1).
 const DEFINED: &str = "defined";
-/// The names that are not defined where the headers are built (x86-64 and ARM64 Linux, by GCC or Clang, as C), and the
-/// condition `0`, which never holds (C11 6.10.1).
 const NOT_DEFINED_ON_LINUX: &[&str] = &["__cplusplus", "UTIL_ARCH_BIG_ENDIAN", "_WIN32", "_MSC_VER", "DETECT_OS_WINDOWS", "0"];
 
-/// The start of a block comment (C11 6.4.9).
+/// The comment marks and line continuations of C11 5.1.1.2 and 6.4.9, and the space that joins words.
 const BLOCK_COMMENT_START: &str = "/*";
-/// The end of a block comment (C11 6.4.9).
 const BLOCK_COMMENT_END: &str = "*/";
-/// The start of a line comment (C11 6.4.9).
 const LINE_COMMENT_START: &str = "//";
-/// A backslash before a Windows line end, which continues the line (C11 5.1.1.2 phase 2).
 const CONTINUED_WINDOWS_LINE: &str = "\\\r\n";
-/// A backslash before a line end, which continues the line (C11 5.1.1.2 phase 2).
 const CONTINUED_LINE: &str = "\\\n";
-/// The text that separates two words when the reader writes them together.
 const WORD_SEPARATOR: &str = " ";
 
-/// The parenthesis that opens a parameter list, a condition's name or a function pointer's name (C11 6.7.6).
+/// The punctuation of C11 6.7 the reader splits declarations at.
 const OPEN_PARENTHESIS: char = '(';
-/// The parenthesis that closes what [`OPEN_PARENTHESIS`] opens (C11 6.7.6).
 const CLOSE_PARENTHESIS: char = ')';
-/// What opens a function pointer's name: a parenthesis and the pointer's star (C11 6.7.6.3).
 const FUNCTION_POINTER_START: &str = "(*";
-/// The character that separates parameters, declarators and enumerators (C11 6.7).
 const LIST_SEPARATOR: char = ',';
-/// The character before a bit-field's width (C11 6.7.2.1).
 const BIT_FIELD_WIDTH: char = ':';
-/// The bracket that opens an array's length (C11 6.7.6.2).
 const ARRAY_START: char = '[';
-/// The bracket that closes an array's length (C11 6.7.6.2).
 const ARRAY_END: char = ']';
-/// The character that declares a pointer (C11 6.7.6.1).
 const POINTER: char = '*';
-/// The brace that opens a body (C11 6.7.2.1, 6.9.1).
 const BODY_START: char = '{';
-/// The brace that closes a body (C11 6.7.2.1, 6.9.1).
 const BODY_END: char = '}';
-/// The character before an enumerator's value (C11 6.7.2.2).
 const ENUMERATOR_VALUE: char = '=';
-/// The qualifier `const` with the space after it, as a type's text starts with it (C11 6.7.3).
+/// The words of C11 6.7.2 and 6.7.3 a type's text starts or ends with, and the basic types and tag keywords.
 const CONST_PREFIX: &str = "const ";
-/// The keyword `enum` with the space after it, as an enumeration type's text starts with it (C11 6.7.2.2).
 const ENUM_PREFIX: &str = "enum ";
-/// The keyword `struct` with the space after it, as a structure type's text starts with it (C11 6.7.2.1).
 const STRUCT_PREFIX: &str = "struct ";
-/// A `const` after a pointer's stars, which qualifies the pointer itself (C11 6.7.6.1).
 const POINTER_CONST_SUFFIX: &str = " const";
-/// The name the reader gives a function's return, as if it were a parameter.
 const RETURN: &str = "return";
-/// The type of nothing: a return of nothing, and a lone parameter that says the list takes nothing (C11 6.7.6.3).
 const VOID: &str = "void";
-/// The basic types a parameter's last word may be when the parameter has no name (C11 6.7.2).
 const BASIC_TYPES: &[&str] = &[VOID, "int", UNSIGNED, CHAR, "bool", "float", "double", "long", "short"];
-/// The keywords a tag follows (C11 6.7.2.3).
 const TAG_KEYWORDS: &[&str] = &[STRUCT, ENUM, UNION];
-/// The keywords a definition with a body ending at the semicolon after it starts with (C11 6.7).
 const TYPE_DEFINING_KEYWORDS: &[&str] = &[STRUCT, UNION, ENUM, TYPEDEF];
-/// The start of the name of every handle the bridge declares (crates/nir's bridge.h).
+/// The bridge's handle prefix and free suffix, Gallium's value prefix, and Mesa's cache line macro and its member.
 const HANDLE_PREFIX: &str = "wc_";
-/// The ending of the name of a function that gives back what the bridge filled in (crates/nir's bridge.h).
 const FREE_SUFFIX: &str = "_free";
-/// The start of every name of Gallium's declared values a field's comment names (p_defines.h).
 const GALLIUM_VALUE_PREFIX: &str = "PIPE_";
-/// The character between an outer structure's name and a nested body's member name (`pipe_draw_info.index`).
 const NESTED_NAME_SEPARATOR: char = '.';
-/// Mesa's macro that puts a declaration in its own cache line (util/u_memory.h:103), with its opening parenthesis.
 const EXCLUSIVE_CACHELINE: &str = "EXCLUSIVE_CACHELINE(";
-/// The member Mesa's `EXCLUSIVE_CACHELINE` declares beside the one it is given (util/u_memory.h:103).
 const CACHE_LINE_SPACE: &str = "char __cl_space[MESA_CACHE_LINE_SIZE]";
 
 /// Returns the words after a leading `keyword`: the text after it, without the white space at either end.
@@ -477,9 +443,7 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
         if let Some(name) = after_keyword(code, STRUCT).or_else(|| after_keyword(code, UNION)).map(|rest| rest.split(|c: char| !is_identifier_character(c)).next().unwrap_or_default()) {
             named = (!name.is_empty()).then(|| name.to_string());
         }
-        // A tag names the body that opens before its declaration ends (C11 6.7.2.3): the next `{` takes the name, and a
-        // `;` before any `{` (`struct wc_ahead;`, or a return type `struct pipe_x *` on the line before its function's
-        // name) leaves no name for a later body.
+        // A tag names only a body that opens before its declaration's `;` (C11 6.7.2.3).
         for character in code.chars() {
             match character {
                 BODY_START => stack.push(named.take()),
@@ -624,54 +588,32 @@ const BY_VALUE: usize = 0;
 ///
 /// https://en.cppreference.com/w/c/language/pointer
 const ONE_POINTER: usize = 1;
-/// The name the bridge gives a shader parameter it takes by value (crates/nir's bridge.h).
+/// The names and types of the Mesa compiler's mapping rule (bridge.h, nir.h, C11 6.2.5 and 7.20.1.1).
 const TAKEN: &str = "taken";
-/// The structure of a Gallium screen's compiler options (Mesa's nir.h).
 const COMPILER_OPTIONS: &str = "struct nir_shader_compiler_options";
-/// The type of a byte of text (C11 6.2.5).
 const CHAR: &str = "char";
-/// The type of a word the bridge passes as a run with its count beside it (C11 7.20.1.1).
 const WORD: &str = "uint32_t";
-/// The number and bool types passed by value (C11 6.2.5, 7.20.1.1, 7.19).
 const NUMBER_TYPES: &[&str] = &["bool", WORD, "uint64_t", "int32_t", UNSIGNED, "float", "size_t", "uint8_t"];
 
-/// The mapping rule's row for a shader the bridge returns.
+/// The rows of the Mesa compiler's mapping rule: each its head, a colon and its Rust form.
 const ROW_SHADER_MADE: &str = "shader made: an owned shader of its place, given back by its free on drop, or None";
-/// The mapping rule's row for a shader read during the call.
 const ROW_SHADER_READ: &str = "shader read: &Shader of its place";
-/// The mapping rule's row for the shader a free function gives back.
 const ROW_SHADER_GIVEN_BACK: &str = "shader given back: the shader type's drop";
-/// The mapping rule's row for a shader the bridge takes by value.
 const ROW_SHADER_TAKEN: &str = "shader taken: the shader of its place by value, given back by the bridge";
-/// The mapping rule's row for the compiler options of a Gallium screen.
 const ROW_COMPILER_OPTIONS: &str = "the compiler's options for a Gallium screen: AC8's Gallium trait";
-/// The mapping rule's row for no value.
 const ROW_NOTHING: &str = "nothing";
-/// The mapping rule's row for a number or bool by value.
 const ROW_NUMBER: &str = "number or bool by value";
-/// The mapping rule's row for a declared value returned.
 const ROW_DECLARED_VALUE_RETURNED: &str = "a declared value returned: read as a number and checked";
-/// The mapping rule's row for a declared value passed.
 const ROW_DECLARED_VALUE: &str = "a declared value: a Rust enumeration";
-/// The mapping rule's row for plain data by value.
 const ROW_PLAIN_DATA: &str = "plain data by value: a #[repr(C)] mirror";
-/// The mapping rule's row for a zero-ended text read during the call.
 const ROW_TEXT: &str = "zero-ended text read during the call: &CStr";
-/// The mapping rule's row for texts by stage.
 const ROW_TEXTS_BY_STAGE: &str = "texts by stage, each zero-ended or none: [Option<&CStr>; N]";
-/// The mapping rule's row for words read during the call.
 const ROW_WORDS_READ: &str = "words read during the call, with the count beside them: &[u32]";
-/// The mapping rule's row for words written during the call.
 const ROW_WORDS_WRITTEN: &str = "words written during the call, as many as the count beside them: &mut [u32]";
-/// The mapping rule's row for plain data read during the call, with its count.
 const ROW_PLAIN_DATA_READ: &str = "plain data read during the call, with the count beside it: &[Mirror]";
-/// The mapping rule's row for an array of plain data read during the call.
 const ROW_PLAIN_DATA_ARRAY_READ: &str = "plain data read during the call: [Mirror; N]";
-/// The mapping rule's row for the bridge's memory a free function gives back.
 const ROW_MEMORY_GIVEN_BACK: &str = "the bridge's memory given back: inside the copy that reads it";
-/// The mapping rule's row for the bridge's memory copied out.
 const ROW_MEMORY_COPIED_OUT: &str = "the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure";
-/// The mapping rule's row for plain data written during the call.
 const ROW_PLAIN_DATA_WRITTEN: &str = "plain data written during the call, as many as the capacity beside it: &mut [Mirror]";
 
 /// One row of the Mesa compiler's mapping rule.
@@ -708,13 +650,10 @@ fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static
     })
 }
 
-/// The character between a parameter's name and its type in Gallium's census.
+/// The separators and the heading of the censuses.
 const NAME_TYPE_SEPARATOR: char = ':';
-/// The character that ends a row's head, the words the census and the crate writer name the row by.
 const ROW_HEAD_END: char = ':';
-/// The heading of the census's count of parameters by row.
 const ROWS_HEADING: &str = "ROWS";
-/// The text between two names in a list of the census.
 const NAME_LIST_SEPARATOR: &str = ", ";
 
 /// Gallium's census (AC8): every function pointer member of the structures that hold them, with its parameters'
