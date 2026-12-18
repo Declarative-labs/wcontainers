@@ -5179,3 +5179,33 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   list in `functions`, 4 equivalent (two `|` to `^` of disjoint bits, `f + 1` to `f * 1` in `call_order`, a
   function's name), 205 open.
 - Open misses as one number: 145 to 127 on last run's set; 332 with lower.rs measured for the first time.
+
+## Run 78 (2026-12-18)
+- His main 2b28974cb (4a1ef228d), then 21403b426 (dca32b0d2), merged; every interface file of his main, the
+  volatile-bytes folder, AGENTS.md and reviewable-answers.toml byte-identical (66 files, 0 differ). No graphics
+  package of his changed (volatile bytes in spec and proof items only).
+- The check's A10 and A11 are caught (shaders suite on lavapipe, fresh clone of 96c7f5786, MEASURED):
+  `cs_thread_ids` is now a 4 by 2 group dispatched as two groups, and its invocations write their place in the
+  group, their group, their index in the group and their place in the dispatch, each stated from Direct3D's
+  definitions. Siblings, each a plant: every pair of the four compute built-ins swapped, the entry point's group
+  size swapped, a declared size taken one side short, the compute arm of the reflected extras deleted, the place
+  in the group's arm deleted (cargo-mutants' 1907:13): all CAUGHT.
+- New: a float unequal to itself (`cs_is_nan`, dxbc-spirv's NaN test; both signs of NaN, infinities, a negative
+  number), view counters taken, taken back and appended to (`cs_decrement` and `cs_atomics` of tests/own on
+  lavapipe: the count before an increment, after a decrement), and the binary32 fields of crate::build against
+  IEEE 754. Their plants (the NaN mask's sign, `>` made `>=`, a counter's increment and decrement swapped, the
+  decrement's minus one moved or dropped four ways): all CAUGHT.
+- Equivalent, READ: the exchange loop's `min` flag taking U_MIN and its I32 arm (3734:13), and the I32 arm of
+  INC and DEC (3640:21): memory that takes an unsigned extreme is declared U32 (`declared_ty`), an LDS atomic
+  names a DclLds (dxbc-spirv's ir.md), and INC and DEC come only from counters (dxbc_converter.cpp), which are U32.
+- cargo-mutants 27.1.0, whole files at 83289b4e0, each mutant in its own copy and target folder, shaders suite on
+  lavapipe (MEASURED): build.rs 85 (30 caught, 4 missed, 51 unviable), builtin.rs 93 (80, 2, 11), ir.rs 84 (70,
+  2, 12), dxbc.rs 11 (5, 0, 6), converters.rs 7 (0, 0, 7); no timeouts. The misses again at 96c7f5786: build.rs
+  30:68 (both) CAUGHT; 6 left, each equivalent: `|` made `^` over disjoint bits (build 47:80, builtin 252:71 and
+  254:88, ir 206:23 and 216:30) and the helper block's span (12 bytes round to 16 by 8 or by 16).
+- Suites at 96c7f5786 (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 892,
+  lavapipe 501 and the 3 known failures, shaders 417 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4
+  known failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; fmt of the fronts 13 known
+  differences; check and doc with `-D warnings` of the 13 track packages 0 errors. Cargo.lock 66290d9f60e99426
+  before and after.
+- Open misses, one number: 250 to 241 (lower.rs 145, variant.rs 58, others 38).
