@@ -11,6 +11,32 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-18 (fourth): every row of the mapping rule decides one fact; the name writer's literals named
+
+His main is still 97b730076 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only
+tools/api-crate-generator/src/cheader.rs, names.rs and own_process.rs. Evidence: d3d/evidence/run-1256/.
+
+- The check's five survivors (M03, M05, M11, M12, M22) are caught. `row()` was restructured so each arm takes a set of
+  (type, stars, array) no other arm takes and decides the rest inside it: no plant on one tuple position is hidden by an
+  earlier arm. One test states the row of each rule beside a declaration that differs from it in one fact.
+- Two rules made general: a structure or an enumeration is named by its tag after `struct` or `enum` only (C11
+  6.7.2.3; a typedef's bare name is in the ordinary name space, so `typedef int wc_info;` beside `struct wc_info` is no
+  plain data: the check's M08 is decided this way); the bridge's memory is given back only by the structure's own
+  `<name>_free`, as a shader is. Both bridge.h and the Gallium headers give the same rows: the written trees are
+  unchanged (tests/written.rs 7 / 0).
+- Code valid C never reaches is removed: the array check of the shader made (M04), the named `void` filter (M15b), the
+  bit-field's parenthesis check (M19) and its empty width check (G02). A stray `#else` (K13) has a test: it changes
+  nothing read after it. K05 (`[` in an identifier) stays: no valid C reaches it.
+- names.rs: every literal is a named constant; three checks of `snake_case` that decide nothing are gone (a separator
+  is only ever written after a letter or a digit); `PATH_SEPARATOR` moved here from own_process.rs (built only in
+  tests). The reader's and the name writer's summaries are reworded (third person, one line).
+- Claims at f5b158d9d (fresh clones, rented ARM64; later commits change comments only): suite 314 + 1 + 7 passed,
+  clippy 0 (gacNt3); 93 plants, 92 caught, K05 survived (gacNp3); cargo-mutants over the run's diff 72 / 71 / 0 / 0 (1)
+  (gacNn3); names.rs whole 33 / 33 / 0 / 0 (gacNw2); cheader.rs whole 208 / 202 / 0 / 0 (6) (gacNw3); warnings and rustdoc 0 over 68 packages (gacNv1).
+- Lint (reviewable-rust 0661c23a), each finding counted once (the earlier runs' counts read the linter's output twice):
+  cheader.rs 144 at 4d91edd44 to 116 (summary rules 0); names.rs 44 to 23 (magic_literal 18 to 0); the generator
+  11,310 to 11,260, magic_literal 5,929 to 5,911.
+
 ## Run of 2026-12-18 (third): the check's two survivors; the reader's literals named; the backlog closed
 
 His main is still 97b730076 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only
