@@ -11,7 +11,28 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
-## Run of 2026-12-17 (fourth): a keyword ending its line; the Win32 front and the C header reader measured whole
+## Run of 2026-12-18: an `#ifndef` of a name not defined on Linux; the field scan's rules each tested
+
+His main was 5b2c79fa0 at the start, already merged; a0bbf7260 came during the run and is merged as 212917887. All
+46 interface files of his main, the root manifest, reviewable-answers.toml and AGENTS.md are byte-identical to it.
+Evidence: d3d/evidence/run-1251/.
+
+- A test states that `#ifndef` holds for each name the reader takes as not defined on Linux (`_WIN32`, `__cplusplus`,
+  `_MSC_VER`, `DETECT_OS_WINDOWS`, `UTIL_ARCH_BIG_ENDIAN`), that `#ifdef` and `#if` of them do not, that `defined`
+  needs no parentheses and that `#if 0` never holds.
+- The keyword helper gives the words after the keyword with the white space at both ends gone; the trims after it that
+  changed nothing are removed.
+- The field scan names the declaration end and the identifier rule. A test states that a structure declared without a
+  body names none, that a parameter is no field and that a pointer is no plain field.
+- Claims at da19fe06f (fresh clones, rented ARM64): generator suite 301 + 1 + 7 passed, clippy 0 (gacKt4); plants 45
+  of 45 caught, 2 baselines passed (gacKp5); cargo-mutants over the run's diff 32 tested, 30 caught, 0 missed, 2
+  unviable (gacKn6); cheader.rs whole 228 / 222 / 0 / 0 (6) (gacKn7); warnings and rustdoc 0 over 68 packages
+  (gacKw1). Lint (gacKl2): on the lines of this run and the last, only `summary_unanswered` and `name_unanswered`.
+- Backlog measured whole at 52e106f0c (the files are the same at da19fe06f): gallium.rs 143 / 139 / 0 / 0 (4),
+  gallium_glue.rs 141 / 136 / 0 / 0 (5), gallium_interface.rs 248 / 241 / 0 / 0 (7), gallium_values.rs
+  127 / 124 / 0 / 0 (3). At da19fe06f: gallium_layouts.rs 74 / 72 / 0 / 0 (2), gallium_recording.rs 42 / 42 / 0 / 0,
+  gallium_serve.rs 41 / 41 / 0 / 0, mesacompiler.rs 232 / 224 / 0 / 0 (8), khronos/classify.rs 75 / 71 / 0 / 0 (4),
+  khronos/registry.rs 45 / 44 / 0 / 0 (1); khronos/sets.rs gives no mutant.
 
 His main is f23032a82, merged as 603a547d6, then 7bc9e8d58, merged as b7432f9f2; neither conflicted. All his interface
 files, the root manifest, reviewable-answers.toml and AGENTS.md are byte-identical to it. Evidence: d3d/evidence/run-1250/.
