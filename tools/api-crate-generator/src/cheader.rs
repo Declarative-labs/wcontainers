@@ -475,14 +475,18 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
         }
         let code = &alone.take().map_or_else(|| code.to_string(), |keyword| format!("{keyword} {code}"));
         if let Some(name) = after_keyword(code, STRUCT).or_else(|| after_keyword(code, UNION)).map(|rest| rest.split(|c: char| !is_identifier_character(c)).next().unwrap_or_default()) {
-            named = (!name.is_empty() && !code.ends_with(DECLARATION_END)).then(|| name.to_string());
+            named = (!name.is_empty()).then(|| name.to_string());
         }
+        // A tag names the body that opens before its declaration ends (C11 6.7.2.3): the next `{` takes the name, and a
+        // `;` before any `{` (`struct wc_ahead;`, or a return type `struct pipe_x *` on the line before its function's
+        // name) leaves no name for a later body.
         for character in code.chars() {
             match character {
                 BODY_START => stack.push(named.take()),
                 BODY_END => {
                     stack.pop();
                 }
+                DECLARATION_END => named = None,
                 _ => {}
             }
         }
@@ -1049,15 +1053,26 @@ mod made_up_headers {
         assert_eq!(read(&[text.to_string()]).field_families, expected);
     }
 
+    /// Checks that a tag whose declaration ends before any body names no later body.
+    ///
+    /// C11 6.7.2.3: `struct pipe_x *` on the line before a function's name is that function's return type, and its
+    /// declaration ends at the `;`; the body of a later function belongs to no structure.
+    #[test]
+    fn a_tag_whose_declaration_has_ended_names_no_body() {
+        let text = "struct pipe_x *\nwc_make(void);\nstatic inline unsigned wc_after(void)\n{\n   unsigned mode; /**< PIPE_MODE_x */\n   return mode;\n}\nstruct holder\n{\n   unsigned kept:2; /**< PIPE_KEPT_x */\n};\n";
+        let expected = vec![("holder".to_string(), "kept".to_string(), "PIPE_KEPT_".to_string())];
+        assert_eq!(read(&[text.to_string()]).field_families, expected);
+    }
+
     /// Checks that a comment's prefix is its first `PIPE_` identifier up to the first character no identifier holds.
     ///
     /// C11 6.4.2.1: an identifier ends at the first character that is no letter, digit or `_`; the text after it, and a
     /// second `PIPE_` name further on, are no part of the prefix.
     #[test]
     fn a_prefix_ends_where_its_identifier_ends() {
-        let text = "struct holder {\n   unsigned mode:2; /**< PIPE_MODE_x, as PIPE_X says */\n   unsigned func:3; /**< PIPE_FUNC_x (PIPE_OTHER_y) */\n};\n";
+        let text = "struct holder {\n   unsigned mode:2; /**< PIPE_MODE_x, as PIPE_X says */\n   unsigned func:3; /**< PIPE_FUNC_x (PIPE_OTHER_y) */\n   unsigned colormask:4; /**< PIPE_MASK_R,G,B,A */\n};\n";
         let family = |name: &str, prefix: &str| ("holder".to_string(), name.to_string(), prefix.to_string());
-        assert_eq!(read(&[text.to_string()]).field_families, vec![family("mode", "PIPE_MODE_"), family("func", "PIPE_FUNC_")]);
+        assert_eq!(read(&[text.to_string()]).field_families, vec![family("mode", "PIPE_MODE_"), family("func", "PIPE_FUNC_"), family("colormask", "PIPE_MASK_R")]);
     }
 
     /// Checks that a structure's name holds for its own body only, not for a body that opens after it has closed.
