@@ -104,11 +104,6 @@ pub trait LogicalCore<
         wcontainers_memory::allocation_log::MemoryAllocationChange,
     >;
 
-    /// The writes made through the bytes this core gave out for writing, in chronological order.
-    spec fn write_log_sequence(&self) -> Seq<
-        wcontainers_volatile_bytes::memory_allocation::MemoryWrite,
-    >;
-
     proof fn borrow_allocation_log(tracked &self) -> (tracked log:
         &wcontainers_memory::allocation_log::MemoryAllocationLog)
         ensures
@@ -131,6 +126,15 @@ pub trait LogicalCore<
                 &&& target.ownership.frac() == 1real
                 &&& target.ownership@.machine == old(self).machine()
                 &&& target.ownership@.length == length
+                &&& target.ownership@.initial_contents.len() == length
+                &&& view.write_log_sequence().len() == 0
+                &&& view.closed_writer_logs() == Map::<
+                    wcontainers_volatile_bytes::memory_allocation::MemoryWriterIdentifier,
+                    wcontainers_volatile_bytes::memory_allocation::WriterLogContents,
+                >::empty()
+                &&& Memory::allocated_byte_expectation() matches Some(byte) ==> forall|offset: int|
+                    0 <= offset < length ==> #[trigger] target.ownership@.initial_contents[offset]
+                        == byte
                 &&& forall|offset: u64, byte: u8|
                     offset < length && Memory::allocated_byte_expectation() == Some(byte)
                         ==> #[trigger] wcontainers_volatile_bytes::ever_holds(
@@ -203,10 +207,13 @@ pub trait LogicalCore<
     type WritableBytes<'memory>: VolatileBytesMut where Self: 'memory;
 
     /// Lends the bytes from an address for reading, as the chip does by itself for a guest instruction; the copy it goes through may be old.
-    fn borrow_for_read(&mut self, address: u64, length: u64, access: Access) -> (borrowed: Result<
-        Self::ReadOnlyBytes<'_>,
-        BorrowForReadError,
-    >)
+    fn borrow_for_read<'memory>(
+        &'memory mut self,
+        memory_writer: &'memory mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+        address: u64,
+        length: u64,
+        access: Access,
+    ) -> (borrowed: Result<Self::ReadOnlyBytes<'memory>, BorrowForReadError>)
         requires
             has_joined_every_address_space(
                 old(self).translation_lookaside_buffer(),
@@ -222,16 +229,10 @@ pub trait LogicalCore<
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
             ),
-            final(self).write_log_sequence() == old(self).write_log_sequence(),
-            borrowed matches Ok(bytes) ==> bytes.writer()
-                == wcontainers_volatile_bytes::memory_allocation::MemoryWriter::LogicalCore(
-                old(self).index(),
-            ),
-            borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
-                == wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
-                old(self).write_log_sequence(),
-                bytes.spec_view_target().ownership@,
-            ),
+            final(memory_writer).writer_logs@.write_log_sequence() == old(
+                memory_writer,
+            ).writer_logs@.write_log_sequence(),
+            lends_under_writer(*old(memory_writer), *final(memory_writer), borrowed),
             borrowed matches Ok(bytes) ==> copy_lends_bytes(
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
@@ -251,10 +252,12 @@ pub trait LogicalCore<
     ;
 
     /// Lends the bytes from an address for writing, as the chip does by itself for a guest instruction; the copy it goes through may be old.
-    fn borrow_for_write(&mut self, address: u64, length: u64) -> (borrowed: Result<
-        Self::WritableBytes<'_>,
-        BorrowForWriteError,
-    >)
+    fn borrow_for_write<'memory>(
+        &'memory mut self,
+        memory_writer: &'memory mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+        address: u64,
+        length: u64,
+    ) -> (borrowed: Result<Self::WritableBytes<'memory>, BorrowForWriteError>)
         requires
             has_joined_every_address_space(
                 old(self).translation_lookaside_buffer(),
@@ -270,24 +273,18 @@ pub trait LogicalCore<
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
             ),
-            borrowed matches Ok(bytes) ==> bytes.writer()
-                == wcontainers_volatile_bytes::memory_allocation::MemoryWriter::LogicalCore(
-                old(self).index(),
-            ),
-            borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
-                == wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
-                old(self).write_log_sequence(),
-                bytes.spec_view_target().ownership@,
-            ),
-            borrowed matches Ok(bytes) ==> final(self).write_log_sequence() == old(
-                self,
-            ).write_log_sequence() + bytes.final_write_log_sequence().skip(
+            lends_under_writer(*old(memory_writer), *final(memory_writer), borrowed),
+            borrowed matches Ok(bytes) ==> final(memory_writer).writer_logs@.write_log_sequence()
+                == old(memory_writer).writer_logs@.write_log_sequence()
+                + bytes.final_write_log_sequence().skip(
                 wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
-                    old(self).write_log_sequence(),
+                    old(memory_writer).writer_logs@.write_log_sequence(),
                     bytes.spec_view_target().ownership@,
                 ).len() as int,
             ),
-            borrowed is Err ==> final(self).write_log_sequence() == old(self).write_log_sequence(),
+            borrowed is Err ==> final(memory_writer).writer_logs@.write_log_sequence() == old(
+                memory_writer,
+            ).writer_logs@.write_log_sequence(),
             borrowed matches Ok(bytes) ==> copy_lends_bytes(
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
@@ -306,7 +303,7 @@ pub trait LogicalCore<
         no_unwind
     ;
 
-    /// Takes the memory shards over each address space's ranges out of this core's row of it, dropping its old copies of them.
+    /// Clears all state from this core's TLB, without dropping anything semantically (so things like buffered writes are expected to be completed once this returns).
     fn invalidate_translation_lookaside_buffer(
         &mut self,
         address_spaces: &mut [AddressSpaceRanges<'_, MemoryCapabilities::AddressSpace>],
@@ -359,6 +356,33 @@ pub trait LogicalCore<
                 },
         no_unwind
     ;
+}
+
+/// Whether bytes lent under a memory writer have its identifier and its writes in their allocation, and its other identifiers are kept.
+pub open spec fn lends_under_writer<Error>(
+    before: wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+    after: wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+    borrowed: Result<impl VolatileBytes, Error>,
+) -> bool {
+    let identifiers_before = before.writer_logs@.identifiers();
+    let identifiers_after = after.writer_logs@.identifiers();
+
+    &&& identifiers_before.submap_of(identifiers_after)
+    &&& match borrowed {
+        Ok(bytes) => {
+            let allocation = bytes.spec_view_target().ownership@;
+
+            &&& identifiers_after.contains_key(allocation)
+            &&& identifiers_after.remove(allocation) == identifiers_before.remove(allocation)
+            &&& bytes.writer() == identifiers_after.index(allocation)
+            &&& bytes.write_log_sequence()
+                == wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
+                before.writer_logs@.write_log_sequence(),
+                allocation,
+            )
+        },
+        Err(_) => identifiers_after == identifiers_before,
+    }
 }
 
 /// An address space and the ranges of it a core is to invalidate.
@@ -640,10 +664,13 @@ pub open spec fn copy_lends_bytes<
             shard.backing,
             address - start_in_task - start,
             length as int,
-        )
+        ) && bytes.closed_writer_logs() == Map::<
+            wcontainers_volatile_bytes::memory_allocation::MemoryWriterIdentifier,
+            wcontainers_volatile_bytes::memory_allocation::WriterLogContents,
+        >::empty()
 }
 
-/// Whether the value was read at the address through a copy the core holds that allows the access, when the core's writes to that byte were the log's.
+/// Whether the value was read at the address through a copy the core holds that allows the access, when the writer's writes to that byte were the log's.
 pub open spec fn copy_read_value<
     Memory: wcontainers_memory::Memory,
     MemoryCapabilities: MemoryCapabilityTable<Memory>,
