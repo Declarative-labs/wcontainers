@@ -1,6 +1,8 @@
 #![no_std]
 
 use core::num::NonZeroU64;
+use core::ops::Range;
+use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_byte_array_ref::ByteArrayRef;
 use wcontainers_memory_shard::{DataPermission, MemoryPermissions};
@@ -10,6 +12,7 @@ use wcontainers_processor_architecture::{
     InstructionBehavior, MemoryDelta, ProcessorArchitecture, ProcessorState, RelativeMachineState,
 };
 use wcontainers_sink::Sink;
+use wcontainers_slice::Slice;
 use wcontainers_translation_records::TranslationRecords;
 use wcontainers_volatile_bytes::VolatileBytes;
 
@@ -40,15 +43,6 @@ pub trait GuestCodeTranslator<
     >) where HostArchitecture::PreciseInstruction: InstructionBehavior<HostArchitecture>
         ensures
             required@ == self.required_host_instructions(),
-        no_unwind
-    ;
-
-    /// The most bytes of host code that one guest instruction translates into.
-    spec fn longest_instruction_host_code(&self) -> usize;
-
-    fn read_longest_instruction_host_code(&self) -> (longest: usize)
-        ensures
-            longest == self.longest_instruction_host_code(),
         no_unwind
     ;
 
@@ -185,23 +179,25 @@ pub trait GuestCodeTranslator<
     /// The type of the direct exits of this translator's translated code.
     type DirectExit: DirectExit;
 
-    /// Translates whole guest instructions from the starting point on, and returns the bytes written and the next starting point if any.
+    /// Translates whole guest instructions into the host code region, and returns the new code's range and the next starting guest address.
+    ///
+    /// The code is written right after the region's range, which grows to include it.
     fn translate<DirectExits: Sink<Self::DirectExit>>(
         &self,
         guest_precise_instruction_set: &impl PreciseInstructionSet<GuestArchitecture>,
         host_precise_instruction_set: &impl PreciseInstructionSet<HostArchitecture>,
         guest_code: &impl VolatileBytes,
         guest_code_address: u64,
-        starting_point_address: u64,
+        starting_guest_address: u64,
         limit: TranslationLimit,
-        host_code: &mut [u8],
+        host_code_region: &mut Slice<&mut [u8]>,
         host_code_address: u64,
         direct_exits: &mut DirectExits,
         translation_records: &impl TranslationRecords,
         exit_handler_address: u64,
     ) -> (translated: Result<
-        (usize, Option<u64>),
-        DirectExits::Error,
+        TranslationResult,
+        TranslateError<DirectExits::Error>,
     >) where
     // VERUS: no trait that refers back to itself, so the `InstructionBehavior` bounds are stated here.
 
@@ -218,14 +214,19 @@ pub trait GuestCodeTranslator<
                     ==> host_precise_instruction_set.pinned_behavior(
                     (#[trigger] self.required_host_instructions()[index]).instruction(),
                 ) == self.required_host_instructions()[index],
-            old(host_code)@.len() >= self.longest_instruction_host_code(),
-            guest_code_address <= starting_point_address < guest_code_address
+            old(host_code_region).1.start <= old(host_code_region).1.end <= old(
+                host_code_region,
+            ).0@.len(),
+            guest_code_address <= starting_guest_address < guest_code_address
                 + guest_code.spec_view_target().length,
             is_within_addressable::<GuestArchitecture>(
                 guest_code_address,
                 guest_code.spec_view_target().length as nat,
             ),
-            is_within_addressable::<HostArchitecture>(host_code_address, old(host_code)@.len()),
+            is_within_addressable::<HostArchitecture>(
+                host_code_address,
+                old(host_code_region).0@.len(),
+            ),
             ({
                 let layout = |
                     entry: RelativeMachineState<HostArchitecture>,
@@ -263,30 +264,42 @@ pub trait GuestCodeTranslator<
                         }
             }),
         ensures
-            final(host_code)@.len() == old(host_code)@.len(),
+            final(host_code_region).0@.len() == old(host_code_region).0@.len(),
+            final(host_code_region).0@.take(old(host_code_region).1.end as int) == old(
+                host_code_region,
+            ).0@.take(old(host_code_region).1.end as int),
+            final(host_code_region).1.start == old(host_code_region).1.start,
+            old(host_code_region).1.end <= final(host_code_region).1.end,
+            final(host_code_region).1.end <= final(host_code_region).0@.len(),
             old(direct_exits).received().is_prefix_of(final(direct_exits).received()),
-            translated matches Ok((written, next)) ==> {
-                &&& written <= final(host_code)@.len()
+            translated is Err ==> final(host_code_region).1.end == old(host_code_region).1.end,
+            translated matches Ok(output) ==> {
+                &&& output.newly_written.start == old(host_code_region).1.end
+                &&& output.newly_written.end == final(host_code_region).1.end
                 &&& forall|index: int|
                     old(direct_exits).received().len() <= index
                         < final(direct_exits).received().len() ==> (
                     #[trigger] final(direct_exits).received()[index]).jump_target(
-                        final(host_code)@.take(written as int),
+                        final(host_code_region).0@.subrange(
+                            output.newly_written.start as int,
+                            output.newly_written.end as int,
+                        ),
                     ) == Some(exit_handler_address)
-                &&& next matches Some(next_address) ==> starting_point_address < next_address
-                    < guest_code_address + guest_code.spec_view_target().length
+                &&& output.next_starting_guest_address matches Some(next_guest_address)
+                    ==> starting_guest_address < next_guest_address < guest_code_address
+                    + guest_code.spec_view_target().length
                 &&& exists|guest_bytes: Seq<u8>|
                     {
                         &&& #[trigger] wcontainers_volatile_bytes::ever_holds(
                             guest_code.spec_view_target(),
-                            (starting_point_address - guest_code_address) as u64,
+                            (starting_guest_address - guest_code_address) as u64,
                             guest_bytes,
                         )
                         &&& guest_bytes.len() == translated_guest_length(
                             guest_code_address,
                             guest_code.spec_view_target().length,
-                            starting_point_address,
-                            next,
+                            starting_guest_address,
+                            output.next_starting_guest_address,
                         )
                         &&& is_translation(
                             |
@@ -300,10 +313,14 @@ pub trait GuestCodeTranslator<
                             *guest_precise_instruction_set,
                             *host_precise_instruction_set,
                             Translation {
-                                guest_address: starting_point_address,
+                                guest_address: starting_guest_address,
                                 guest_bytes,
-                                host_address: host_code_address,
-                                host_bytes: final(host_code)@.take(written as int),
+                                host_address: (host_code_address
+                                    + output.newly_written.start) as u64,
+                                host_bytes: final(host_code_region).0@.subrange(
+                                    output.newly_written.start as int,
+                                    output.newly_written.end as int,
+                                ),
                             },
                             limit,
                             translation_records.records(),
@@ -888,23 +905,40 @@ pub open spec fn writes_only_within<Architecture: ProcessorArchitecture>(
         }
 }
 
-/// How many bytes of guest code a call of `translate` translated, which end at the next starting point or at the end of the guest code.
+/// How many bytes of guest code a call of `translate` translated, which end at the next starting guest address or at the end of the guest code.
 pub open spec fn translated_guest_length(
     guest_code_address: u64,
     guest_code_length: u64,
-    starting_point_address: u64,
-    next_starting_point_address: Option<u64>,
+    starting_guest_address: u64,
+    next_starting_guest_address: Option<u64>,
 ) -> nat {
-    match next_starting_point_address {
-        Some(next) => (next - starting_point_address) as nat,
-        None => (guest_code_address + guest_code_length - starting_point_address) as nat,
+    match next_starting_guest_address {
+        Some(next) => (next - starting_guest_address) as nat,
+        None => (guest_code_address + guest_code_length - starting_guest_address) as nat,
     }
+}
+
+pub struct TranslationResult {
+    /// The range of the host code region that the call wrote its code into.
+    pub newly_written: Range<u64>,
+    /// The guest address to continue from, or none at the end of the guest code.
+    pub next_starting_guest_address: Option<u64>,
+}
+
+/// An error from `translate`: the host code region is full, or the sink of direct exits failed.
+#[derive(Debug, Error, PartialEq)]
+#[verifier::external_derive]
+pub enum TranslateError<DirectExitsError> {
+    #[error("the host code region has no room for the translated code")]
+    HostCodeRegionFull,
+    #[error(transparent)]
+    DirectExits(DirectExitsError),
 }
 
 /// The limit on what one call of `translate` translates.
 #[derive(Clone, Copy)]
 pub enum TranslationLimit {
-    /// No limit other than the size of the host code buffer.
+    /// No limit on the number of guest instructions.
     Unlimited,
     /// At most this many guest instructions.
     Instructions(NonZeroU64),

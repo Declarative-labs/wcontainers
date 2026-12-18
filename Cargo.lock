@@ -3763,12 +3763,14 @@ dependencies = [
 name = "wcontainers-guest-code-translator"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
  "wcontainers-byte-array-ref",
  "wcontainers-memory-shard",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
  "wcontainers-sink",
+ "wcontainers-slice",
  "wcontainers-translation-records",
  "wcontainers-volatile-bytes",
 ]
