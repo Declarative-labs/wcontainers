@@ -808,3 +808,53 @@ fn atomics_that_only_read_or_only_write_keep_their_meaning() {
     let got = run("cs_atomic_forms", &[words, vec![0xdead_beef; 3]]);
     assert_eq!(got, [vec![10, 20, 0, 77, 50], vec![10, 20, 50]]);
 }
+
+/// A signed minimum or maximum of a typed view whose texels are unsigned (or the other way) has no
+/// common form, which takes a texel's atomic in its format's signedness only, and is refused by
+/// name: `cs_typed_signed_min` with its one `atomic_umin` made `atomic_imin` (Direct3D's opcodes
+/// 177 and 175; fxc's build of the same source, which takes the signedness from the value), its
+/// checksum made again, into a typed view of `uint` bound as `R32Uint` and read through storage
+/// words. vkd3d-compiler's own build, the unsigned minimum, converts.
+#[test]
+fn a_typed_atomic_of_the_other_signedness_is_refused_by_name() {
+    use wcontainers_gpu::reflect::TexelBufferRoute;
+    use wcontainers_shaders::container;
+    const ATOMIC_IMIN: u32 = 175;
+    const ATOMIC_UMIN: u32 = 177;
+    const OPCODE: u32 = 0x7ff;
+    let key = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        storage_formats: vec![(0, Format::R32Uint)],
+        ..Default::default()
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_typed_signed_min.dxbc");
+    let unsigned = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    convert(Source::Dxbc(&unsigned), &key, None).expect("the unsigned minimum converts");
+    let code = unsigned
+        .windows(4)
+        .position(|w| w == b"SHDR")
+        .expect("a SHDR chunk")
+        + 8;
+    let word = |b: &[u8], i: usize| u32::from_le_bytes(b[code + 4 * i..][..4].try_into().unwrap());
+    let mut at = Vec::new();
+    let mut i = 2;
+    while i < word(&unsigned, 1) as usize {
+        let token = word(&unsigned, i);
+        if token & OPCODE == ATOMIC_UMIN {
+            at.push(code + 4 * i);
+        }
+        i += ((token >> 24) & 0x7f).max(1) as usize;
+    }
+    assert_eq!(at.len(), 1, "one atomic_umin");
+    let mut signed = unsigned.clone();
+    let token = word(&unsigned, (at[0] - code) / 4) & !OPCODE | ATOMIC_IMIN;
+    signed[at[0]..][..4].copy_from_slice(&token.to_le_bytes());
+    let digest = container::checksum(&signed);
+    signed[4..4 + digest.len()].copy_from_slice(&digest);
+    assert_eq!(
+        convert(Source::Dxbc(&signed), &key, None).err(),
+        Some(wcontainers_shaders::ConvertError::Unsupported(
+            wcontainers_shaders::refusal::ATOMIC_SIGNEDNESS
+        ))
+    );
+}

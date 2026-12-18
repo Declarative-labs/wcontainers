@@ -359,3 +359,11 @@ void cs_atomic_forms() {
     forms_out[1] = ored;
     forms_out[2] = shared_added;
 }
+
+// A minimum of a typed view of unsigned words: vkd3d-compiler takes its signedness from the memory
+// (`atomic_umin`), fxc from the value (`atomic_imin`); the test makes the program fxc's.
+RWBuffer<uint> typed_words : register(u0);
+[numthreads(1, 1, 1)]
+void cs_typed_signed_min(uint3 id : SV_DispatchThreadID) {
+    InterlockedMin(typed_words[id.x], asint(typed_words[1]));
+}
