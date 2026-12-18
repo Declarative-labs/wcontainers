@@ -1,5 +1,18 @@
 //! How a C name becomes a Rust name.
 
+use crate::own_process::PATH_SEPARATOR;
+
+/// The character between two words of a snake case name, and after a name that is a Rust keyword.
+const WORD_SEPARATOR: char = '_';
+/// The letter after a number that names dimensions (`2D`, `3D`), which stays with its number.
+const DIMENSION: char = 'D';
+/// The Hungarian prefixes the headers give a pointer's name (`pDesc`) and a pointer to a pointer's (`ppBuffer`).
+const HUNGARIAN_PREFIXES: &[&str] = &["pp", "p"];
+/// The start of an interface identifier's name in the headers (`IID_ID3D11Device`).
+const INTERFACE_ID_PREFIX: &str = "IID_";
+/// The end of the name of the constant that holds a kind's text (`TEXTURE_2D_KIND`).
+const KIND_SUFFIX: &str = "_KIND";
+
 /// Rust's keywords that a C name may turn into.
 const KEYWORDS: &[&str] = &[
     "as", "async", "await", "box", "break", "const", "continue", "crate", "do", "dyn", "else", "enum", "extern",
@@ -8,60 +21,58 @@ const KEYWORDS: &[&str] = &[
     "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
 
-/// A name that is a Rust keyword gets a trailing underscore (`Type` to `type_`), not a raw identifier, which the
-/// linter's view of an interface does not read.
+/// Returns the name with a trailing underscore when it is a Rust keyword (`Type` to `type_`).
+///
+/// Never a raw identifier, which the linter's view of an interface does not read.
 pub fn escaped(name: String) -> String {
-    if KEYWORDS.contains(&name.as_str()) { format!("{name}_") } else { name }
+    if KEYWORDS.contains(&name.as_str()) { format!("{name}{WORD_SEPARATOR}") } else { name }
 }
 
-/// `IASetVertexBuffers` to `ia_set_vertex_buffers`, `CreateTexture2D` to `create_texture_2d`, `ByteWidth` to
-/// `byte_width`: a word starts at a capital after a small letter or a digit, at the last capital of a run of
-/// capitals followed by a small letter, and at a digit after a letter; a `D` right after a digit (2D) stays with it.
+/// Writes a name in snake case: `IASetVertexBuffers` to `ia_set_vertex_buffers`, `CreateTexture2D` to `create_texture_2d`.
+///
+/// A word starts at a capital after a small letter or a digit, at the last capital of a run of capitals followed by a
+/// small letter, and at a digit after a letter; a `D` right after a digit (2D) stays with it.
 pub fn snake_case(name: &str) -> String {
     let characters: Vec<char> = name.chars().collect();
     let mut out = String::new();
     for (position, &character) in characters.iter().enumerate() {
         let previous = position.checked_sub(1).map(|before| characters[before]);
         let next = characters.get(position + 1).copied();
-        let starts_word = match previous {
-            None => false,
-            Some('_') => false,
-            Some(before) => {
-                if character == '_' {
-                    false
-                } else if character.is_ascii_uppercase() {
-                    if before.is_ascii_digit() {
-                        // 2D, 3D: the D belongs to its number; 2DArray: "Array" starts a word.
-                        !(character == 'D' && next.is_none_or(|after| !after.is_ascii_lowercase()))
-                    } else {
-                        before.is_ascii_lowercase()
-                            || (before.is_ascii_uppercase() && next.is_some_and(|after| after.is_ascii_lowercase()))
-                    }
-                } else if character.is_ascii_digit() {
-                    before.is_ascii_alphabetic() && next.is_some_and(|after| after == 'D')
+        // Only a capital or a digit after a letter or a digit starts a word, so a separator already written never
+        // gets a second one.
+        let starts_word = previous.is_some_and(|before| {
+            if character.is_ascii_uppercase() {
+                if before.is_ascii_digit() {
+                    // 2D, 3D: the D belongs to its number; 2DArray: "Array" starts a word.
+                    !(character == DIMENSION && next.is_none_or(|after| !after.is_ascii_lowercase()))
                 } else {
-                    false
+                    before.is_ascii_lowercase()
+                        || (before.is_ascii_uppercase() && next.is_some_and(|after| after.is_ascii_lowercase()))
                 }
+            } else if character.is_ascii_digit() {
+                before.is_ascii_alphabetic() && next.is_some_and(|after| after == DIMENSION)
+            } else {
+                false
             }
-        };
-        if starts_word && !out.ends_with('_') {
-            out.push('_');
+        });
+        if starts_word {
+            out.push(WORD_SEPARATOR);
         }
         out.push(character.to_ascii_lowercase());
     }
     out
 }
 
-/// `D3D11_BUFFER_DESC` less its prefix `D3D11_` to `BufferDesc`; `TEXTURE2D_DESC` to `Texture2DDesc`.
+/// Writes an upper snake case name in Pascal case: `BUFFER_DESC` to `BufferDesc`, `TEXTURE2D_DESC` to `Texture2DDesc`.
 pub fn pascal_case_of_upper_snake(name: &str) -> String {
     let mut out = String::new();
-    for word in name.split('_').filter(|word| !word.is_empty()) {
+    for word in name.split(WORD_SEPARATOR).filter(|word| !word.is_empty()) {
         let mut previous_digit = false;
         for (position, character) in word.chars().enumerate() {
             if position == 0 {
                 out.push(character.to_ascii_uppercase());
-            } else if previous_digit && character == 'D' {
-                out.push('D');
+            } else if previous_digit && character == DIMENSION {
+                out.push(DIMENSION);
             } else {
                 out.push(character.to_ascii_lowercase());
             }
@@ -71,9 +82,9 @@ pub fn pascal_case_of_upper_snake(name: &str) -> String {
     out
 }
 
-/// A field or parameter name less Hungarian prefixes the headers use (`pDesc`, `ppBuffer`, `pSysMem`).
+/// Returns a field or parameter name less the Hungarian prefix the headers give it (`pDesc`, `ppBuffer`, `pSysMem`).
 pub fn value_name(name: &str) -> String {
-    let stripped = ["pp", "p"]
+    let stripped = HUNGARIAN_PREFIXES
         .iter()
         .find_map(|prefix| {
             name.strip_prefix(prefix).filter(|rest| rest.chars().next().is_some_and(|first| first.is_ascii_uppercase()))
@@ -82,9 +93,11 @@ pub fn value_name(name: &str) -> String {
     escaped(snake_case(stripped))
 }
 
-/// `ID3D11Device` with its prefix `ID3D11` to `IID_ID3D11_DEVICE`: the prefix kept as the header writes it.
+/// Returns an interface identifier's name: `ID3D11Device` with its prefix `ID3D11` to `IID_ID3D11_DEVICE`.
+///
+/// The prefix is kept as the header writes it.
 pub fn interface_id_name(prefix: &str, rest: &str) -> String {
-    format!("IID_{}_{}", prefix.to_ascii_uppercase(), snake_case(rest).to_ascii_uppercase())
+    format!("{INTERFACE_ID_PREFIX}{}{WORD_SEPARATOR}{}", prefix.to_ascii_uppercase(), snake_case(rest).to_ascii_uppercase())
 }
 
 /// Returns the name of the constant of a `names` module that holds a method's text (`Interface::Method`) or an export's.
@@ -92,7 +105,7 @@ pub fn interface_id_name(prefix: &str, rest: &str) -> String {
 /// Each part is in capitals, words apart, a leading run of capitals and digits kept whole as the header writes it
 /// (`ID3D11DeviceChild::GetDevice` to `ID3D11_DEVICE_CHILD_GET_DEVICE`, `D3D11CreateDevice` to `D3D11_CREATE_DEVICE`).
 pub fn text_name(text: &str) -> String {
-    text.split("::").map(upper_part).collect::<Vec<_>>().join("_")
+    text.split(PATH_SEPARATOR).map(upper_part).collect::<Vec<_>>().join(WORD_SEPARATOR.to_string().as_str())
 }
 
 /// Returns one part of a text in capitals, words apart.
@@ -102,14 +115,14 @@ pub fn text_name(text: &str) -> String {
 fn upper_part(part: &str) -> String {
     let run = part.chars().take_while(|character| character.is_ascii_uppercase() || character.is_ascii_digit()).count();
     let before_word = part.chars().nth(run).is_some_and(|character| character.is_ascii_lowercase());
-    let (whole, rest) = part.split_at(if before_word { run.saturating_sub(1) } else { 0 });
+    let (whole, rest) = part.split_at(if before_word { run.saturating_sub(1) } else { usize::MIN });
     let rest = snake_case(rest).to_ascii_uppercase();
-    if whole.is_empty() { rest } else { format!("{whole}_{rest}") }
+    if whole.is_empty() { rest } else { format!("{whole}{WORD_SEPARATOR}{rest}") }
 }
 
-/// The constant of an API crate's `names` module that holds a kind's text (`Texture2D` to `TEXTURE_2D_KIND`).
+/// Returns the name of the constant of an API crate's `names` module that holds a kind's text (`TEXTURE_2D_KIND`).
 pub fn kind_name(kind: &str) -> String {
-    format!("{}_KIND", snake_case(kind).to_ascii_uppercase())
+    format!("{}{KIND_SUFFIX}", snake_case(kind).to_ascii_uppercase())
 }
 
 pub fn strip_first<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
@@ -128,6 +141,9 @@ mod tests {
         assert_eq!(snake_case("GetDesc1"), "get_desc1");
         assert_eq!(snake_case("ByteWidth"), "byte_width");
         assert_eq!(snake_case("Texture2DArray"), "texture_2d_array");
+        // A separator the name already holds gets no second one, before or after it.
+        assert_eq!(snake_case("Max_Anisotropy"), "max_anisotropy");
+        assert_eq!(snake_case("TEXTURE_2D"), "texture_2d");
         assert_eq!(value_name("pInitialData"), "initial_data");
         assert_eq!(value_name("ppBuffer"), "buffer");
         assert_eq!(value_name("pSysMem"), "sys_mem");
@@ -149,7 +165,7 @@ mod tests {
         assert!(KEYWORDS.iter().all(|keyword| escaped(keyword.to_string()) == format!("{keyword}_")));
     }
 
-    /// The texts' constants as the header writes their parts: a leading run of capitals kept whole, every other word apart.
+    /// Checks the texts' constants as the header writes their parts: a leading run of capitals kept whole, words apart.
     #[test]
     fn texts_named_by_their_parts() {
         assert_eq!(text_name("ID3D11DeviceChild::GetDevice"), "ID3D11_DEVICE_CHILD_GET_DEVICE");
@@ -163,6 +179,8 @@ mod tests {
         assert_eq!(text_name("CreateDXGIFactory2"), "CREATE_DXGI_FACTORY2");
         // A part with no word after its capitals is written as snake_case writes it.
         assert_eq!(text_name("D3D11"), "D_3D11");
+        // A part of capitals only is one word.
+        assert_eq!(text_name("DXGI"), "DXGI");
         assert_eq!(kind_name("Texture2D"), "TEXTURE_2D_KIND");
         assert_eq!(kind_name("VideoProcessorOutputView"), "VIDEO_PROCESSOR_OUTPUT_VIEW_KIND");
     }

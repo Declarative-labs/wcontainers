@@ -23,7 +23,7 @@ const MEMORY_KIBIBYTES: u64 = 4 * 1024 * 1024;
 const ONE_PASSED: &str = "test result: ok. 1 passed;";
 
 /// Rust's separator of a path's parts.
-const PATH_SEPARATOR: &str = "::";
+pub(crate) const PATH_SEPARATOR: &str = "::";
 
 /// The shell that sets the memory limit, then runs the binary in its place (`$0` the binary, `$@` its arguments).
 const SHELL: [&str; 2] = ["sh", "-c"];
