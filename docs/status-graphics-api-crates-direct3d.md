@@ -11,6 +11,27 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-18 (second): chains of three branches; identifier digits; the generator's backlog measured whole
+
+His main 97b730076 is merged as 5214f0fdc, with no conflict; every interface file of his main, the root manifest,
+reviewable-answers.toml and AGENTS.md are byte-identical to it. Evidence: d3d/evidence/run-1252/.
+
+- A test states C11 6.10.1 over chains of three or more branches: only the first branch that holds is read (first,
+  middle or last), `#else` only when none held, and a nested chain closes before its outer `#elif`.
+- A test states that an identifier may hold digits and letters beyond ASCII, that a prefix may hold a digit
+  (`PIPE_FMT2_`), and that a `;` inside a line does not stop a structure from being named.
+- `#else` no longer marks its chain taken: C allows only `#endif` after it, so the mark changed nothing.
+- Claims at 4ca777899 (fresh clones, rented ARM64): generator suite 303 + 1 + 7 passed, clippy 0 (gacLt1); plants 74 of
+  74 caught, 2 baselines passed (gacLp1); cargo-mutants over the run's diff 3 tested, 3 caught (gacLn1); cheader.rs
+  whole 228 / 222 / 0 / 0 (6) (gacLn2); warnings and rustdoc 0 over 68 packages (gacLw1). Lint (gacLl1, reviewable-rust
+  0661c23a): on this run's lines, 3 `summary_unanswered` and 1 `magic_literal` (the `#else` text, as on the lines
+  beside it).
+- Backlog measured whole at 4ca777899 (tested / caught / missed / timeouts (unviable)): api.rs 22 / 20 / 0 / 0 (2),
+  trust.rs 182 / 176 / 0 / 0 (6), glue_call.rs 245 / 227 / 0 / 0 (18), glue_record.rs 248 / 238 / 0 / 0 (10),
+  glue_served.rs 72 / 69 / 0 / 0 (3), complete.rs 12 / 12 / 0 / 0, undo.rs 12 / 11 / 0 / 0 (1), names.rs 36 / 36 / 0 / 0,
+  mapping.rs 2 / 2 / 0 / 0, runtime.rs 1 / 1 / 0 / 0, metadata.rs 27 / 19 / 0 / 0 (8), layout.rs 72 / 72 / 0 / 0,
+  visibility.rs 100 / 100 / 0 / 0, main.rs 6 / 6 / 0 / 0; own_process.rs gives no mutant.
+
 ## Run of 2026-12-18: an `#ifndef` of a name not defined on Linux; the field scan's rules each tested
 
 His main was 5b2c79fa0 at the start, already merged; a0bbf7260 came during the run and is merged as 212917887. All
