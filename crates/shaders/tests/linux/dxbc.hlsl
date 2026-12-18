@@ -279,10 +279,23 @@ void cs_struct_atomic(uint3 id : SV_DispatchThreadID) {
     pair_out[2] = shared_pairs[0].a + uint(shared_pairs[0].b);
 }
 
-// Each invocation of a 2 by 2 group writes its place in the group, read as two components of the
-// three Direct3D gives, at its index in the group.
+// Each invocation of a 4 by 2 group, dispatched as more than one group, writes its place in the
+// group, its group, its index in the group and its place in the dispatch, at its place in the
+// dispatch (y * 8 + x).
 RWStructuredBuffer<uint> thread_ids : register(u0);
-[numthreads(2, 2, 1)]
-void cs_thread_ids(uint2 local : SV_GroupThreadID, uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
-    thread_ids[index] = local.x | (local.y << 8) | (group.x << 16) | (group.z << 24);
+[numthreads(4, 2, 1)]
+void cs_thread_ids(uint2 local : SV_GroupThreadID, uint3 group : SV_GroupID, uint index : SV_GroupIndex,
+                   uint2 global : SV_DispatchThreadID) {
+    thread_ids[global.y * 8 + global.x] = local.x | (local.y << 4) | (group.x << 8) | (group.y << 12)
+        | (index << 16) | (global.x << 20) | (global.y << 24);
+}
+
+// Each of eight invocations writes 1 where its input word, read as a float, is unequal to itself
+// (a NaN), else 0 (vkd3d-compiler 2.1 has no isnan).
+RWStructuredBuffer<uint> nan_in : register(u0);
+RWStructuredBuffer<uint> nan_out : register(u1);
+[numthreads(8, 1, 1)]
+void cs_is_nan(uint3 id : SV_DispatchThreadID) {
+    float x = asfloat(nan_in[id.x]);
+    nan_out[id.x] = x != x ? 1 : 0;
 }
