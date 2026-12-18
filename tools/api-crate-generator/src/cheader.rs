@@ -1105,6 +1105,32 @@ mod made_up_headers {
         assert_eq!(super::census(&read(&[text.to_string()])), expected);
     }
 
+    /// Checks that an unnamed parameter whose type words end in a basic type is read with no name.
+    ///
+    /// C11 6.7.2: `void`, `int`, `unsigned`, `char`, `bool`, `float`, `double`, `long` and `short` are type specifiers,
+    /// never a parameter's name, also after another word (`const void *`, `unsigned int`, `long double`).
+    #[test]
+    fn a_basic_type_after_another_word_is_no_name() {
+        let text = "typedef void (*every)(const void *, unsigned int, const unsigned, const char *, const bool, const float, long double, unsigned long, unsigned short, struct pipe_box *box);\n";
+        let header = read(&[text.to_string()]);
+        let params: Vec<Parts> = header.function_types["every"].params.iter().map(parts).collect();
+        assert_eq!(
+            params,
+            expected(&[
+                ("", "const void", 1, None, None),
+                ("", "unsigned int", 0, None, None),
+                ("", "const unsigned", 0, None, None),
+                ("", "const char", 1, None, None),
+                ("", "const bool", 0, None, None),
+                ("", "const float", 0, None, None),
+                ("", "long double", 0, None, None),
+                ("", "unsigned long", 0, None, None),
+                ("", "unsigned short", 0, None, None),
+                ("box", "struct pipe_box", 1, None, None),
+            ])
+        );
+    }
+
     /// Checks that an empty parameter list is read as one parameter of no type, which maps to the row of nothing.
     ///
     /// `wc_none()` names no parameter; the reader gives it one with no type words and no name, as it gives `void`.
