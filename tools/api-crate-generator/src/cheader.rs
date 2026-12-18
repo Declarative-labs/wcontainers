@@ -368,6 +368,17 @@ pub fn read(texts: &[String]) -> Header {
 /// The keywords the scan for fields' values reads: the two that open a named body and the type of such a field.
 const SCANNED_KEYWORDS: &[&str] = &[STRUCT, UNION, UNSIGNED];
 
+/// The character that ends a declaration (C11 6.7).
+const DECLARATION_END: char = ';';
+
+/// The one character besides letters and digits that an identifier may hold (C11 6.4.2.1).
+const IDENTIFIER_UNDERSCORE: char = '_';
+
+/// Says whether `character` may be part of an identifier (C11 6.4.2.1).
+fn is_identifier_character(character: char) -> bool {
+    character.is_alphanumeric() || character == IDENTIFIER_UNDERSCORE
+}
+
 /// The `unsigned` fields of the text whose comment names the values they hold, by a scan of its lines before the
 /// comments are dropped: the structure each sits in (the innermost named one around it), its name, and the prefix the
 /// comment names (`PIPE_FUNC_` of `/**< PIPE_FUNC_x */`).
@@ -385,8 +396,8 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
             continue;
         }
         let code = &alone.take().map_or_else(|| code.to_string(), |keyword| format!("{keyword} {code}"));
-        if let Some(name) = after_keyword(code, STRUCT).or_else(|| after_keyword(code, UNION)).map(|rest| rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or_default()) {
-            named = (!name.is_empty() && !code.ends_with(';')).then(|| name.to_string());
+        if let Some(name) = after_keyword(code, STRUCT).or_else(|| after_keyword(code, UNION)).map(|rest| rest.split(|c: char| !is_identifier_character(c)).next().unwrap_or_default()) {
+            named = (!name.is_empty() && !code.ends_with(DECLARATION_END)).then(|| name.to_string());
         }
         for character in code.chars() {
             match character {
@@ -397,13 +408,13 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
                 _ => {}
             }
         }
-        let Some(declared) = after_keyword(code, UNSIGNED).and_then(|rest| rest.strip_suffix(';')) else { continue };
+        let Some(declared) = after_keyword(code, UNSIGNED).and_then(|rest| rest.strip_suffix(DECLARATION_END)) else { continue };
         let name = declared.split(':').next().unwrap_or_default().trim();
         let Some(at) = comment.find("PIPE_") else { continue };
-        let prefix: String = comment[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
+        let prefix: String = comment[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == IDENTIFIER_UNDERSCORE).collect();
         if let Some(structure) = stack.iter().rev().flatten().next()
             && !name.is_empty()
-            && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+            && name.chars().all(is_identifier_character)
         {
             out.push((structure.clone(), name.to_string(), prefix));
         }
