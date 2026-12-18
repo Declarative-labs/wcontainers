@@ -1131,6 +1131,47 @@ mod made_up_headers {
         );
     }
 
+    /// Checks that a definition's body ends at the `;` after it, also when an attribute with parentheses comes between.
+    ///
+    /// GCC's `__attribute__((...))` may follow the closing brace of a structure, union or enumeration, and the body of a
+    /// typedef's structure; it is part of the definition, never a function.
+    #[test]
+    fn an_attribute_after_a_body_is_part_of_its_definition() {
+        let text = "struct s { int x; } __attribute__((aligned(8)));\nunion u { int a; float b; } __attribute__((aligned(8)));\nenum e { E_A } __attribute__((packed));\ntypedef struct { int y; } __attribute__((aligned(8))) t;\nint after(void);\n";
+        let header = read(&[text.to_string()]);
+        assert_eq!(header.functions.iter().map(|function| function.name.as_str()).collect::<Vec<_>>(), ["after"]);
+        assert_eq!(header.structures.keys().collect::<Vec<_>>(), ["s", "u"]);
+        assert_eq!(header.enumerations.keys().collect::<Vec<_>>(), ["e"]);
+    }
+
+    /// Checks the row of every number and bool type, of a declared value passed and returned, and of an unnamed union.
+    ///
+    /// The Mesa compiler's mapping rule: `bool`, `uint8_t`, `uint32_t`, `uint64_t`, `int32_t`, `unsigned`, `float` and
+    /// `size_t` by value are numbers or bools; an enumeration the header declares is a declared value, read and checked
+    /// when returned. C11 6.7.2.3: the word after `union` is a tag, never a parameter's name.
+    #[test]
+    fn every_number_type_and_declared_value_has_its_row() {
+        let text = "enum wc_kind { WC_KIND_A };\nenum wc_kind wc_numbers(bool a, uint8_t b, uint32_t c, uint64_t d, int32_t e, unsigned f, float g, size_t h, enum wc_kind kind);\ntypedef void (*colored)(union pipe_color_union *);\n";
+        let header = read(&[text.to_string()]);
+        let function = &header.functions[0];
+        let rows: Vec<Option<&str>> = std::iter::once(&function.ret).chain(&function.params).map(|param| super::row_of(function, param, &header)).collect();
+        let number = Some("number or bool by value");
+        let wanted = vec![Some("a declared value returned: read as a number and checked"), number, number, number, number, number, number, number, number, Some("a declared value: a Rust enumeration")];
+        assert_eq!(rows, wanted);
+        assert_eq!(header.function_types["colored"].params.iter().map(parts).collect::<Vec<_>>(), expected(&[("", "union pipe_color_union", 1, None, None)]));
+    }
+
+    /// Checks that Mesa's `EXCLUSIVE_CACHELINE(decl)` gives the structure its cache line space and the member it names.
+    ///
+    /// util/u_memory.h:103: the macro is `union { char __cl_space[MESA_CACHE_LINE_SIZE]; decl; }`, an anonymous union
+    /// whose two members are the structure's own.
+    #[test]
+    fn an_exclusive_cache_line_gives_its_space_and_its_member() {
+        let header = read(&["struct counted {\n   int before;\n   EXCLUSIVE_CACHELINE(unsigned count);\n};\n".to_string()]);
+        let fields: Vec<Parts> = header.structures["counted"].iter().map(parts).collect();
+        assert_eq!(fields, expected(&[("before", "int", 0, None, None), ("__cl_space", "char", 0, Some("MESA_CACHE_LINE_SIZE"), None), ("count", "unsigned", 0, None, None)]));
+    }
+
     /// Checks that an empty parameter list is read as one parameter of no type, which maps to the row of nothing.
     ///
     /// `wc_none()` names no parameter; the reader gives it one with no type words and no name, as it gives `void`.
