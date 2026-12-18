@@ -397,7 +397,7 @@ pub open spec fn is_exit(
     ||| host_address == exit_handler_address
 }
 
-/// Whether the memory changes after are those before followed only by value assignments to addresses of the set.
+/// Whether the memory changes after are those before followed only by value assignments to addresses of the set, none past the last address.
 pub open spec fn writes_only_within<Architecture: ProcessorArchitecture>(
     before: Seq<MemoryDelta<'static, Architecture>>,
     after: Seq<MemoryDelta<'static, Architecture>>,
@@ -406,8 +406,13 @@ pub open spec fn writes_only_within<Architecture: ProcessorArchitecture>(
     &&& before.is_prefix_of(after)
     &&& forall|index: int|
         before.len() <= index < after.len() ==> match #[trigger] after[index] {
-            MemoryDelta::ValueAssignment { start, bytes } => forall|address: u64|
-                start <= address < start + bytes@.len() ==> #[trigger] addresses.contains(address),
+            MemoryDelta::ValueAssignment { start, bytes } => {
+                &&& start + bytes@.len() <= u64::MAX + 1
+                &&& forall|address: u64|
+                    start <= address < start + bytes@.len() ==> #[trigger] addresses.contains(
+                        address,
+                    )
+            },
             MemoryDelta::PermissionAssignment { .. } => false,
         }
 }

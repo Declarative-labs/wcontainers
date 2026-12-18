@@ -328,26 +328,25 @@ pub trait InstructionBehavior<Architecture: ProcessorArchitecture>: Sized {
 pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: InstructionBehavior<
     Architecture,
 > {
-    #[allow(
-        reviewable::explicit_shared_error,
-        reason = "simulate_state only runs simulate and passes its error on unchanged"
-    )]
     type Error;
 
     /// Simulates applying this instruction to the given processor + memory.
     ///
-    /// The processor expected afterwards is returned, memory changes are written through the hook.
-    fn simulate(
+    /// The processor expected afterwards is returned, memory changes are given to the memory sink.
+    fn simulate<Sink: MemorySink<Architecture>>(
         &self,
         processor: &Architecture::ProcessorState,
         memory: MemorySnapshot<'_, '_, Architecture>,
         instruction_bytes: &[u8],
-        mutation_hook: &mut impl MemorySink<Architecture>,
-    ) -> (simulated: Result<Architecture::ProcessorStateExpectation, Self::Error>)
+        memory_sink: &mut Sink,
+    ) -> (simulated: Result<
+        Architecture::ProcessorStateExpectation,
+        ExecuteToSinkError<Self::Error, Sink::Error>,
+    >)
         requires
             are_instruction_bytes_of::<Architecture>(instruction_bytes@, self.instruction()),
         ensures
-            old(mutation_hook).received().is_prefix_of(final(mutation_hook).received()),
+            old(memory_sink).received().is_prefix_of(final(memory_sink).received()),
             simulated matches Ok(expectation) ==> {
                 let after = self.behavior(
                     RelativeMachineState {
@@ -361,63 +360,48 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
                     !#[trigger] Architecture::is_expected(other, expectation)
                 &&& are_same_assignments(
                     after.memory_mutations,
-                    memory.mutations@ + final(mutation_hook).received().skip(
-                        old(mutation_hook).received().len() as int,
+                    memory.mutations@ + final(memory_sink).received().skip(
+                        old(memory_sink).received().len() as int,
                     ),
                 )
             },
+        no_unwind
     ;
-
-    /// Simulates applying this instruction to the before state.
-    fn simulate_state<'memory>(
-        &self,
-        mut before: ExecutionState<'memory, Architecture>,
-        instruction_bytes: &[u8],
-    ) -> (simulated: Result<ExecutionStateExpectation<'memory, Architecture>, Self::Error>)
-        requires
-            are_instruction_bytes_of::<Architecture>(instruction_bytes@, self.instruction()),
-        ensures
-            simulated matches Ok(expectation) ==> {
-                let after = self.behavior(
-                    RelativeMachineState {
-                        processor: before.processor,
-                        memory_mutations: before.memory_mutations@,
-                    },
-                    instruction_bytes@,
-                );
-                &&& Architecture::is_expected(after.processor, expectation.processor)
-                &&& exists|other: Architecture::ProcessorState|
-                    !#[trigger] Architecture::is_expected(other, expectation.processor)
-                &&& are_same_assignments(after.memory_mutations, expectation.memory_mutations@)
-            },
-    {
-        let ghost given = before.memory_mutations@;
-        let mut mutations = Vec::new();
-        let processor = self.simulate(
-            &before.processor,
-            MemorySnapshot { mutations: before.memory_mutations.as_slice() },
-            instruction_bytes,
-            &mut mutations,
-        )?;
-        let ghost made = mutations@;
-        assert(mutations.received().skip(0) =~= made);
-        before.memory_mutations.append(&mut mutations);
-        assert(before.memory_mutations@ =~= given + made);
-        Ok(ExecutionStateExpectation { processor, memory_mutations: before.memory_mutations })
-    }
 }
 
-// VERUS: no contract on what a closure has received, so the memory hook is a trait.
+// VERUS: no contract on what a closure has received, so the memory sink is a trait.
 pub trait MemorySink<Architecture: ProcessorArchitecture> {
+    type Error;
+
     /// Every memory change this sink has received, in order.
     spec fn received(&self) -> Seq<MemoryDelta<'static, Architecture>>;
 
-    fn on_memory_mutated(&mut self, mutation: MemoryDelta<'_, Architecture>)
+    /// Processes one memory change.
+    fn receive(&mut self, mutation: MemoryDelta<'_, Architecture>) -> (received: Result<
+        (),
+        Self::Error,
+    >)
         ensures
-            final(self).received().len() == old(self).received().len() + 1,
-            final(self).received().drop_last() == old(self).received(),
-            is_same_assignment(final(self).received().last(), mutation),
+            match received {
+                Ok(()) => {
+                    &&& final(self).received().len() == old(self).received().len() + 1
+                    &&& final(self).received().drop_last() == old(self).received()
+                    &&& is_same_assignment(final(self).received().last(), mutation)
+                },
+                Err(_) => final(self).received() == old(self).received(),
+            },
+        no_unwind
     ;
+}
+
+/// An error from running one instruction with a memory sink: the instruction's own error, or the sink's.
+#[derive(Debug, Error, PartialEq)]
+#[verifier::external_derive]
+pub enum ExecuteToSinkError<InstructionError, SinkError> {
+    #[error(transparent)]
+    Instruction(InstructionError),
+    #[error(transparent)]
+    MemorySink(SinkError),
 }
 
 /// Whether the two changes assign the same thing to the same addresses.
@@ -464,34 +448,15 @@ pub struct MemorySnapshot<'snapshot, 'memory, Architecture: ProcessorArchitectur
     pub mutations: &'snapshot [MemoryDelta<'memory, Architecture>],
 }
 
-impl<Architecture: ProcessorArchitecture> MemoryDelta<'_, Architecture> {
-    pub fn into_owned(self) -> (owned: MemoryDelta<'static, Architecture>)
-        ensures
-            is_same_assignment(owned, self),
-    {
-        match self {
-            Self::PermissionAssignment {
-                addresses,
-                permission,
-            } => MemoryDelta::PermissionAssignment { addresses, permission },
-            Self::ValueAssignment { start, bytes } => MemoryDelta::ValueAssignment {
-                start,
-                bytes: Cow::Owned(
-                    match bytes {
-                        Cow::Borrowed(borrowed) => vstd::slice::slice_to_vec(borrowed),
-                        Cow::Owned(owned) => owned,
-                    },
-                ),
-            },
-        }
-    }
-}
-
 } // verus!
 
 impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
-    /// Calls the hook with each mutation that turns this snapshot into the new one, bytes before permissions.
-    pub fn diff(&self, new: &Self, mutation_hook: &mut impl MemorySink<Architecture>) {
+    /// Gives the memory sink each mutation that turns this snapshot into the new one, bytes before permissions.
+    pub fn diff<Sink: MemorySink<Architecture>>(
+        &self,
+        new: &Self,
+        memory_sink: &mut Sink,
+    ) -> Result<(), Sink::Error> {
         let (old, new) = (self.mutations, new.mutations);
         /// Returns whether the two mutations assign the same thing to the same addresses, the same slice of bytes first.
         fn is_same_mutation<Architecture: ProcessorArchitecture>(
@@ -644,14 +609,14 @@ impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
             let mut run_end = usize::MIN;
             while let Some(run_start) = (run_end..length).find(|offset| !is_same_at(offset)) {
                 run_end = (run_start..length).find(is_same_at).unwrap_or(length);
-                mutation_hook.on_memory_mutated(MemoryDelta::ValueAssignment {
+                memory_sink.receive(MemoryDelta::ValueAssignment {
                     start: start + run_start as u64,
                     bytes: Cow::Borrowed(&new_bytes[run_start..run_end]),
-                });
+                })?;
             }
         }
         if !has_unpaired_permission {
-            return;
+            return Ok(());
         }
         let old_permissions = resolve_permissions(old);
         let new_permissions = resolve_permissions(new);
@@ -671,19 +636,20 @@ impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
         // Between two neighboring bounds each list leaves one permission.
         let mut bounds = bounds.into_iter();
         let Some(mut start) = bounds.next() else {
-            return;
+            return Ok(());
         };
         for end in bounds {
             let addresses = start..end;
             start = end;
             let permission = read_permission(&new_permissions, addresses.start);
             if read_permission(&old_permissions, addresses.start) != permission {
-                mutation_hook.on_memory_mutated(MemoryDelta::PermissionAssignment {
+                memory_sink.receive(MemoryDelta::PermissionAssignment {
                     addresses,
                     permission,
-                });
+                })?;
             }
         }
+        Ok(())
     }
 }
 
@@ -691,9 +657,9 @@ impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
 impl<Architecture: ProcessorArchitecture> PartialEq for MemorySnapshot<'_, '_, Architecture> {
     fn eq(&self, other: &Self) -> bool {
         // VERUS: no closure that captures a mutable reference, so the mutations are collected and counted.
-        let mut mutations = Vec::new();
-        self.diff(other, &mut mutations);
-        mutations.is_empty()
+        let mut mutations: Vec<MemoryDelta<'_, Architecture>> = Vec::new();
+        // The sink fails only on a change it is given, so a failure means the two memories differ.
+        self.diff(other, &mut mutations).is_ok() && mutations.is_empty()
     }
 }
 
