@@ -11,6 +11,28 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-18 (third): the check's two survivors; the reader's literals named; the backlog closed
+
+His main is still 97b730076 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only
+tools/api-crate-generator/src/cheader.rs. Evidence: d3d/evidence/run-1254/.
+
+- The check's K06 and K08 each have a test: a prefix ends where its identifier ends (`PIPE_MODE_x, as PIPE_X`,
+  `PIPE_MASK_R,G,B,A`), and a structure's name holds for its own body only.
+- A `;` now clears the tag the field scan holds (C11 6.7.2.3): before, `struct pipe_x *` on the line before a function's
+  name named the next function's body. Tested, with a tag in a return type, in an empty body and in a local.
+- Every literal of the reader is a named constant (magic_literal 320 to 0, counted as the last run counted); the mapping
+  rule's rows are constants. New tests: a basic type after another word is no name; an attribute after a body is part
+  of its definition; every number type and declared value has its row; Mesa's EXCLUSIVE_CACHELINE; an empty list.
+- Claims at 090f7d2a4 (fresh clones, rented ARM64): suite 311 + 1 + 7 passed, clippy 0 (gacMt4); plants of the last
+  changes 19 of 19 caught (gacMp5); all 178 plants at a6ed15d37: 176 caught, K08 and Z04 survived, both now caught
+  (gacMp4, gacMp5); cargo-mutants over the run's diff at 0c8879ce3 167 / 165 / 0 / 0 (2), cheader.rs whole 231 / 225 /
+  0 / 0 (6) (gacMn8, gacMn9; later commits add tests only); warnings and rustdoc 0 over 68 packages (gacMv1).
+- Backlog measured whole at c235b0b28 (later commits change only cheader.rs): emit.rs 691 / 647 / 0 / 0 (44), glue.rs
+  368 / 336 / 0 / 0 (32), glue_c_caller.rs 182 / 169 / 0 / 0 (13), glue_hostile.rs 584 / 555 / 0 / 0 (29),
+  glue_write.rs 370 / 346 / 0 / 0 (24). Every hand-written generator src file is now measured whole with 0 missed.
+- Lint at 090f7d2a4 (gacMl5, reviewable-rust 0661c23a), cheader.rs as the last run counted: 522 to 244; magic_literal
+  320 to 0. literal_restates_constant 24 to 46: tests state their values as literals, never by the constant they test.
+
 ## Run of 2026-12-18 (second): chains of three branches; identifier digits; the generator's backlog measured whole
 
 His main 97b730076 is merged as 5214f0fdc, with no conflict; every interface file of his main, the root manifest,
