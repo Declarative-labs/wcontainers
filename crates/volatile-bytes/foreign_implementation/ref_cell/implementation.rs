@@ -24,7 +24,7 @@ impl VolatileBytes for RefCell<&mut [u8]> {
 
     spec fn closed_writer_logs(&self) -> Map<
         crate::memory_allocation::MemoryWriterIdentifier,
-        crate::memory_allocation::ClosedWriterLog,
+        crate::memory_allocation::WriterLogContents,
     > {
         arbitrary()
     }

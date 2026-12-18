@@ -135,7 +135,7 @@ pub trait LogicalCore<
                 &&& view.write_log_sequence().len() == 0
                 &&& view.closed_writer_logs() == Map::<
                     wcontainers_volatile_bytes::memory_allocation::MemoryWriterIdentifier,
-                    wcontainers_volatile_bytes::memory_allocation::ClosedWriterLog,
+                    wcontainers_volatile_bytes::memory_allocation::WriterLogContents,
                 >::empty()
                 &&& Memory::allocated_byte_expectation() matches Some(byte) ==> forall|offset: int|
                     0 <= offset < length ==> #[trigger] target.ownership@.initial_contents[offset]
@@ -232,10 +232,6 @@ pub trait LogicalCore<
                 old(self).memory_capabilities(),
             ),
             final(self).write_log_sequence() == old(self).write_log_sequence(),
-            borrowed matches Ok(bytes) ==> bytes.writer()
-                == wcontainers_volatile_bytes::memory_allocation::MemoryWriterIdentifier(
-                old(self).index(),
-            ),
             borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
                 == wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
                 old(self).write_log_sequence(),
@@ -278,10 +274,6 @@ pub trait LogicalCore<
                 old(self).translation_lookaside_buffer(),
                 final(self).translation_lookaside_buffer(),
                 old(self).memory_capabilities(),
-            ),
-            borrowed matches Ok(bytes) ==> bytes.writer()
-                == wcontainers_volatile_bytes::memory_allocation::MemoryWriterIdentifier(
-                old(self).index(),
             ),
             borrowed matches Ok(bytes) ==> bytes.write_log_sequence()
                 == wcontainers_volatile_bytes::memory_allocation::writes_to_allocation(
@@ -649,7 +641,10 @@ pub open spec fn copy_lends_bytes<
             shard.backing,
             address - start_in_task - start,
             length as int,
-        ) && bytes.closed_writer_logs() == shard.backing.closed_writer_logs()
+        ) && bytes.closed_writer_logs() == Map::<
+            wcontainers_volatile_bytes::memory_allocation::MemoryWriterIdentifier,
+            wcontainers_volatile_bytes::memory_allocation::WriterLogContents,
+        >::empty()
 }
 
 /// Whether the value was read at the address through a copy the core holds that allows the access, when the core's writes to that byte were the log's.

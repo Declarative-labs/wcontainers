@@ -26,7 +26,7 @@ pub trait VolatileBytes {
     /// The log of each writer whose bytes were taken into these, as it closed.
     spec fn closed_writer_logs(&self) -> Map<
         crate::memory_allocation::MemoryWriterIdentifier,
-        crate::memory_allocation::ClosedWriterLog,
+        crate::memory_allocation::WriterLogContents,
     >;
 
     fn len(&self) -> (length: u64)
@@ -136,6 +136,7 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
 
     proof fn borrow_writer_log(tracked &self) -> (tracked log: &crate::memory_allocation::WriterLog)
         ensures
+            log.is_log_of(self.spec_view_target().ownership@),
             log.writer() == self.writer(),
             log.writes() == self.write_log_sequence(),
     ;
@@ -283,7 +284,10 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             sliced.writer() != final(self).writer(),
             !final(self).closed_writer_logs().contains_key(sliced.writer()),
             sliced.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
-            sliced.closed_writer_logs() == old(self).closed_writer_logs(),
+            sliced.closed_writer_logs() == Map::<
+                crate::memory_allocation::MemoryWriterIdentifier,
+                crate::memory_allocation::WriterLogContents,
+            >::empty(),
             final(self).spec_view_target().ownership.frac()
                 + sliced.spec_view_target().ownership.frac() == old(
                 self,
@@ -326,7 +330,10 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             rest.writer() != final(self).writer(),
             !final(self).closed_writer_logs().contains_key(rest.writer()),
             rest.write_log_sequence() == Seq::<crate::memory_allocation::MemoryWrite>::empty(),
-            rest.closed_writer_logs() == old(self).closed_writer_logs(),
+            rest.closed_writer_logs() == Map::<
+                crate::memory_allocation::MemoryWriterIdentifier,
+                crate::memory_allocation::WriterLogContents,
+            >::empty(),
             final(self).spec_view_target().ownership.frac()
                 + rest.spec_view_target().ownership.frac() == old(
                 self,
@@ -386,7 +393,7 @@ pub open spec fn holds_possible_values(
     write_log: Seq<crate::memory_allocation::MemoryWrite>,
     closed_writer_logs: Map<
         crate::memory_allocation::MemoryWriterIdentifier,
-        crate::memory_allocation::ClosedWriterLog,
+        crate::memory_allocation::WriterLogContents,
     >,
 ) -> bool {
     forall|index: int|
