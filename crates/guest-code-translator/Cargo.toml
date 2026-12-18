@@ -7,6 +7,7 @@ edition = "2024"
 path = "interface.rs"
 
 [dependencies]
+wcontainers-memory-shard = { path = "../memory-shard" }
 wcontainers-precise-instruction-set = { path = "../precise-instruction-set" }
 wcontainers-processor-architecture = { path = "../processor-architecture" }
 wcontainers-translation-records = { path = "../translation-records" }

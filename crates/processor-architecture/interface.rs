@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod calling_convention;
+
 extern crate alloc;
 
 mod foreign_implementation {
@@ -20,7 +22,9 @@ use wcontainers_memory_shard::{Access, MemoryPermissions};
 verus! {
 
 /// One processor architecture, as a program running on it sees it.
-pub trait ProcessorArchitecture: Sized + Clone {
+pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::CallingConvention<
+    Self::ProcessorState,
+> {
     /// All stateful components of the processor.
     type ProcessorState: ProcessorState;
 
@@ -257,6 +261,23 @@ pub ghost enum NoInstruction {
 
 /// All stateful components of one processor.
 pub trait ProcessorState: Clone + Eq {
+    /// The processor state as the bytes it has in memory.
+    spec fn to_bytes(self) -> Seq<u8>;
+
+    /// Establishes that every possible processor state instance of this type is the same size.
+    broadcast proof fn lemma_to_bytes_has_one_length(self, other: Self)
+        ensures
+            #[trigger] self.to_bytes().len() == #[trigger] other.to_bytes().len(),
+    ;
+
+    /// Establishes that two processor states with the same bytes are the same state.
+    proof fn lemma_to_bytes_is_injective(self, other: Self)
+        requires
+            self.to_bytes() == other.to_bytes(),
+        ensures
+            self == other,
+    ;
+
     /// Why the processor's last instruction raised an exception, if it raised one.
     spec fn exception_cause(&self) -> Option<ExceptionCause>;
 
@@ -446,6 +467,12 @@ pub struct ExecutionStateExpectation<'memory, Architecture: ProcessorArchitectur
 /// Memory as the mutations applied to it from a fully zeroed out state, in chronological order.
 pub struct MemorySnapshot<'snapshot, 'memory, Architecture: ProcessorArchitecture> {
     pub mutations: &'snapshot [MemoryDelta<'memory, Architecture>],
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
+pub broadcast group group_processor_architecture_default {
+    ProcessorState::lemma_to_bytes_has_one_length,
+    crate::calling_convention::group_calling_convention,
 }
 
 } // verus!
