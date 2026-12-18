@@ -26,7 +26,21 @@ fn run(name: &str, buffers: &[Vec<u32>]) -> Vec<Vec<u32>> {
 /// [`run`], dispatched as `groups` groups.
 fn run_in_groups(name: &str, buffers: &[Vec<u32>], groups: [u32; 3]) -> Vec<Vec<u32>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxbc"));
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    run_program(&path, buffers, &[], groups)
+}
+
+/// The words the DXBC program at `path` leaves in its storage buffers and its views' counters,
+/// dispatched as `groups` groups: each buffer `buffers[i]` at first and bound at register `u{i}`,
+/// and each counter of `counters` (its view's register, its value at first) after them, one word
+/// each, in the order of `counters`.
+fn run_program(
+    path: &Path,
+    buffers: &[Vec<u32>],
+    counters: &[(u32, u32)],
+    groups: [u32; 3],
+) -> Vec<Vec<u32>> {
+    let name = path.display();
+    let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{name}: {e}"));
     let c = convert(Source::Dxbc(&bytes), &VariantKey::default(), None)
         .unwrap_or_else(|e| panic!("{name} converts: {e}"));
     let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
@@ -43,6 +57,8 @@ fn run_in_groups(name: &str, buffers: &[Vec<u32>], groups: [u32; 3]) -> Vec<Vec<
         .expect("create_program");
     let made: Vec<_> = buffers
         .iter()
+        .cloned()
+        .chain(counters.iter().map(|&(_, n)| vec![n]))
         .map(|words| {
             let size = (words.len() * 4) as u64;
             let buffer = b
@@ -59,16 +75,26 @@ fn run_in_groups(name: &str, buffers: &[Vec<u32>], groups: [u32; 3]) -> Vec<Vec<
         .collect();
     assert_eq!(
         c.reflection.bindings.len(),
-        buffers.len(),
-        "one binding a buffer"
+        made.len(),
+        "one binding a buffer and a counter"
     );
     let entries: Vec<BindingEntry<'_, WebGpu>> = c
         .reflection
         .bindings
         .iter()
         .map(|r| {
-            assert_eq!(r.kind, SlotKind::Storage);
-            let (buffer, size) = &made[r.register as usize];
+            let at = match r.kind {
+                SlotKind::Storage => r.register as usize,
+                SlotKind::Counter => {
+                    let j = counters
+                        .iter()
+                        .position(|&(register, _)| register == r.register)
+                        .unwrap_or_else(|| panic!("{name}: no counter at u{}", r.register));
+                    buffers.len() + j
+                }
+                kind => panic!("{name}: a binding of kind {kind:?}"),
+            };
+            let (buffer, size) = &made[at];
             BindingEntry {
                 binding: r.binding,
                 stages: StageSet::COMPUTE,
@@ -591,6 +617,48 @@ fn a_compute_programs_invocations_read_their_place_in_the_group() {
         run_in_groups("cs_thread_ids", &[vec![0xdead_beef; 16]], [2, 1, 1]),
         [want]
     );
+}
+
+/// A view's counter taken back (`imm_atomic_consume`, HLSL's `DecrementCounter`), which Direct3D
+/// defines as the count after the decrement: `cs_decrement` (tests/own/compute.hlsl), 32 invocations
+/// on a counter of 32, each adds 2 at the place it is given, so the places 31 down to 0 are each
+/// given once, every word of the buffer gains 2 and the counter ends at 0.
+#[test]
+fn a_counter_taken_back_gives_each_place_below_it_once() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own/cs_decrement.dxbc");
+    let words: Vec<u32> = (0..32).map(|i| 100 + i).collect();
+    let got = run_program(&path, &[words.clone()], &[(0, 32)], [1, 1, 1]);
+    let want: Vec<u32> = words.iter().map(|w| w + 2).collect();
+    assert_eq!(got, [want, vec![0]]);
+}
+
+/// Views' counters taken, taken back and appended to, as Direct3D defines them: `cs_atomics`
+/// (tests/own/compute.hlsl), one group of 64 invocations, each takes a place of `slots` (u2) from
+/// its counter (`imm_atomic_alloc`, the count before the increment) and marks it, consumes one value
+/// of u4 (`imm_atomic_consume`, the count after the decrement) and appends it times 3 plus 1 to u3.
+/// From counters of 0, 0 and 64: the places 0 to 63 of `slots` are each marked, the counters end
+/// at 64, 64 and 0, and u3 holds each of u4's 64 values, so changed, once, in some order.
+#[test]
+fn counters_taken_taken_back_and_appended_to_give_each_place_once() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own/cs_atomics.dxbc");
+    let consumed: Vec<u32> = (0..64).map(|i| 1000 + 7 * i).collect();
+    let buffers = [
+        vec![0; 1104],
+        vec![0; 3],
+        vec![0; 80],
+        vec![0; 80],
+        consumed.clone(),
+    ];
+    let got = run_program(&path, &buffers, &[(2, 0), (3, 0), (4, 64)], [1, 1, 1]);
+    let mut slots = vec![0; 80];
+    slots[..64].fill(1);
+    assert_eq!(got[2], slots, "slots");
+    assert_eq!(got[5..], [vec![64], vec![64], vec![0]], "counters");
+    let mut appended = got[3][..64].to_vec();
+    appended.sort_unstable();
+    let want: Vec<u32> = consumed.iter().map(|c| c * 3 + 1).collect();
+    assert_eq!(appended, want, "appended");
+    assert_eq!(got[3][64..], [0; 16], "appended past the count");
 }
 
 /// A float unequal to itself, which only a NaN is (IEEE 754's comparison, Direct3D's `ne`), on eight
