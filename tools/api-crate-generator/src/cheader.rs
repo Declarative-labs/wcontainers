@@ -914,6 +914,27 @@ mod made_up_headers {
         assert_eq!(read(&[text.to_string()]).field_families, expected);
     }
 
+    /// Checks that a comment's prefix is its first `PIPE_` identifier up to the first character no identifier holds.
+    ///
+    /// C11 6.4.2.1: an identifier ends at the first character that is no letter, digit or `_`; the text after it, and a
+    /// second `PIPE_` name further on, are no part of the prefix.
+    #[test]
+    fn a_prefix_ends_where_its_identifier_ends() {
+        let text = "struct holder {\n   unsigned mode:2; /**< PIPE_MODE_x, as PIPE_X says */\n   unsigned func:3; /**< PIPE_FUNC_x (PIPE_OTHER_y) */\n};\n";
+        let family = |name: &str, prefix: &str| ("holder".to_string(), name.to_string(), prefix.to_string());
+        assert_eq!(read(&[text.to_string()]).field_families, vec![family("mode", "PIPE_MODE_"), family("func", "PIPE_FUNC_")]);
+    }
+
+    /// Checks that a structure's name holds for its own body only, not for a body that opens after it has closed.
+    ///
+    /// C11 6.7.2.3: the tag names the structure whose body follows it; a function body after the structure's end is
+    /// inside no structure, so a field declared in it names no values.
+    #[test]
+    fn a_structures_name_names_its_own_body_only() {
+        let text = "struct holder {\n   int pad;\n};\nstatic inline unsigned wc_after(void)\n{\n   unsigned mode; /**< PIPE_MODE_x */\n   return mode;\n}\n";
+        assert_eq!(read(&[text.to_string()]).field_families, Vec::<(String, String, String)>::new());
+    }
+
     /// Checks the census of a header.
     ///
     /// It gives the header's counts, each function's rows by parameter (a shader returned is made, so a const one has
