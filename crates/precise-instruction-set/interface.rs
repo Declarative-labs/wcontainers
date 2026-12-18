@@ -8,7 +8,9 @@ use wcontainers_processor_architecture::{
 verus! {
 
 /// One choice of behavior for every instruction of an architecture.
-pub trait PreciseInstructionSet<Architecture: ProcessorArchitecture>: Sized {
+pub trait PreciseInstructionSet<Architecture: ProcessorArchitecture>: Sized where
+    Architecture::PreciseInstruction: InstructionBehavior<Architecture>,
+ {
     spec fn pinned_behavior(
         &self,
         instruction: Architecture::Instruction,
@@ -22,9 +24,8 @@ pub trait PreciseInstructionSet<Architecture: ProcessorArchitecture>: Sized {
                 0 <= first < second < measurements@.len() ==> measurements@[first].0
                     != measurements@[second].0,
             forall|index: int|
-                0 <= index < measurements@.len() ==> Architecture::instruction_of(
-                    #[trigger] measurements@[index].1,
-                ) == measurements@[index].0,
+                0 <= index < measurements@.len() ==> (
+                #[trigger] measurements@[index].1).instruction() == measurements@[index].0,
         ensures
             forall|index: int|
                 0 <= index < measurements@.len() ==> set.pinned_behavior(
@@ -35,8 +36,7 @@ pub trait PreciseInstructionSet<Architecture: ProcessorArchitecture>: Sized {
 
     broadcast proof fn lemma_always_true(&self, instruction: Architecture::Instruction)
         ensures
-            Architecture::instruction_of(#[trigger] self.pinned_behavior(instruction))
-                == instruction,
+            (#[trigger] self.pinned_behavior(instruction)).instruction() == instruction,
     ;
 
     fn to_precise(&self, instruction: Architecture::Instruction) -> (precise_instruction:
@@ -59,7 +59,9 @@ pub open spec fn state_after<Architecture: ProcessorArchitecture>(
     match wcontainers_processor_architecture::next_instruction(
         RelativeMachineState { processor: before.processor, memory_mutations: instruction_memory },
     ) {
-        Ok(instruction) => precise_instruction_set.pinned_behavior(instruction).behavior(before),
+        Ok((instruction, instruction_bytes)) => precise_instruction_set.pinned_behavior(
+            instruction,
+        ).behavior(before, instruction_bytes),
         Err(reason) => RelativeMachineState {
             processor: before.processor.as_if_no_instruction(reason),
             memory_mutations: before.memory_mutations,

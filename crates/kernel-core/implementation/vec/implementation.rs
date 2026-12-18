@@ -1018,6 +1018,7 @@ impl<
         let ran = match &mut task.saved_processor_state {
             Some(processor_state) => execution.run(
                 &mut self.core,
+                &mut task.memory_writer,
                 &task.memory_capabilities,
                 precise_instruction_set,
                 processor_state,
@@ -1036,23 +1037,29 @@ impl<
         self.core.set_memory_capabilities(memory_capabilities, address_spaces)
     }
 
-    fn borrow_for_read(
-        &mut self,
+    fn borrow_for_read<'memory>(
+        &'memory mut self,
+        memory_writer: &'memory mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
         address: u64,
         length: u64,
         access: wcontainers_memory_shard::Access,
     ) -> (borrowed: Result<
-        <CoreOf<Machine, Tables> as LogicalCore<Machine::Memory, Tables>>::ReadOnlyBytes<'_>,
+        <CoreOf<Machine, Tables> as LogicalCore<Machine::Memory, Tables>>::ReadOnlyBytes<'memory>,
         wcontainers_logical_core::BorrowForReadError,
     >) {
-        self.core.borrow_for_read(address, length, access)
+        self.core.borrow_for_read(memory_writer, address, length, access)
     }
 
-    fn borrow_for_write(&mut self, address: u64, length: u64) -> (borrowed: Result<
-        <CoreOf<Machine, Tables> as LogicalCore<Machine::Memory, Tables>>::WritableBytes<'_>,
+    fn borrow_for_write<'memory>(
+        &'memory mut self,
+        memory_writer: &'memory mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+        address: u64,
+        length: u64,
+    ) -> (borrowed: Result<
+        <CoreOf<Machine, Tables> as LogicalCore<Machine::Memory, Tables>>::WritableBytes<'memory>,
         wcontainers_logical_core::BorrowForWriteError,
     >) {
-        self.core.borrow_for_write(address, length)
+        self.core.borrow_for_write(memory_writer, address, length)
     }
 
     fn invalidate_translation_lookaside_buffer(
@@ -1334,7 +1341,17 @@ impl<
                 proof {
                     table.lemma_ensures_on_new(&self.table.memory);
                 }
-                Ok(Task { memory_capabilities: table, saved_processor_state: None })
+                Ok(
+                    Task {
+                        memory_capabilities: table,
+                        saved_processor_state: None,
+                        memory_writer: wcontainers_volatile_bytes::memory_writer::MemoryWriter {
+                            writer_logs: Tracked(
+                                wcontainers_volatile_bytes::memory_writer::WriterLogs::new(),
+                            ),
+                        },
+                    },
+                )
             },
             Err(error) => Err(error),
         }

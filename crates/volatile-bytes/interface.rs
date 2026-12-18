@@ -1,6 +1,7 @@
 #![no_std]
 
 pub mod memory_allocation;
+pub mod memory_writer;
 
 mod foreign_implementation {
     #[path = "ref_cell/implementation.rs"]

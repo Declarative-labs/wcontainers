@@ -17,10 +17,10 @@ pub trait DistinguishingStateGenerator<Architecture: ProcessorArchitecture> {
         ensures
             states.remaining().len() > 0,
             forall|index: int|
-                0 <= index < states.remaining().len()
-                    ==> wcontainers_processor_architecture::next_instruction(
+                0 <= index < states.remaining().len() ==> (
+                wcontainers_processor_architecture::next_instruction(
                     #[trigger] states.remaining()[index]@,
-                ) == Ok(instruction),
+                ) matches Ok((next, _)) && next == instruction),
         no_unwind
     ;
 }
