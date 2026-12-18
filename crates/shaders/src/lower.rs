@@ -3536,7 +3536,9 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             _ => r.get(2).copied().unwrap_or(0),
         };
         let (pointer, s) = if let Some(dcl) = typed {
-            // A typed view's element: through its atomic function, by index.
+            // A typed view's element: through its atomic function, by index. Every atomic form, its
+            // load and store too, takes only a view of a format atomics take.
+            self.l.texels[&dcl].atomic_scalar()?;
             self.l.side_effects = true;
             let index = match op.code {
                 code::IMAGE_ATOMIC => self.texel_at(b, dcl, r[1], r[2])?,

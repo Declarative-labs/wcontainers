@@ -633,6 +633,17 @@ impl TexelBuffer {
         f
     }
 
+    /// The scalar of the words an atomic operation on an element takes. Only a view of one 32-bit
+    /// component takes atomics, as in Direct3D; any other is refused.
+    pub(crate) fn atomic_scalar(&self) -> Result<Scalar> {
+        match self.atomic {
+            Some(s) if self.size == WORD && self.components.len() == 1 => Ok(s),
+            _ => Err(ConvertError::Unsupported(
+                crate::refusal::TYPED_BUFFER_ATOMIC_FORMAT,
+            )),
+        }
+    }
+
     /// `texels_<set>_<binding>_atomic_<n>(index, value[, compare]) -> scalar`: `fun` on the element's
     /// word, giving the value before; nothing and zero past the view's length. Only 32-bit integer
     /// formats take atomics, as in Direct3D.
@@ -642,14 +653,7 @@ impl TexelBuffer {
         reflection: &mut Reflection,
         fun: AtomicFunction,
     ) -> Result<Handle<Function>> {
-        let s = match self.atomic {
-            Some(s) if self.size == WORD && self.components.len() == 1 => s,
-            _ => {
-                return Err(ConvertError::Unsupported(
-                    crate::refusal::TYPED_BUFFER_ATOMIC_FORMAT,
-                ));
-            }
-        };
+        let s = self.atomic_scalar()?;
         let code = atomic_code(fun);
         if let Some(&(_, f)) = self.atomics.iter().find(|(c, _)| *c == code) {
             return Ok(f);

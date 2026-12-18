@@ -874,6 +874,32 @@ fn typed_atomics_give_the_texels_old_value() {
     assert_eq!(got, want);
 }
 
+/// Direct3D takes typed atomics only on views of one 32-bit component, so every atomic form on a view
+/// of another format is refused by name, the forms that only read or only write too: `cs_through_forms`
+/// (an atomic read and an atomic write) and `cs_through_old_values` (an addition and a
+/// compare-exchange), each through a buffer of its texels bound as `Rgba8Uint` and as `Rg16Uint`,
+/// whose texels are 32 bits of four and of two components.
+#[test]
+fn typed_atomics_on_a_format_of_more_than_one_component_are_refused_by_name() {
+    use wcontainers_shaders::ConvertError::Unsupported;
+    use wcontainers_shaders::refusal::TYPED_BUFFER_ATOMIC_FORMAT;
+    for name in ["cs_through_forms", "cs_through_old_values"] {
+        for format in [Format::Rgba8Uint, Format::Rg16Uint] {
+            let key = VariantKey {
+                texels_through_buffer: 1,
+                storage_formats: vec![(0, format)],
+                ..Default::default()
+            };
+            let got = convert(Source::Dxbc(&program(name)), &key, None).err();
+            assert_eq!(
+                got,
+                Some(Unsupported(TYPED_BUFFER_ATOMIC_FORMAT)),
+                "{name} as {format:?}"
+            );
+        }
+    }
+}
+
 /// A typed view's atomic read takes the texel it names: in a 2 by 2 view seeded 10, 20, 30, 40,
 /// `cs_through_read_elsewhere` adds 0 to (1, 1), which gives 40, and stores it at (0, 0).
 #[test]
