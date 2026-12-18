@@ -184,7 +184,7 @@ const RETURN: &str = "return";
 /// The type of nothing: a return of nothing, and a lone parameter that says the list takes nothing (C11 6.7.6.3).
 const VOID: &str = "void";
 /// The basic types a parameter's last word may be when the parameter has no name (C11 6.7.2).
-const BASIC_TYPES: &[&str] = &[VOID, "int", UNSIGNED, "char", "bool", "float", "double", "long", "short"];
+const BASIC_TYPES: &[&str] = &[VOID, "int", UNSIGNED, CHAR, "bool", "float", "double", "long", "short"];
 /// The keywords a tag follows (C11 6.7.2.3).
 const TAG_KEYWORDS: &[&str] = &[STRUCT, ENUM, UNION];
 /// The keywords a definition with a body ending at the semicolon after it starts with (C11 6.7).
@@ -195,6 +195,8 @@ const HANDLE_PREFIX: &str = "wc_";
 const FREE_SUFFIX: &str = "_free";
 /// The start of every name of Gallium's declared values a field's comment names (p_defines.h).
 const GALLIUM_VALUE_PREFIX: &str = "PIPE_";
+/// The character between an outer structure's name and a nested body's member name (`pipe_draw_info.index`).
+const NESTED_NAME_SEPARATOR: char = '.';
 /// Mesa's macro that puts a declaration in its own cache line (util/u_memory.h:103), with its opening parenthesis.
 const EXCLUSIVE_CACHELINE: &str = "EXCLUSIVE_CACHELINE(";
 /// The member Mesa's `EXCLUSIVE_CACHELINE` declares beside the one it is given (util/u_memory.h:103).
@@ -555,7 +557,7 @@ fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
             // One body may declare several members (`struct { ... } dst, src;`): each gets its own copy.
             for declarator in inner_name.split(LIST_SEPARATOR) {
                 let declared = declaration(&format!("x {declarator}"));
-                let nested = format!("{name}.{}", declared.name);
+                let nested = format!("{name}{NESTED_NAME_SEPARATOR}{}", declared.name);
                 let inner = members(header, &nested, &member[open + 1..close]);
                 header.structures.insert(nested.clone(), inner);
                 if union {
@@ -629,43 +631,43 @@ const WORD: &str = "uint32_t";
 /// The number and bool types passed by value (C11 6.2.5, 7.20.1.1, 7.19).
 const NUMBER_TYPES: &[&str] = &["bool", WORD, "uint64_t", "int32_t", UNSIGNED, "float", "size_t", "uint8_t"];
 
-/// Row: a shader the bridge returns.
+/// The mapping rule's row for a shader the bridge returns.
 const ROW_SHADER_MADE: &str = "shader made: an owned shader of its place, given back by its free on drop, or None";
-/// Row: a shader read during the call.
+/// The mapping rule's row for a shader read during the call.
 const ROW_SHADER_READ: &str = "shader read: &Shader of its place";
-/// Row: the shader a free function gives back.
+/// The mapping rule's row for the shader a free function gives back.
 const ROW_SHADER_GIVEN_BACK: &str = "shader given back: the shader type's drop";
-/// Row: a shader the bridge takes by value.
+/// The mapping rule's row for a shader the bridge takes by value.
 const ROW_SHADER_TAKEN: &str = "shader taken: the shader of its place by value, given back by the bridge";
-/// Row: the compiler options of a Gallium screen.
+/// The mapping rule's row for the compiler options of a Gallium screen.
 const ROW_COMPILER_OPTIONS: &str = "the compiler's options for a Gallium screen: AC8's Gallium trait";
-/// Row: no value.
+/// The mapping rule's row for no value.
 const ROW_NOTHING: &str = "nothing";
-/// Row: a number or bool by value.
+/// The mapping rule's row for a number or bool by value.
 const ROW_NUMBER: &str = "number or bool by value";
-/// Row: a declared value returned.
+/// The mapping rule's row for a declared value returned.
 const ROW_DECLARED_VALUE_RETURNED: &str = "a declared value returned: read as a number and checked";
-/// Row: a declared value passed.
+/// The mapping rule's row for a declared value passed.
 const ROW_DECLARED_VALUE: &str = "a declared value: a Rust enumeration";
-/// Row: plain data by value.
+/// The mapping rule's row for plain data by value.
 const ROW_PLAIN_DATA: &str = "plain data by value: a #[repr(C)] mirror";
-/// Row: a zero-ended text read during the call.
+/// The mapping rule's row for a zero-ended text read during the call.
 const ROW_TEXT: &str = "zero-ended text read during the call: &CStr";
-/// Row: texts by stage.
+/// The mapping rule's row for texts by stage.
 const ROW_TEXTS_BY_STAGE: &str = "texts by stage, each zero-ended or none: [Option<&CStr>; N]";
-/// Row: words read during the call.
+/// The mapping rule's row for words read during the call.
 const ROW_WORDS_READ: &str = "words read during the call, with the count beside them: &[u32]";
-/// Row: words written during the call.
+/// The mapping rule's row for words written during the call.
 const ROW_WORDS_WRITTEN: &str = "words written during the call, as many as the count beside them: &mut [u32]";
-/// Row: plain data read during the call, with its count.
+/// The mapping rule's row for plain data read during the call, with its count.
 const ROW_PLAIN_DATA_READ: &str = "plain data read during the call, with the count beside it: &[Mirror]";
-/// Row: an array of plain data read during the call.
+/// The mapping rule's row for an array of plain data read during the call.
 const ROW_PLAIN_DATA_ARRAY_READ: &str = "plain data read during the call: [Mirror; N]";
-/// Row: the bridge's memory a free function gives back.
+/// The mapping rule's row for the bridge's memory a free function gives back.
 const ROW_MEMORY_GIVEN_BACK: &str = "the bridge's memory given back: inside the copy that reads it";
-/// Row: the bridge's memory copied out.
+/// The mapping rule's row for the bridge's memory copied out.
 const ROW_MEMORY_COPIED_OUT: &str = "the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure";
-/// Row: plain data written during the call.
+/// The mapping rule's row for plain data written during the call.
 const ROW_PLAIN_DATA_WRITTEN: &str = "plain data written during the call, as many as the capacity beside it: &mut [Mirror]";
 
 /// One row of the Mesa compiler's mapping rule.
