@@ -18,8 +18,13 @@ use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::{Source, convert};
 
 /// The words the Linux DXBC program `name` leaves in its storage buffers, each buffer `buffers[i]`
-/// at first and bound at register `u{i}`.
+/// at first and bound at register `u{i}`, dispatched as one group.
 fn run(name: &str, buffers: &[Vec<u32>]) -> Vec<Vec<u32>> {
+    run_in_groups(name, buffers, [1, 1, 1])
+}
+
+/// [`run`], dispatched as `groups` groups.
+fn run_in_groups(name: &str, buffers: &[Vec<u32>], groups: [u32; 3]) -> Vec<Vec<u32>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxbc"));
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let c = convert(Source::Dxbc(&bytes), &VariantKey::default(), None)
@@ -85,7 +90,7 @@ fn run(name: &str, buffers: &[Vec<u32>]) -> Vec<Vec<u32>> {
         program: &program,
         bindings,
         immediates: &[],
-        groups: DispatchGroups::Direct([1, 1, 1]),
+        groups: DispatchGroups::Direct(groups),
     })
     .expect("dispatch");
     made.iter()
@@ -549,23 +554,65 @@ fn an_atomic_on_a_group_shared_structure_is_refused() {
     );
 }
 
-/// A compute program's invocations read their place in the group as Direct3D gives it, here as two
-/// of its three components, and the group's size is reflected: `cs_thread_ids`, of 2 by 2 by 1
-/// invocations dispatched once, writes x | y << 8 of its place (its group being 0) at its index in
-/// the group, y * 2 + x.
+/// A compute program's invocations read each of Direct3D's four places as it defines them, and the
+/// group's size is reflected in its order: `cs_thread_ids`, of 4 by 2 by 1 invocations dispatched as
+/// 2 by 1 by 1 groups, writes, at its place in the dispatch (y * 8 + x), x | y << 4 of its place in
+/// the group (`SV_GroupThreadID`), x << 8 | y << 12 of its group (`SV_GroupID`), its index in the
+/// group (`SV_GroupIndex`, y * 4 + x of its place in the group) << 16, and x << 20 | y << 24 of its
+/// place in the dispatch (`SV_DispatchThreadID`, the group times the group's size plus the place in
+/// the group).
 #[test]
 fn a_compute_programs_invocations_read_their_place_in_the_group() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_thread_ids.dxbc");
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let c = convert(Source::Dxbc(&bytes), &VariantKey::default(), None).expect("converts");
+    let size = [4u32, 2, 1];
     assert_eq!(
         c.reflection.extras,
         wcontainers_gpu::reflect::StageExtras::Compute {
-            workgroup_size: [2, 2, 1]
+            workgroup_size: size
         }
     );
+    let mut want = vec![0u32; 16];
+    for group in 0..2u32 {
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                let global = [group * size[0] + x, y];
+                want[(global[1] * 8 + global[0]) as usize] = x
+                    | y << 4
+                    | group << 8
+                    | (y * size[0] + x) << 16
+                    | global[0] << 20
+                    | global[1] << 24;
+            }
+        }
+    }
     assert_eq!(
-        run("cs_thread_ids", &[vec![0; 4]]),
-        [[0x000, 0x001, 0x100, 0x101]]
+        run_in_groups("cs_thread_ids", &[vec![0xdead_beef; 16]], [2, 1, 1]),
+        [want]
     );
+}
+
+/// A float unequal to itself, which only a NaN is (IEEE 754's comparison, Direct3D's `ne`), on eight
+/// words read as floats: both quiet NaNs' signs, a signalling NaN, both infinities, a negative and a
+/// positive number and the negative smallest subnormal. Only the NaNs give 1, whatever their sign.
+#[test]
+fn is_nan_is_true_of_nans_of_either_sign_only() {
+    let inputs = [
+        0x7fc0_0000u32,
+        0xffc0_0000,
+        0x7f80_0001,
+        f32::INFINITY.to_bits(),
+        f32::NEG_INFINITY.to_bits(),
+        (-1.5f32).to_bits(),
+        2.5f32.to_bits(),
+        0x8000_0001,
+    ];
+    let want: Vec<u32> = inputs
+        .iter()
+        .map(|w| u32::from(f32::from_bits(*w).is_nan()))
+        .collect();
+    assert_eq!(want, [1, 1, 1, 0, 0, 0, 0, 0]);
+    let got = run("cs_is_nan", &[inputs.to_vec(), vec![0xdead_beef; 8]]);
+    assert_eq!(got[1], want);
 }
