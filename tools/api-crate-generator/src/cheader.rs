@@ -270,7 +270,7 @@ fn function_pointer(text: &str) -> Option<CFunction> {
     let params = split_parameters(&text[open + 1..end])
         .iter()
         .map(|p| declaration(p))
-        .filter(|p| !(p.base == VOID && p.pointers == 0 && p.name.is_empty()))
+        .filter(|p| !(p.base == VOID && p.pointers == 0))
         .collect();
     Some(CFunction { name, ret, params })
 }
@@ -302,7 +302,7 @@ fn split_parameters(text: &str) -> Vec<String> {
 fn declaration(text: &str) -> CParam {
     let text = text.trim();
     let (text, bits) = match text.rsplit_once(BIT_FIELD_WIDTH).map(|(before, width)| (before, width.trim())) {
-        Some((before, width)) if !width.is_empty() && width.chars().all(|c| c.is_ascii_alphanumeric() || c == IDENTIFIER_UNDERSCORE) && !before.contains(OPEN_PARENTHESIS) => (before, Some(width.to_string())),
+        Some((before, width)) if !width.is_empty() && width.chars().all(|c| c.is_ascii_alphanumeric() || c == IDENTIFIER_UNDERSCORE) => (before, Some(width.to_string())),
         _ => (text, None),
     };
     let (text, array) = match text.split_once(ARRAY_START) {
@@ -360,7 +360,7 @@ pub fn read(texts: &[String]) -> Header {
                     let params = statement[paren + 1..close]
                         .split(LIST_SEPARATOR)
                         .map(declaration)
-                        .filter(|p| !(p.base == VOID && p.pointers == 0 && p.name.is_empty()))
+                        .filter(|p| !(p.base == VOID && p.pointers == 0))
                         .collect();
                     header.functions.push(CFunction { name, ret, params });
                 }
@@ -620,32 +620,68 @@ const ROW_PLAIN_DATA_WRITTEN: &str = "plain data written during the call, as man
 fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static str> {
     let base = param.base.trim_start_matches(CONST_PREFIX);
     let is_const = param.base.starts_with(CONST_PREFIX);
+    let returned = param.name == RETURN;
     if let Some(handle) = header.handle(base) {
-        return Some(match (param.pointers, param.array.is_some(), is_const) {
-            (ONE_POINTER, false, false) if param.name == RETURN => ROW_SHADER_MADE,
-            (ONE_POINTER, false, true) if param.name != RETURN => ROW_SHADER_READ,
-            (ONE_POINTER, false, false) if function.name == format!("{handle}{FREE_SUFFIX}") => ROW_SHADER_GIVEN_BACK,
-            (ONE_POINTER, false, false) if param.name == TAKEN => ROW_SHADER_TAKEN,
-            _ => return None,
-        });
-    }
-    Some(match (base, param.pointers, param.array.is_some(), is_const) {
-        (COMPILER_OPTIONS, ONE_POINTER, false, true) => ROW_COMPILER_OPTIONS,
-        (nothing, BY_VALUE, false, _) if nothing == VOID || nothing.is_empty() => ROW_NOTHING,
-        (number, BY_VALUE, false, _) if NUMBER_TYPES.contains(&number) => ROW_NUMBER,
-        (enumeration, BY_VALUE, false, _) if enumeration.starts_with(ENUM_PREFIX) && header.enumerations.contains_key(enumeration.trim_start_matches(ENUM_PREFIX)) => {
-            if param.name == RETURN { ROW_DECLARED_VALUE_RETURNED } else { ROW_DECLARED_VALUE }
+        // Every row of a shader is one pointer to one shader; each row below decides on one more fact.
+        if param.pointers != ONE_POINTER || param.array.is_some() {
+            return None;
         }
-        (structure, BY_VALUE, false, _) if structure.starts_with(STRUCT_PREFIX) && header.structures.contains_key(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_PLAIN_DATA,
-        (CHAR, ONE_POINTER, false, true) => ROW_TEXT,
-        (CHAR, ONE_POINTER, true, true) => ROW_TEXTS_BY_STAGE,
-        (WORD, ONE_POINTER, false, true) => ROW_WORDS_READ,
-        (WORD, ONE_POINTER, false, false) => ROW_WORDS_WRITTEN,
-        (structure, ONE_POINTER, false, true) if header.structures.contains_key(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_PLAIN_DATA_READ,
-        (structure, BY_VALUE, true, true) if header.structures.contains_key(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_PLAIN_DATA_ARRAY_READ,
-        (structure, ONE_POINTER, false, false) if header.freed(structure.trim_start_matches(STRUCT_PREFIX)) && function.name.ends_with(FREE_SUFFIX) => ROW_MEMORY_GIVEN_BACK,
-        (structure, ONE_POINTER, false, false) if header.freed(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_MEMORY_COPIED_OUT,
-        (structure, ONE_POINTER, false, false) if header.structures.contains_key(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_PLAIN_DATA_WRITTEN,
+        if returned {
+            return (!is_const).then_some(ROW_SHADER_MADE);
+        }
+        if is_const {
+            return Some(ROW_SHADER_READ);
+        }
+        if function.name == format!("{handle}{FREE_SUFFIX}") {
+            return Some(ROW_SHADER_GIVEN_BACK);
+        }
+        return (param.name == TAKEN).then_some(ROW_SHADER_TAKEN);
+    }
+    // A structure is named by its tag after `struct` (C11 6.7.2.3): a bare name is a typedef's, in another name space.
+    let structure = base.strip_prefix(STRUCT_PREFIX);
+    let declared = structure.is_some_and(|name| header.structures.contains_key(name));
+    let freed = structure.is_some_and(|name| header.freed(name));
+    // Only the structure's own free gives back what the bridge filled into it.
+    let given_back = structure.is_some_and(|name| function.name == format!("{name}{FREE_SUFFIX}"));
+    let enumeration = base.strip_prefix(ENUM_PREFIX).is_some_and(|name| header.enumerations.contains_key(name));
+    let array = param.array.is_some();
+    // Each arm takes a set of (type, stars, array) no other arm takes, and decides the rest inside it. C has no array
+    // of `void`, so the row of nothing needs no array check (C11 6.7.6.2).
+    Some(match (base, param.pointers, array) {
+        (COMPILER_OPTIONS, ONE_POINTER, false) if is_const => ROW_COMPILER_OPTIONS,
+        (nothing, BY_VALUE, _) if nothing == VOID || nothing.is_empty() => ROW_NOTHING,
+        (number, BY_VALUE, false) if NUMBER_TYPES.contains(&number) => ROW_NUMBER,
+        (_, BY_VALUE, false) if enumeration => {
+            if returned { ROW_DECLARED_VALUE_RETURNED } else { ROW_DECLARED_VALUE }
+        }
+        (_, BY_VALUE, _) if declared => {
+            if !array {
+                ROW_PLAIN_DATA
+            } else if is_const {
+                ROW_PLAIN_DATA_ARRAY_READ
+            } else {
+                return None;
+            }
+        }
+        (CHAR, ONE_POINTER, _) if is_const => {
+            if array { ROW_TEXTS_BY_STAGE } else { ROW_TEXT }
+        }
+        (WORD, ONE_POINTER, false) => {
+            if is_const { ROW_WORDS_READ } else { ROW_WORDS_WRITTEN }
+        }
+        (_, ONE_POINTER, false) => {
+            if is_const {
+                if declared { ROW_PLAIN_DATA_READ } else { return None }
+            } else if given_back {
+                ROW_MEMORY_GIVEN_BACK
+            } else if freed {
+                ROW_MEMORY_COPIED_OUT
+            } else if declared {
+                ROW_PLAIN_DATA_WRITTEN
+            } else {
+                return None;
+            }
+        }
         _ => return None,
     })
 }
@@ -1207,5 +1243,101 @@ mod made_up_headers {
     fn a_handle_is_found_by_its_type() {
         let header = read(&["struct wc_made;\nstruct wc_other { int a; };\n".to_string()]);
         assert_eq!((header.handle("struct wc_made"), header.handle("const struct wc_made"), header.handle("struct wc_other"), header.handle("wc_made")), (Some("wc_made"), Some("wc_made"), None, None));
+    }
+
+    /// Returns each function of `text` with the row of its return and of each parameter, in order.
+    fn rows_of(text: &str) -> Vec<(String, Vec<Option<&'static str>>)> {
+        let header = read(&[text.to_string()]);
+        header.functions.iter().map(|function| (function.name.clone(), std::iter::once(&function.ret).chain(&function.params).map(|param| super::row_of(function, param, &header)).collect())).collect()
+    }
+
+    /// Checks that each row of the mapping rule holds only where its whole pattern does.
+    ///
+    /// Beside each row stands a declaration that differs from it in one fact only (one more star, an array, `const`,
+    /// another function's free, a type the header does not declare, a typedef's bare name), and has another row or none.
+    /// A shader is one pointer to one shader: made when returned, read when `const`, given back by its own free, taken
+    /// when named `taken`. A structure or an enumeration is named by its tag (C11 6.7.2.3), so a typedef's bare name in
+    /// the ordinary name space is no structure and no enumeration, even when the same word is a tag. The bridge's
+    /// memory filled into a structure is given back by that structure's own `<name>_free` only.
+    #[test]
+    fn each_row_holds_only_where_its_whole_pattern_does() {
+        let text = "struct wc_h;\nstruct wc_g;\nstruct pipe_blob;\nstruct wc_info { int x; };\nstruct wc_list { int y; };\nenum wc_kind { WC_KIND_A };\ntypedef int wc_info;\ntypedef int wc_kind;\n\
+            struct wc_h *wc_h_make(void);\nstruct wc_h **wc_h_many(void);\nstruct wc_h wc_h_value(void);\nconst struct wc_h *wc_h_peek(void);\n\
+            void wc_h_read(const struct wc_h *shader, const struct wc_h **shaders, const struct wc_h *stages[2]);\n\
+            void wc_h_free(struct wc_h *shader);\nvoid wc_g_free(struct wc_h *other);\nvoid wc_h_take(struct wc_h *taken);\nvoid wc_h_keep(struct wc_h *kept);\n\
+            const struct nir_shader_compiler_options *wc_options(void);\n\
+            void wc_options_misused(struct nir_shader_compiler_options *changed, const struct nir_shader_compiler_options **many, const struct nir_shader_compiler_options *each[2]);\n\
+            void *wc_raw(void *data);\nint32_t wc_none();\nvoid wc_numbers(float value, float *values, float many[4]);\n\
+            void wc_kinds(enum wc_kind kind, enum wc_kind *kinds, enum wc_kind each[2], enum wc_other other, wc_kind bare);\n\
+            void wc_infos(struct wc_info info, const struct wc_info kept, struct wc_info infos[4], const struct wc_info read[4], wc_info bare);\n\
+            void wc_texts(const char *name, const char *names[2], const char **list, const char letters[2], char *buffer);\n\
+            void wc_words(const uint32_t *words, uint32_t *out, const uint32_t **lists, const uint32_t *each[2]);\n\
+            void wc_reads(const struct wc_info *info, const struct wc_info **infos, const struct wc_info *each[2], const float *values, struct wc_info *filled, struct wc_info **lists, struct wc_info *many[2], float *out, struct pipe_opaque *opaque);\n\
+            void wc_list_free(struct wc_list *list, struct wc_list **lists, struct wc_list *many[2], struct wc_info *info);\n\
+            void pipe_blob_free(struct pipe_blob *blob, const struct pipe_blob *kept, struct wc_list *other);\n\
+            void wc_fill(struct wc_list *list, struct pipe_blob *blob, const struct pipe_blob *kept, struct wc_list **lists, struct wc_list *many[2]);\n";
+        let nothing = Some("nothing");
+        let made = Some("shader made: an owned shader of its place, given back by its free on drop, or None");
+        let shader_read = Some("shader read: &Shader of its place");
+        let shader_given_back = Some("shader given back: the shader type's drop");
+        let taken = Some("shader taken: the shader of its place by value, given back by the bridge");
+        let options = Some("the compiler's options for a Gallium screen: AC8's Gallium trait");
+        let number = Some("number or bool by value");
+        let declared_value = Some("a declared value: a Rust enumeration");
+        let plain_data = Some("plain data by value: a #[repr(C)] mirror");
+        let array_read = Some("plain data read during the call: [Mirror; N]");
+        let text_read = Some("zero-ended text read during the call: &CStr");
+        let texts_by_stage = Some("texts by stage, each zero-ended or none: [Option<&CStr>; N]");
+        let words_read = Some("words read during the call, with the count beside them: &[u32]");
+        let words_written = Some("words written during the call, as many as the count beside them: &mut [u32]");
+        let plain_read = Some("plain data read during the call, with the count beside it: &[Mirror]");
+        let plain_written = Some("plain data written during the call, as many as the capacity beside it: &mut [Mirror]");
+        let memory_given_back = Some("the bridge's memory given back: inside the copy that reads it");
+        let copied_out = Some("the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure");
+        let row = |name: &str, rows: &[Option<&'static str>]| (name.to_string(), rows.to_vec());
+        let expected = vec![
+            row("wc_h_make", &[made]),
+            row("wc_h_many", &[None]),
+            row("wc_h_value", &[None]),
+            row("wc_h_peek", &[None]),
+            row("wc_h_read", &[nothing, shader_read, None, None]),
+            row("wc_h_free", &[nothing, shader_given_back]),
+            row("wc_g_free", &[nothing, None]),
+            row("wc_h_take", &[nothing, taken]),
+            row("wc_h_keep", &[nothing, None]),
+            row("wc_options", &[options]),
+            row("wc_options_misused", &[nothing, None, None, None]),
+            row("wc_raw", &[None, None]),
+            row("wc_none", &[number, nothing]),
+            row("wc_numbers", &[nothing, number, None, None]),
+            row("wc_kinds", &[nothing, declared_value, None, None, None, None]),
+            row("wc_infos", &[nothing, plain_data, plain_data, None, array_read, None]),
+            row("wc_texts", &[nothing, text_read, texts_by_stage, None, None, None]),
+            row("wc_words", &[nothing, words_read, words_written, None, None]),
+            row("wc_reads", &[nothing, plain_read, None, None, None, plain_written, None, None, None, None]),
+            row("wc_list_free", &[nothing, memory_given_back, None, None, plain_written]),
+            row("pipe_blob_free", &[nothing, memory_given_back, None, copied_out]),
+            row("wc_fill", &[nothing, copied_out, copied_out, None, None, None]),
+        ];
+        assert_eq!(rows_of(text), expected);
+    }
+
+    /// Checks that only a define without arguments has a text of its own.
+    ///
+    /// C11 6.10.3p10: a `(` right after the name, with no space between, makes a define with arguments, whose text means
+    /// nothing until it is called; a `(` after a space starts the text of a define without arguments.
+    #[test]
+    fn only_a_define_without_arguments_has_a_text() {
+        let header = read(&["#define PIPE_ONE(x) 1\n#define PIPE_TWO 2\n#define PIPE_THREE (3)\nint wc_f(void);\n".to_string()]);
+        assert_eq!(header.define_texts.iter().map(|(name, text)| (name.as_str(), text.as_str())).collect::<Vec<_>>(), [("PIPE_THREE", "(3)"), ("PIPE_TWO", "2")]);
+    }
+
+    /// Checks that an `#else` or `#endif` with no conditional open changes nothing that is read after it.
+    ///
+    /// C11 6.10.1 has no such line; a header the compiler took has none, so the reader goes on as if it were not there.
+    #[test]
+    fn a_branch_directive_with_no_conditional_open_changes_nothing() {
+        let header = read(&["#else\nint after(void);\n#endif\nint later(void);\n#if 0\nint dropped(void);\n#endif\nint last(void);\n".to_string()]);
+        assert_eq!(header.functions.iter().map(|function| function.name.as_str()).collect::<Vec<_>>(), ["after", "later", "last"]);
     }
 }
