@@ -3,24 +3,15 @@ use core::convert::Infallible;
 use vstd::prelude::*;
 use wcontainers_volatile_bytes::VolatileBytes;
 
+use wcontainers_sink::BoundedSinkError;
 use wcontainers_slice::Slice;
 
-use crate::{BoundedSinkError, ByteSink};
+use crate::ByteSink;
 
 verus! {
 
 /// Writes to the start of the range, which then starts after the bytes written.
 impl ByteSink for Slice<&mut [u8]> {
-    type Error = BoundedSinkError<Infallible>;
-
-    open spec fn has_written(&self) -> Seq<u8> {
-        self.0@.take(self.1.start as int)
-    }
-
-    open spec fn capacity(&self) -> Option<nat> {
-        Some(self.1.end as nat)
-    }
-
     fn write(&mut self, bytes: &[u8]) -> Result<usize, BoundedSinkError<Infallible>> {
         if self.1.start >= self.1.end || self.1.end > self.0.len() as u64 {
             return Err(BoundedSinkError::Closed);

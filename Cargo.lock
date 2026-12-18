@@ -3368,6 +3368,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-processor-architecture",
+ "wcontainers-sink",
 ]
 
 [[package]]
@@ -3388,8 +3389,8 @@ dependencies = [
 name = "wcontainers-byte-sink"
 version = "0.1.0"
 dependencies = [
- "thiserror",
  "vstd",
+ "wcontainers-sink",
  "wcontainers-slice",
  "wcontainers-standard-library-assumptions",
  "wcontainers-volatile-bytes",
@@ -4208,11 +4209,14 @@ dependencies = [
 name = "wcontainers-guest-code-translator"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
  "wcontainers-byte-array-ref",
  "wcontainers-memory-shard",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
+ "wcontainers-sink",
+ "wcontainers-slice",
  "wcontainers-translation-records",
  "wcontainers-volatile-bytes",
 ]
@@ -4720,6 +4724,7 @@ dependencies = [
  "thiserror",
  "vstd",
  "wcontainers-memory-shard",
+ "wcontainers-sink",
 ]
 
 [[package]]
@@ -4868,6 +4873,16 @@ dependencies = [
  "wgpu",
  "windows",
  "zerocopy",
+]
+
+[[package]]
+name = "wcontainers-sink"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-slice",
+ "wcontainers-standard-library-assumptions",
 ]
 
 [[package]]

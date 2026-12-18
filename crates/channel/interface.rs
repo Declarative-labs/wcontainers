@@ -492,7 +492,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
     >)
         requires
             exists|any: NonZeroU64| (#[trigger] old(self).will_read(any)).len() > 0,
-            old(sink).capacity() matches Some(capacity) ==> old(sink).has_written().len()
+            old(sink).capacity() matches Some(capacity) ==> old(sink).received().len()
                 + limit.get() <= capacity,
         ensures
             final(self).tag() == old(self).tag(),
@@ -506,8 +506,8 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                         ..old(self).tag_history()
                     })
                     &&& wrote_messages(
-                        old(sink).has_written(),
-                        final(sink).has_written(),
+                        old(sink).received(),
+                        final(sink).received(),
                         read,
                         old(self).tag_history().written,
                         old(self).will_read(limit),
@@ -516,8 +516,8 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                 Err(error) => {
                     &&& final(self).tag_history() == old(self).tag_history()
                     &&& wrote_start_of_messages(
-                        old(sink).has_written(),
-                        final(sink).has_written(),
+                        old(sink).received(),
+                        final(sink).received(),
                         old(self).tag_history().written,
                         old(self).will_read(limit),
                     )
@@ -534,7 +534,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
     >)
         requires
             exists|any: NonZeroU64| (#[trigger] self.will_read(any)).len() > 0,
-            old(sink).capacity() matches Some(capacity) ==> old(sink).has_written().len()
+            old(sink).capacity() matches Some(capacity) ==> old(sink).received().len()
                 + limit.get() <= capacity,
         ensures
             final(sink).capacity() == old(sink).capacity(),
@@ -542,8 +542,8 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                 Ok(peeked) => {
                     &&& self.will_read(limit).len() > 0
                     &&& wrote_messages(
-                        old(sink).has_written(),
-                        final(sink).has_written(),
+                        old(sink).received(),
+                        final(sink).received(),
                         peeked,
                         self.tag_history().written,
                         self.will_read(limit),
@@ -551,8 +551,8 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
                 },
                 Err(error) => {
                     &&& wrote_start_of_messages(
-                        old(sink).has_written(),
-                        final(sink).has_written(),
+                        old(sink).received(),
+                        final(sink).received(),
                         self.tag_history().written,
                         self.will_read(limit),
                     )

@@ -3,8 +3,9 @@
 use vstd::prelude::*;
 
 use wcontainers_processor_architecture::{
-    ExecuteToSinkError, MemorySink, MemorySnapshot, ProcessorArchitecture, RelativeMachineState,
+    ExecuteToSinkError, MemoryDelta, MemorySnapshot, ProcessorArchitecture, RelativeMachineState,
 };
+use wcontainers_sink::Sink;
 
 verus! {
 
@@ -22,12 +23,15 @@ pub trait BehaviorSource {
     /// Executes exactly one instruction on the given processor + memory.
     ///
     /// Processor changes are written in place, memory changes are given to the memory sink.
-    fn execute_single_instruction_in_place<Sink: MemorySink<Self::Architecture>>(
+    fn execute_single_instruction_in_place<SinkError>(
         &mut self,
         processor: &mut <Self::Architecture as ProcessorArchitecture>::ProcessorState,
         memory: MemorySnapshot<'_, '_, Self::Architecture>,
-        memory_sink: &mut Sink,
-    ) -> (executed: Result<(), ExecuteToSinkError<Self::Error, Sink::Error>>)
+        memory_sink: &mut impl for <'delta>Sink<
+            MemoryDelta<'delta, Self::Architecture>,
+            Error = SinkError,
+        >,
+    ) -> (executed: Result<(), ExecuteToSinkError<Self::Error, SinkError>>)
         ensures
             old(memory_sink).received().is_prefix_of(final(memory_sink).received()),
             match executed {
