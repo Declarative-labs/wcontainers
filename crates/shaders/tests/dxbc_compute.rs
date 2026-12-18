@@ -627,7 +627,7 @@ fn a_compute_programs_invocations_read_their_place_in_the_group() {
 fn a_counter_taken_back_gives_each_place_below_it_once() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own/cs_decrement.dxbc");
     let words: Vec<u32> = (0..32).map(|i| 100 + i).collect();
-    let got = run_program(&path, &[words.clone()], &[(0, 32)], [1, 1, 1]);
+    let got = run_program(&path, std::slice::from_ref(&words), &[(0, 32)], [1, 1, 1]);
     let want: Vec<u32> = words.iter().map(|w| w + 2).collect();
     assert_eq!(got, [want, vec![0]]);
 }
