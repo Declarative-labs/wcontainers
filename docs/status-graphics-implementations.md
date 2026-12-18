@@ -5209,3 +5209,32 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   differences; check and doc with `-D warnings` of the 13 track packages 0 errors. Cargo.lock 66290d9f60e99426
   before and after.
 - Open misses, one number: 250 to 241 (lower.rs 145, variant.rs 58, others 38).
+
+## Run 79 (2026-12-18)
+- His main 97b730076 merged (2293da151); every owner interface file, crates/volatile-bytes, AGENTS.md and
+  reviewable-answers.toml equal to it (MEASURED, `git diff` empty). No file of crates/gpu changed: the
+  volatile-bytes call sites listed in earlier runs stand.
+- The group size's depth: `cs_thread_ids` is now a 4 by 2 by 3 group dispatched as 2 by 2 by 2 groups, so every
+  side of the group, of the group's place and of the place in the dispatch is above 1; each word is stated from
+  Direct3D's definitions and the reflected size must be [4, 2, 3]. The check's Q07 and Q08 (a third side forced
+  to 1), and a declared size taken two sides short: CAUGHT (MEASURED at 28b607fba, shaders suite).
+- Direct3D's `ne`: dxbc-spirv turns a comparison only selects use into the inverse equality, so `cs_not_equal`
+  uses it through a branch and a logical and. Q04 (an ordered `!=`): CAUGHT.
+- Removed as reached by nothing: the exchange loop's unsigned arm (memory an unsigned extreme reaches is declared
+  unsigned, so only a signed extreme meets the other signedness) and `atomic_op::SUB` (dxbc-spirv makes none;
+  its synchronisation pass makes loads and stores only). New tests: `cs_barriers` (each of the six barriers
+  orders its memory and waits only when synchronised, read from the converted module and run), `cs_atomic_forms`
+  (atomics that only read or only write), the refusal of a typed atomic of the other signedness (vkd3d's build
+  with its `atomic_umin` made fxc's `atomic_imin` in the test, checksum made again).
+- Plants of the run, 28, on the whole shaders suite at 28b607fba (baseline 421 passed, 0 failed): all CAUGHT.
+- cargo-mutants 27.1.0 over the lower.rs lines the run tested or changed at 28b607fba: 50 mutants, 38 caught,
+  6 missed, 6 unviable. Missed: 1442:13, 2401:13, 2829:21, 5073:25 (already open), 3221:53 (`|` made `^` over
+  disjoint bits, equivalent) and 3635:21 (the I32 arm of INC and DEC, equivalent as before).
+- Whole files at 0df42ca73 (later commits change tests only): lower/evaluate.rs 138 (60 caught, 43 missed, 35
+  unviable), lower/hull.rs 232 (139, 39, 54); no timeouts.
+- Suites at 28b607fba (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 892,
+  lavapipe 501 and the 3 known failures, shaders 421 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4
+  known failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with
+  `-D warnings` of the 13 track packages 0 errors. Cargo.lock 66290d9f60e99426 before and after.
+- Open misses: 241 to 227 on the files counted before (lower.rs 145 to 131); evaluate.rs and hull.rs, reached
+  this run, add 82 (309 in all).
