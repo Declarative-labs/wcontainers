@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod distinct_precise_instructions;
+
 use vstd::prelude::*;
 use wcontainers_processor_architecture::{
     InstructionBehavior, MemoryDelta, ProcessorArchitecture, ProcessorState, RelativeMachineState,
