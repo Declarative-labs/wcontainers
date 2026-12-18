@@ -77,7 +77,7 @@ impl Header {
     }
 
     pub fn value_type(&self, base: &str) -> Option<(String, &'static str)> {
-        let name = base.trim_start_matches("const ").trim_start_matches("enum ");
+        let name = base.trim_start_matches(CONST_PREFIX).trim_start_matches(ENUM_PREFIX);
         self.value_types.get(name).cloned()
     }
 }
@@ -85,13 +85,13 @@ impl Header {
 impl Header {
     /// The handle a type names (`struct wc_made` or `const struct wc_made`), if it is one.
     pub fn handle(&self, base: &str) -> Option<&str> {
-        let name = base.trim_start_matches("const ").strip_prefix("struct ")?;
+        let name = base.trim_start_matches(CONST_PREFIX).strip_prefix(STRUCT_PREFIX)?;
         self.handles.iter().find(|handle| handle.as_str() == name).map(String::as_str)
     }
 
     /// Whether the bridge declares `<name>_free`, which gives back what it filled into a structure of that name.
     pub fn freed(&self, name: &str) -> bool {
-        let free = format!("{name}_free");
+        let free = format!("{name}{FREE_SUFFIX}");
         self.functions.iter().any(|function| function.name == free)
     }
 }
@@ -122,6 +122,83 @@ const IFNDEF: &str = "#ifndef";
 const ELIF: &str = "#elif";
 /// The condition an `#ifndef` is read as: it holds, since no header read here defines its name before it.
 const ALWAYS_HOLDS: &str = "1";
+/// The directive of the branch read when no branch before it held (C11 6.10.1).
+const ELSE: &str = "#else";
+/// The directive that closes a conditional (C11 6.10.1).
+const ENDIF: &str = "#endif";
+/// The directive that names a replacement text (C11 6.10.3).
+const DEFINE: &str = "#define";
+/// The character that starts a preprocessor line (C11 6.10).
+const DIRECTIVE_START: char = '#';
+/// The operator a condition asks whether a name is defined with (C11 6.10.1).
+const DEFINED: &str = "defined";
+/// The names that are not defined where the headers are built (x86-64 and ARM64 Linux, by GCC or Clang, as C), and the
+/// condition `0`, which never holds (C11 6.10.1).
+const NOT_DEFINED_ON_LINUX: &[&str] = &["__cplusplus", "UTIL_ARCH_BIG_ENDIAN", "_WIN32", "_MSC_VER", "DETECT_OS_WINDOWS", "0"];
+
+/// The start of a block comment (C11 6.4.9).
+const BLOCK_COMMENT_START: &str = "/*";
+/// The end of a block comment (C11 6.4.9).
+const BLOCK_COMMENT_END: &str = "*/";
+/// The start of a line comment (C11 6.4.9).
+const LINE_COMMENT_START: &str = "//";
+/// A backslash before a Windows line end, which continues the line (C11 5.1.1.2 phase 2).
+const CONTINUED_WINDOWS_LINE: &str = "\\\r\n";
+/// A backslash before a line end, which continues the line (C11 5.1.1.2 phase 2).
+const CONTINUED_LINE: &str = "\\\n";
+/// The text that separates two words when the reader writes them together.
+const WORD_SEPARATOR: &str = " ";
+
+/// The parenthesis that opens a parameter list, a condition's name or a function pointer's name (C11 6.7.6).
+const OPEN_PARENTHESIS: char = '(';
+/// The parenthesis that closes what [`OPEN_PARENTHESIS`] opens (C11 6.7.6).
+const CLOSE_PARENTHESIS: char = ')';
+/// What opens a function pointer's name: a parenthesis and the pointer's star (C11 6.7.6.3).
+const FUNCTION_POINTER_START: &str = "(*";
+/// The character that separates parameters, declarators and enumerators (C11 6.7).
+const LIST_SEPARATOR: char = ',';
+/// The character before a bit-field's width (C11 6.7.2.1).
+const BIT_FIELD_WIDTH: char = ':';
+/// The bracket that opens an array's length (C11 6.7.6.2).
+const ARRAY_START: char = '[';
+/// The bracket that closes an array's length (C11 6.7.6.2).
+const ARRAY_END: char = ']';
+/// The character that declares a pointer (C11 6.7.6.1).
+const POINTER: char = '*';
+/// The brace that opens a body (C11 6.7.2.1, 6.9.1).
+const BODY_START: char = '{';
+/// The brace that closes a body (C11 6.7.2.1, 6.9.1).
+const BODY_END: char = '}';
+/// The character before an enumerator's value (C11 6.7.2.2).
+const ENUMERATOR_VALUE: char = '=';
+/// The qualifier `const` with the space after it, as a type's text starts with it (C11 6.7.3).
+const CONST_PREFIX: &str = "const ";
+/// The keyword `enum` with the space after it, as an enumeration type's text starts with it (C11 6.7.2.2).
+const ENUM_PREFIX: &str = "enum ";
+/// The keyword `struct` with the space after it, as a structure type's text starts with it (C11 6.7.2.1).
+const STRUCT_PREFIX: &str = "struct ";
+/// A `const` after a pointer's stars, which qualifies the pointer itself (C11 6.7.6.1).
+const POINTER_CONST_SUFFIX: &str = " const";
+/// The name the reader gives a function's return, as if it were a parameter.
+const RETURN: &str = "return";
+/// The type of nothing: a return of nothing, and a lone parameter that says the list takes nothing (C11 6.7.6.3).
+const VOID: &str = "void";
+/// The basic types a parameter's last word may be when the parameter has no name (C11 6.7.2).
+const BASIC_TYPES: &[&str] = &[VOID, "int", UNSIGNED, "char", "bool", "float", "double", "long", "short"];
+/// The keywords a tag follows (C11 6.7.2.3).
+const TAG_KEYWORDS: &[&str] = &[STRUCT, ENUM, UNION];
+/// The keywords a definition with a body ending at the semicolon after it starts with (C11 6.7).
+const TYPE_DEFINING_KEYWORDS: &[&str] = &[STRUCT, UNION, ENUM, TYPEDEF];
+/// The start of the name of every handle the bridge declares (crates/nir's bridge.h).
+const HANDLE_PREFIX: &str = "wc_";
+/// The ending of the name of a function that gives back what the bridge filled in (crates/nir's bridge.h).
+const FREE_SUFFIX: &str = "_free";
+/// The start of every name of Gallium's declared values a field's comment names (p_defines.h).
+const GALLIUM_VALUE_PREFIX: &str = "PIPE_";
+/// Mesa's macro that puts a declaration in its own cache line (util/u_memory.h:103), with its opening parenthesis.
+const EXCLUSIVE_CACHELINE: &str = "EXCLUSIVE_CACHELINE(";
+/// The member Mesa's `EXCLUSIVE_CACHELINE` declares beside the one it is given (util/u_memory.h:103).
+const CACHE_LINE_SPACE: &str = "char __cl_space[MESA_CACHE_LINE_SIZE]";
 
 /// Returns the words after a leading `keyword`: the text after it, without the white space at either end.
 ///
@@ -137,10 +214,10 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
     let mut rest = text;
     while let Some(character) = rest.chars().next() {
         // As the C preprocessor does, a comment becomes one space; a line comment's line end, kept, is that space.
-        if let Some(after) = rest.strip_prefix("/*") {
+        if let Some(after) = rest.strip_prefix(BLOCK_COMMENT_START) {
             out.push(COMMENT_SPACE);
-            rest = after.split_once("*/").map_or("", |(_, after)| after);
-        } else if let Some(after) = rest.strip_prefix("//") {
+            rest = after.split_once(BLOCK_COMMENT_END).map_or("", |(_, after)| after);
+        } else if let Some(after) = rest.strip_prefix(LINE_COMMENT_START) {
             rest = after.find(LINE_END).map_or("", |end| &after[end..]);
         } else {
             out.push(character);
@@ -149,7 +226,7 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
     }
     // A backslash at a line's end continues it (a define over several lines, p_defines.h:178): the lines are one, as
     // the preprocessor joins them before anything else; else the continuation would be read as code.
-    let out = out.replace("\\\r\n", " ").replace("\\\n", " ");
+    let out = out.replace(CONTINUED_WINDOWS_LINE, WORD_SEPARATOR).replace(CONTINUED_LINE, WORD_SEPARATOR);
     let mut kept = String::new();
     // The conditionals' branches kept: a stack of (this branch kept, a branch of this conditional taken).
     let mut branches: Vec<(bool, bool)> = Vec::new();
@@ -170,25 +247,25 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
             continue;
         }
         // C allows only `#endif` after `#else` (C11 6.10), so `#else` leaves what was taken as it is.
-        if trimmed.starts_with("#else") {
+        if trimmed.starts_with(ELSE) {
             if let Some((kept, taken)) = branches.last_mut() {
                 *kept = !*taken;
             }
             continue;
         }
-        if trimmed.starts_with("#endif") {
+        if trimmed.starts_with(ENDIF) {
             branches.pop();
             continue;
         }
         if !outer {
             continue;
         }
-        if let Some(define) = trimmed.strip_prefix("#define") {
+        if let Some(define) = trimmed.strip_prefix(DEFINE) {
             let mut words = define.split_whitespace();
             if let (Some(name), Some(value)) = (words.next(), words.next()) {
                 defines.insert(name.to_string(), value.to_string());
                 // A define with arguments (`NAME(x)`) has no value of its own.
-                if !name.contains('(') {
+                if !name.contains(OPEN_PARENTHESIS) {
                     let text = define.trim_start().strip_prefix(name).unwrap_or_default().trim();
                     define_texts.insert(name.to_string(), text.to_string());
                 }
@@ -196,7 +273,7 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
             continue;
         }
         // `extern "C" {` and its brace are inside `#ifdef __cplusplus`, which is dropped above.
-        if trimmed.starts_with('#') {
+        if trimmed.starts_with(DIRECTIVE_START) {
             continue;
         }
         kept.push_str(line);
@@ -209,23 +286,23 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
 /// `__GNUC__`, little-endian and POSIX hold; C++, big-endian and Windows do not; any other condition is taken as
 /// holding, so that its first branch is read (the headers read here have none).
 fn condition_holds(condition: &str) -> bool {
-    let name = condition.trim_start_matches("defined").trim_matches(|c: char| c == '(' || c == ')' || c.is_whitespace());
-    !matches!(name, "__cplusplus" | "UTIL_ARCH_BIG_ENDIAN" | "_WIN32" | "_MSC_VER" | "DETECT_OS_WINDOWS" | "0")
+    let name = condition.trim_start_matches(DEFINED).trim_matches(|c: char| c == OPEN_PARENTHESIS || c == CLOSE_PARENTHESIS || c.is_whitespace());
+    !NOT_DEFINED_ON_LINUX.contains(&name)
 }
 
 /// `void (*name)(struct pipe_context *, unsigned)` to a function named by the pointer's name.
 fn function_pointer(text: &str) -> Option<CFunction> {
-    let star = text.find("(*")?;
-    let close = star + text[star..].find(')')?;
+    let star = text.find(FUNCTION_POINTER_START)?;
+    let close = star + text[star..].find(CLOSE_PARENTHESIS)?;
     let name = text[star + 2..close].trim().to_string();
-    let open = close + text[close..].find('(')?;
-    let end = text.rfind(')')?;
-    let mut ret = declaration(&format!("{} return", &text[..star]));
-    ret.name = "return".to_string();
+    let open = close + text[close..].find(OPEN_PARENTHESIS)?;
+    let end = text.rfind(CLOSE_PARENTHESIS)?;
+    let mut ret = declaration(&format!("{}{WORD_SEPARATOR}{RETURN}", &text[..star]));
+    ret.name = RETURN.to_string();
     let params = split_parameters(&text[open + 1..end])
         .iter()
         .map(|p| declaration(p))
-        .filter(|p| !(p.base == "void" && p.pointers == 0 && p.name.is_empty()))
+        .filter(|p| !(p.base == VOID && p.pointers == 0 && p.name.is_empty()))
         .collect();
     Some(CFunction { name, ret, params })
 }
@@ -233,13 +310,13 @@ fn function_pointer(text: &str) -> Option<CFunction> {
 /// A parameter list split at its top-level commas.
 fn split_parameters(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut depth = 0_i32;
+    let mut depth = i32::default();
     let mut current = String::new();
     for character in text.chars() {
         match character {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            ',' if depth == 0 => {
+            OPEN_PARENTHESIS => depth += 1,
+            CLOSE_PARENTHESIS => depth -= 1,
+            LIST_SEPARATOR if depth == 0 => {
                 out.push(std::mem::take(&mut current));
                 continue;
             }
@@ -256,28 +333,27 @@ fn split_parameters(text: &str) -> Vec<String> {
 /// `const struct nir_shader *const sources[WC_STAGES]` to its parts.
 fn declaration(text: &str) -> CParam {
     let text = text.trim();
-    let (text, bits) = match text.rsplit_once(':').map(|(before, width)| (before, width.trim())) {
-        Some((before, width)) if !width.is_empty() && width.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !before.contains('(') => (before, Some(width.to_string())),
+    let (text, bits) = match text.rsplit_once(BIT_FIELD_WIDTH).map(|(before, width)| (before, width.trim())) {
+        Some((before, width)) if !width.is_empty() && width.chars().all(|c| c.is_ascii_alphanumeric() || c == IDENTIFIER_UNDERSCORE) && !before.contains(OPEN_PARENTHESIS) => (before, Some(width.to_string())),
         _ => (text, None),
     };
-    let (text, array) = match text.split_once('[') {
-        Some((before, after)) => (before, Some(after.trim_end_matches(']').trim().to_string())),
+    let (text, array) = match text.split_once(ARRAY_START) {
+        Some((before, after)) => (before, Some(after.trim_end_matches(ARRAY_END).trim().to_string())),
         None => (text, None),
     };
-    let pointers = text.matches('*').count();
-    let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || c == '*').filter(|w| !w.is_empty()).collect();
+    let pointers = text.matches(POINTER).count();
+    let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || c == POINTER).filter(|w| !w.is_empty()).collect();
     // An unnamed parameter (`struct pipe_context *`, `unsigned`, `const struct pipe_box *`): its last word is the
     // type's own: a basic type's name, or a tag after `struct`, `enum` or `union`.
     let unnamed = |name: &str, base: &[&str]| {
-        matches!(name, "void" | "int" | "unsigned" | "char" | "bool" | "float" | "double" | "long" | "short")
-            || matches!(base.last(), Some(&("struct" | "enum" | "union")))
+        BASIC_TYPES.contains(&name) || base.last().is_some_and(|word| TAG_KEYWORDS.contains(word))
     };
     let (name, base) = match words.split_last() {
-        Some((name, base)) if !base.is_empty() && !unnamed(name, base) => (name.to_string(), base.join(" ")),
-        _ => (String::new(), words.join(" ")),
+        Some((name, base)) if !base.is_empty() && !unnamed(name, base) => (name.to_string(), base.join(WORD_SEPARATOR)),
+        _ => (String::new(), words.join(WORD_SEPARATOR)),
     };
     // A `const` after the stars (`*const`) is the pointer's own and says nothing of what it points at.
-    let base = base.trim_end_matches(" const").to_string();
+    let base = base.trim_end_matches(POINTER_CONST_SUFFIX).to_string();
     CParam { name, base, pointers, array, bits }
 }
 
@@ -293,11 +369,11 @@ pub fn read(texts: &[String]) -> Header {
                 break;
             }
             // The statement up to its `;` (the last needs none); a `{` inside it opens a body.
-            let (statement, after) = rest.split_once(';').unwrap_or((rest, ""));
-            let Some(open) = statement.find('{') else {
+            let (statement, after) = rest.split_once(DECLARATION_END).unwrap_or((rest, ""));
+            let Some(open) = statement.find(BODY_START) else {
                 rest = after;
                 if let Some(name) = after_keyword(statement, STRUCT)
-                    && name.starts_with("wc_")
+                    && name.starts_with(HANDLE_PREFIX)
                     && !name.contains(char::is_whitespace)
                 {
                     header.handles.push(name.to_string());
@@ -309,14 +385,14 @@ pub fn read(texts: &[String]) -> Header {
                     }
                     continue;
                 }
-                if let (Some(paren), Some(close)) = (statement.find('('), statement.rfind(')')) {
+                if let (Some(paren), Some(close)) = (statement.find(OPEN_PARENTHESIS), statement.rfind(CLOSE_PARENTHESIS)) {
                     let mut ret = declaration(&statement[..paren]);
                     let name = std::mem::take(&mut ret.name);
-                    ret.name = "return".to_string();
+                    ret.name = RETURN.to_string();
                     let params = statement[paren + 1..close]
-                        .split(',')
+                        .split(LIST_SEPARATOR)
                         .map(declaration)
-                        .filter(|p| !(p.base == "void" && p.pointers == 0 && p.name.is_empty()))
+                        .filter(|p| !(p.base == VOID && p.pointers == 0 && p.name.is_empty()))
                         .collect();
                     header.functions.push(CFunction { name, ret, params });
                 }
@@ -328,22 +404,22 @@ pub fn read(texts: &[String]) -> Header {
             let body = &rest[open + 1..close];
             // A definition ends at the semicolon after its body; a function's body (a header's `static inline`) at
             // its brace.
-            let defines_a_type = ["struct", "union", "enum", "typedef"].iter().any(|word| head.starts_with(word));
-            rest = if defines_a_type { rest[close..].split_once(';').map_or("", |(_, after)| after) } else { rest.get(close + 1..).unwrap_or("") };
+            let defines_a_type = TYPE_DEFINING_KEYWORDS.iter().any(|word| head.starts_with(word));
+            rest = if defines_a_type { rest[close..].split_once(DECLARATION_END).map_or("", |(_, after)| after) } else { rest.get(close + 1..).unwrap_or("") };
             let enum_head = after_keyword(&head, TYPEDEF).unwrap_or(&head);
             if enum_head == ENUM || after_keyword(enum_head, ENUM).is_some() {
                 let enumerators: Vec<(String, Option<String>)> = body
-                    .split(',')
+                    .split(LIST_SEPARATOR)
                     .filter_map(|item| {
-                        let (name, value) = item.split_once('=').map_or((item, None), |(name, value)| (name, Some(value.trim().to_string())));
+                        let (name, value) = item.split_once(ENUMERATOR_VALUE).map_or((item, None), |(name, value)| (name, Some(value.trim().to_string())));
                         let name = name.trim();
                         (!name.is_empty()).then(|| (name.to_string(), value))
                     })
                     .collect();
                 // The tag, else the typedef's name (between the closing brace and the semicolon), else its place.
-                let tag = enum_head.trim_start_matches("enum").split_whitespace().last().map(str::to_string);
+                let tag = enum_head.trim_start_matches(ENUM).split_whitespace().last().map(str::to_string);
                 let typedef = if after_keyword(&head, TYPEDEF).is_some() {
-                    rest_before.get(close + 1..).and_then(|after| after.split(';').next()).map(|name| name.trim().to_string()).filter(|name| !name.is_empty())
+                    rest_before.get(close + 1..).and_then(|after| after.split(DECLARATION_END).next()).map(|name| name.trim().to_string()).filter(|name| !name.is_empty())
                 } else {
                     None
                 };
@@ -351,7 +427,7 @@ pub fn read(texts: &[String]) -> Header {
                 header.enumerators.push((name, enumerators));
             }
             if let Some(name) = after_keyword(&head, ENUM) {
-                let values = body.split(',').map(|v| v.split('=').next().unwrap_or_default().trim().to_string()).filter(|v| !v.is_empty()).collect();
+                let values = body.split(LIST_SEPARATOR).map(|v| v.split(ENUMERATOR_VALUE).next().unwrap_or_default().trim().to_string()).filter(|v| !v.is_empty()).collect();
                 header.enumerations.insert(name.to_string(), values);
             } else if let Some((union, name)) = after_keyword(&head, STRUCT).map(|name| (false, name)).or_else(|| after_keyword(&head, UNION).map(|name| (true, name))) {
                 if union {
@@ -390,7 +466,7 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
     let mut alone: Option<&str> = None;
     for line in text.lines() {
         let trimmed = line.trim();
-        let (code, comment) = trimmed.split_once("/*").map_or((trimmed, ""), |(code, comment)| (code.trim(), comment));
+        let (code, comment) = trimmed.split_once(BLOCK_COMMENT_START).map_or((trimmed, ""), |(code, comment)| (code.trim(), comment));
         if SCANNED_KEYWORDS.contains(&code) {
             alone = Some(code);
             continue;
@@ -401,16 +477,16 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
         }
         for character in code.chars() {
             match character {
-                '{' => stack.push(named.take()),
-                '}' => {
+                BODY_START => stack.push(named.take()),
+                BODY_END => {
                     stack.pop();
                 }
                 _ => {}
             }
         }
         let Some(declared) = after_keyword(code, UNSIGNED).and_then(|rest| rest.strip_suffix(DECLARATION_END)) else { continue };
-        let name = declared.split(':').next().unwrap_or_default().trim();
-        let Some(at) = comment.find("PIPE_") else { continue };
+        let name = declared.split(BIT_FIELD_WIDTH).next().unwrap_or_default().trim();
+        let Some(at) = comment.find(GALLIUM_VALUE_PREFIX) else { continue };
         let prefix: String = comment[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == IDENTIFIER_UNDERSCORE).collect();
         if let Some(structure) = stack.iter().rev().flatten().next()
             && !name.is_empty()
@@ -424,11 +500,11 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
 
 /// The place of the brace closing the one at `open`.
 fn matching_brace(text: &str, open: usize) -> usize {
-    let mut depth = 0_usize;
+    let mut depth = usize::MIN;
     for (at, character) in text[open..].char_indices() {
         match character {
-            '{' => depth += 1,
-            '}' => {
+            BODY_START => depth += 1,
+            BODY_END => {
                 depth -= 1;
                 if depth == 0 {
                     return open + at;
@@ -443,12 +519,12 @@ fn matching_brace(text: &str, open: usize) -> usize {
 /// A body's members split at its top-level semicolons.
 fn split_members(body: &str) -> Vec<&str> {
     let mut out = Vec::new();
-    let (mut depth, mut start) = (0_i32, 0);
+    let (mut depth, mut start) = (i32::default(), usize::MIN);
     for (at, character) in body.char_indices() {
         match character {
-            '{' | '(' => depth += 1,
-            '}' | ')' => depth -= 1,
-            ';' if depth == 0 => {
+            BODY_START | OPEN_PARENTHESIS => depth += 1,
+            BODY_END | CLOSE_PARENTHESIS => depth -= 1,
+            DECLARATION_END if depth == 0 => {
                 out.push(body[start..at].trim());
                 start = at + 1;
             }
@@ -466,10 +542,10 @@ fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
     let mut fields = Vec::new();
     let mut callbacks = Vec::new();
     for member in split_members(body) {
-        if let Some(open) = member.find('{') {
+        if let Some(open) = member.find(BODY_START) {
             let close = matching_brace(member, open);
             let kind = &member[..open];
-            let union = kind.starts_with("union");
+            let union = kind.starts_with(UNION);
             let inner_name = &member[close + 1..];
             if inner_name.is_empty() {
                 let inner = members(header, name, &member[open + 1..close]);
@@ -477,7 +553,7 @@ fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
                 continue;
             }
             // One body may declare several members (`struct { ... } dst, src;`): each gets its own copy.
-            for declarator in inner_name.split(',') {
+            for declarator in inner_name.split(LIST_SEPARATOR) {
                 let declared = declaration(&format!("x {declarator}"));
                 let nested = format!("{name}.{}", declared.name);
                 let inner = members(header, &nested, &member[open + 1..close]);
@@ -485,14 +561,14 @@ fn members(header: &mut Header, name: &str, body: &str) -> Vec<CParam> {
                 if union {
                     header.unions.push(nested.clone());
                 }
-                fields.push(CParam { base: format!("{} {nested}", if union { "union" } else { "struct" }), ..declared });
+                fields.push(CParam { base: format!("{}{WORD_SEPARATOR}{nested}", if union { UNION } else { STRUCT }), ..declared });
             }
             continue;
         }
         // Mesa's EXCLUSIVE_CACHELINE(decl) (util/u_memory.h:103) is `union { char __cl_space[MESA_CACHE_LINE_SIZE];
         // decl; }`, an anonymous union: its two members are the structure's own (p_state.h:572, pipe_resource's count).
-        if let Some(inner) = member.strip_prefix("EXCLUSIVE_CACHELINE(").and_then(|rest| rest.strip_suffix(')')) {
-            fields.push(declaration("char __cl_space[MESA_CACHE_LINE_SIZE]"));
+        if let Some(inner) = member.strip_prefix(EXCLUSIVE_CACHELINE).and_then(|rest| rest.strip_suffix(CLOSE_PARENTHESIS)) {
+            fields.push(declaration(CACHE_LINE_SPACE));
             fields.push(declaration(inner));
             continue;
         }
@@ -534,49 +610,106 @@ pub fn row_of(function: &CFunction, param: &CParam, header: &Header) -> Option<&
     row(function, param, header)
 }
 
+/// The stars of a type passed by value: none.
+///
+/// https://en.cppreference.com/w/c/language/pointer
+const BY_VALUE: usize = 0;
+/// The stars of a pointer to one value or to the first of several: one.
+///
+/// https://en.cppreference.com/w/c/language/pointer
+const ONE_POINTER: usize = 1;
+/// The name the bridge gives a shader parameter it takes by value (crates/nir's bridge.h).
+const TAKEN: &str = "taken";
+/// The structure of a Gallium screen's compiler options (Mesa's nir.h).
+const COMPILER_OPTIONS: &str = "struct nir_shader_compiler_options";
+/// The type of a byte of text (C11 6.2.5).
+const CHAR: &str = "char";
+/// The type of a word the bridge passes as a run with its count beside it (C11 7.20.1.1).
+const WORD: &str = "uint32_t";
+/// The number and bool types passed by value (C11 6.2.5, 7.20.1.1, 7.19).
+const NUMBER_TYPES: &[&str] = &["bool", WORD, "uint64_t", "int32_t", UNSIGNED, "float", "size_t", "uint8_t"];
+
+/// Row: a shader the bridge returns.
+const ROW_SHADER_MADE: &str = "shader made: an owned shader of its place, given back by its free on drop, or None";
+/// Row: a shader read during the call.
+const ROW_SHADER_READ: &str = "shader read: &Shader of its place";
+/// Row: the shader a free function gives back.
+const ROW_SHADER_GIVEN_BACK: &str = "shader given back: the shader type's drop";
+/// Row: a shader the bridge takes by value.
+const ROW_SHADER_TAKEN: &str = "shader taken: the shader of its place by value, given back by the bridge";
+/// Row: the compiler options of a Gallium screen.
+const ROW_COMPILER_OPTIONS: &str = "the compiler's options for a Gallium screen: AC8's Gallium trait";
+/// Row: no value.
+const ROW_NOTHING: &str = "nothing";
+/// Row: a number or bool by value.
+const ROW_NUMBER: &str = "number or bool by value";
+/// Row: a declared value returned.
+const ROW_DECLARED_VALUE_RETURNED: &str = "a declared value returned: read as a number and checked";
+/// Row: a declared value passed.
+const ROW_DECLARED_VALUE: &str = "a declared value: a Rust enumeration";
+/// Row: plain data by value.
+const ROW_PLAIN_DATA: &str = "plain data by value: a #[repr(C)] mirror";
+/// Row: a zero-ended text read during the call.
+const ROW_TEXT: &str = "zero-ended text read during the call: &CStr";
+/// Row: texts by stage.
+const ROW_TEXTS_BY_STAGE: &str = "texts by stage, each zero-ended or none: [Option<&CStr>; N]";
+/// Row: words read during the call.
+const ROW_WORDS_READ: &str = "words read during the call, with the count beside them: &[u32]";
+/// Row: words written during the call.
+const ROW_WORDS_WRITTEN: &str = "words written during the call, as many as the count beside them: &mut [u32]";
+/// Row: plain data read during the call, with its count.
+const ROW_PLAIN_DATA_READ: &str = "plain data read during the call, with the count beside it: &[Mirror]";
+/// Row: an array of plain data read during the call.
+const ROW_PLAIN_DATA_ARRAY_READ: &str = "plain data read during the call: [Mirror; N]";
+/// Row: the bridge's memory a free function gives back.
+const ROW_MEMORY_GIVEN_BACK: &str = "the bridge's memory given back: inside the copy that reads it";
+/// Row: the bridge's memory copied out.
+const ROW_MEMORY_COPIED_OUT: &str = "the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure";
+/// Row: plain data written during the call.
+const ROW_PLAIN_DATA_WRITTEN: &str = "plain data written during the call, as many as the capacity beside it: &mut [Mirror]";
+
 /// One row of the Mesa compiler's mapping rule.
 fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static str> {
-    let base = param.base.trim_start_matches("const ");
-    let is_const = param.base.starts_with("const ");
+    let base = param.base.trim_start_matches(CONST_PREFIX);
+    let is_const = param.base.starts_with(CONST_PREFIX);
     if let Some(handle) = header.handle(base) {
         return Some(match (param.pointers, param.array.is_some(), is_const) {
-            (1, false, false) if param.name == "return" => "shader made: an owned shader of its place, given back by its free on drop, or None",
-            (1, false, true) if param.name != "return" => "shader read: &Shader of its place",
-            (1, false, false) if function.name == format!("{handle}_free") => "shader given back: the shader type's drop",
-            (1, false, false) if param.name == "taken" => "shader taken: the shader of its place by value, given back by the bridge",
+            (ONE_POINTER, false, false) if param.name == RETURN => ROW_SHADER_MADE,
+            (ONE_POINTER, false, true) if param.name != RETURN => ROW_SHADER_READ,
+            (ONE_POINTER, false, false) if function.name == format!("{handle}{FREE_SUFFIX}") => ROW_SHADER_GIVEN_BACK,
+            (ONE_POINTER, false, false) if param.name == TAKEN => ROW_SHADER_TAKEN,
             _ => return None,
         });
     }
     Some(match (base, param.pointers, param.array.is_some(), is_const) {
-        ("struct nir_shader_compiler_options", 1, false, true) => "the compiler's options for a Gallium screen: AC8's Gallium trait",
-        ("void" | "", 0, false, _) => "nothing",
-        ("bool" | "uint32_t" | "uint64_t" | "int32_t" | "unsigned" | "float" | "size_t" | "uint8_t", 0, false, _) => "number or bool by value",
-        (enumeration, 0, false, _) if enumeration.starts_with("enum ") && header.enumerations.contains_key(enumeration.trim_start_matches("enum ")) => {
-            if param.name == "return" { "a declared value returned: read as a number and checked" } else { "a declared value: a Rust enumeration" }
+        (COMPILER_OPTIONS, ONE_POINTER, false, true) => ROW_COMPILER_OPTIONS,
+        (nothing, BY_VALUE, false, _) if nothing == VOID || nothing.is_empty() => ROW_NOTHING,
+        (number, BY_VALUE, false, _) if NUMBER_TYPES.contains(&number) => ROW_NUMBER,
+        (enumeration, BY_VALUE, false, _) if enumeration.starts_with(ENUM_PREFIX) && header.enumerations.contains_key(enumeration.trim_start_matches(ENUM_PREFIX)) => {
+            if param.name == RETURN { ROW_DECLARED_VALUE_RETURNED } else { ROW_DECLARED_VALUE }
         }
-        (structure, 0, false, _) if structure.starts_with("struct ") && header.structures.contains_key(structure.trim_start_matches("struct ")) => {
-            "plain data by value: a #[repr(C)] mirror"
-        }
-        ("char", 1, false, true) => "zero-ended text read during the call: &CStr",
-        ("char", 1, true, true) => "texts by stage, each zero-ended or none: [Option<&CStr>; N]",
-        ("uint32_t", 1, false, true) => "words read during the call, with the count beside them: &[u32]",
-        ("uint32_t", 1, false, false) => "words written during the call, as many as the count beside them: &mut [u32]",
-        (structure, 1, false, true) if header.structures.contains_key(structure.trim_start_matches("struct ")) => {
-            "plain data read during the call, with the count beside it: &[Mirror]"
-        }
-        (structure, 0, true, true) if header.structures.contains_key(structure.trim_start_matches("struct ")) => "plain data read during the call: [Mirror; N]",
-        (structure, 1, false, false) if header.freed(structure.trim_start_matches("struct ")) && function.name.ends_with("_free") => {
-            "the bridge's memory given back: inside the copy that reads it"
-        }
-        (structure, 1, false, false) if header.freed(structure.trim_start_matches("struct ")) => {
-            "the bridge's memory, copied out whole into owned Rust values, then given back once: Vec or an owned structure"
-        }
-        (structure, 1, false, false) if header.structures.contains_key(structure.trim_start_matches("struct ")) => {
-            "plain data written during the call, as many as the capacity beside it: &mut [Mirror]"
-        }
+        (structure, BY_VALUE, false, _) if structure.starts_with(STRUCT_PREFIX) && header.structures.contains_key(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_PLAIN_DATA,
+        (CHAR, ONE_POINTER, false, true) => ROW_TEXT,
+        (CHAR, ONE_POINTER, true, true) => ROW_TEXTS_BY_STAGE,
+        (WORD, ONE_POINTER, false, true) => ROW_WORDS_READ,
+        (WORD, ONE_POINTER, false, false) => ROW_WORDS_WRITTEN,
+        (structure, ONE_POINTER, false, true) if header.structures.contains_key(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_PLAIN_DATA_READ,
+        (structure, BY_VALUE, true, true) if header.structures.contains_key(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_PLAIN_DATA_ARRAY_READ,
+        (structure, ONE_POINTER, false, false) if header.freed(structure.trim_start_matches(STRUCT_PREFIX)) && function.name.ends_with(FREE_SUFFIX) => ROW_MEMORY_GIVEN_BACK,
+        (structure, ONE_POINTER, false, false) if header.freed(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_MEMORY_COPIED_OUT,
+        (structure, ONE_POINTER, false, false) if header.structures.contains_key(structure.trim_start_matches(STRUCT_PREFIX)) => ROW_PLAIN_DATA_WRITTEN,
         _ => return None,
     })
 }
+
+/// The character between a parameter's name and its type in Gallium's census.
+const NAME_TYPE_SEPARATOR: char = ':';
+/// The character that ends a row's head, the words the census and the crate writer name the row by.
+const ROW_HEAD_END: char = ':';
+/// The heading of the census's count of parameters by row.
+const ROWS_HEADING: &str = "ROWS";
+/// The text between two names in a list of the census.
+const NAME_LIST_SEPARATOR: &str = ", ";
 
 /// Gallium's census (AC8): every function pointer member of the structures that hold them, with its parameters'
 /// types, and how often each type is taken across them (the driver's objects among them are the kinds a stage-typed
@@ -584,7 +717,7 @@ fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static
 pub fn gallium_census(header: &Header) -> String {
     let mut report = String::new();
     let mut types: BTreeMap<String, usize> = BTreeMap::new();
-    let mut total = 0;
+    let mut total = usize::MIN;
     for (structure, callbacks) in &header.callbacks {
         let _ = writeln!(report, "STRUCTURE {structure}: {} function pointers", callbacks.len());
         total += callbacks.len();
@@ -592,12 +725,12 @@ pub fn gallium_census(header: &Header) -> String {
             let shown: Vec<String> = std::iter::once(&function.ret)
                 .chain(&function.params)
                 .map(|param| {
-                    let ty = format!("{}{}{}", param.base, "*".repeat(param.pointers), param.array.as_ref().map(|a| format!("[{a}]")).unwrap_or_default());
+                    let ty = format!("{}{}{}", param.base, POINTER.to_string().repeat(param.pointers), param.array.as_ref().map(|a| format!("{ARRAY_START}{a}{ARRAY_END}")).unwrap_or_default());
                     *types.entry(ty.clone()).or_default() += 1;
-                    format!("{}:{ty}", param.name)
+                    format!("{}{NAME_TYPE_SEPARATOR}{ty}", param.name)
                 })
                 .collect();
-            let _ = writeln!(report, "  {}.{} {}", structure, function.name, shown.join(" "));
+            let _ = writeln!(report, "  {}.{} {}", structure, function.name, shown.join(WORD_SEPARATOR));
         }
     }
     let _ = writeln!(report, "FUNCTION POINTERS {total}");
@@ -628,7 +761,7 @@ pub fn census(header: &Header) -> String {
             match row(function, param, header) {
                 Some(row) => {
                     *rows.entry(row).or_default() += 1;
-                    let _ = write!(line, " {}={}", param.name, row.split(':').next().unwrap_or(row));
+                    let _ = write!(line, " {}={}", param.name, row.split(ROW_HEAD_END).next().unwrap_or(row));
                 }
                 None => {
                     unmapped.push(format!("{}({}): {} pointers {} array {:?}", function.name, param.name, param.base, param.pointers, param.array));
@@ -638,7 +771,7 @@ pub fn census(header: &Header) -> String {
         }
         let _ = writeln!(report, "{line}");
     }
-    let _ = writeln!(report, "ROWS");
+    let _ = writeln!(report, "{ROWS_HEADING}");
     for (row, count) in &rows {
         let _ = writeln!(report, "  {count} {row}");
     }
@@ -659,7 +792,7 @@ pub fn several_names(header: &Header) -> String {
     let dropped: usize = header.several_names.iter().map(|(_, names)| names.len() - 1).sum();
     let _ = writeln!(report, "SEVERAL NAMES: {} declarations, {dropped} fields the reader dropped before (all but the last of each)", header.several_names.len());
     for (structure, names) in &header.several_names {
-        let _ = writeln!(report, "  {structure}: {} (dropped before: {})", names.join(", "), names[..names.len() - 1].join(", "));
+        let _ = writeln!(report, "  {structure}: {} (dropped before: {})", names.join(NAME_LIST_SEPARATOR), names[..names.len() - 1].join(NAME_LIST_SEPARATOR));
     }
     report
 }
@@ -953,6 +1086,21 @@ mod made_up_headers {
             STRUCTURE wc_pair: 5 fields\n\
             SEVERAL NAMES: 2 declarations, 3 fields the reader dropped before (all but the last of each)\n  wc_pair: min_lod, max_lod (dropped before: min_lod)\n  wc_pair: a, b, c (dropped before: a, b)\n";
         assert_eq!(super::census(&read(&[text.to_string()])), expected);
+    }
+
+    /// Checks that an empty parameter list is read as one parameter of no type, which maps to the row of nothing.
+    ///
+    /// `wc_none()` names no parameter; the reader gives it one with no type words and no name, as it gives `void`.
+    #[test]
+    fn an_empty_parameter_list_maps_to_nothing() {
+        let header = read(&["int32_t wc_none();\nvoid wc_void(void);\n".to_string()]);
+        let rows: Vec<(String, Vec<Option<&str>>)> = header
+            .functions
+            .iter()
+            .map(|function| (function.name.clone(), std::iter::once(&function.ret).chain(&function.params).map(|param| super::row_of(function, param, &header)).collect()))
+            .collect();
+        let expected = vec![("wc_none".to_string(), vec![Some("number or bool by value"), Some("nothing")]), ("wc_void".to_string(), vec![Some("nothing")])];
+        assert_eq!(rows, expected);
     }
 
     /// Checks Gallium's census of function pointers.
