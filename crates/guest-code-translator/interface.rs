@@ -9,6 +9,7 @@ use wcontainers_precise_instruction_set::distinct_precise_instructions::Distinct
 use wcontainers_processor_architecture::{
     InstructionBehavior, MemoryDelta, ProcessorArchitecture, ProcessorState, RelativeMachineState,
 };
+use wcontainers_sink::Sink;
 use wcontainers_translation_records::TranslationRecords;
 use wcontainers_volatile_bytes::VolatileBytes;
 
@@ -181,8 +182,11 @@ pub trait GuestCodeTranslator<
                 <= HostArchitecture::ADDRESSABLE.end - HostArchitecture::ADDRESSABLE.start,
     ;
 
-    /// Translates whole guest instructions from the starting point on, and returns the bytes written and the next starting point, if code is left.
-    fn translate(
+    /// The type of the direct exits of this translator's translated code.
+    type DirectExit: DirectExit;
+
+    /// Translates whole guest instructions from the starting point on, and returns the bytes written and the next starting point if any.
+    fn translate<DirectExits: Sink<Self::DirectExit>>(
         &self,
         guest_precise_instruction_set: &impl PreciseInstructionSet<GuestArchitecture>,
         host_precise_instruction_set: &impl PreciseInstructionSet<HostArchitecture>,
@@ -192,12 +196,13 @@ pub trait GuestCodeTranslator<
         limit: TranslationLimit,
         host_code: &mut [u8],
         host_code_address: u64,
+        direct_exits: &mut DirectExits,
         translation_records: &impl TranslationRecords,
         exit_handler_address: u64,
-    ) -> (translated: (
-        usize,
-        Option<u64>,
-    )) where
+    ) -> (translated: Result<
+        (usize, Option<u64>),
+        DirectExits::Error,
+    >) where
     // VERUS: no trait that refers back to itself, so the `InstructionBehavior` bounds are stated here.
 
         GuestArchitecture::PreciseInstruction: InstructionBehavior<GuestArchitecture>,
@@ -259,44 +264,85 @@ pub trait GuestCodeTranslator<
             }),
         ensures
             final(host_code)@.len() == old(host_code)@.len(),
-            translated.0 <= final(host_code)@.len(),
-            translated.1 matches Some(next) ==> starting_point_address < next < guest_code_address
-                + guest_code.spec_view_target().length,
-            exists|guest_bytes: Seq<u8>|
-                {
-                    &&& #[trigger] wcontainers_volatile_bytes::ever_holds(
-                        guest_code.spec_view_target(),
-                        (starting_point_address - guest_code_address) as u64,
-                        guest_bytes,
-                    )
-                    &&& guest_bytes.len() == translated_guest_length(
-                        guest_code_address,
-                        guest_code.spec_view_target().length,
-                        starting_point_address,
-                        translated.1,
-                    )
-                    &&& is_translation(
-                        |
-                            entry: RelativeMachineState<HostArchitecture>,
-                            host: RelativeMachineState<HostArchitecture>,
-                            guest: RelativeMachineState<GuestArchitecture>,
-                        |
-                            self.holds_guest_state(entry, host, guest),
-                        self.writable_host_memory(),
-                        Self::SCRATCH_MEMORY_SIZE as nat,
-                        *guest_precise_instruction_set,
-                        *host_precise_instruction_set,
-                        Translation {
-                            guest_address: starting_point_address,
+            old(direct_exits).received().is_prefix_of(final(direct_exits).received()),
+            translated matches Ok((written, next)) ==> {
+                &&& written <= final(host_code)@.len()
+                &&& forall|index: int|
+                    old(direct_exits).received().len() <= index
+                        < final(direct_exits).received().len() ==> (
+                    #[trigger] final(direct_exits).received()[index]).jump_target(
+                        final(host_code)@.take(written as int),
+                    ) == Some(exit_handler_address)
+                &&& next matches Some(next_address) ==> starting_point_address < next_address
+                    < guest_code_address + guest_code.spec_view_target().length
+                &&& exists|guest_bytes: Seq<u8>|
+                    {
+                        &&& #[trigger] wcontainers_volatile_bytes::ever_holds(
+                            guest_code.spec_view_target(),
+                            (starting_point_address - guest_code_address) as u64,
                             guest_bytes,
-                            host_address: host_code_address,
-                            host_bytes: final(host_code)@.take(translated.0 as int),
-                        },
-                        limit,
-                        translation_records.records(),
-                        exit_handler_address,
-                    )
-                },
+                        )
+                        &&& guest_bytes.len() == translated_guest_length(
+                            guest_code_address,
+                            guest_code.spec_view_target().length,
+                            starting_point_address,
+                            next,
+                        )
+                        &&& is_translation(
+                            |
+                                entry: RelativeMachineState<HostArchitecture>,
+                                host: RelativeMachineState<HostArchitecture>,
+                                guest: RelativeMachineState<GuestArchitecture>,
+                            |
+                                self.holds_guest_state(entry, host, guest),
+                            self.writable_host_memory(),
+                            Self::SCRATCH_MEMORY_SIZE as nat,
+                            *guest_precise_instruction_set,
+                            *host_precise_instruction_set,
+                            Translation {
+                                guest_address: starting_point_address,
+                                guest_bytes,
+                                host_address: host_code_address,
+                                host_bytes: final(host_code)@.take(written as int),
+                            },
+                            limit,
+                            translation_records.records(),
+                            exit_handler_address,
+                        )
+                    }
+            },
+        no_unwind
+    ;
+}
+
+/// A point where translated code jumps to a fixed guest address that is external to the translated code being jumped from.
+pub trait DirectExit: Sized {
+    /// The guest address that the guest runs next when translated code leaves through this direct exit.
+    spec fn guest_address(&self) -> u64;
+
+    fn read_guest_address(&self) -> (guest_address: u64)
+        ensures
+            guest_address == self.guest_address(),
+        no_unwind
+    ;
+
+    /// The host address that this direct exit jumps to in the host code, or none if it is not a direct exit of that host code.
+    spec fn jump_target(&self, host_code: Seq<u8>) -> Option<u64>;
+
+    /// Whether the jump of this direct exit can be rewritten to go to the given address.
+    spec fn can_reach(&self, host_address: u64) -> bool;
+
+    /// Points this direct exit at the replacement host address, by rewriting its jump in the host code.
+    fn rewrite(&self, host_code: &mut [u8], replacement_host_address: u64)
+        requires
+            self.jump_target(old(host_code)@) is Some,
+            self.can_reach(replacement_host_address),
+        ensures
+            final(host_code)@.len() == old(host_code)@.len(),
+            self.jump_target(final(host_code)@) == Some(replacement_host_address),
+            forall|other: Self|
+                other != *self && (#[trigger] other.jump_target(old(host_code)@)) is Some
+                    ==> other.jump_target(final(host_code)@) == other.jump_target(old(host_code)@),
         no_unwind
     ;
 }

@@ -3768,6 +3768,7 @@ dependencies = [
  "wcontainers-memory-shard",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
+ "wcontainers-sink",
  "wcontainers-translation-records",
  "wcontainers-volatile-bytes",
 ]
@@ -4277,6 +4278,13 @@ dependencies = [
  "wcontainers-graphics-test",
  "wgpu",
  "windows",
+]
+
+[[package]]
+name = "wcontainers-sink"
+version = "0.1.0"
+dependencies = [
+ "vstd",
 ]
 
 [[package]]
