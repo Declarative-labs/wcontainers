@@ -302,14 +302,20 @@ void cs_is_nan(uint3 id : SV_DispatchThreadID) {
     nan_out[id.x] = x != x ? 1 : 0;
 }
 
-// Each of eight invocations writes 1 where its two input words, read as floats, are unequal (`ne`,
-// true where either is a NaN), else 0.
+// Each of eight invocations compares its two input words, read as floats, with `ne` (true where
+// either is a NaN) twice: a branch on it stores 1 at its place (left 0 where false), and the
+// comparison and its place being below 8 store 1 or 0 at eight past it. dxbc-spirv turns a
+// comparison only selects use into the inverse equality, so neither form is a select alone.
 RWStructuredBuffer<uint> ne_left : register(u0);
 RWStructuredBuffer<uint> ne_right : register(u1);
 RWStructuredBuffer<uint> ne_out : register(u2);
 [numthreads(8, 1, 1)]
 void cs_not_equal(uint3 id : SV_DispatchThreadID) {
-    ne_out[id.x] = asfloat(ne_left[id.x]) != asfloat(ne_right[id.x]) ? 1 : 0;
+    bool unequal = asfloat(ne_left[id.x]) != asfloat(ne_right[id.x]);
+    [branch] if (unequal) {
+        ne_out[id.x] = 1;
+    }
+    ne_out[id.x + 8] = (unequal && id.x < ne_left[8]) ? 1 : 0;
 }
 
 // Each of Direct3D's six barriers once, in the order of the test (group shared memory, views, both;

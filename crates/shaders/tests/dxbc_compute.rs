@@ -698,8 +698,10 @@ fn is_nan_is_true_of_nans_of_either_sign_only() {
 /// Two floats unequal, as Direct3D's `ne` defines it (unordered: true where either is a NaN), on
 /// eight pairs of words read as floats: a NaN beside a number on either side, two NaNs of the same
 /// bits, two different numbers, two equal numbers, both zeros, two equal infinities and the two
-/// infinities (IEEE 754's unordered `!=` gives the same). The operands are two different
-/// registers, so no rewrite folds the comparison into a NaN test.
+/// infinities (IEEE 754's unordered `!=` gives the same). `cs_not_equal` writes the comparison
+/// through a branch at the pair's place and through a logical and (with word 8 of the left side,
+/// 8, so the other side is true) at eight past it; the operands are two different registers, so no
+/// rewrite folds the comparison into a NaN test.
 #[test]
 fn not_equal_is_true_where_either_side_is_a_nan() {
     let nan = 0x7fc0_0000u32;
@@ -719,10 +721,11 @@ fn not_equal_is_true_where_either_side_is_a_nan() {
         .map(|&(l, r)| u32::from(f32::from_bits(l) != f32::from_bits(r)))
         .collect();
     assert_eq!(ieee, want);
-    let left: Vec<u32> = pairs.iter().map(|p| p.0).collect();
+    let mut left: Vec<u32> = pairs.iter().map(|p| p.0).collect();
+    left.push(8);
     let right: Vec<u32> = pairs.iter().map(|p| p.1).collect();
-    let got = run("cs_not_equal", &[left, right, vec![0xdead_beef; 8]]);
-    assert_eq!(got[2], want);
+    let got = run("cs_not_equal", &[left, right, vec![0; 16]]);
+    assert_eq!(got[2], [want, want].concat());
 }
 
 /// Each of Direct3D's six barriers becomes the common form's barrier of the same memory and the same
