@@ -169,10 +169,10 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
             }
             continue;
         }
+        // C allows only `#endif` after `#else` (C11 6.10), so `#else` leaves what was taken as it is.
         if trimmed.starts_with("#else") {
             if let Some((kept, taken)) = branches.last_mut() {
                 *kept = !*taken;
-                *taken = true;
             }
             continue;
         }
@@ -788,6 +788,32 @@ mod made_up_headers {
         let header = read(&[text.to_string()]);
         let names: Vec<&str> = header.functions.iter().map(|function| function.name.as_str()).collect();
         assert_eq!(names, ["not_windows", "not_cpp", "not_msc", "not_detect", "not_big", "c", "after"]);
+    }
+
+    /// Checks that of a chain of branches only the first whose condition holds is read, and `#else` only when none held.
+    ///
+    /// C11 6.10.1: each condition is checked in order and only the first group whose condition holds is processed;
+    /// the `#else` group is processed when none holds. A chain of three or more branches, a branch taken first, in the
+    /// middle or last, and a nested chain closed before its outer `#elif`.
+    #[test]
+    fn only_the_first_branch_that_holds_is_read() {
+        let text = "#if 1\nint first(void);\n#elif 1\nint second(void);\n#elif 1\nint third(void);\n#else\nint fourth(void);\n#endif\n#if 0\nint skipped(void);\n#elif 0\nint also_skipped(void);\n#elif 1\nint last_but_one(void);\n#elif 1\nint after_last_but_one(void);\n#else\nint else_after_last_but_one(void);\n#endif\n#if 0\nint zero(void);\n#elif 1\nint middle(void);\n#elif 0\nint after_middle(void);\n#else\nint else_after_middle(void);\n#endif\n#if 0\nint none(void);\n#elif 0\nint none_either(void);\n#else\nint none_held(void);\n#endif\n#if 1\n#if 0\nint inner_zero(void);\n#elif 1\nint inner_middle(void);\n#else\nint inner_else(void);\n#endif\nint outer_first(void);\n#elif 1\nint outer_second(void);\n#endif\nint after(void);\n";
+        let header = read(&[text.to_string()]);
+        let names: Vec<&str> = header.functions.iter().map(|function| function.name.as_str()).collect();
+        assert_eq!(names, ["first", "last_but_one", "middle", "none_held", "inner_middle", "outer_first", "after"]);
+    }
+
+    /// Checks that a name with a digit or a letter beyond ASCII, a prefix with a digit and a `;` inside a line are read.
+    ///
+    /// C11 6.4.2.1: an identifier holds letters, digits and `_`, and GCC and Clang take letters beyond ASCII written as
+    /// UTF-8. A prefix (`PIPE_FMT2_`) is an identifier's start; a structure whose line holds a whole member before the
+    /// next body is still named.
+    #[test]
+    fn every_identifier_character_is_read() {
+        let text = "struct holder2 {\n   unsigned mode0:2; /**< PIPE_MODE_x */\n   unsigned format:8; /**< PIPE_FMT2_x */\n};\nstruct größe {\n   unsigned wert:1; /**< PIPE_WERT_x */\n};\nstruct holder { int pad; union {\n   unsigned mode:2; /**< PIPE_MODE_x */\n};\n};\n";
+        let family = |structure: &str, name: &str, prefix: &str| (structure.to_string(), name.to_string(), prefix.to_string());
+        let expected = vec![family("holder2", "mode0", "PIPE_MODE_"), family("holder2", "format", "PIPE_FMT2_"), family("größe", "wert", "PIPE_WERT_"), family("holder", "mode", "PIPE_MODE_")];
+        assert_eq!(read(&[text.to_string()]).field_families, expected);
     }
 
     /// Checks a structure's members: function pointers, a typedef'd function pointer, bit-fields, arrays and nested bodies.
