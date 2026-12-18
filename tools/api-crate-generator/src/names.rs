@@ -1,7 +1,7 @@
 //! How a C name becomes a Rust name.
 
-use crate::own_process::PATH_SEPARATOR;
-
+/// Rust's separator of a path's parts, which the headers' texts also use (`ID3D11Device::GetDevice`).
+pub(crate) const PATH_SEPARATOR: &str = "::";
 /// The character between two words of a snake case name, and after a name that is a Rust keyword.
 const WORD_SEPARATOR: char = '_';
 /// The letter after a number that names dimensions (`2D`, `3D`), which stays with its number.

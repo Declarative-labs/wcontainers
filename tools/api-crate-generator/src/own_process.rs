@@ -3,6 +3,7 @@
 //! A walk that never ends, overflows its stack or runs out of memory then fails that test by name, instead of ending
 //! the whole test binary.
 
+use crate::names::PATH_SEPARATOR;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -21,9 +22,6 @@ const MEMORY_KIBIBYTES: u64 = 4 * 1024 * 1024;
 
 /// The line of the test harness when the one test it ran passed.
 const ONE_PASSED: &str = "test result: ok. 1 passed;";
-
-/// Rust's separator of a path's parts.
-pub(crate) const PATH_SEPARATOR: &str = "::";
 
 /// The shell that sets the memory limit, then runs the binary in its place (`$0` the binary, `$@` its arguments).
 const SHELL: [&str; 2] = ["sh", "-c"];
