@@ -1160,15 +1160,12 @@ impl Texels {
             stand_in.arguments.clone(),
             stand_in.result.clone(),
         );
-        let natural = self.buffer.scalar();
         let kind = |module: &Module, ty: Handle<Type>| match module.types[ty].inner {
             TypeInner::Scalar(s) | TypeInner::Vector { scalar: s, .. } => Some(s.kind),
             _ => None,
         };
         let coordinate_kind = kind(module, arguments[0].ty)
             .ok_or_else(|| ConvertError::Malformed("a texel pointer's coordinate".into()))?;
-        let value_kind = kind(module, arguments[1].ty)
-            .ok_or_else(|| ConvertError::Malformed("an atomic's value".into()))?;
         let mut b = Builder::new("");
         b.f.name = name;
         b.f.arguments = arguments.clone();
@@ -1200,21 +1197,15 @@ impl Texels {
             }
             _ => c,
         };
-        let as_natural = |b: &mut Builder, v: Expr| match value_kind == natural.kind {
-            true => v,
-            false => b.bitcast(v, natural.kind),
-        };
+        // dxil-spirv types an atomic's value, comparand and result as the view's texels
+        // (`emit_atomic_access_chain`), the scalar the view's words take, so they pass as they are.
         let value = b.argument(1);
-        let mut call = vec![index, as_natural(&mut b, value)];
+        let mut call = vec![index, value];
         let compare = (arguments.len() > 2).then(|| b.argument(2));
         if let Some(c) = compare {
-            call.push(as_natural(&mut b, c));
+            call.push(c);
         }
         let old = b.call(fun, call, true).expect("returns");
-        let old = match value_kind == natural.kind {
-            true => old,
-            false => b.bitcast(old, value_kind),
-        };
         let r = match (result, compare) {
             (None, _) => None,
             (Some(_), None) => Some(old),

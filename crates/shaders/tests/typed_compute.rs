@@ -10,10 +10,13 @@ use std::path::Path;
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, StandaloneGpu, draw::DispatchCall, draw::DispatchGroups, format::Format,
     reflect::HELPER_SET, reflect::HelperValue, reflect::ReflectedBinding, reflect::SLOT_KINDS,
-    reflect::SlotKind, reflect::SourceStage, reflect::TexelBufferRoute, reflect::VariantKey,
-    resource::BindingEntry, resource::BindingResource, resource::BufferDesc, resource::BufferRange,
-    resource::BufferUsage, resource::MapIntent, resource::ReadSource, resource::WriteMode,
-    shader::Program, shader::ShaderStage, shader::StageSet,
+    reflect::SlotKind, reflect::SourceStage, reflect::TEXEL_BUFFER_TEXTURE_WIDTH,
+    reflect::TexelBufferRoute, reflect::VariantKey, resource::BindingEntry,
+    resource::BindingResource, resource::BufferDesc, resource::BufferRange, resource::BufferUsage,
+    resource::Extent, resource::MapIntent, resource::Origin, resource::ReadSource,
+    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
+    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension,
+    resource::WriteMode, shader::Program, shader::ShaderStage, shader::StageSet,
 };
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
 use wcontainers_shaders::typed::{self, TypedAtomic, TypedBuffer};
@@ -102,7 +105,10 @@ fn run_placed(
             .iter()
             .find(|r| (r.set, r.binding) == (set, binding))
             .unwrap_or_else(|| panic!("{name}: no binding {set} {binding}"));
-        assert_eq!(r.kind, SlotKind::Storage, "{name}: {r:?}");
+        assert!(
+            matches!(r.kind, SlotKind::Storage | SlotKind::Texture),
+            "{name}: {r:?}"
+        );
         views
             .iter()
             .position(|v| v.register == r.register)
@@ -143,6 +149,90 @@ fn run_placed(
             (*register, buffer, bytes.len() as u64)
         })
         .collect();
+    // The variable bound at `r`: whether it is an image, and whether the program writes it.
+    let module = &c.modules[0].module;
+    let bound = |r: &ReflectedBinding| {
+        let (_, g) = module
+            .global_variables
+            .iter()
+            .find(|(_, g)| {
+                g.binding
+                    .as_ref()
+                    .is_some_and(|b| (b.group, b.binding) == (r.set, r.binding))
+            })
+            .unwrap_or_else(|| panic!("{name}: no variable bound as {r:?}"));
+        match (&module.types[g.ty].inner, g.space) {
+            (naga::TypeInner::Image { .. }, _) => (true, false),
+            (_, naga::AddressSpace::Storage { access }) => {
+                (false, access.contains(naga::StorageAccess::STORE))
+            }
+            (_, space) => panic!("{name}: {r:?} in {space:?}"),
+        }
+    };
+    // A typed buffer read through a texture (`TexelBufferRoute::Texture`): an `R32Uint` texture of
+    // its words, word e at texel (e % width, e / width), as a front copies it.
+    let mut textures: Vec<_> = views.iter().map(|_| None).collect();
+    for r in &c.reflection.bindings {
+        if r.kind == SlotKind::Uniform || !bound(r).0 {
+            continue;
+        }
+        let i = view_at(r.set, r.binding);
+        let n = views[i].words.len() as u32;
+        let (width, height) = (
+            n.min(TEXEL_BUFFER_TEXTURE_WIDTH),
+            n.div_ceil(TEXEL_BUFFER_TEXTURE_WIDTH),
+        );
+        let mut words = views[i].words.clone();
+        words.resize((width * height) as usize, 0);
+        let texels: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let texture = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::R32Uint,
+                width,
+                height,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples: 1,
+                usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let view = b
+            .create_view(
+                &texture,
+                &TextureViewDesc {
+                    format: Format::R32Uint,
+                    dimension: ViewDimension::D2,
+                    base_mip: 0,
+                    mip_count: 1,
+                    base_layer: 0,
+                    layer_count: 1,
+                    stencil: false,
+                },
+            )
+            .expect("create_view");
+        b.write_texture(
+            &TextureRegion {
+                texture: &texture,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            Extent {
+                width,
+                height,
+                depth_or_layers: 1,
+            },
+            &texels,
+            width * 4,
+            height,
+            WriteMode::Ordered,
+        );
+        textures[i] = Some((texture, view));
+    }
     let mut sets: Vec<(u32, Vec<BindingEntry<'_, WebGpu>>)> = Vec::new();
     for r in &c.reflection.bindings {
         if r.kind == SlotKind::Uniform {
@@ -166,17 +256,21 @@ fn run_placed(
             continue;
         }
         let i = view_at(r.set, r.binding);
-        let entry = BindingEntry {
-            binding: r.binding,
-            stages: StageSet::COMPUTE,
-            resource: BindingResource::StorageBuffer {
+        let resource = match bound(r) {
+            (true, _) => BindingResource::Texture(&textures[i].as_ref().expect("a texture").1),
+            (false, writable) => BindingResource::StorageBuffer {
                 range: BufferRange {
                     buffer: &buffers[i],
                     offset: 0,
                     size: 4 * views[i].words.len() as u64,
                 },
-                writable: true,
+                writable,
             },
+        };
+        let entry = BindingEntry {
+            binding: r.binding,
+            stages: StageSet::COMPUTE,
+            resource,
         };
         match sets.iter_mut().find(|(s, _)| *s == r.set) {
             Some((_, entries)) => entries.push(entry),
@@ -495,6 +589,55 @@ fn loads_and_stores_of_a_typed_buffer_keep_to_the_views_place_and_length() {
     );
     assert_eq!(got[0], read, "read");
     assert_eq!(got[1], want, "written");
+}
+
+/// `cs_placed_texels`, eight invocations: invocation i stores element i of the shader resource view
+/// `placed_texels` plus 100 into word i of `placed_out`. The view lies 3 elements into a buffer of 12
+/// and is 6 elements long, so elements 6 and 7 read zero; read through a storage buffer and through a
+/// texture of its texels alike.
+#[test]
+fn a_typed_buffer_read_by_either_route_keeps_to_the_views_place_and_length() {
+    let texels: Vec<u32> = (0..12).map(|k| 10 * k).collect();
+    let views = [
+        View {
+            register: 0,
+            words: texels.clone(),
+            typed: true,
+        },
+        View {
+            register: 1,
+            words: vec![0xdead_beef; 8],
+            typed: false,
+        },
+    ];
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_placed_texels.dxil"),
+    )
+    .expect("cs_placed_texels");
+    let (at, length) = (3, 6);
+    let want: Vec<u32> = (0..8)
+        .map(|i| {
+            let read = if i < length { texels[at + i] } else { 0 };
+            read + 100
+        })
+        .collect();
+    assert_eq!(want, [130, 140, 150, 160, 170, 180, 100, 100], "worked out");
+    for route in [TexelBufferRoute::Storage, TexelBufferRoute::Texture] {
+        let key = VariantKey {
+            texel_buffers: route,
+            texel_formats: vec![(0, Format::R32Uint)],
+            ..Default::default()
+        };
+        let c = convert(Source::Dxil(&bytes), &key, None).expect("converts");
+        let got = run_placed(
+            "cs_placed_texels",
+            &c,
+            &views,
+            &[],
+            &[(0, at as u32, length as u32)],
+        );
+        assert_eq!(got[1], want, "{route:?}");
+    }
 }
 
 /// `cs_branch_stores`, sixteen invocations: the store each branch of an if names, at its own place and

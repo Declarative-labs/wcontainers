@@ -484,3 +484,11 @@ RWBuffer<uint> placed_written : register(u1);
 void cs_placed_views(uint3 id : SV_DispatchThreadID) {
     placed_written[id.x] = placed_read[id.x] + 100;
 }
+
+// A typed buffer read through a shader resource view, eight invocations each on its own element.
+Buffer<uint> placed_texels : register(t0);
+RWStructuredBuffer<uint> placed_out : register(u1);
+[numthreads(8, 1, 1)]
+void cs_placed_texels(uint3 id : SV_DispatchThreadID) {
+    placed_out[id.x] = placed_texels[id.x] + 100;
+}
