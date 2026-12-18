@@ -640,6 +640,42 @@ fn a_typed_buffer_read_by_either_route_keeps_to_the_views_place_and_length() {
     }
 }
 
+/// The DXBC program `cs_narrow_stores` (tests/linux/dxbc.hlsl), eight invocations at once: invocation
+/// i stores i + 100 into element i of a view of 16-bit elements, which packs two to a word, so the two
+/// invocations of each word write it together and both values stay; the word past the view's eight
+/// elements stays as it was.
+#[test]
+fn stores_into_sixteen_bit_elements_keep_their_neighbours() {
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_narrow_stores.dxbc"),
+    )
+    .expect("cs_narrow_stores");
+    let key = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        storage_formats: vec![(0, Format::R16Uint)],
+        ..Default::default()
+    };
+    let c = convert(Source::Dxbc(&bytes), &key, None).expect("converts");
+    let views = [View {
+        register: 0,
+        words: vec![0xdead_beef; 5],
+        typed: true,
+    }];
+    let got = run_placed("cs_narrow_stores", &c, &views, &[], &[(0, 0, 8)]);
+    let elements: Vec<u32> = (0..8).map(|i| i + 100).collect();
+    let mut want: Vec<u32> = elements
+        .chunks(2)
+        .map(|pair| pair[0] | (pair[1] << 16))
+        .collect();
+    want.push(0xdead_beef);
+    assert_eq!(
+        want[..2],
+        [(101 << 16) | 100, (103 << 16) | 102],
+        "worked out"
+    );
+    assert_eq!(got[0], want);
+}
+
 /// `cs_branch_stores`, sixteen invocations: the store each branch of an if names, at its own place and
 /// of its own value, and no other.
 #[test]

@@ -523,6 +523,34 @@ fn a_storage_texture_through_its_buffer_reads_and_writes_its_own_texels() {
     assert_eq!((want[8], want[21], want[11]), (114, 7, 111), "worked out");
 }
 
+/// A storage texture of 16-bit texels through its buffer packs two texels to a word and writes each
+/// texel alone: `cs_through_2d` as above, in a view of `R16Uint` texels laid out with a row pitch of 6
+/// and 5 rows, every texel seeded 100 + its place; each word holds texel 2k in its low half and 2k + 1
+/// in its high half, and a write keeps the other half.
+#[test]
+fn a_storage_texture_of_sixteen_bit_texels_through_its_buffer_keeps_their_neighbours() {
+    let (pitch, rows) = (6u32, 5u32);
+    let seeded: Vec<u32> = (0..pitch * rows).map(|i| 100 + i).collect();
+    let pack = |texels: &[u32]| -> Vec<u32> {
+        texels
+            .chunks(2)
+            .map(|pair| pair[0] | (pair[1] << 16))
+            .collect()
+    };
+    let got = run_through(
+        "cs_through_2d",
+        Format::R16Uint,
+        &pack(&seeded),
+        [pitch, rows, 4, 4, 1],
+    );
+    let at = |x: u32, y: u32| (x + y * pitch) as usize;
+    let mut want = seeded.clone();
+    want[at(2, 1)] = seeded[at(1, 2)] + 1;
+    want[at(3, 3)] = 7;
+    assert_eq!((want[8], want[21]), (114, 7), "worked out");
+    assert_eq!(got, pack(&want));
+}
+
 /// A float texel written through the buffer is the value's own bits: in a 2 by 2 view of 32-bit
 /// floats laid out tightly, (1, 1) takes twice (0, 0)'s 1.5, 3.0, and the rest stay.
 #[test]

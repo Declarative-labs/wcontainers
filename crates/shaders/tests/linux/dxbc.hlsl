@@ -437,3 +437,11 @@ void cs_image_access(uint3 id : SV_DispatchThreadID) {
     image_written[uint2(0, 0)] = image_read[uint2(0, 0)] + image_both[uint2(0, 0)];
     image_both[uint2(1, 1)] = 1.0;
 }
+
+// Stores into a typed view, eight invocations each into its own element, which a view of 16-bit
+// elements packs two to a word.
+RWBuffer<uint> narrow_words : register(u0);
+[numthreads(8, 1, 1)]
+void cs_narrow_stores(uint3 id : SV_DispatchThreadID) {
+    narrow_words[id.x] = id.x + 100;
+}
