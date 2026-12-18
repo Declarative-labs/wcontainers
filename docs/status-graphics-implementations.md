@@ -5238,3 +5238,32 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   `-D warnings` of the 13 track packages 0 errors. Cargo.lock 66290d9f60e99426 before and after.
 - Open misses: 241 to 227 on the files counted before (lower.rs 145 to 131); evaluate.rs and hull.rs, reached
   this run, add 82 (309 in all).
+
+## Run 80 (2026-12-18)
+- His main f2c18af88 (pushed after his checkout's 97b730076, which it contains) merged (7b58339f4); every owner
+  interface file, crates/volatile-bytes, AGENTS.md and reviewable-answers.toml equal to it (MEASURED, `git diff`
+  empty). No file of crates/gpu changed: the volatile-bytes call sites listed in earlier runs stand.
+- The typed signedness refusal, both ways: `typed_extreme` makes `cs_typed_signed_min`'s view `uint` or `int`
+  and its operation each of `atomic_imax`, `imin`, `umax` and `umin`; the four of the view's own signedness
+  convert and the four of the other are refused by name. The check's N19 (only a signed operation on unsigned
+  texels refused) and N03 (only signed ones refused): CAUGHT.
+- Typed atomics that only read or only write (`cs_through_forms`: an addition of 0 whose old value is used, an
+  exchange whose old value is not, through a buffer of texels): the check's N09 (component 1 read) and N10
+  (nothing stored): CAUGHT. Typed minimums and maximums are run and compared with Rust's `min` and `max` of the
+  texels' type (`cs_through_signed_extremes`, `cs_through_unsigned_extremes`).
+- A buffer is writable only through a view that writes it (`cs_buffer_access`: t0 read, u0 written, u1 only
+  read; dxbc-spirv marks a view never written read-only): 776:29 (`||` made `&&`) and a flipped read-only test:
+  CAUGHT.
+- Plants of the run, 8, on the whole shaders suite at 78d441552 (baseline 424 passed, 0 failed): all CAUGHT.
+- cargo-mutants 27.1.0 over the lower.rs lines the run's tests reach (768-792, 3583-3600, 3612-3629) at
+  78d441552: 33 mutants, 24 caught, 6 missed, 3 unviable. Missed: 783:55 (`|` made `^` over disjoint bits,
+  equivalent), 790:31 (`<` made `<=` on a register below 64: only a register of 64 or more tells them apart,
+  open), and 1442:13, 2401:13, 2829:21, 5073:25 (already open or equivalent).
+- The open misses of lower.rs measured again (cargo-mutants at 1fa95dbb5, every mutation of the open list,
+  matched by mutation and function on any line): 225 mutants, 81 caught, 142 missed, 1 timeout, 1 unviable.
+  Of the 168 listed in run 77, 142 still survive; less 20 equivalent (the 14 READ and 4 INFERRED of run 77,
+  3221:53 and 3635:21) and 776:29, caught at 78d441552: 121 open (lists: evidence/r80/out/open-now.txt).
+- Suites at 78d441552 (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 892,
+  lavapipe 501 and the 3 known failures, shaders 424 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4
+  known failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with
+  `-D warnings` of the 13 track packages 0 errors. Cargo.lock 21fe056d5c39af7c before and after.
