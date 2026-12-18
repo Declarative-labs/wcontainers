@@ -112,9 +112,7 @@ pub trait GuestCodeTranslator<
             forall|index: int|
                 0 <= index < self.required_host_instructions().len()
                     ==> host_precise_instruction_set.pinned_behavior(
-                    HostArchitecture::instruction_of(
-                        #[trigger] self.required_host_instructions()[index],
-                    ),
+                    (#[trigger] self.required_host_instructions()[index]).instruction(),
                 ) == self.required_host_instructions()[index],
             old(host_code)@.len() >= self.longest_instruction_host_code(),
             guest_code_address <= starting_point_address < guest_code_address
@@ -338,7 +336,7 @@ pub open spec fn is_at_code<Architecture: ProcessorArchitecture>(
     code: Seq<u8>,
 ) -> bool {
     &&& Architecture::next_instruction_address(state.processor) == address
-    &&& wcontainers_processor_architecture::instruction_bytes(
+    &&& wcontainers_processor_architecture::executable_bytes(
         instruction_memory,
         address,
         code.len(),
