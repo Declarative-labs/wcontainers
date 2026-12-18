@@ -123,12 +123,12 @@ const ELIF: &str = "#elif";
 /// The condition an `#ifndef` is read as: it holds, since no header read here defines its name before it.
 const ALWAYS_HOLDS: &str = "1";
 
-/// Returns the text after a leading `keyword` and the white space that ends it.
+/// Returns the words after a leading `keyword`: the text after it, without the white space at either end.
 ///
 /// C separates words by any white space: a line end as well as a space or a tab (C11 6.4).
 fn after_keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
     let rest = text.strip_prefix(keyword)?;
-    rest.starts_with(char::is_whitespace).then(|| rest.trim_start())
+    rest.starts_with(char::is_whitespace).then(|| rest.trim())
 }
 
 /// The text without comments, preprocessor lines (the defines kept apart) and `extern "C"` braces.
@@ -157,13 +157,13 @@ fn clean(text: &str, defines: &mut BTreeMap<String, String>, define_texts: &mut 
         let trimmed = line.trim();
         let outer = branches.iter().all(|(kept, _)| *kept);
         if let Some(condition) = after_keyword(trimmed, IFDEF).or_else(|| after_keyword(trimmed, IF)).or_else(|| after_keyword(trimmed, IFNDEF).map(|_| ALWAYS_HOLDS)) {
-            let holds = condition_holds(condition.trim());
+            let holds = condition_holds(condition);
             branches.push((holds, holds));
             continue;
         }
         if let Some(condition) = after_keyword(trimmed, ELIF) {
             if let Some((kept, taken)) = branches.last_mut() {
-                let holds = !*taken && condition_holds(condition.trim());
+                let holds = !*taken && condition_holds(condition);
                 *kept = holds;
                 *taken |= holds;
             }
@@ -296,7 +296,7 @@ pub fn read(texts: &[String]) -> Header {
             let (statement, after) = rest.split_once(';').unwrap_or((rest, ""));
             let Some(open) = statement.find('{') else {
                 rest = after;
-                if let Some(name) = after_keyword(statement.trim_end(), STRUCT)
+                if let Some(name) = after_keyword(statement, STRUCT)
                     && name.starts_with("wc_")
                     && !name.contains(char::is_whitespace)
                 {
@@ -352,13 +352,13 @@ pub fn read(texts: &[String]) -> Header {
             }
             if let Some(name) = after_keyword(&head, ENUM) {
                 let values = body.split(',').map(|v| v.split('=').next().unwrap_or_default().trim().to_string()).filter(|v| !v.is_empty()).collect();
-                header.enumerations.insert(name.trim().to_string(), values);
+                header.enumerations.insert(name.to_string(), values);
             } else if let Some((union, name)) = after_keyword(&head, STRUCT).map(|name| (false, name)).or_else(|| after_keyword(&head, UNION).map(|name| (true, name))) {
                 if union {
-                    header.unions.push(name.trim().to_string());
+                    header.unions.push(name.to_string());
                 }
-                let fields = members(&mut header, name.trim(), body);
-                header.structures.insert(name.trim().to_string(), fields);
+                let fields = members(&mut header, name, body);
+                header.structures.insert(name.to_string(), fields);
             }
         }
     }
