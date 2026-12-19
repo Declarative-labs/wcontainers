@@ -2398,7 +2398,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         failures.extend(writer.failures.borrow().iter().cloned());
     }
     let _ = writeln!(report, "ROWS (parameters, fields and returns mapped by each row of MAPPING.md):");
-    for row in Row::ALL {
+    for &row in Row::ALL {
         let _ = writeln!(report, "  {:>6}  {row:?}: {}", generator.rows.borrow().get(&row).copied().unwrap_or(0), row.statement());
     }
     let unmapped = generator.unmapped.borrow();
@@ -2409,7 +2409,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
     // Each row with how many parameters, fields and returns of the set it maps (the report's ROWS), so that a change of
     // what any row maps changes this file.
     let mut mapping = String::from("# The mapping rule\n\nWritten by tools/api-crate-generator from src/mapping.rs; do not edit. Uses: how many parameters, fields\nand returns of the set it was written for each row maps.\n\n| Row | C form -> Rust form | Uses |\n|---|---|---|\n");
-    for row in Row::ALL {
+    for &row in Row::ALL {
         let _ = writeln!(mapping, "| {row:?} | {} | {} |", row.statement(), generator.rows.borrow().get(&row).copied().unwrap_or(0));
     }
     std::fs::write(out.join("MAPPING.md"), mapping).map_err(|error| error.to_string())?;

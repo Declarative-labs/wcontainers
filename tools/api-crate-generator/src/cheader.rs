@@ -156,7 +156,7 @@ const LIST_SEPARATOR: char = ',';
 const BIT_FIELD_WIDTH: char = ':';
 const ARRAY_START: char = '[';
 const ARRAY_END: char = ']';
-const POINTER: char = '*';
+pub(crate) const POINTER: char = '*';
 const BODY_START: char = '{';
 const BODY_END: char = '}';
 const ENUMERATOR_VALUE: char = '=';

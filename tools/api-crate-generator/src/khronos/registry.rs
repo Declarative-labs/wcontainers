@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::cheader::RETURN;
+use crate::cheader::{POINTER, RETURN};
 
 /// The attribute naming the parameter that counts a pointer's elements.
 const LENGTH_ATTRIBUTE: &str = "len";
@@ -15,8 +15,6 @@ const TYPE_ELEMENT: &str = "ptype";
 const NAME: &str = "name";
 /// The text of an element's plain words, which has no tag name.
 const TEXT_NODE: &str = "";
-/// The mark of one level of pointer in a C type.
-const POINTER: char = '*';
 /// The C qualifier of a value that is only read (C11 6.7.3).
 const CONST_QUALIFIER: &str = "const";
 /// The element listing what a feature or an extension requires.

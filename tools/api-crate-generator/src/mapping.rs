@@ -119,8 +119,8 @@ pub enum Row {
 }
 
 impl Row {
-    /// Every row, in the order MAPPING.md lists them.
-    pub const ALL: [Row; Row::Unmapped as usize + 1] = [
+    /// Every row, in the order MAPPING.md lists them, which is the order of the enum.
+    pub const ALL: &[Row] = &[
         Row::Scalar,
         Row::Bool,
         Row::Enumeration,
@@ -201,5 +201,17 @@ impl Row {
             Row::ExceptionLine => EXCEPTION_LINE_STATEMENT,
             Row::Unmapped => UNMAPPED_STATEMENT,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Row;
+
+    /// Checks that the list of every row holds each row once, in the order of the enum, through its last.
+    #[test]
+    fn every_row_is_listed_once_in_order() {
+        assert!(Row::ALL.iter().enumerate().all(|(at, row)| *row as usize == at));
+        assert_eq!(Row::ALL.last(), Some(&Row::Unmapped));
     }
 }
