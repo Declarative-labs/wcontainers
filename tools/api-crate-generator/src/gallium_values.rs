@@ -14,8 +14,8 @@ use crate::undo::FAILURE_SEPARATOR;
 
 /// Enumerations kept besides those named `pipe_*`.
 const ALSO: &[&str] = &["mesa_shader_stage", "mesa_prim"];
-/// The start of the name of every enumeration kept, and the part of it the Rust type drops.
-const KEPT_PREFIX: &str = "pipe_";
+/// The first word of the name of every enumeration kept, which the Rust type drops.
+const KEPT_WORD: &str = "pipe";
 /// The start of the name the header reader gives an anonymous enumeration.
 const ANONYMOUS_PREFIX: &str = "anonymous ";
 /// The mark between the words of a C name.
@@ -207,9 +207,11 @@ fn evaluate(text: &str, names: &dyn Fn(&str) -> Option<i64>) -> Option<i64> {
     (expression.at == expression.tokens.len()).then_some(value)
 }
 
-/// `pipe_compare_func` to `CompareFunc`, `mesa_shader_stage` to `MesaShaderStage`.
+/// `pipe_compare_func` to `CompareFunc`, `mesa_shader_stage` to `MesaShaderStage`: the first word `pipe` dropped.
 fn rust_name(c: &str) -> String {
-    c.trim_start_matches(KEPT_PREFIX)
+    c.split_once(WORD_SEPARATOR)
+        .filter(|(first, _)| *first == KEPT_WORD)
+        .map_or(c, |(_, rest)| rest)
         .split(WORD_SEPARATOR)
         .filter(|word| !word.is_empty())
         .map(|word| {
@@ -242,7 +244,7 @@ pub fn collect(header: &Header) -> Result<Values, String> {
     let mut enumerations = Vec::new();
     let mut loose = Vec::new();
     for (name, enumerators) in &header.enumerators {
-        let kept = name.starts_with(KEPT_PREFIX) || ALSO.contains(&name.as_str());
+        let kept = name.split_once(WORD_SEPARATOR).is_some_and(|(first, _)| first == KEPT_WORD) || ALSO.contains(&name.as_str());
         let anonymous = name.starts_with(ANONYMOUS_PREFIX);
         let mut values = Vec::new();
         let mut last: Option<i64> = None;
@@ -360,6 +362,10 @@ mod tests {
         assert_eq!(evaluate("-1", &names), Some(-1));
         assert_eq!(evaluate("~0 & 0xff", &names), Some(255));
         assert_eq!(evaluate("1 + 2 * 3", &names), Some(7));
+        // `&` binds tighter than `^`, and `^` tighter than `|` (C11 6.5.10 to 6.5.12).
+        assert_eq!(evaluate("1 | 2 & 0", &names), Some(1));
+        assert_eq!(evaluate("1 | 3 ^ 3", &names), Some(1));
+        assert_eq!(evaluate("2 ^ 3 & 1", &names), Some(3));
         assert_eq!(evaluate("sizeof(int)", &names), None);
     }
 
@@ -418,6 +424,26 @@ mod tests {
         assert_eq!(failed("enum pipe_kept { PIPE_KEPT_A = sizeof(int) };\n").as_deref(), Some("GALLIUM VALUES FAILED 1:\n  pipe_kept.PIPE_KEPT_A = Some(\"sizeof(int)\")"));
         assert_eq!(failed("enum { PIPE_LOOSE_A = sizeof(int) };\n").as_deref(), Some("GALLIUM VALUES FAILED 1:\n  anonymous 0.PIPE_LOOSE_A = Some(\"sizeof(int)\")"));
         assert_eq!(failed("enum { OTHER_A = sizeof(int) };\nenum other { OTHER_B = sizeof(int) };\n"), None);
+    }
+
+    /// Checks that every failure is listed, each on a line of its own under the count.
+    #[test]
+    fn every_failure_is_listed_on_its_own_line() {
+        let failed = collect(&read(&["enum pipe_two { PIPE_TWO_A = sizeof(int) };\nenum pipe_more { PIPE_MORE_A = sizeof(long) };\n".to_string()])).err();
+        assert_eq!(failed.as_deref(), Some("GALLIUM VALUES FAILED 2:\n  pipe_two.PIPE_TWO_A = Some(\"sizeof(int)\")\n  pipe_more.PIPE_MORE_A = Some(\"sizeof(long)\")"));
+    }
+
+    /// Checks that only names whose first word is `pipe` or `PIPE` are kept, and the first `pipe` alone is dropped.
+    ///
+    /// An enumeration named `pipeline_*`, an anonymous enumerator `PIPEX_*` and a define `PIPELINE_*` are not Gallium's.
+    #[test]
+    fn only_names_of_the_first_word_pipe_are_kept() {
+        let text = "enum pipeline_stage { PIPELINE_A };\nenum pipe_pipe_twice { PIPE_TWICE_A };\nenum { PIPEX_A = 1, PIPE_LOOSE_B = 2 };\n#define PIPELINE_DEPTH 3\n#define PIPE_LOOSE_C 4\n";
+        let values = collect(&read(&[text.to_string()])).expect("every value reads");
+        let kept: Vec<(&str, &str)> = values.enumerations.iter().map(|enumeration| (enumeration.c.as_str(), enumeration.rust.as_str())).collect();
+        assert_eq!(kept, [("pipe_pipe_twice", "PipeTwice")]);
+        let loose: Vec<(&str, i64)> = values.loose.iter().map(|(name, value)| (name.as_str(), *value)).collect();
+        assert_eq!(loose, [("PIPE_LOOSE_B", 2), ("PIPE_LOOSE_C", 4)]);
     }
 
     /// Checks that two enumerators whose names differ only in case fail: Rust's name of each is its C name in upper case.
