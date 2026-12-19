@@ -1,5 +1,5 @@
 [package]
-name = "wcontainers-translation-records"
+name = "wcontainers-byte-array-ref"
 version = "0.1.0"
 edition = "2024"
 

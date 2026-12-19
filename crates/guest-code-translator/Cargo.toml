@@ -7,9 +7,13 @@ edition = "2024"
 path = "interface.rs"
 
 [dependencies]
+thiserror = { version = "2.0.21", default-features = false }
+wcontainers-byte-array-ref = { path = "../byte-array-ref" }
+wcontainers-memory-shard = { path = "../memory-shard" }
 wcontainers-precise-instruction-set = { path = "../precise-instruction-set" }
 wcontainers-processor-architecture = { path = "../processor-architecture" }
-wcontainers-translation-records = { path = "../translation-records" }
+wcontainers-sink = { path = "../sink" }
+wcontainers-slice = { path = "../slice" }
 wcontainers-volatile-bytes = { path = "../volatile-bytes" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 

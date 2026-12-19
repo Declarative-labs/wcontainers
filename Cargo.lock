@@ -3368,6 +3368,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-processor-architecture",
+ "wcontainers-sink",
 ]
 
 [[package]]
@@ -3378,11 +3379,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-byte-array-ref"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
 name = "wcontainers-byte-sink"
 version = "0.1.0"
 dependencies = [
- "thiserror",
  "vstd",
+ "wcontainers-sink",
  "wcontainers-slice",
  "wcontainers-standard-library-assumptions",
  "wcontainers-volatile-bytes",
@@ -4215,10 +4223,14 @@ dependencies = [
 name = "wcontainers-guest-code-translator"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
+ "wcontainers-byte-array-ref",
+ "wcontainers-memory-shard",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
- "wcontainers-translation-records",
+ "wcontainers-sink",
+ "wcontainers-slice",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4726,6 +4738,7 @@ dependencies = [
  "thiserror",
  "vstd",
  "wcontainers-memory-shard",
+ "wcontainers-sink",
 ]
 
 [[package]]
@@ -4875,6 +4888,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-sink"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-slice",
+ "wcontainers-standard-library-assumptions",
+]
+
+[[package]]
 name = "wcontainers-slice"
 version = "0.1.0"
 dependencies = [
@@ -4935,13 +4958,6 @@ dependencies = [
  "wcontainers-test-window",
  "wcontainers-test-window-conformance",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "wcontainers-translation-records"
-version = "0.1.0"
-dependencies = [
- "vstd",
 ]
 
 [[package]]

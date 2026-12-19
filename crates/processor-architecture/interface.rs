@@ -1,11 +1,8 @@
 #![no_std]
 
-extern crate alloc;
+pub mod calling_convention;
 
-mod foreign_implementation {
-    #[path = "vector/implementation.rs"]
-    mod vector;
-}
+extern crate alloc;
 
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
@@ -16,11 +13,14 @@ use rangemap::RangeMap;
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_memory_shard::{Access, MemoryPermissions};
+use wcontainers_sink::Sink;
 
 verus! {
 
 /// One processor architecture, as a program running on it sees it.
-pub trait ProcessorArchitecture: Sized + Clone {
+pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::CallingConvention<
+    Self::ProcessorState,
+> {
     /// All stateful components of the processor.
     type ProcessorState: ProcessorState;
 
@@ -61,6 +61,29 @@ pub trait ProcessorArchitecture: Sized + Clone {
 
     /// The address of the instruction that the processor runs next.
     spec fn next_instruction_address(processor: Self::ProcessorState) -> u64;
+
+    /// Establishes that the input and return location registers are independent: a ready processor has any given values for them at any address.
+    proof fn lemma_input_registers_are_independent(
+        values: Seq<u64>,
+        return_location: u64,
+        address: u64,
+    )
+        requires
+            values.len() == Self::INPUT_REGISTER_COUNT,
+            Self::ADDRESSABLE.start <= address < Self::ADDRESSABLE.end,
+        ensures
+            exists|processor: Self::ProcessorState|
+                {
+                    &&& #[trigger] Self::next_instruction_address(processor) == address
+                    &&& Self::is_ready_for_entry(processor)
+                    &&& Self::return_location_register_value(processor) == return_location
+                    &&& forall|index: nat|
+                        index < values.len() ==> #[trigger] Self::input_register_value(
+                            processor,
+                            index,
+                        ) == Some(values[index as int])
+                },
+    ;
 
     /// What the bytes start with: an instruction and its length, no instruction, or too few bytes to tell.
     spec fn decode_instruction(bytes: Seq<u8>) -> Decoded<Self::Instruction>;
@@ -257,6 +280,23 @@ pub ghost enum NoInstruction {
 
 /// All stateful components of one processor.
 pub trait ProcessorState: Clone + Eq {
+    /// The processor state as the bytes it has in memory.
+    spec fn to_bytes(self) -> Seq<u8>;
+
+    /// Establishes that every possible processor state instance of this type is the same size.
+    broadcast proof fn lemma_to_bytes_has_one_length(self, other: Self)
+        ensures
+            #[trigger] self.to_bytes().len() == #[trigger] other.to_bytes().len(),
+    ;
+
+    /// Establishes that two processor states with the same bytes are the same state.
+    proof fn lemma_to_bytes_is_injective(self, other: Self)
+        requires
+            self.to_bytes() == other.to_bytes(),
+        ensures
+            self == other,
+    ;
+
     /// Why the processor's last instruction raised an exception, if it raised one.
     spec fn exception_cause(&self) -> Option<ExceptionCause>;
 
@@ -333,15 +373,18 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
     /// Simulates applying this instruction to the given processor + memory.
     ///
     /// The processor expected afterwards is returned, memory changes are given to the memory sink.
-    fn simulate<Sink: MemorySink<Architecture>>(
+    fn simulate<SinkError>(
         &self,
         processor: &Architecture::ProcessorState,
         memory: MemorySnapshot<'_, '_, Architecture>,
         instruction_bytes: &[u8],
-        memory_sink: &mut Sink,
+        memory_sink: &mut impl for <'delta>Sink<
+            MemoryDelta<'delta, Architecture>,
+            Error = SinkError,
+        >,
     ) -> (simulated: Result<
         Architecture::ProcessorStateExpectation,
-        ExecuteToSinkError<Self::Error, Sink::Error>,
+        ExecuteToSinkError<Self::Error, SinkError>,
     >)
         requires
             are_instruction_bytes_of::<Architecture>(instruction_bytes@, self.instruction()),
@@ -364,31 +407,6 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
                         old(memory_sink).received().len() as int,
                     ),
                 )
-            },
-        no_unwind
-    ;
-}
-
-// VERUS: no contract on what a closure has received, so the memory sink is a trait.
-pub trait MemorySink<Architecture: ProcessorArchitecture> {
-    type Error;
-
-    /// Every memory change this sink has received, in order.
-    spec fn received(&self) -> Seq<MemoryDelta<'static, Architecture>>;
-
-    /// Processes one memory change.
-    fn receive(&mut self, mutation: MemoryDelta<'_, Architecture>) -> (received: Result<
-        (),
-        Self::Error,
-    >)
-        ensures
-            match received {
-                Ok(()) => {
-                    &&& final(self).received().len() == old(self).received().len() + 1
-                    &&& final(self).received().drop_last() == old(self).received()
-                    &&& is_same_assignment(final(self).received().last(), mutation)
-                },
-                Err(_) => final(self).received() == old(self).received(),
             },
         no_unwind
     ;
@@ -448,15 +466,21 @@ pub struct MemorySnapshot<'snapshot, 'memory, Architecture: ProcessorArchitectur
     pub mutations: &'snapshot [MemoryDelta<'memory, Architecture>],
 }
 
+#[cfg_attr(verus_keep_ghost, verifier::broadcast_use_by_default_when_this_crate_is_imported)]
+pub broadcast group group_processor_architecture_default {
+    ProcessorState::lemma_to_bytes_has_one_length,
+    crate::calling_convention::group_calling_convention,
+}
+
 } // verus!
 
 impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
     /// Gives the memory sink each mutation that turns this snapshot into the new one, bytes before permissions.
-    pub fn diff<Sink: MemorySink<Architecture>>(
+    pub fn diff<SinkError>(
         &self,
         new: &Self,
-        memory_sink: &mut Sink,
-    ) -> Result<(), Sink::Error> {
+        memory_sink: &mut impl for<'delta> Sink<MemoryDelta<'delta, Architecture>, Error = SinkError>,
+    ) -> Result<(), SinkError> {
         let (old, new) = (self.mutations, new.mutations);
         /// Returns whether the two mutations assign the same thing to the same addresses, the same slice of bytes first.
         fn is_same_mutation<Architecture: ProcessorArchitecture>(
@@ -656,10 +680,8 @@ impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
 /// Two snapshots are equal when they hold the same memory, regardless of the order of mutations.
 impl<Architecture: ProcessorArchitecture> PartialEq for MemorySnapshot<'_, '_, Architecture> {
     fn eq(&self, other: &Self) -> bool {
-        // VERUS: no closure that captures a mutable reference, so the mutations are collected and counted.
-        let mut mutations: Vec<MemoryDelta<'_, Architecture>> = Vec::new();
-        // The sink fails only on a change it is given, so a failure means the two memories differ.
-        self.diff(other, &mut mutations).is_ok() && mutations.is_empty()
+        // The unit sink is closed, so `diff` fails on the first change, which means the two memories differ.
+        self.diff(other, &mut ()).is_ok()
     }
 }
 
