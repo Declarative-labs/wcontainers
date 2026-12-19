@@ -11,6 +11,27 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-19 (third): the check's eight survivors caught; Rust's type names named once
+
+His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
+generator's src. Evidence: d3d/evidence/run-1262/.
+
+- The check's eight survivors are caught at 8e9964c9b (gacSplants3): V3, V16 and V17 by a test of every pair of
+  adjacent precedence levels in both orders (C11 6.5); R11 and R12 by a text declarator test (`char *const`,
+  `const void **`); L1, L2 and L3 by lines that only hold the start's text (after other text, spaces around, spaces
+  after). Their 24 siblings (every other level swap, the typed registry rules, the C header reader's const and pointer
+  rules, the other exact-line matches) are caught too, six after new tests.
+- src/rust_types.rs names Rust's 13 number and bool type names once. 225 uses in code and 236 in tests take it; each
+  constant's value and each use in code has a plant, all 238 caught (gacSu0 to gacSu3, gacST). 74 lines whose plant
+  survived (unreached fallbacks and membership lists) keep their literal: they are the backlog, listed in the evidence.
+  C's `bool` stays literal where it is C's.
+- Summaries of gallium_values.rs and gallium_layouts.rs are one line, in the third person.
+- Claims at b14339e6b (fresh clones, rented ARM64): suite 326 + 1 + 7 passed, clippy 0 (gacSgen6); warnings and
+  rustdoc 0 over 68 packages (gacSwarn3); cargo-mutants over the run's code diff 379 / 368 / 0 / 0 (11) at 8e9964c9b
+  (gacSmutd2).
+- Lint over the generator's src (linter 0661c23a): 7,031 to 6,866; magic_literal 4,111 to 3,888;
+  literal_restates_constant 494 to 559. Over the track's paths 55,102 to 54,937 (gacSl0 to gacSl3).
+
 ## Run of 2026-12-19 (second): the record-start guard; mapping, registry, recording and values literals named
 
 His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
