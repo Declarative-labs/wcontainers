@@ -492,3 +492,13 @@ RWStructuredBuffer<uint> placed_out : register(u1);
 void cs_placed_texels(uint3 id : SV_DispatchThreadID) {
     placed_out[id.x] = placed_texels[id.x] + 100;
 }
+
+// An atomic addition, a read and a store on layer 1 of a 2D array storage texture read through a buffer of its
+// texels: the addition's old value plus the read texel is stored to a third texel.
+RWTexture2DArray<uint> through_layers : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_layers(uint3 id : SV_DispatchThreadID) {
+    uint old;
+    InterlockedAdd(through_layers[uint3(1, 0, 1)], 5, old);
+    through_layers[uint3(0, 1, 1)] = old + through_layers[uint3(1, 1, 1)];
+}

@@ -118,12 +118,15 @@ fn typed_buffers_of_a_module_are_refused_by_name() {
         refused(typed_texels(&k, &TYPED_TEXELS)),
         refusal::TYPED_BUFFER_FORMAT
     );
-    let mut k = plain.clone();
-    k.storage_formats[1].1 = Format::Rg16Uint;
-    assert_eq!(
-        refused(typed_texels(&k, &TYPED_TEXELS)),
-        refusal::TYPED_BUFFER_ATOMIC_FORMAT
-    );
+    for format in [Format::Rg16Uint, Format::R16Uint, Format::R8Uint] {
+        let mut k = plain.clone();
+        k.storage_formats[1].1 = format;
+        assert_eq!(
+            refused(typed_texels(&k, &TYPED_TEXELS)),
+            refusal::TYPED_BUFFER_ATOMIC_FORMAT,
+            "{format:?}"
+        );
+    }
     let mut k = plain.clone();
     k.texel_buffers = TexelBufferRoute::Texture;
     assert_eq!(

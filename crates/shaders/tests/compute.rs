@@ -188,12 +188,15 @@ fn typed_buffers_convert_for_every_format_through_storage() {
         refused(&k),
         wcontainers_shaders::refusal::TYPED_BUFFER_FORMAT
     );
-    let mut k = plain.clone();
-    k.storage_formats[1].1 = Format::Rg16Uint;
-    assert_eq!(
-        refused(&k),
-        wcontainers_shaders::refusal::TYPED_BUFFER_ATOMIC_FORMAT
-    );
+    for format in [Format::Rg16Uint, Format::R16Uint, Format::R8Uint] {
+        let mut k = plain.clone();
+        k.storage_formats[1].1 = format;
+        assert_eq!(
+            refused(&k),
+            wcontainers_shaders::refusal::TYPED_BUFFER_ATOMIC_FORMAT,
+            "{format:?}"
+        );
+    }
     let mut k = plain;
     k.texel_buffers = TexelBufferRoute::Texture;
     assert_eq!(

@@ -629,3 +629,37 @@ fn float_fields_are_ieee_754s() {
     assert_eq!(build::SMALL_FLOAT_EXPONENT_BIAS, 15);
     assert_eq!(build::HALF_MAX, 65504.0);
 }
+
+/// A storage texture's coordinate and layer name at most three places (dxbc-spirv's `ir/ir.md`: the
+/// layer is null for an image without layers), so an atomic on a 3D texture read through a buffer of
+/// its texels that also names a layer is malformed: `cs_through_volume`'s IR, its atomic given its own
+/// value as a layer.
+#[test]
+fn a_texel_named_by_more_than_three_places_is_malformed() {
+    extern crate std;
+    use wcontainers_gpu::format::Format;
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_through_volume.dxbc");
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let key = VariantKey {
+        texels_through_buffer: 1,
+        storage_formats: vec![(0, Format::R32Uint)],
+        ..Default::default()
+    };
+    let mut ir = crate::dxbc::to_ir(&bytes).expect("cs_through_volume reads");
+    assert!(
+        lower(&ir, &key).is_ok(),
+        "cs_through_volume as built lowers"
+    );
+    let atomic = ir
+        .ops
+        .iter_mut()
+        .find(|o| o.code == code::IMAGE_ATOMIC)
+        .expect("an image atomic");
+    assert_eq!(atomic.refs[1], 0, "a 3D texture's atomic names no layer");
+    atomic.refs[1] = atomic.refs[3];
+    assert_eq!(
+        lower(&ir, &key).map(|_| ()),
+        Err(ConvertError::Malformed("storage texture coordinate".into()))
+    );
+}

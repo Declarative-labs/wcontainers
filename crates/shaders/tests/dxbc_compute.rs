@@ -388,7 +388,7 @@ fn only_memory_taking_both_signednesses_loops() {
 /// `texels` at first in `layout` (`HelperValue::TexelLayout`: row pitch, rows per layer, width,
 /// height, layers).
 fn run_through(name: &str, format: Format, texels: &[u32], layout: [u32; 5]) -> Vec<u32> {
-    run_through_bytes(name, &program(name), format, texels, layout)
+    run_through_source(name, Source::Dxbc(&program(name)), format, texels, layout)
 }
 
 /// The bytes of the Linux DXBC program `name`.
@@ -397,10 +397,10 @@ fn program(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// [`run_through`] of the DXBC program `bytes` (named `name` in messages).
-fn run_through_bytes(
+/// [`run_through`] of the program `source` (named `name` in messages), DXBC or DXIL.
+fn run_through_source(
     name: &str,
-    bytes: &[u8],
+    source: Source<'_>,
     format: Format,
     texels: &[u32],
     layout: [u32; 5],
@@ -410,8 +410,7 @@ fn run_through_bytes(
         storage_formats: vec![(0, format)],
         ..Default::default()
     };
-    let c =
-        convert(Source::Dxbc(bytes), &key, None).unwrap_or_else(|e| panic!("{name} converts: {e}"));
+    let c = convert(source, &key, None).unwrap_or_else(|e| panic!("{name} converts: {e}"));
     let mut b = <WebGpu as StandaloneGpu>::new(WebGpuConfig {
         backends: wgpu::Backends::PRIMARY,
         lavapipe: true,
@@ -865,9 +864,9 @@ fn typed_atomics_that_only_read_or_only_write_keep_their_meaning() {
         (SINT, Format::R32Sint),
         (FLOAT, Format::R32Float),
     ] {
-        let got = run_through_bytes(
+        let got = run_through_source(
             &format!("cs_through_forms as {format:?}"),
-            &with_view_return("cs_through_forms", ret),
+            Source::Dxbc(&with_view_return("cs_through_forms", ret)),
             format,
             &[10, 20, 30, 40],
             [2, 2, 2, 2, 1],
@@ -892,9 +891,9 @@ fn typed_atomics_give_the_texels_old_value() {
         [2, 2, 2, 2, 1],
     );
     assert_eq!(got, want);
-    let got = run_through_bytes(
+    let got = run_through_source(
         "cs_through_old_values as float",
-        &with_view_return("cs_through_old_values", FLOAT),
+        Source::Dxbc(&with_view_return("cs_through_old_values", FLOAT)),
         Format::R32Float,
         &seeded,
         [2, 2, 2, 2, 1],
@@ -906,13 +905,19 @@ fn typed_atomics_give_the_texels_old_value() {
 /// of another format is refused by name, the forms that only read or only write too: `cs_through_forms`
 /// (an atomic read and an atomic write) and `cs_through_old_values` (an addition and a
 /// compare-exchange), each through a buffer of its texels bound as `Rgba8Uint` and as `Rg16Uint`,
-/// whose texels are 32 bits of four and of two components.
+/// whose texels are 32 bits of four and of two components, and as `R16Uint` and `R8Uint`, whose
+/// texels are one component of 16 and of 8 bits.
 #[test]
-fn typed_atomics_on_a_format_of_more_than_one_component_are_refused_by_name() {
+fn typed_atomics_on_a_format_other_than_one_32_bit_component_are_refused_by_name() {
     use wcontainers_shaders::ConvertError::Unsupported;
     use wcontainers_shaders::refusal::TYPED_BUFFER_ATOMIC_FORMAT;
     for name in ["cs_through_forms", "cs_through_old_values"] {
-        for format in [Format::Rgba8Uint, Format::Rg16Uint] {
+        for format in [
+            Format::Rgba8Uint,
+            Format::Rg16Uint,
+            Format::R16Uint,
+            Format::R8Uint,
+        ] {
             let key = VariantKey {
                 texels_through_buffer: 1,
                 storage_formats: vec![(0, format)],
@@ -939,6 +944,43 @@ fn a_typed_atomic_reads_the_texel_it_names() {
         [2, 2, 2, 2, 1],
     );
     assert_eq!(got, [40, 20, 30, 40]);
+}
+
+/// A storage texture of layers or depth slices read through a buffer of its texels takes texel
+/// (x, y, z) at x + y * pitch + z * pitch * rows, and the whole of every layer is inside its view:
+/// laid out 2 by 2 by 2 with a row pitch of 3 and 2 rows a layer, every word seeded 100 + its place,
+/// `cs_through_layers` (a 2D array, built for DXBC and for DXIL) and `cs_through_volume` (3D, DXBC)
+/// add 5 to (1, 0, 1), at 7, and store its old value plus (1, 1, 1), at 10, into (0, 1, 1), at 9.
+#[test]
+fn a_texel_past_the_first_layer_through_its_buffer_is_its_own() {
+    let (pitch, rows) = (3u32, 2u32);
+    let seeded: Vec<u32> = (0..pitch * rows * 2).map(|i| 100 + i).collect();
+    let mut want = seeded.clone();
+    want[7] = seeded[7] + 5;
+    want[9] = seeded[7] + seeded[10];
+    let dxil = |name: &str| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxil"));
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let (layers, layers_dxil, volume) = (
+        program("cs_through_layers"),
+        dxil("cs_through_layers"),
+        program("cs_through_volume"),
+    );
+    for (name, source) in [
+        ("cs_through_layers", Source::Dxbc(&layers)),
+        ("cs_through_layers as DXIL", Source::Dxil(&layers_dxil)),
+        ("cs_through_volume", Source::Dxbc(&volume)),
+    ] {
+        let got = run_through_source(
+            name,
+            source,
+            Format::R32Uint,
+            &seeded,
+            [pitch, rows, 2, 2, 2],
+        );
+        assert_eq!(got, want, "{name}");
+    }
 }
 
 /// A storage image is writable only where the program writes it and readable only where it reads it:

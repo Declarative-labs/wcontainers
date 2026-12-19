@@ -445,3 +445,22 @@ RWBuffer<uint> narrow_words : register(u0);
 void cs_narrow_stores(uint3 id : SV_DispatchThreadID) {
     narrow_words[id.x] = id.x + 100;
 }
+
+// An atomic addition, a read and a store on layer 1 of a 2D array storage texture read through a buffer of its
+// texels: the addition's old value plus the read texel is stored to a third texel.
+RWTexture2DArray<uint> through_layers : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_layers(uint3 id : SV_DispatchThreadID) {
+    uint old;
+    InterlockedAdd(through_layers[uint3(1, 0, 1)], 5, old);
+    through_layers[uint3(0, 1, 1)] = old + through_layers[uint3(1, 1, 1)];
+}
+
+// The same on depth slice 1 of a 3D storage texture.
+RWTexture3D<uint> through_volume : register(u0);
+[numthreads(1, 1, 1)]
+void cs_through_volume(uint3 id : SV_DispatchThreadID) {
+    uint old;
+    InterlockedAdd(through_volume[uint3(1, 0, 1)], 5, old);
+    through_volume[uint3(0, 1, 1)] = old + through_volume[uint3(1, 1, 1)];
+}
