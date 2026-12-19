@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(split, expected);
     }
 
-    /// Checks the value returned for each form of return, and none for a form no rule makes.
+    /// Checks the value returned for each form of return, and none for a form no rule makes or a longer type.
     ///
     /// A turn hands on the one parameter taken by value whose type is a path: not a reference, not an Option.
     #[test]
@@ -195,5 +195,7 @@ mod tests {
         assert_eq!(returned("Result<A, B>", &params[..3]), None);
         assert_eq!(value("[f32; 2]"), None);
         assert_eq!(value("char"), None);
+        // A fixed value is for its type exactly, not for a longer type that starts with it.
+        assert_eq!([value("boolean"), value("u64x2"), value("Vec<u8>s")], [None, None, None]);
     }
 }
