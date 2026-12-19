@@ -443,9 +443,11 @@ mod tests {
     fn enumerations_and_loose_values_are_written_with_their_types() {
         let text = "enum pipe_tex_filter { PIPE_TEX_FILTER_NEAREST, PIPE_TEX_FILTER_LINEAR };\nenum pipe_signed { PIPE_SIGNED_LOW = -1, PIPE_SIGNED_NEXT };\nenum { PIPE_LOOSE_NEGATIVE = -2, OTHER_LOOSE = 3 };\n";
         let values = collect(&read(&[text.to_string()])).expect("every value reads");
-        let enumerations: Vec<(&str, &str, &str, Vec<(&str, i64)>)> =
-            values.enumerations.iter().map(|enumeration| (enumeration.c.as_str(), enumeration.rust.as_str(), enumeration.number, enumeration.values.iter().map(|(name, value)| (name.as_str(), *value)).collect())).collect();
-        assert_eq!(enumerations, [("pipe_tex_filter", "TexFilter", "u32", vec![("PIPE_TEX_FILTER_NEAREST", 0), ("PIPE_TEX_FILTER_LINEAR", 1)]), ("pipe_signed", "Signed", "i32", vec![("PIPE_SIGNED_LOW", -1), ("PIPE_SIGNED_NEXT", 0)])]);
+        let enumerations: Vec<String> = values.enumerations.iter().map(|enumeration| format!("{} {} {} {:?}", enumeration.c, enumeration.rust, enumeration.number, enumeration.values)).collect();
+        assert_eq!(enumerations, [
+            "pipe_tex_filter TexFilter u32 [(\"PIPE_TEX_FILTER_NEAREST\", 0), (\"PIPE_TEX_FILTER_LINEAR\", 1)]",
+            "pipe_signed Signed i32 [(\"PIPE_SIGNED_LOW\", -1), (\"PIPE_SIGNED_NEXT\", 0)]",
+        ]);
         assert_eq!(values.types().get("pipe_signed"), Some(&("values::Signed".to_string(), "i32")));
         let written = rust(&values, "");
         assert!(written.starts_with("//! Gallium's declared values, under their C names: each enumeration of Mesa's headers a type holding its\n//! enumerators, and the anonymous enumerations' enumerators and the `PIPE_*` defines as constants.\n\n"), "{written}");

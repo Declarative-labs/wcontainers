@@ -284,10 +284,11 @@ impl Registry {
 
 /// Says whether the version `number` is at most `up_to`, as `3.0` is at most `3.2`.
 pub fn version_at_most(number: &str, up_to: &str) -> bool {
-    // A missing or unreadable part counts as the lowest version number.
+    // The major and minor numbers, any part after them dropped; a missing or unreadable one counts as the lowest.
     let parse = |text: &str| -> (u32, u32) {
-        let mut parts = text.split(VERSION_SEPARATOR).map(|p| p.parse::<u32>().unwrap_or(u32::MIN));
-        (parts.next().unwrap_or(u32::MIN), parts.next().unwrap_or(u32::MIN))
+        let (major, rest) = text.split_once(VERSION_SEPARATOR).unwrap_or((text, ""));
+        let minor = rest.split_once(VERSION_SEPARATOR).map_or(rest, |(minor, _)| minor);
+        (major.parse().unwrap_or(u32::MIN), minor.parse().unwrap_or(u32::MIN))
     };
     parse(number) <= parse(up_to)
 }
@@ -335,6 +336,12 @@ mod made_up_registries {
         assert!(version_at_most("3.0", "3.2"));
         assert!(!version_at_most("3.1", "3.0"));
         assert!(!version_at_most("4.0", "3.2"));
+        // A version with no minor number is its major one's first; a part after the minor number is dropped.
+        assert!(version_at_most("3", "3.0"));
+        assert!(!version_at_most("3.1", "3"));
+        assert!(!version_at_most("3.2.0", "3.1"));
+        assert!(version_at_most("3.1.9", "3.1"));
+        assert!(!version_at_most("12.0", "3.0"));
         let text = "<registry><feature api=\"gles2\" number=\"3.1\"><require><command name=\"glLater\"/></require></feature></registry>";
         let registry = read(text, "gles2").expect("the made-up registry reads");
         assert!(!registry.in_core("glLater", "gles2", "3.0"));
