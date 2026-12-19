@@ -883,8 +883,8 @@ mod tests {
 
     #[test]
     fn literals_keep_the_bits() {
-        assert_eq!(literal(0x8000_0000, "i32"), "-2147483648_i32");
-        assert_eq!(literal(0x1, "u32"), "0x1_u32");
+        assert_eq!(literal(0x8000_0000, crate::rust_types::I32), "-2147483648_i32");
+        assert_eq!(literal(0x1, crate::rust_types::U32), "0x1_u32");
     }
 
     /// Each integer type's literal: signed in decimal, unsigned in hexadecimal, each cut to its type's width.
@@ -895,22 +895,22 @@ mod tests {
     #[test]
     fn each_integer_types_literal_is_cut_to_its_width() {
         let cases = [
-            ("i8", "-128_i8"),
-            ("u8", "0x80_u8"),
-            ("i16", "-32640_i16"),
-            ("u16", "0x8080_u16"),
-            ("i32", "-2147450752_i32"),
-            ("u32", "0x80008080_u32"),
-            ("i64", "6442483840_i64"),
-            ("u64", "0x180008080_u64"),
-            ("usize", "6442483840_usize"),
+            (crate::rust_types::I8, "-128_i8"),
+            (crate::rust_types::U8, "0x80_u8"),
+            (crate::rust_types::I16, "-32640_i16"),
+            (crate::rust_types::U16, "0x8080_u16"),
+            (crate::rust_types::I32, "-2147450752_i32"),
+            (crate::rust_types::U32, "0x80008080_u32"),
+            (crate::rust_types::I64, "6442483840_i64"),
+            (crate::rust_types::U64, "0x180008080_u64"),
+            (crate::rust_types::USIZE, "6442483840_usize"),
         ];
         for (integer, written) in cases {
             assert_eq!(literal(0x1_8000_8080, integer), written, "{integer}");
         }
         // Past 64 bits, the 64-bit types keep the low 64: 2^64 + 0x8000_0000_0000_0001.
         let wide = 0x1_8000_0000_0000_0001;
-        assert_eq!((literal(wide, "i64"), literal(wide, "u64")), ("-9223372036854775807_i64".to_string(), "0x8000000000000001_u64".to_string()));
+        assert_eq!((literal(wide, crate::rust_types::I64), literal(wide, crate::rust_types::U64)), ("-9223372036854775807_i64".to_string(), "0x8000000000000001_u64".to_string()));
     }
 
     /// A flags rule's masks are the unions of its values.
@@ -922,7 +922,7 @@ mod tests {
         let rule = ValueRule {
             param: "Flags".to_string(),
             enumeration: "MADE_FLAGS".to_string(),
-            integer: "u32",
+            integer: crate::rust_types::U32,
             flags: true,
             declared: Some(vec![0x1, 0x3, 0x8]),
             clear: vec![0x1, 0x3],
@@ -942,7 +942,7 @@ mod tests {
         let rule = ValueRule {
             param: "Mode".to_string(),
             enumeration: "MADE_MODE".to_string(),
-            integer: "i32",
+            integer: crate::rust_types::I32,
             flags: false,
             declared: Some(vec![3, 1, 2, 7, 2, 9, 10]),
             clear: vec![0x10],
@@ -1446,7 +1446,7 @@ mod failure_tests {
             let g = Generator::over(super::super::read_of(&index, &apis), &apis).expect("a generator of the made-up API");
             let classifier = classifier(&g);
             let _ = classifier.enumeration("D3D11_MAP_FLAG", "A::M(f)");
-            let rule = classifier.value_rule("f", "u32", "D3D11_MAP_FLAG").map(|rule| (rule.declared, rule.clear, rule.refuse));
+            let rule = classifier.value_rule("f", crate::rust_types::U32, "D3D11_MAP_FLAG").map(|rule| (rule.declared, rule.clear, rule.refuse));
             assert_eq!(rule, Some((None, cleared, refused)));
         }
     }
@@ -1519,7 +1519,7 @@ mod failure_tests {
         let classified = super::classify(&g).expect("the set classified");
         let rules: Option<Vec<(String, &str)>> = classified.rules.get("CreateDXGIFactory2").map(|rules| rules.iter().map(|rule| (rule.param.clone(), rule.integer)).collect());
         let line = classified.report.lines().find(|line| line.contains("METHOD CreateDXGIFactory2 ")).unwrap_or_default().to_string();
-        assert_eq!(rules, Some(vec![("Flags".to_string(), "u16")]), "{line}");
+        assert_eq!(rules, Some(vec![("Flags".to_string(), crate::rust_types::U16)]), "{line}");
     }
 
     /// A row clearing bits of a parameter its method does not have fails the classification, named.

@@ -4125,7 +4125,7 @@ mod slice_argument_tests {
     fn picked_shapes() -> super::Shapes {
         let mut shapes = super::Shapes::default();
         let field = |name: &str, ty: &str| vec![(name.to_string(), ty.to_string())];
-        shapes.structs.insert("a::structures::Plain".to_string(), (field("x", "u32"), false));
+        shapes.structs.insert("a::structures::Plain".to_string(), (field("x", crate::rust_types::U32), false));
         shapes.structs.insert("a::structures::Unmade".to_string(), (field("y", "a::structures::Unknown"), false));
         shapes.enums.insert("a::structures::Picks".to_string(), field("Plain", "a::structures::Plain"));
         shapes.enums.insert("a::structures::PicksUnmade".to_string(), field("Unmade", "a::structures::Unmade"));
@@ -4158,8 +4158,8 @@ mod slice_argument_tests {
     fn a_driven_call_of_an_argument_not_made_is_not_made() {
         super::super::with_writer_of_no_api(|writer| {
             let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: super::Shapes::default() };
-            let made = [("count".to_string(), "u32".to_string())];
-            let unmade = [("count".to_string(), "u32".to_string()), ("sink".to_string(), "impl FnMut(&[u8])".to_string())];
+            let made = [("count".to_string(), crate::rust_types::U32.to_string())];
+            let unmade = [("count".to_string(), crate::rust_types::U32.to_string()), ("sink".to_string(), "impl FnMut(&[u8])".to_string())];
             let call = |inputs| super::DrivenCall { place: "A::Get", bind: None, trait_path: "a::A", rust_name: "get", inputs, scope: &[], riid: None };
             assert_eq!(writer.driven_call(&call(&made), &codecs).map(|(_, call)| call), Some("a::A::get(&o.api, drawn.draw::<u32>())".to_string()));
             assert_eq!(writer.driven_call(&call(&unmade), &codecs), None);
@@ -4175,12 +4175,12 @@ mod slice_argument_tests {
         super::super::with_writer_of_no_api(|writer| {
             let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: super::Shapes::default() };
             let glued = super::super::Glued { parts: Vec::new(), ranges: Vec::new(), status: false, returned: None, not_yet: None, returns_pointer: false };
-            let made = [("count".to_string(), "u32".to_string())];
-            let unmade = [("count".to_string(), "u32".to_string()), ("sink".to_string(), "impl FnMut(&[u8])".to_string())];
+            let made = [("count".to_string(), crate::rust_types::U32.to_string())];
+            let unmade = [("count".to_string(), crate::rust_types::U32.to_string()), ("sink".to_string(), "impl FnMut(&[u8])".to_string())];
             let call = |inputs| super::DrivenCall { place: "A::Get", bind: None, trait_path: "a::A", rust_name: "get", inputs, scope: &[], riid: None };
             let mut driving = super::Driving::default();
-            writer.drive_one("A::Get made".to_string(), &call(&made), "Api", "u32", &glued, &codecs, &mut driving);
-            writer.drive_one("A::Get unmade".to_string(), &call(&unmade), "Api", "u32", &glued, &codecs, &mut driving);
+            writer.drive_one("A::Get made".to_string(), &call(&made), "Api", crate::rust_types::U32, &glued, &codecs, &mut driving);
+            writer.drive_one("A::Get unmade".to_string(), &call(&unmade), "Api", crate::rust_types::U32, &glued, &codecs, &mut driving);
             let driven: Vec<(&str, &str)> = driving.calls.iter().map(|(label, _, call)| (label.as_str(), call.as_str())).collect();
             assert_eq!(driven, [("A::Get made", "a::A::get(&o.api, drawn.draw::<u32>())")]);
             assert!(writer.failures.borrow().is_empty());
@@ -4319,7 +4319,7 @@ mod split_tests {
     #[test]
     fn a_list_splits_at_its_top_level_commas_only() {
         assert_eq!(super::split_top("A<B, C>, (D, E), [F; 2], G"), ["A<B, C>", "(D, E)", "[F; 2]", "G"]);
-        assert_eq!(super::split_top("u32"), ["u32"]);
+        assert_eq!(super::split_top(crate::rust_types::U32), [crate::rust_types::U32]);
         assert_eq!(super::split_top(" "), Vec::<String>::new());
     }
 }
@@ -4357,11 +4357,11 @@ mod answer_text_tests {
         let mut shapes = Shapes::default();
         shapes.newtypes.insert("a::enumerations::Format".to_string());
         shapes.values.insert("a::enumerations::Mode".to_string(), vec![("a::enumerations::MODE_NONE".to_string(), 0), ("a::enumerations::MODE_ONE".to_string(), 1)]);
-        let desc = [("width", "u32"), ("format", "a::enumerations::Format"), ("wide", "bool"), ("scale", "f32"), ("pair", "[u16; 2]"), ("name", "Option<u32>"), ("list", "Vec<u8>")];
+        let desc = [("width", crate::rust_types::U32), ("format", "a::enumerations::Format"), ("wide", crate::rust_types::BOOL), ("scale", crate::rust_types::F32), ("pair", "[u16; 2]"), ("name", "Option<u32>"), ("list", "Vec<u8>")];
         shapes.structs.insert("a::structures::Desc".to_string(), shape(&desc, false));
         shapes.structs.insert("a::structures::Empty".to_string(), shape(&[], false));
-        shapes.structs.insert("a::structures::Held".to_string(), shape(&[("object", "Option<<Self::Api as A>::Buffer>"), ("count", "u32")], false));
-        shapes.structs.insert("a::structures::Either".to_string(), shape(&[("x", "u32"), ("y", "f32")], true));
+        shapes.structs.insert("a::structures::Held".to_string(), shape(&[("object", "Option<<Self::Api as A>::Buffer>"), ("count", crate::rust_types::U32)], false));
+        shapes.structs.insert("a::structures::Either".to_string(), shape(&[("x", crate::rust_types::U32), ("y", crate::rust_types::F32)], true));
         shapes.structs.insert("a::structures::UnionThenUnknown".to_string(), shape(&[("either", "a::structures::Either"), ("other", "a::structures::Unknown")], false));
         shapes.structs.insert("a::structures::UnionThenDesc".to_string(), shape(&[("either", "a::structures::Either"), ("desc", "a::structures::Desc")], false));
         shapes
@@ -4378,9 +4378,9 @@ mod answer_text_tests {
         assert_eq!(shapes.known_text("a::structures::Desc", &mut drawn), Some(format!("{wanted:?}")));
         assert_eq!(drawn, 6);
         let mut drawn = 126;
-        assert_eq!(shapes.known_text("u8", &mut drawn).as_deref(), Some("127"));
-        assert_eq!(shapes.known_text("i64", &mut drawn).as_deref(), Some("1"));
-        assert_eq!(shapes.known_text("f64", &mut drawn).as_deref(), Some("2.5"));
+        assert_eq!(shapes.known_text(crate::rust_types::U8, &mut drawn).as_deref(), Some("127"));
+        assert_eq!(shapes.known_text(crate::rust_types::I64, &mut drawn).as_deref(), Some("1"));
+        assert_eq!(shapes.known_text(crate::rust_types::F64, &mut drawn).as_deref(), Some("2.5"));
         assert_eq!(drawn, 129);
         assert_eq!(shapes.known_text("std::ffi::CString", &mut drawn), Some(format!("{:?}", c"known".to_owned())));
         assert_eq!(shapes.known_text("Option<std::ffi::CString>", &mut drawn), Some(format!("{:?}", Some(c"known".to_owned()))));
@@ -4409,7 +4409,7 @@ mod answer_text_tests {
                     scale: drawn.draw_half::<f32>(), pair: core::array::from_fn(|_| drawn.draw::<u16>()), name: None, list: vec![drawn.draw::<u8>()] }";
         assert_eq!(shapes.known_answer_without_union("a::structures::Desc"), Ok(Some(desc.to_string())));
         assert_eq!(shapes.known("a::structures::Desc", 1_000, false).as_deref(), Some(desc));
-        assert_eq!(shapes.known_answer_without_union("u16"), Ok(Some("drawn.draw::<u16>()".to_string())));
+        assert_eq!(shapes.known_answer_without_union(crate::rust_types::U16), Ok(Some("drawn.draw::<u16>()".to_string())));
         assert_eq!(shapes.known_answer_without_union("a::structures::Unknown"), Ok(None));
         // A structure holding a union and a field of no known value has none, whatever the order of its fields.
         assert_eq!(shapes.known_answer_without_union("a::structures::UnionThenUnknown"), Ok(None));
@@ -4475,10 +4475,10 @@ mod union_failure_tests {
 
     /// A made-up union, a structure of objects holding it, and one holding a field of no known value.
     fn codecs() -> Codecs {
-        let either: &[(&str, &str)] = &[("x", "u32"), ("y", "f32")];
+        let either: &[(&str, &str)] = &[("x", crate::rust_types::U32), ("y", crate::rust_types::F32)];
         let shapes = Shapes::of_structures(&[
             ("a::structures::Either", either, true),
-            ("a::structures::Bound", &[("count", "u32"), ("either", "a::structures::Either")], false),
+            ("a::structures::Bound", &[("count", crate::rust_types::U32), ("either", "a::structures::Either")], false),
             ("a::structures::Unknowing", &[("other", "a::structures::Unknown")], false),
         ]);
         Codecs { decoders: Default::default(), defaults: Default::default(), modules: Vec::new(), shapes }
@@ -4567,7 +4567,7 @@ mod argument_guard_tests {
     #[ignore = "needs GAC_WINMD"]
     fn an_interface_id_naming_no_argument_fails_generation() {
         with_writer_of_no_api(|writer| {
-            let inputs = [("desc".to_string(), "u32".to_string())];
+            let inputs = [("desc".to_string(), crate::rust_types::U32.to_string())];
             assert_eq!(writer.driven_call(&super::DrivenCall { place: "A::Query", bind: None, trait_path: "A", rust_name: "query", inputs: &inputs, scope: &[], riid: Some(("riid", "IID_A")) }, &codecs(&[])), None);
             assert_eq!(*writer.failures.borrow(), vec!["DRIVEN CALL A::Query: the interface id riid names no argument".to_string()]);
         });

@@ -705,7 +705,7 @@ mod tests {
     #[test]
     fn a_parameter_list_splits_at_its_top_level_commas() {
         let split = parameters("&self, a: u32, mut b: Vec<(u8, u16)>, c: [u8; 2], d: Option<{ N }>");
-        let expected = [("a", "u32"), ("b", "Vec<(u8, u16)>"), ("c", "[u8; 2]"), ("d", "Option<{ N }>")];
+        let expected = [("a", crate::rust_types::U32), ("b", "Vec<(u8, u16)>"), ("c", "[u8; 2]"), ("d", "Option<{ N }>")];
         assert_eq!(split, expected.map(|(name, ty)| (name.to_string(), ty.to_string())));
     }
 
@@ -731,7 +731,7 @@ mod tests {
         let found = functions(text);
         let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["one", "three"]);
-        assert_eq!(found[0].parameters, [("a".to_string(), "u32".to_string())]);
+        assert_eq!(found[0].parameters, [("a".to_string(), crate::rust_types::U32.to_string())]);
         assert_eq!(found[0].body, "{ let b = a; b }");
         assert_eq!(found[1].parameters, [("d".to_string(), "&dyn VolatileBytes".to_string())]);
         assert_eq!(found[1].body, "{ d.len() }");

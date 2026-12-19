@@ -1413,7 +1413,7 @@ mod made_up_bridges {
         let of = |name: &str| header.functions.iter().find(|function| function.name == name).map(|function| return_of(function, &header));
         assert_eq!(of("wc_compiler_options"), Some(Ok((" -> *const c_void".to_string(), None))));
         assert_eq!(of("wc_name"), Some(Err("wc_name: returns char with 1 pointers".to_string())));
-        assert_eq!(of("wc_kind_of"), Some(Ok((" -> u32".to_string(), Some("u32".to_string())))));
-        assert_eq!(of("wc_level"), Some(Ok((" -> i32".to_string(), Some("i32".to_string())))));
+        assert_eq!(of("wc_kind_of"), Some(Ok((" -> u32".to_string(), Some(crate::rust_types::U32.to_string())))));
+        assert_eq!(of("wc_level"), Some(Ok((" -> i32".to_string(), Some(crate::rust_types::I32.to_string())))));
     }
 }

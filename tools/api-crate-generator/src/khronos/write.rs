@@ -1144,15 +1144,15 @@ mod value_tests {
     #[test]
     fn a_values_number_takes_its_registrys_type() {
         let cases = [
-            (&EGL, "0x7FFFFFFF", None, Some(("i32", "0x7fffffff"))),
-            (&EGL, "0x80000000", None, Some(("u32", "0x80000000"))),
-            (&EGL, "0xFFFFFFFFFFFFFFFF", Some("ull"), Some(("u64", "0xffffffffffffffff"))),
-            (&EGL, "-1", None, Some(("i32", "-1"))),
-            (&EGL, "EGL_CAST(EGLint,-2)", None, Some(("i32", "-2"))),
+            (&EGL, "0x7FFFFFFF", None, Some((crate::rust_types::I32, "0x7fffffff"))),
+            (&EGL, "0x80000000", None, Some((crate::rust_types::U32, "0x80000000"))),
+            (&EGL, "0xFFFFFFFFFFFFFFFF", Some("ull"), Some((crate::rust_types::U64, "0xffffffffffffffff"))),
+            (&EGL, "-1", None, Some((crate::rust_types::I32, "-1"))),
+            (&EGL, "EGL_CAST(EGLint,-2)", None, Some((crate::rust_types::I32, "-2"))),
             (&EGL, "EGL_CAST(EGLDisplay,0)", None, None),
             (&EGL, "((EGLint)-1)", None, None),
-            (&OPENGL_ES, "5", None, Some(("u32", "0x5"))),
-            (&OPENGL_ES, "0xFFFFFFFF", None, Some(("u32", "0xffffffff"))),
+            (&OPENGL_ES, "5", None, Some((crate::rust_types::U32, "0x5"))),
+            (&OPENGL_ES, "0xFFFFFFFF", None, Some((crate::rust_types::U32, "0xffffffff"))),
         ];
         for (set, value, suffix, written) in cases {
             assert_eq!(super::value_text(set, value, suffix), written.map(|(ty, text)| (ty, text.to_string())), "{value}");
@@ -1162,7 +1162,7 @@ mod value_tests {
     /// Each scalar's zero is written in its own type; a type not listed is an i32 (GLint, GLenum's signed kin).
     #[test]
     fn each_scalars_zero_is_written_in_its_type() {
-        let cases = [("bool", "false"), ("f32", "0.0_f32"), ("f64", "0.0_f64"), ("i64", "0_i64"), ("u64", "0_u64"), ("u32", "0_u32"), ("u8", "0_u8"), ("i32", "0_i32"), ("i16", "0_i32")];
+        let cases = [(crate::rust_types::BOOL, "false"), (crate::rust_types::F32, "0.0_f32"), (crate::rust_types::F64, "0.0_f64"), (crate::rust_types::I64, "0_i64"), (crate::rust_types::U64, "0_u64"), (crate::rust_types::U32, "0_u32"), (crate::rust_types::U8, "0_u8"), (crate::rust_types::I32, "0_i32"), (crate::rust_types::I16, "0_i32")];
         for (rust, zero) in cases {
             assert_eq!(super::zero(&Scalar { rust, c: "" }), zero, "{rust}");
         }
@@ -1172,18 +1172,18 @@ mod value_tests {
     #[test]
     fn each_type_is_spelled_as_c_declares_it() {
         let cases = [
-            ("u32", "uint32_t"),
-            ("i32", "int32_t"),
-            ("u8", "uint8_t"),
-            ("i8", "int8_t"),
-            ("i16", "int16_t"),
-            ("u16", "uint16_t"),
-            ("f32", "float"),
-            ("f64", "double"),
-            ("i64", "int64_t"),
-            ("u64", "uint64_t"),
-            ("isize", "intptr_t"),
-            ("bool", "void"),
+            (crate::rust_types::U32, "uint32_t"),
+            (crate::rust_types::I32, "int32_t"),
+            (crate::rust_types::U8, "uint8_t"),
+            (crate::rust_types::I8, "int8_t"),
+            (crate::rust_types::I16, "int16_t"),
+            (crate::rust_types::U16, "uint16_t"),
+            (crate::rust_types::F32, "float"),
+            (crate::rust_types::F64, "double"),
+            (crate::rust_types::I64, "int64_t"),
+            (crate::rust_types::U64, "uint64_t"),
+            (crate::rust_types::ISIZE, "intptr_t"),
+            (crate::rust_types::BOOL, "void"),
             ("*mut c_void", "void *"),
             ("*const c_void", "const void *"),
             ("*const *const u8", "const uint8_t *const *"),
@@ -1232,7 +1232,7 @@ mod body_tests {
     /// parameter is an OpenGL ES text.
     #[test]
     fn a_form_of_the_other_registry_is_a_compile_error_naming_its_parameter() {
-        let value = Part::Value(Scalar { rust: "i32", c: "i32" });
+        let value = Part::Value(Scalar { rust: crate::rust_types::I32, c: crate::rust_types::I32 });
         let wanted = "compile_error!(\"a form of the other registry at parameter 1\")";
         let gl = super::gl_body(&OPENGL_ES, &method("glMadeUp", vec![value.clone(), Part::NullOnly], "GLint", Return::Unit));
         assert_eq!(gl.arguments, ["p0", wanted]);
@@ -1243,7 +1243,7 @@ mod body_tests {
     /// An EGL value is passed as it is, but a bool as its C type's 0 or 1.
     #[test]
     fn an_egl_value_is_passed_as_it_is_and_a_bool_as_its_c_number() {
-        let parts = vec![Part::Value(Scalar { rust: "bool", c: "u32" }), Part::Value(Scalar { rust: "i32", c: "i32" })];
+        let parts = vec![Part::Value(Scalar { rust: crate::rust_types::BOOL, c: crate::rust_types::U32 }), Part::Value(Scalar { rust: crate::rust_types::I32, c: crate::rust_types::I32 })];
         let body = super::egl_body(&method("eglMadeUp", parts, "EGLint", Return::Unit));
         assert_eq!(body.arguments, ["u32::from(p0)", "p1"]);
     }
@@ -1265,9 +1265,9 @@ mod body_tests {
     /// A returned bool is the call's result unequal to zero; a returned value of another type is the result itself.
     #[test]
     fn a_returned_bool_is_the_result_unequal_to_zero() {
-        let returned = |rust| super::result_text(&method("glMadeUp", Vec::new(), "", Return::Value(Scalar { rust, c: "u8" })), &empty_body(), false);
-        assert_eq!(returned("bool"), "result != 0");
-        assert_eq!(returned("u8"), "result");
+        let returned = |rust| super::result_text(&method("glMadeUp", Vec::new(), "", Return::Value(Scalar { rust, c: crate::rust_types::U8 })), &empty_body(), false);
+        assert_eq!(returned(crate::rust_types::BOOL), "result != 0");
+        assert_eq!(returned(crate::rust_types::U8), "result");
     }
 
     /// The C type of a command the glue calls itself: a scalar as itself, EGLDisplay and any pointer as an address, a

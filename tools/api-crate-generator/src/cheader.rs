@@ -1217,11 +1217,11 @@ mod made_up_headers {
     #[test]
     fn a_declared_values_type_is_found_by_its_name() {
         let mut header = read(&[]);
-        header.value_types.insert("pipe_format".to_string(), ("values::Format".to_string(), "u32"));
-        header.field_value_types.insert(("pipe_blend".to_string(), "func".to_string()), ("values::Func".to_string(), "u8"));
-        let format = Some(("values::Format".to_string(), "u32"));
+        header.value_types.insert("pipe_format".to_string(), ("values::Format".to_string(), crate::rust_types::U32));
+        header.field_value_types.insert(("pipe_blend".to_string(), "func".to_string()), ("values::Func".to_string(), crate::rust_types::U8));
+        let format = Some(("values::Format".to_string(), crate::rust_types::U32));
         assert_eq!((header.value_type("const enum pipe_format"), header.value_type("pipe_format"), header.value_type("enum other")), (format.clone(), format, None));
-        assert_eq!(header.field_value_type("pipe_blend", "func"), Some(("values::Func".to_string(), "u8")));
+        assert_eq!(header.field_value_type("pipe_blend", "func"), Some(("values::Func".to_string(), crate::rust_types::U8)));
         assert_eq!(header.field_value_type("pipe_blend", "mode"), None);
     }
 

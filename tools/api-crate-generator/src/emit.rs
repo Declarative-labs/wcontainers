@@ -200,20 +200,20 @@ mod helper_tests {
     #[test]
     fn each_primitive_is_the_rust_type_of_its_size_and_sign() {
         let table = [
-            (Type::Bool, "bool"),
-            (Type::Char, "u16"),
-            (Type::I8, "i8"),
-            (Type::U8, "u8"),
-            (Type::I16, "i16"),
-            (Type::U16, "u16"),
-            (Type::I32, "i32"),
-            (Type::U32, "u32"),
-            (Type::I64, "i64"),
-            (Type::U64, "u64"),
-            (Type::F32, "f32"),
-            (Type::F64, "f64"),
-            (Type::ISize, "isize"),
-            (Type::USize, "usize"),
+            (Type::Bool, crate::rust_types::BOOL),
+            (Type::Char, crate::rust_types::U16),
+            (Type::I8, crate::rust_types::I8),
+            (Type::U8, crate::rust_types::U8),
+            (Type::I16, crate::rust_types::I16),
+            (Type::U16, crate::rust_types::U16),
+            (Type::I32, crate::rust_types::I32),
+            (Type::U32, crate::rust_types::U32),
+            (Type::I64, crate::rust_types::I64),
+            (Type::U64, crate::rust_types::U64),
+            (Type::F32, crate::rust_types::F32),
+            (Type::F64, crate::rust_types::F64),
+            (Type::ISize, crate::rust_types::ISIZE),
+            (Type::USize, crate::rust_types::USIZE),
         ];
         for (ty, rust) in table {
             assert_eq!(primitive(&ty), Some(rust), "{ty:?}");
@@ -267,13 +267,13 @@ mod helper_tests {
     /// has its suffix; a text is quoted.
     #[test]
     fn a_literal_is_written_as_rust_writes_it() {
-        assert_eq!(literal_text(&Literal::Integer(-5), "i32"), "-5");
-        assert_eq!(literal_text(&Literal::Integer(255), "u32"), "255");
-        assert_eq!(literal_text(&Literal::Integer(256), "u32"), "0x100");
-        assert_eq!(literal_text(&Literal::Float(1.5), "f32"), "1.5_f32");
-        assert_eq!(literal_text(&Literal::Float(1.5), "f64"), "1.5");
+        assert_eq!(literal_text(&Literal::Integer(-5), crate::rust_types::I32), "-5");
+        assert_eq!(literal_text(&Literal::Integer(255), crate::rust_types::U32), "255");
+        assert_eq!(literal_text(&Literal::Integer(256), crate::rust_types::U32), "0x100");
+        assert_eq!(literal_text(&Literal::Float(1.5), crate::rust_types::F32), "1.5_f32");
+        assert_eq!(literal_text(&Literal::Float(1.5), crate::rust_types::F64), "1.5");
         assert_eq!(literal_text(&Literal::Text("a".to_string()), "&str"), "\"a\"");
-        assert_eq!(literal_text(&Literal::Bool(true), "bool"), "true");
+        assert_eq!(literal_text(&Literal::Bool(true), crate::rust_types::BOOL), "true");
     }
 }
 
@@ -3249,7 +3249,7 @@ mod direction_tests {
         let cases = [
             (number(true), both, None, Passed::In("&mut u32".to_string()), Row::StructureInOut),
             (number(false), both, None, Passed::In("&u32".to_string()), Row::StructureIn),
-            (number(true), out, None, Passed::Out("u32".to_string()), Row::ValueOut),
+            (number(true), out, None, Passed::Out(crate::rust_types::U32.to_string()), Row::ValueOut),
             (void(), out, array, Passed::In(BYTES_OUT.to_string()), Row::BytesOut),
             (void(), both, array, Passed::In(BYTES_OUT.to_string()), Row::BytesOut),
             (void(), read, array, Passed::In("&[u8]".to_string()), Row::BytesIn),
@@ -3808,8 +3808,8 @@ mod written_text_tests {
         };
         let listed = vec!["typedef HWND: of no pointer or primitive".to_string()];
         let cases = [
-            (window.clone(), written("usize"), Vec::new()),
-            (with_field(Some(windows_metadata::Type::U32)), written("u32"), Vec::new()),
+            (window.clone(), written(crate::rust_types::USIZE), Vec::new()),
+            (with_field(Some(windows_metadata::Type::U32)), written(crate::rust_types::U32), Vec::new()),
             (with_field(Some(sample)), String::new(), listed.clone()),
             (with_field(None), String::new(), listed),
         ];

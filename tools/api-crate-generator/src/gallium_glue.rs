@@ -652,7 +652,7 @@ mod made_up_fields {
     /// Checks the C type of each Rust number, and `uintptr_t` for any other.
     #[test]
     fn each_number_has_its_c_type() {
-        let found = ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64", "f32", "f64", "usize"].map(c_number);
+        let found = [crate::rust_types::U8, crate::rust_types::I8, crate::rust_types::U16, crate::rust_types::I16, crate::rust_types::U32, crate::rust_types::I32, crate::rust_types::U64, crate::rust_types::I64, crate::rust_types::F32, crate::rust_types::F64, crate::rust_types::USIZE].map(c_number);
         assert_eq!(found, ["uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "uint64_t", "int64_t", "float", "double", "uintptr_t"]);
     }
 
@@ -681,17 +681,17 @@ mod made_up_fields {
     #[test]
     fn only_a_narrow_unsigned_bit_field_is_checked() {
         let number = |rust: &'static str, bits: u32, value: Option<&str>| owned_value(&field("x", Kind::Number { rust, bits: Some(bits), value: value.map(str::to_string) }, vec![]), "self.x", &[], 0);
-        assert_eq!(number("u32", 5, None), "within(self.x, 5)?");
-        assert_eq!(number("u32", 5, Some("values::Kind")), "wcontainers_gallium::values::Kind(within(self.x, 5)?)");
-        assert_eq!(number("i32", 5, None), "self.x");
-        assert_eq!(number("u64", 64, None), "self.x");
-        assert_eq!(number("u64", 63, None), "within(self.x, 63)?");
+        assert_eq!(number(crate::rust_types::U32, 5, None), "within(self.x, 5)?");
+        assert_eq!(number(crate::rust_types::U32, 5, Some("values::Kind")), "wcontainers_gallium::values::Kind(within(self.x, 5)?)");
+        assert_eq!(number(crate::rust_types::I32, 5, None), "self.x");
+        assert_eq!(number(crate::rust_types::U64, 64, None), "self.x");
+        assert_eq!(number(crate::rust_types::U64, 63, None), "within(self.x, 63)?");
     }
 
     /// Checks that only an array of plain numbers is copied whole; a width or a declared type is applied to each element.
     #[test]
     fn only_an_array_of_plain_numbers_is_copied_whole() {
-        let array = |bits: Option<u32>, value: Option<&str>| owned_value(&field("x", Kind::Number { rust: "u32", bits, value: value.map(str::to_string) }, vec![4]), "self.x", &[], 0);
+        let array = |bits: Option<u32>, value: Option<&str>| owned_value(&field("x", Kind::Number { rust: crate::rust_types::U32, bits, value: value.map(str::to_string) }, vec![4]), "self.x", &[], 0);
         assert_eq!(array(None, None), "self.x");
         assert_eq!(array(Some(3), None), "each(&self.x, |element0| within(*element0, 3))?");
         assert_eq!(array(None, Some("values::Kind")), "each(&self.x, |element0| Some(wcontainers_gallium::values::Kind(*element0)))?");

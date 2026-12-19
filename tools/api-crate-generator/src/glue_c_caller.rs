@@ -2182,7 +2182,7 @@ mod tests {
     }
 
     fn value() -> Part {
-        Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: super::super::ValueForm::Same }
+        Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form: super::super::ValueForm::Same }
     }
 
     fn value_out() -> Part {
@@ -2214,18 +2214,18 @@ mod tests {
             ("*mut u8", "uint8_t *"),
             ("*const Raw", "void *const *"),
             ("*mut Raw", "void **"),
-            ("i8", "int8_t"),
-            ("u8", "uint8_t"),
-            ("i16", "int16_t"),
-            ("u16", "uint16_t"),
-            ("i32", "int32_t"),
-            ("u32", "uint32_t"),
-            ("i64", "int64_t"),
-            ("u64", "uint64_t"),
-            ("isize", "intptr_t"),
-            ("usize", "uintptr_t"),
-            ("f32", "float"),
-            ("f64", "double"),
+            (crate::rust_types::I8, "int8_t"),
+            (crate::rust_types::U8, "uint8_t"),
+            (crate::rust_types::I16, "int16_t"),
+            (crate::rust_types::U16, "uint16_t"),
+            (crate::rust_types::I32, "int32_t"),
+            (crate::rust_types::U32, "uint32_t"),
+            (crate::rust_types::I64, "int64_t"),
+            (crate::rust_types::U64, "uint64_t"),
+            (crate::rust_types::ISIZE, "intptr_t"),
+            (crate::rust_types::USIZE, "uintptr_t"),
+            (crate::rust_types::F32, "float"),
+            (crate::rust_types::F64, "double"),
             ("()", "void"),
             (super::super::GUID_ABI, "GuidAbi"),
             ("u128", ""),

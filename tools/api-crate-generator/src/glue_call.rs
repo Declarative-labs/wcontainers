@@ -1559,7 +1559,7 @@ mod calling_rule_tests {
     /// Made up: `kind` a newtype value, `count` a value passed as itself, `list` no value.
     #[test]
     fn a_part_is_a_newtype_value_only_where_its_own_part_is_one() {
-        let value = |form| Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form };
+        let value = |form| Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form };
         let parts = vec![("kind".to_string(), value(ValueForm::Newtype)), ("count".to_string(), value(ValueForm::Same)), ("list".to_string(), Part::Count)];
         let glued = Glued { parts, ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false };
         assert_eq!(["kind", "count", "list", "other"].map(|name| newtype_value(&glued, name)), [true, false, false, false]);
@@ -1576,7 +1576,7 @@ mod calling_rule_tests {
         super::super::with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
             let params = ["list", "n"].map(|name| crate::metadata::Param { name: name.to_string(), ty: Type::U32, is_in: true, is_out: false, is_optional: false, attributes: Vec::new() }).to_vec();
             let method = crate::metadata::Method { name: "Set".to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() };
-            let values = Part::ValuesIn { count: 1, element: Box::new(Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same }), size: 4, optional: false, as_option: false };
+            let values = Part::ValuesIn { count: 1, element: Box::new(Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form: ValueForm::Same }), size: 4, optional: false, as_option: false };
             let objects = Part::ObjectsIn { count: 1, kinds: Vec::new(), enum_path: None, optional: false };
             for (list, what) in [(values, "values"), (objects, "objects")] {
                 let body = |kept_count: usize| {
@@ -1660,7 +1660,7 @@ mod calling_rule_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_method_doing_nothing_answers_the_refusal_its_result_can_hold() {
         super::super::with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
-            let answers = ["Result<u32, HResult>", "()", "Option<u32>", "bool", "Vec<u8>"].map(|result| writer.refused_answer(result, "A::Get"));
+            let answers = ["Result<u32, HResult>", "()", "Option<u32>", crate::rust_types::BOOL, "Vec<u8>"].map(|result| writer.refused_answer(result, "A::Get"));
             let words = |answer: &str, words: &str| (answer.to_string(), words.to_string());
             assert_eq!(
                 answers,

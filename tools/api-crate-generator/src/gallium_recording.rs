@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn parameters_split_at_top_level_commas() {
         let split = split_params(&["dst: &Surface<'_, Resource>, x: u32".to_string(), "list: &[(u8, u8)], y: u32".to_string()]);
-        let expected = [("dst", "&Surface<'_, Resource>"), ("x", "u32"), ("list", "&[(u8, u8)]"), ("y", "u32")].map(|(name, ty)| (name.to_string(), ty.to_string()));
+        let expected = [("dst", "&Surface<'_, Resource>"), ("x", crate::rust_types::U32), ("list", "&[(u8, u8)]"), ("y", crate::rust_types::U32)].map(|(name, ty)| (name.to_string(), ty.to_string()));
         assert_eq!(split, expected);
     }
 
@@ -184,11 +184,11 @@ mod tests {
     /// A turn hands on the one parameter taken by value whose type is a path: not a reference, not an Option.
     #[test]
     fn each_return_has_its_value() {
-        let params = [("seen", "&<S as G>::Query"), ("maybe", "Option<<S as G>::Query>"), ("count", "u32"), ("taken", "<S as G>::Query")].map(|(name, ty)| (name.to_string(), ty.to_string()));
+        let params = [("seen", "&<S as G>::Query"), ("maybe", "Option<<S as G>::Query>"), ("count", crate::rust_types::U32), ("taken", "<S as G>::Query")].map(|(name, ty)| (name.to_string(), ty.to_string()));
         let value = |ret: &str| returned(ret, &params);
         assert_eq!(value(""), Some(String::new()));
-        assert_eq!(value("bool"), Some("true".to_string()));
-        assert_eq!(value("u64"), Some("0".to_string()));
+        assert_eq!(value(crate::rust_types::BOOL), Some("true".to_string()));
+        assert_eq!(value(crate::rust_types::U64), Some("0".to_string()));
         assert_eq!(value("Option<Self::Context>"), Some("Some(RecordingContext { log: Arc::clone(&self.log) })".to_string()));
         assert_eq!(value("values::PipeFormat"), Some("values::PipeFormat(0)".to_string()));
         assert_eq!(value("Option<<Self::Screen as Gallium>::Fence>"), Some("Some(self.log.made(\"Fence\"))".to_string()));

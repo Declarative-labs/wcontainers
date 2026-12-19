@@ -359,17 +359,17 @@ mod made_up_registries {
     #[test]
     fn each_value_type_is_its_c_types_rust_type() {
         let cases = [
-            ("GLbyte", "i8", "i8"),
-            ("GLubyte", "u8", "u8"),
-            ("GLshort", "i16", "i16"),
-            ("GLushort", "u16", "u16"),
-            ("GLhalf", "u16", "u16"),
-            ("GLdouble", "f64", "f64"),
-            ("GLclampd", "f64", "f64"),
-            ("GLfloat", "f32", "f32"),
-            ("GLboolean", "bool", "u8"),
-            ("EGLBoolean", "bool", "u32"),
-            ("EGLint", "i32", "i32"),
+            ("GLbyte", crate::rust_types::I8, crate::rust_types::I8),
+            ("GLubyte", crate::rust_types::U8, crate::rust_types::U8),
+            ("GLshort", crate::rust_types::I16, crate::rust_types::I16),
+            ("GLushort", crate::rust_types::U16, crate::rust_types::U16),
+            ("GLhalf", crate::rust_types::U16, crate::rust_types::U16),
+            ("GLdouble", crate::rust_types::F64, crate::rust_types::F64),
+            ("GLclampd", crate::rust_types::F64, crate::rust_types::F64),
+            ("GLfloat", crate::rust_types::F32, crate::rust_types::F32),
+            ("GLboolean", crate::rust_types::BOOL, crate::rust_types::U8),
+            ("EGLBoolean", crate::rust_types::BOOL, crate::rust_types::U32),
+            ("EGLint", crate::rust_types::I32, crate::rust_types::I32),
         ];
         for (ptype, rust, c) in cases {
             assert_eq!(scalar(ptype), Some(Scalar { rust, c }), "{ptype}");

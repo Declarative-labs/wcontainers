@@ -784,7 +784,7 @@ mod made_up_structures {
         ];
         assert_eq!(context, expected.concat());
         let shown: Vec<(bool, &str, Vec<&str>, &str)> = written.iter().map(|(screen, name, params, ret)| (*screen, name.as_str(), params.iter().map(String::as_str).collect(), ret.as_str())).collect();
-        assert_eq!(shown, [(true, "get_it", vec![], "u32"), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], ""), (false, "view_it", vec!["view: &Arc<<Self::Screen as Gallium>::SamplerView>", "target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], ""), (false, "turn_it", vec!["q: <Self::Screen as Gallium>::Query"], "Option<<Self::Screen as Gallium>::ActiveQuery>"), (false, "set_shader_buffers", vec!["count: u32", "buffers: Option<&[ShaderBuffer]>"], ""), (false, "set_constant_buffer", vec!["list: &[ShaderBuffer]", "buf: Option<&[ConstantBuffer]>"], "")]);
+        assert_eq!(shown, [(true, "get_it", vec![], crate::rust_types::U32), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], ""), (false, "view_it", vec!["view: &Arc<<Self::Screen as Gallium>::SamplerView>", "target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], ""), (false, "turn_it", vec!["q: <Self::Screen as Gallium>::Query"], "Option<<Self::Screen as Gallium>::ActiveQuery>"), (false, "set_shader_buffers", vec!["count: u32", "buffers: Option<&[ShaderBuffer]>"], ""), (false, "set_constant_buffer", vec!["list: &[ShaderBuffer]", "buf: Option<&[ConstantBuffer]>"], "")]);
         assert_eq!(count, 7);
         assert_eq!(
             failures,
@@ -807,12 +807,12 @@ mod made_up_structures {
     fn each_scalar_has_its_number() {
         let scalars = [
             "unsigned", "uint32_t", "uint", "unsigned int", "int", "int32_t", "uint8_t", "unsigned char", "int8_t", "uint16_t", "unsigned short", "int16_t", "short", "uint64_t", "uintptr_t", "size_t",
-            "int64_t", "float", "double", "bool", "enum pipe_format", "mesa_shader_stage", "gl_shader_stage", "char", "struct pipe_box", "pipe_format",
+            "int64_t", "float", "double", crate::rust_types::BOOL, "enum pipe_format", "mesa_shader_stage", "gl_shader_stage", "char", "struct pipe_box", "pipe_format",
         ];
         let found = scalars.map(number);
         let expected = [
-            Some("u32"), Some("u32"), Some("u32"), Some("u32"), Some("i32"), Some("i32"), Some("u8"), Some("u8"), Some("i8"), Some("u16"), Some("u16"), Some("i16"), Some("i16"), Some("u64"), Some("u64"), Some("u64"),
-            Some("i64"), Some("f32"), Some("f64"), Some("bool"), Some("u32"), Some("u32"), Some("u32"), None, None, None,
+            Some(crate::rust_types::U32), Some(crate::rust_types::U32), Some(crate::rust_types::U32), Some(crate::rust_types::U32), Some(crate::rust_types::I32), Some(crate::rust_types::I32), Some(crate::rust_types::U8), Some(crate::rust_types::U8), Some(crate::rust_types::I8), Some(crate::rust_types::U16), Some(crate::rust_types::U16), Some(crate::rust_types::I16), Some(crate::rust_types::I16), Some(crate::rust_types::U64), Some(crate::rust_types::U64), Some(crate::rust_types::U64),
+            Some(crate::rust_types::I64), Some(crate::rust_types::F32), Some(crate::rust_types::F64), Some(crate::rust_types::BOOL), Some(crate::rust_types::U32), Some(crate::rust_types::U32), Some(crate::rust_types::U32), None, None, None,
         ];
         assert_eq!(found, expected);
     }

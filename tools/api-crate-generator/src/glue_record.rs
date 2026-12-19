@@ -1515,7 +1515,7 @@ mod answer_tests {
         assert_eq!(Answer::of("()", None), Answer::Logged);
         assert_eq!(Answer::of("()", Some("()".to_string())), Answer::Logged);
         assert_eq!(Answer::of("Result<Hdc, HResult>", Some("Ok(Hdc(1))".to_string())), Answer::Shown("Ok(Hdc(1))".to_string()));
-        assert_eq!(Answer::of("u32", None), Answer::Unknown);
+        assert_eq!(Answer::of(crate::rust_types::U32, None), Answer::Unknown);
     }
 
     /// The text of E_NOTIMPL is Rust's `Debug` of an `HResult` newtype, or `{:#x}` of the code where the line summarizes.
@@ -1570,7 +1570,7 @@ mod known_answer_tests {
     use crate::metadata::{Method, Param};
 
     fn u32_value() -> Part {
-        Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same }
+        Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form: ValueForm::Same }
     }
 
     /// A value out (one `u32`).
@@ -1667,7 +1667,7 @@ mod known_answer_tests {
         let counts = [("A::Fixed", Part::Count), ("A::Counted", u32_value())];
         for (place, count) in counts {
             with_writer_of_no_api(|writer| {
-                *writer.shapes.borrow_mut() = Shapes::of_structures(&[("a::structures::Either", &[("x", "u32"), ("y", "f32")], true)]);
+                *writer.shapes.borrow_mut() = Shapes::of_structures(&[("a::structures::Either", &[("x", crate::rust_types::U32), ("y", crate::rust_types::F32)], true)]);
                 let (method, glued) = made_up(vec![("count", count), ("list", values_out(0))]);
                 let _ = writer.recorded_method_text(&method, Some(&glued), "get", &[], "Result<Vec<a::structures::Either>, HResult>", place, 0);
                 let failures = vec![
@@ -1746,7 +1746,7 @@ mod made_value_guard_tests {
     #[ignore = "needs GAC_WINMD"]
     fn the_recorder_makes_no_value_of_a_structure_or_an_associated_type_it_does_not_know() {
         with_writer_of_no_api(|writer| {
-            assert_eq!(writer.made_value("u32").as_deref(), Some("Default::default()"));
+            assert_eq!(writer.made_value(crate::rust_types::U32).as_deref(), Some("Default::default()"));
             assert_eq!(writer.made_value("a::structures::Unknown"), None);
             assert_eq!(writer.made_value("Self::Api as A"), None);
             assert_eq!(writer.made_value("<T>::Buffer"), None);

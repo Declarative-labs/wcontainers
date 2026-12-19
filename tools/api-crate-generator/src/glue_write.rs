@@ -2553,7 +2553,7 @@ mod checked_tests {
             writer.current.set(2);
             let value = Param { name: "Value".to_string(), ty: Type::U32, is_in: true, is_out: false, is_optional: false, attributes: Vec::new() };
             let method = Method { name: "Set".to_string(), return_type: Type::Void, params: vec![value], library: None, attributes: Vec::new() };
-            let part = Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same };
+            let part = Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form: ValueForm::Same };
             let glued = Glued { parts: vec![("value".to_string(), part)], ranges: Vec::new(), status: false, returned: None, not_yet: None, returns_pointer: false };
             let _ = writer.serving_entry("set", &method, &glued, None, "Top", "IA::Set");
             assert_eq!(*writer.failures.borrow(), vec!["CHECKED IA::Set(Value): no read of its form judges it".to_string()]);
@@ -2574,7 +2574,7 @@ mod checked_tests {
             writer.current.set(2);
             let out = Param { name: "pValue".to_string(), ty: Type::U32, is_in: false, is_out: true, is_optional: false, attributes: Vec::new() };
             let method = Method { name: "Get".to_string(), return_type: Type::U32, params: vec![out], library: None, attributes: Vec::new() };
-            let value = || Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same };
+            let value = || Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form: ValueForm::Same };
             let part = Part::ValueOut { size: 4, element: Box::new(value()) };
             let glued = Glued { parts: vec![("value".to_string(), part)], ranges: Vec::new(), status: false, returned: Some(value()), not_yet: None, returns_pointer: false };
             let text = writer.serving_entry("get", &method, &glued, None, "Top", "IA::Get");

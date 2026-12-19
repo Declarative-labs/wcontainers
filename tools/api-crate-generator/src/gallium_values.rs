@@ -480,7 +480,7 @@ mod tests {
             "pipe_tex_filter TexFilter u32 [(\"PIPE_TEX_FILTER_NEAREST\", 0), (\"PIPE_TEX_FILTER_LINEAR\", 1)]",
             "pipe_signed Signed i32 [(\"PIPE_SIGNED_LOW\", -1), (\"PIPE_SIGNED_NEXT\", 0)]",
         ]);
-        assert_eq!(values.types().get("pipe_signed"), Some(&("values::Signed".to_string(), "i32")));
+        assert_eq!(values.types().get("pipe_signed"), Some(&("values::Signed".to_string(), crate::rust_types::I32)));
         let written = rust(&values, "");
         assert!(written.starts_with("//! Gallium's declared values, under their C names: each enumeration of Mesa's headers a type holding its\n//! enumerators, and the anonymous enumerations' enumerators and the `PIPE_*` defines as constants.\n\n"), "{written}");
         assert!(written.ends_with("/// `PIPE_LOOSE_NEGATIVE`.\npub const PIPE_LOOSE_NEGATIVE: i64 = -2;\n"), "{written}");

@@ -1877,26 +1877,26 @@ mod size_tests {
     #[test]
     fn each_primitive_is_the_size_the_rust_reference_gives_on_a_64_bit_target() {
         // The Rust reference's "Primitive data layout" table; usize and isize are 8 bytes on a 64-bit target.
-        let rows = [("u8", 1), ("i8", 1), ("u16", 2), ("i16", 2), ("u32", 4), ("i32", 4), ("f32", 4), ("u64", 8), ("i64", 8), ("f64", 8), ("usize", 8), ("isize", 8)];
+        let rows = [(crate::rust_types::U8, 1), (crate::rust_types::I8, 1), (crate::rust_types::U16, 2), (crate::rust_types::I16, 2), (crate::rust_types::U32, 4), (crate::rust_types::I32, 4), (crate::rust_types::F32, 4), (crate::rust_types::U64, 8), (crate::rust_types::I64, 8), (crate::rust_types::F64, 8), (crate::rust_types::USIZE, 8), (crate::rust_types::ISIZE, 8)];
         for (name, size) in rows {
             assert_eq!(primitive_size(name), Some(size), "{name}");
         }
-        assert_eq!(primitive_size("bool"), None);
+        assert_eq!(primitive_size(crate::rust_types::BOOL), None);
         assert_eq!(primitive_size("u128"), None);
     }
 
     #[test]
     fn a_size_is_named_by_its_type_only_when_the_type_is_that_size() {
-        assert_eq!(size_text(&value("u32"), 4), "size_of::<u32>()");
-        assert_eq!(size_text(&value("u16"), 2), "size_of::<u16>()");
-        assert_eq!(size_text(&value("u32"), 8), "8");
-        assert_eq!(size_text(&value("u16"), 4), "4");
+        assert_eq!(size_text(&value(crate::rust_types::U32), 4), "size_of::<u32>()");
+        assert_eq!(size_text(&value(crate::rust_types::U16), 2), "size_of::<u16>()");
+        assert_eq!(size_text(&value(crate::rust_types::U32), 8), "8");
+        assert_eq!(size_text(&value(crate::rust_types::U16), 4), "4");
         assert_eq!(size_text(&value("Other"), 4), "4");
         assert_eq!(size_text(&value(GUID_ABI), 16), format!("size_of::<{GUID_ABI}>()"));
         assert_eq!(size_text(&structure(24), 24), "size_of::<ThingLayout>()");
         assert_eq!(size_text(&structure(24), 16), "16");
-        assert_eq!(size_argument(&value("u32"), 4), "{ size_of::<u32>() }");
-        assert_eq!(size_argument(&value("u32"), 8), "8");
+        assert_eq!(size_argument(&value(crate::rust_types::U32), 4), "{ size_of::<u32>() }");
+        assert_eq!(size_argument(&value(crate::rust_types::U32), 8), "8");
     }
 }
 
@@ -1931,7 +1931,7 @@ mod count_limit_tests {
     use super::{Glued, MOST_BYTES, MOST_ELEMENTS, Part, ValueForm, bytes_element, count_limit};
 
     fn u32_value() -> Part {
-        Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: ValueForm::Same }
+        Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form: ValueForm::Same }
     }
 
     fn glued(parts: Vec<Part>, ranges: Vec<super::CountRange>) -> Glued {
@@ -2050,18 +2050,18 @@ mod by_value_tests {
         let writer = Writer::new(&generator);
         let holding_a_float = |name: &str| Err(format!("a {name} by value holding a float"));
         let cases = [
-            ("ONE", Ok("u8".to_string())),
-            ("TWO", Ok("u16".to_string())),
-            ("FOUR", Ok("u32".to_string())),
-            ("EIGHT", Ok("u64".to_string())),
+            ("ONE", Ok(crate::rust_types::U8.to_string())),
+            ("TWO", Ok(crate::rust_types::U16.to_string())),
+            ("FOUR", Ok(crate::rust_types::U32.to_string())),
+            ("EIGHT", Ok(crate::rust_types::U64.to_string())),
             ("TWELVE", Err("a TWELVE of 12 bytes by value".to_string())),
             ("FLOATS", holding_a_float("FLOATS")),
-            ("ARRAY", Ok("u64".to_string())),
+            ("ARRAY", Ok(crate::rust_types::U64.to_string())),
             ("FLOAT_ARRAY", holding_a_float("FLOAT_ARRAY")),
-            ("NESTING", Ok("u64".to_string())),
+            ("NESTING", Ok(crate::rust_types::U64.to_string())),
             ("NESTING_FLOAT", holding_a_float("NESTING_FLOAT")),
-            ("HOLDING", Ok("u64".to_string())),
-            ("HOLDING_NUMBER", Ok("u64".to_string())),
+            ("HOLDING", Ok(crate::rust_types::U64.to_string())),
+            ("HOLDING_NUMBER", Ok(crate::rust_types::U64.to_string())),
         ];
         for (name, answer) in cases {
             assert_eq!(writer.by_value_c(&made(name)), answer, "{name}");
