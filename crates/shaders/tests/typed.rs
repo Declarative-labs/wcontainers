@@ -247,6 +247,46 @@ fn only_written_views_of_narrow_elements_take_atomic_words() {
     assert!(!atomic_words(&read, "floats"), "r16float read only");
 }
 
+/// The same rule on the DXBC route (`cs_texels`, compiled by fxc): its storage view u0, written by
+/// plain stores, takes atomic words as `r8unorm` (1 byte) and not as `rgba16float` (8 bytes), and its
+/// view t0, only read, takes none as `r16float` (2 bytes).
+#[test]
+fn only_written_views_of_narrow_elements_take_atomic_words_on_the_dxbc_route() {
+    use wcontainers_gpu::reflect::SlotKind;
+    let bytes =
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own/cs_texels.dxbc"))
+            .unwrap();
+    let words_atomic = |k: &VariantKey, kind: SlotKind| {
+        let c = convert(Source::Dxbc(&bytes), k, None).unwrap();
+        let r = c
+            .reflection
+            .bindings
+            .iter()
+            .find(|b| b.kind == kind && b.register == 0)
+            .unwrap_or_else(|| panic!("{kind:?} 0: {:?}", c.reflection.bindings));
+        let m = &c.modules[0].module;
+        let (_, g) = m
+            .global_variables
+            .iter()
+            .find(|(_, g)| {
+                g.binding
+                    .as_ref()
+                    .is_some_and(|b| (b.group, b.binding) == (r.set, r.binding))
+            })
+            .unwrap_or_else(|| panic!("{kind:?} 0's variable"));
+        match m.types[g.ty].inner {
+            TypeInner::Array { base, .. } => matches!(m.types[base].inner, TypeInner::Atomic(_)),
+            ref other => panic!("{kind:?} 0: {other:?}"),
+        }
+    };
+    let mut k = key(TexelBufferRoute::Storage);
+    assert!(!words_atomic(&k, SlotKind::Storage), "rgba16float written");
+    k.storage_formats[0].1 = Format::R8Unorm;
+    assert!(words_atomic(&k, SlotKind::Storage), "r8unorm written");
+    k.texel_formats[0].1 = Format::R16Float;
+    assert!(!words_atomic(&k, SlotKind::Texture), "r16float read only");
+}
+
 /// A store is taken only into a view at a storage slot bound to be written: `floats`, at a texture
 /// slot, given a store is malformed even where its variable allows writes.
 #[test]

@@ -978,3 +978,48 @@ fn small_float(f: &mut Function, body: &mut Block, v: Expr, bits: u32) -> Expr {
     let zero = lit(f, 0);
     select(f, body, negative, zero, r)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An atomic operation takes a view only where its words are atomic and its format is one 32-bit
+    /// component: an `R32Uint` view gives its atomic words' scalar, and the same view whose words are
+    /// plain (no atomic operation made them atomic) is refused by name.
+    #[test]
+    fn only_a_view_of_atomic_words_takes_atomics() {
+        let mut module = Module::default();
+        let ty = scalar(&mut module, Scalar::U32);
+        let var = module.global_variables.append(
+            GlobalVariable {
+                name: None,
+                space: naga::AddressSpace::Private,
+                binding: None,
+                ty,
+                init: None,
+                memory_decorations: Default::default(),
+            },
+            Span::UNDEFINED,
+        );
+        let view = |atomic| {
+            let layout = TexelBuffer::layout(Format::R32Uint).expect("a typed buffer format");
+            TexelBuffer::declared(
+                var,
+                layout,
+                ScalarKind::Uint,
+                atomic,
+                TexelPlace::Words,
+                ShaderStage::Compute,
+                0,
+                0,
+            )
+        };
+        assert_eq!(view(Some(Scalar::U32)).atomic_scalar(), Ok(Scalar::U32));
+        assert_eq!(
+            view(None).atomic_scalar(),
+            Err(ConvertError::Unsupported(
+                crate::refusal::TYPED_BUFFER_ATOMIC_FORMAT
+            ))
+        );
+    }
+}

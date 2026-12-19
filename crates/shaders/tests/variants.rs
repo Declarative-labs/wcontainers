@@ -2991,3 +2991,69 @@ fn a_pixel_program_reads_a_single_linked_distance() {
         );
     }
 }
+
+/// WGSL samples a depth texture only at a whole constant level, without a bias or gradients, so a
+/// texture the program compares against (read as a depth texture) and also samples plainly takes a
+/// whole level and is refused by name otherwise, on both routes: `ps_depth_bias`,
+/// `ps_depth_gradient`, `ps_depth_half_level` (level 0.5) and `ps_depth_negative_level` (level -1)
+/// are refused, and `ps_depth_whole_level` (level 1) and `ps_depth_zero_level` (level 0) convert.
+/// On the DXIL route a 1D texture's level of detail (`ps_line_lod`, a scalar coordinate) converts.
+#[test]
+fn a_depth_texture_sampled_plainly_takes_only_a_whole_level() {
+    use wcontainers_shaders::refusal;
+    let plain = VariantKey::default();
+    let cases = [
+        ("ps_depth_bias", Some(refusal::DEPTH_SAMPLE_BIAS)),
+        ("ps_depth_gradient", Some(refusal::DEPTH_SAMPLE_GRADIENT)),
+        ("ps_depth_half_level", Some(refusal::DEPTH_SAMPLE_LEVEL)),
+        ("ps_depth_negative_level", Some(refusal::DEPTH_SAMPLE_LEVEL)),
+        ("ps_depth_whole_level", None),
+        ("ps_depth_zero_level", None),
+    ];
+    for (name, want) in cases {
+        let want = want.map(ConvertError::Unsupported);
+        assert_eq!(linux_dxbc(name, &plain).err(), want, "{name} (DXBC)");
+        assert_eq!(linux(name, &plain).err(), want, "{name} (DXIL)");
+    }
+    assert_eq!(
+        linux("ps_line_lod", &plain).err(),
+        None,
+        "ps_line_lod (DXIL)"
+    );
+}
+
+/// A level of detail is asked of the texture the program names, at its own slot: `ps_lod_second_slot`
+/// samples the texture at t0 (slot 0) and asks the level of the one at t2 (slot 1, Direct3D 12's
+/// numbering of the registers declared) through the sampler at s0 (slot 0), so with slot 1's lowest
+/// level clamped (`min_lod_clamped`) its helper constants hold slot 1's lowest level alone.
+/// A texture compared against (a depth texture) takes a level query (`ps_depth_lod`) and no clamped
+/// sample, which is taken through gradients, which a depth texture does not take (`ps_depth_clamp`,
+/// refused by that name).
+#[test]
+fn a_level_of_detail_is_asked_of_the_texture_named() {
+    use wcontainers_gpu::reflect::HelperValue;
+    let key = VariantKey {
+        min_lod_clamped: 1 << 1,
+        ..Default::default()
+    };
+    let c = linux("ps_lod_second_slot", &key).unwrap_or_else(|e| panic!("{e}"));
+    let min_lods: Vec<_> = c
+        .reflection
+        .helpers
+        .iter()
+        .filter_map(|h| match h.value {
+            HelperValue::MinLod { texture } => Some(texture),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(min_lods, [1], "{:?}", c.reflection.helpers);
+    let plain = VariantKey::default();
+    assert_eq!(linux("ps_depth_lod", &plain).err(), None, "ps_depth_lod");
+    assert_eq!(
+        linux("ps_depth_clamp", &plain).err(),
+        Some(ConvertError::Unsupported(
+            wcontainers_shaders::refusal::DEPTH_SAMPLE_GRADIENT
+        )),
+        "ps_depth_clamp"
+    );
+}

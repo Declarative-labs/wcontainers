@@ -502,3 +502,47 @@ void cs_through_layers(uint3 id : SV_DispatchThreadID) {
     InterlockedAdd(through_layers[uint3(1, 0, 1)], 5, old);
     through_layers[uint3(0, 1, 1)] = old + through_layers[uint3(1, 1, 1)];
 }
+
+// A texture compared against, so read as a depth texture, also sampled plainly with a bias, with gradients, at a
+// level between two whole ones, at whole levels and at a negative one; and a 1D texture's level of detail.
+Texture2D<float> shadow : register(t0);
+SamplerState shadow_plain : register(s0);
+SamplerComparisonState shadow_compare : register(s1);
+float4 ps_depth_bias(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleBias(shadow_plain, p.xy, 1.0);
+}
+float4 ps_depth_gradient(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleGrad(shadow_plain, p.xy, float2(1, 0), float2(0, 1));
+}
+float4 ps_depth_half_level(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleLevel(shadow_plain, p.xy, 0.5);
+}
+float4 ps_depth_whole_level(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleLevel(shadow_plain, p.xy, 1.0);
+}
+float4 ps_depth_zero_level(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleLevel(shadow_plain, p.xy, 0.0);
+}
+float4 ps_depth_negative_level(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleLevel(shadow_plain, p.xy, -1.0);
+}
+Texture1D<float4> line_texture : register(t0);
+SamplerState line_sampler : register(s0);
+float4 ps_line_lod(float4 p : SV_Position) : SV_Target {
+    return line_texture.CalculateLevelOfDetail(line_sampler, p.x);
+}
+
+// A level of detail asked of a texture at a slot other than the first sampled texture's and the sampler's; a
+// texture compared against (a depth texture) asked its level of detail, and one sampled with a clamp.
+Texture2D<float4> lod_first : register(t0);
+Texture2D<float4> lod_second : register(t2);
+SamplerState lod_sampler : register(s0);
+float4 ps_lod_second_slot(float4 p : SV_Position) : SV_Target {
+    return lod_first.Sample(lod_sampler, p.xy) + lod_second.CalculateLevelOfDetail(lod_sampler, p.xy);
+}
+float4 ps_depth_lod(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.CalculateLevelOfDetail(shadow_plain, p.xy);
+}
+float4 ps_depth_clamp(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.Sample(shadow_plain, p.xy, int2(0, 0), 1.0);
+}

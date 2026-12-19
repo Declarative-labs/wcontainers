@@ -663,3 +663,55 @@ fn a_texel_named_by_more_than_three_places_is_malformed() {
         Err(ConvertError::Malformed("storage texture coordinate".into()))
     );
 }
+
+/// An address into an array of structures names the array's indices, the member, then at most a
+/// component of the member (dxbc-spirv makes every access of a structure one member's), so an
+/// address of the array's indices alone, or with a part past the component, is malformed, and one
+/// naming a member's component lowers: `cs_struct_vector`'s IR, a load of its group shared
+/// structures given each address in turn, the component 0 of its second member.
+#[test]
+fn a_structure_address_names_its_member_and_at_most_a_component() {
+    extern crate std;
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_struct_vector.dxbc");
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let plain = VariantKey::default();
+    let ir = crate::dxbc::to_ir(&bytes).expect("cs_struct_vector reads");
+    assert!(
+        lower(&ir, &plain).is_ok(),
+        "cs_struct_vector as built lowers"
+    );
+    let load = ir
+        .ops
+        .iter()
+        .position(|o| o.code == code::LDS_LOAD && o.ty.basic().is_some_and(|b| b.size == 1))
+        .expect("a group shared load of one scalar");
+    let ty = &ir.op(ir.ops[load].refs[0]).expect("its declaration").ty;
+    let dims = ty.dims.len();
+    assert!(ty.members.len() > 1, "a structure: {ty:?}");
+    let member = 1;
+    let with_address = |parts: Vec<u64>| {
+        let mut ir = crate::dxbc::to_ir(&bytes).expect("cs_struct_vector reads");
+        ir.ops.push(Op {
+            code: code::CONSTANT,
+            flags: 0,
+            ty: Ty {
+                dims: vec![],
+                members: vec![Basic {
+                    scalar: scalar::U32,
+                    size: parts.len() as u8,
+                }],
+            },
+            refs: vec![],
+            lits: parts,
+        });
+        ir.ops[load].refs[1] = ir.ops.len() as u32;
+        lower(&ir, &plain).map(|_| ())
+    };
+    let indices = vec![0; dims];
+    let address = |rest: &[u64]| [&indices[..], rest].concat();
+    let malformed = Err(ConvertError::Malformed("a struct member's address".into()));
+    assert_eq!(with_address(address(&[member, 0])), Ok(()));
+    assert_eq!(with_address(address(&[])), malformed);
+    assert_eq!(with_address(address(&[member, 0, 0])), malformed);
+}

@@ -622,6 +622,19 @@ fn an_atomic_on_a_group_shared_structure_is_refused() {
     );
 }
 
+/// Group shared structures read and write each member, and each component of a vector member, as
+/// HLSL names it: `cs_struct_vector`, with words 10, 3.0 and 5.0, stores word 0 and the float2
+/// (3.0, 5.0) in structure 0, then 7.0 into the second component of structure 10 & 1 = 0, and
+/// writes 10 + 3 + 7 * 100 = 713 to word 3.
+#[test]
+fn a_group_shared_structures_vector_member_takes_each_component() {
+    let words = vec![10, 3.0f32.to_bits(), 5.0f32.to_bits(), 0];
+    assert_eq!(
+        run("cs_struct_vector", std::slice::from_ref(&words)),
+        [[10, words[1], words[2], 713]]
+    );
+}
+
 /// A compute program's invocations read each of Direct3D's four places as it defines them, and the
 /// group's size is reflected in its order: `cs_thread_ids`, of 4 by 2 by 3 invocations dispatched as
 /// 2 by 2 by 2 groups (every side of each above 1 and the group's three sides apart), writes two

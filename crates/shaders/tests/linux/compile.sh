@@ -13,6 +13,10 @@ for e in ps_sample_position ps_sparse_load ps_component_of_second ps_pairs ps_sh
     ps_modes ps_clip_read ps_sixteen_samplers ps_seventeen_samplers; do
   "$DXC" -T ps_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
+for e in ps_depth_bias ps_depth_gradient ps_depth_half_level ps_depth_whole_level ps_depth_zero_level \
+    ps_depth_negative_level ps_line_lod ps_lod_second_slot ps_depth_lod ps_depth_clamp; do
+  "$DXC" -T ps_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
+done
 "$DXC" -T ps_6_2 -enable-16bit-types -D SIXTEEN -E ps_half_to_int -Gis -Fo ps_half_to_int.dxil dxil.hlsl
 for e in vs_clip_two vs_cull_two vs_clip_one vs_cull_one vs_viewport vs_modes vs_clip_two_cull_one; do
   "$DXC" -T vs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
@@ -33,7 +37,8 @@ done
 "$DXC" -T cs_6_0 -E cs_texture_kinds -Gis -Fo cs_texture_kinds.dxil kinds.hlsl
 "$DXC" -T ps_6_0 -E ps_no_resources -Gis -Fo ps_no_resources.dxil kinds.hlsl
 "$VKD3D" -x hlsl -b dxbc-tpf -p ps_4_1 -e ps_lone_texture -o ps_lone_texture.dxbc dxbc.hlsl
-for e in ps_position_and_clip ps_front_then_centroid ps_texel_read ps_texel_image; do
+for e in ps_position_and_clip ps_front_then_centroid ps_texel_read ps_texel_image ps_depth_bias ps_depth_gradient \
+    ps_depth_half_level ps_depth_whole_level ps_depth_zero_level ps_depth_negative_level; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p ps_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done
 for e in gs_two_streams gs_layer_first; do
@@ -42,6 +47,6 @@ done
 for e in cs_flow cs_udiv cs_gather_offsets cs_arithmetic cs_atomic_ops cs_components cs_shared_atomics cs_extremes_apart cs_through_2d cs_through_float cs_through_atomic cs_through_signed cs_infinite_vector cs_many_branches cs_struct_atomic cs_thread_ids cs_is_nan cs_not_equal cs_barriers cs_atomic_forms cs_typed_signed_min \
     cs_through_forms cs_through_signed_extremes cs_through_unsigned_extremes cs_buffer_access \
     cs_through_old_values cs_through_read_elsewhere cs_image_access cs_narrow_stores cs_through_layers \
-    cs_through_volume; do
+    cs_through_volume cs_struct_vector; do
   "$VKD3D" -x hlsl -b dxbc-tpf -p cs_5_0 -e $e -o $e.dxbc dxbc.hlsl
 done

@@ -464,3 +464,42 @@ void cs_through_volume(uint3 id : SV_DispatchThreadID) {
     InterlockedAdd(through_volume[uint3(1, 0, 1)], 5, old);
     through_volume[uint3(0, 1, 1)] = old + through_volume[uint3(1, 1, 1)];
 }
+
+// Group shared structures of a word and a float2, the float2 written whole and one component of it written
+// and read alone.
+struct SharedVector { uint a; float2 b; };
+groupshared SharedVector shared_vectors[2];
+RWStructuredBuffer<uint> vector_out : register(u0);
+[numthreads(1, 1, 1)]
+void cs_struct_vector(uint3 id : SV_DispatchThreadID) {
+    shared_vectors[id.x].a = vector_out[0];
+    shared_vectors[id.x].b = float2(asfloat(vector_out[1]), asfloat(vector_out[2]));
+    GroupMemoryBarrierWithGroupSync();
+    shared_vectors[vector_out[0] & 1].b.y = 7.0;
+    GroupMemoryBarrierWithGroupSync();
+    vector_out[3] = shared_vectors[0].a + uint(shared_vectors[0].b.x) + uint(shared_vectors[0].b.y) * 100;
+}
+
+// A texture compared against, so read as a depth texture, also sampled plainly with a bias, with gradients, at a
+// level between two whole ones, at whole levels and at a negative one.
+Texture2D<float> shadow : register(t0);
+SamplerState shadow_plain : register(s0);
+SamplerComparisonState shadow_compare : register(s1);
+float4 ps_depth_bias(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleBias(shadow_plain, p.xy, 1.0);
+}
+float4 ps_depth_gradient(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleGrad(shadow_plain, p.xy, float2(1, 0), float2(0, 1));
+}
+float4 ps_depth_half_level(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleLevel(shadow_plain, p.xy, 0.5);
+}
+float4 ps_depth_whole_level(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleLevel(shadow_plain, p.xy, 1.0);
+}
+float4 ps_depth_zero_level(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleLevel(shadow_plain, p.xy, 0.0);
+}
+float4 ps_depth_negative_level(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleLevel(shadow_plain, p.xy, -1.0);
+}

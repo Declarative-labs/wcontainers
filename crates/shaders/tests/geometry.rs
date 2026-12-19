@@ -570,6 +570,41 @@ fn the_named_layer_passes_from_the_stage_to_the_pixel_shader() {
     assert_eq!(values, [HelperValue::Viewport]);
 }
 
+/// The same on the DXIL route: under `LAYER_FROM_STAGE` `ps_layer` reads its layer from the flat
+/// value after the linked values and its viewport from the helper constants; without it, both from
+/// the helper constants, the layer first, its position still an input and its colour an output.
+#[test]
+fn the_named_layer_reaches_the_pixel_shader_on_the_dxil_route() {
+    let key = VariantKey {
+        flags: VariantFlags::LAYER_FROM_STAGE,
+        linked: LinkedValues {
+            location: 1,
+            clip_distances: 0,
+        },
+        ..Default::default()
+    };
+    let ps = convert(Source::Dxil(&own("ps_layer.dxil")), &key, None).unwrap();
+    let pixel = wgsl(&ps.modules[0]);
+    assert!(
+        pixel.contains("@location(1) @interpolate(flat) named_layer: u32"),
+        "{pixel}"
+    );
+    let values: Vec<_> = ps.reflection.helpers.iter().map(|h| h.value).collect();
+    assert_eq!(values, [HelperValue::Viewport]);
+    let plain = convert(
+        Source::Dxil(&own("ps_layer.dxil")),
+        &VariantKey::default(),
+        None,
+    )
+    .unwrap();
+    let pixel = wgsl(&plain.modules[0]);
+    assert!(!pixel.contains("named_layer"), "{pixel}");
+    assert!(pixel.contains("@builtin(position)"), "{pixel}");
+    assert!(pixel.contains("@location(0)"), "{pixel}");
+    let values: Vec<_> = plain.reflection.helpers.iter().map(|h| h.value).collect();
+    assert_eq!(values, [HelperValue::Layer, HelperValue::Viewport]);
+}
+
 #[test]
 fn the_stream_output_program_validates() {
     let m = stage::stream_program().unwrap();
