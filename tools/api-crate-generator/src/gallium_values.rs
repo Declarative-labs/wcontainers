@@ -359,6 +359,21 @@ mod tests {
         assert_eq!(evaluate("sizeof(int)", &names), None);
     }
 
+    /// Checks every pair of adjacent precedence levels in both orders, and each level's operators grouping from the left.
+    ///
+    /// The values are C11 6.5's: each operand pair is chosen so that the other grouping gives another value.
+    #[test]
+    fn each_level_binds_tighter_than_the_one_before() {
+        let names = |_: &str| None;
+        let found = [
+            "1 ^ 1 | 1", "1 | 1 ^ 1", "1 & 3 ^ 2", "2 ^ 3 & 1", "1 & 1 << 1", "1 << 2 & 3", "3 & 4 >> 1", "4 >> 1 & 1", "1 << 2 + 1", "3 + 1 << 1",
+            "8 >> 1 + 1", "2 - 1 << 2", "1 + 2 * 3", "2 * 3 + 1", "1 - 2 * 3", "2 * 3 - 1", "4 >> 1 << 1", "1 << 2 >> 1", "8 - 2 + 1",
+        ]
+        .map(|text| evaluate(text, &names));
+        let expected = [1, 1, 3, 3, 0, 0, 2, 0, 8, 8, 2, 4, 7, 7, -5, 5, 4, 2, 7].map(Some);
+        assert_eq!(found, expected);
+    }
+
     /// Checks each operator on operands that tell it from the others, and that `-` groups from the left.
     #[test]
     fn each_operator_is_its_own() {

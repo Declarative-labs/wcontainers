@@ -329,6 +329,21 @@ mod made_up_registries {
         let registry = read(text, "egl").expect("the made-up registry reads");
         let names = &registry.commands["eglMade"].params[0];
         assert_eq!((names.ptype.as_str(), names.is_const, names.pointers), ("char", true, 1));
+        // With no `<ptype>`, only a first word `const` makes the pointee const, and every `*` is a level of pointer.
+        let text = "<registry><commands><command><proto>void <name>eglOther</name></proto><param>char *const <name>a</name></param><param>const void **<name>b</name></param></command></commands></registry>";
+        let registry = read(text, "egl").expect("the made-up registry reads");
+        let params: Vec<(&str, &str, bool, usize)> = registry.commands["eglOther"].params.iter().map(|param| (param.name.as_str(), param.ptype.as_str(), param.is_const, param.pointers)).collect();
+        assert_eq!(params, [("a", "char", false, 1), ("b", "void", true, 2)]);
+    }
+
+    /// Checks that with a `<ptype>`, the stars after the type count the pointer levels and a `const` among them is an
+    /// inner const, while the pointee is const only by a `const` before the type.
+    #[test]
+    fn a_typed_parameters_stars_and_inner_const_are_read_after_its_type() {
+        let text = "<registry><commands><command><proto>void <name>glMade</name></proto><param><ptype>GLuint</ptype> *const *<name>a</name></param><param>const <ptype>GLuint</ptype> **<name>b</name></param></command></commands></registry>";
+        let registry = read(text, "gles2").expect("the made-up registry reads");
+        let params: Vec<(&str, bool, usize, bool)> = registry.commands["glMade"].params.iter().map(|param| (param.name.as_str(), param.is_const, param.pointers, param.inner_const)).collect();
+        assert_eq!(params, [("a", false, 2, true), ("b", true, 2, false)]);
     }
 
     /// Checks that versions are compared by major number, then minor number.

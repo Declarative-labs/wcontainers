@@ -279,14 +279,18 @@ FIELDS AGREE 8
 
     /// Checks that only the first dump of each named structure is its layout.
     ///
-    /// Lines before the first start line (the start's text inside a longer line is none) add nothing. An unnamed
+    /// Lines before the first start line add nothing; a line that only holds the start's text, after other text or with
+    /// spaces around it, is no start. An unnamed
     /// record's own dump, a second dump of a structure read already, a dump with no row and a C++ class's dump add
     /// nothing, and the dumps after them are still read; a named union's dump is read as a structure's is.
     #[test]
     fn only_the_first_dump_of_a_named_structure_counts() {
+        // Lines that hold the start's text but are not exactly it: after other text, with spaces around, with spaces after.
+        const NOT_STARTS: &str = "x *** Dumping AST Record Layout\n         0 | struct pipe_after_a_line_ending_in_the_start\n  *** Dumping AST Record Layout  \n         0 | struct pipe_after_a_start_with_spaces_around\n*** Dumping AST Record Layout   \n         0 | struct pipe_after_a_start_with_spaces_after";
         let again = format!(
             "*** Dumping AST Record Layout, as text inside a line
          0 | struct pipe_before_any_start
+{NOT_STARTS}
 {DUMP}
 *** Dumping AST Record Layout
          0 | union pipe_sampler_state::(anonymous at p_state.h:2:2)
