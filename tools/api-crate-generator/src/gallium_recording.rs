@@ -1,13 +1,77 @@
-//! Gallium's recording implementation (AC8 step 2): `crates/gallium/implementation/recording`, an implementation of
-//! both traits that records every call with its arguments as the implementation received them (Debug text) and makes
-//! a plain object for every object asked for, so the serving glue's tests can see what reached the implementation.
+//! Writes Gallium's recording implementation, `crates/gallium/implementation/recording` (AC8 step 2).
+//!
+//! It implements both traits, records every call with its arguments as the implementation received them (Debug text)
+//! and makes a plain object for every object asked for, so the serving glue's tests can see what reached it.
 //!
 //! Written by `api-crate-generator gallium` from the methods the trait layer wrote.
 
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::cheader::{NAME_LIST_SEPARATOR, WORD_SEPARATOR};
+use crate::names::PATH_SEPARATOR;
+
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
+/// The recording crate's source up to its two trait implementations.
+const RECORDING_TEMPLATE: &str = include_str!("../templates/gallium/recording.rs");
+/// The recording crate's manifest.
+const RECORDING_MANIFEST: &str = include_str!("../templates/gallium/recording.toml");
+/// The start of the screen's implementation, before its kinds and methods.
+const SCREEN_IMPLEMENTATION_START: &str = "impl Gallium for Recording {\n    type Compiler = wcontainers_mesa_compiler_direct::Bridge;\n    type Context = RecordingContext;\n";
+/// The end of the screen's implementation and the start of the context's, before its methods.
+const CONTEXT_IMPLEMENTATION_START: &str = "}\n\nimpl GalliumContext for RecordingContext {\n    type Screen = Recording;\n\n";
+/// The end of the context's implementation.
+const IMPLEMENTATION_END: &str = "}\n";
+/// The folder of a crate's implementations.
+const IMPLEMENTATIONS_FOLDER: &str = "implementation";
+/// The recording implementation's folder.
+const RECORDING_FOLDER: &str = "recording";
+/// The recording implementation's source file.
+const SOURCE_FILE: &str = "implementation.rs";
+/// The recording implementation's manifest file.
+const MANIFEST_FILE: &str = "Cargo.toml";
+/// The kind the screen's trait is, which is no `Object`.
+const SCREEN_KIND: &str = "Screen";
+/// The kind the context's trait is, which is no `Object`.
+const CONTEXT_KIND: &str = "Context";
+/// The start of generic arguments, a comma inside which is the type's.
+const GENERIC_OPEN: char = '<';
+/// The end of generic arguments.
+const GENERIC_CLOSE: char = '>';
+/// The start of a tuple or of a function's parameters, a comma inside which is the type's.
+const GROUP_OPEN: char = '(';
+/// The end of a tuple or of a function's parameters.
+const GROUP_CLOSE: char = ')';
+/// The mark between two parameters.
+const PARAM_SEPARATOR: char = ',';
+/// The mark between a parameter's name and its type.
+const PARAM_TYPE_SEPARATOR: &str = ": ";
+/// The start of a reference type.
+const REFERENCE: char = '&';
+/// The return type of a yes or no answer, and the recording's answer.
+const YES_RETURN: (&str, &str) = ("bool", "true");
+/// The return type of bytes, and the recording's bytes.
+const BYTES_RETURN: (&str, &str) = ("Vec<u8>", "b\"recording\".to_vec()");
+/// The return type of a count, and the recording's count.
+const COUNT_RETURN: (&str, &str) = ("u64", "0");
+/// The screen's return of a new context, and the recording's context. Only the screen's trait has `Self::Context`.
+const CONTEXT_RETURN: (&str, &str) = ("Option<Self::Context>", "Some(RecordingContext { log: Arc::clone(&self.log) })");
+/// The start of a plain data module's type, and the end of the recording's value of it: its zero.
+const VALUES_RETURN: (&str, &str) = ("values::", "(0)");
+/// The start of a mapping's return type, and the recording's mapping.
+const MAPPED_RETURN: (&str, &str) = ("Option<Mapped<", "Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })");
+/// The start of an optional type, which is a new object's.
+const OPTION_START: &str = "Option<";
+/// The text before and after the kind in the recording's new object.
+const MADE_RETURN: (&str, &str) = ("Some(self.log.made(\"", "\"))");
+/// The start of a turn's return type.
+const RESULT_START: &str = "Result<";
+/// The text before and after the parameter a turn hands on.
+const TURNED_RETURN: (&str, &str) = ("Ok(", ")");
+/// The type of the Mesa compiler's program, which has no Debug text.
+const PROGRAM_TYPE: &str = "MesaCompiler";
+/// A method's receiver.
+const RECEIVER: &str = "&self";
 
 /// Splits parameter texts at their top-level commas.
 ///
@@ -16,13 +80,13 @@ const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's
 fn split_params(params: &[String]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for text in params {
-        let mut depth = 0_i32;
+        let mut depth = i32::default();
         let mut current = String::new();
         for character in text.chars() {
             match character {
-                '<' | '(' => depth += 1,
-                '>' | ')' => depth -= 1,
-                ',' if depth == 0 => {
+                GENERIC_OPEN | GROUP_OPEN => depth += 1,
+                GENERIC_CLOSE | GROUP_CLOSE => depth -= 1,
+                PARAM_SEPARATOR if depth == 0 => {
                     out.push(std::mem::take(&mut current));
                     continue;
                 }
@@ -32,26 +96,27 @@ fn split_params(params: &[String]) -> Vec<(String, String)> {
         }
         out.push(current);
     }
-    out.iter().filter_map(|param| param.trim().split_once(": ").map(|(name, ty)| (name.to_string(), ty.to_string()))).collect()
+    out.iter().filter_map(|param| param.trim().split_once(PARAM_TYPE_SEPARATOR).map(|(name, ty)| (name.to_string(), ty.to_string()))).collect()
 }
 
 /// The value a recording method returns for a return type, or None where no rule makes one.
 fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
-    let last = |text: &str| text.trim_end_matches('>').rsplit("::").next().unwrap_or_default().to_string();
+    let last = |text: &str| text.trim_end_matches(GENERIC_CLOSE).rsplit(PATH_SEPARATOR).next().unwrap_or_default().to_string();
+    let fixed = [YES_RETURN, BYTES_RETURN, COUNT_RETURN, CONTEXT_RETURN];
+    if ret.is_empty() {
+        return Some(String::new());
+    }
+    if let Some((_, value)) = fixed.iter().find(|(ty, _)| *ty == ret) {
+        return Some((*value).to_string());
+    }
     Some(match ret {
-        "" => String::new(),
-        "bool" => "true".to_string(),
-        "Vec<u8>" => "b\"recording\".to_vec()".to_string(),
-        "u64" => "0".to_string(),
-        // Only the screen's trait has `Self::Context`.
-        "Option<Self::Context>" => "Some(RecordingContext { log: Arc::clone(&self.log) })".to_string(),
-        values if values.starts_with("values::") => format!("{values}(0)"),
-        mapped if mapped.starts_with("Option<Mapped<") => "Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })".to_string(),
-        made if made.starts_with("Option<") => format!("Some(self.log.made(\"{}\"))", last(made)),
-        turned if turned.starts_with("Result<") => {
+        values if values.starts_with(VALUES_RETURN.0) => format!("{values}{}", VALUES_RETURN.1),
+        mapped if mapped.starts_with(MAPPED_RETURN.0) => MAPPED_RETURN.1.to_string(),
+        made if made.starts_with(OPTION_START) => format!("{}{}{}", MADE_RETURN.0, last(made), MADE_RETURN.1),
+        turned if turned.starts_with(RESULT_START) => {
             // A turn: the object taken by value, handed on as the turned kind (every kind but the context is `Object`).
-            let (name, _) = params.iter().find(|(_, ty)| !ty.starts_with('&') && !ty.starts_with("Option<") && ty.contains("::"))?;
-            format!("Ok({name})")
+            let (name, _) = params.iter().find(|(_, ty)| !ty.starts_with(REFERENCE) && !ty.starts_with(OPTION_START) && ty.contains(PATH_SEPARATOR))?;
+            format!("{}{name}{}", TURNED_RETURN.0, TURNED_RETURN.1)
         }
         _ => return None,
     })
@@ -60,22 +125,22 @@ fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
 fn method(name: &str, params: &[String], ret: &str) -> Result<String, String> {
     let split = split_params(params);
     let value = returned(ret, &split).ok_or_else(|| format!("recording: no value for {name}'s return {ret}"))?;
-    let shown: Vec<String> = split.iter().map(|(param, ty)| if ty.contains("MesaCompiler") { format!("{param} <program>") } else { format!("{param} {{{param}:?}}") }).collect();
+    let shown: Vec<String> = split.iter().map(|(param, ty)| if ty.contains(PROGRAM_TYPE) { format!("{param} <program>") } else { format!("{param} {{{param}:?}}") }).collect();
     let mut body = String::new();
     for (param, ty) in &split {
-        if ty.contains("MesaCompiler") {
+        if ty.contains(PROGRAM_TYPE) {
             let _ = writeln!(body, "        let _ = &{param};");
         }
     }
     if shown.is_empty() {
         let _ = writeln!(body, "        self.log.record(\"{name}\".to_string());");
     } else {
-        let _ = writeln!(body, "        self.log.record(format!(\"{name} {}\"));", shown.join(" "));
+        let _ = writeln!(body, "        self.log.record(format!(\"{name} {}\"));", shown.join(WORD_SEPARATOR));
     }
     if !value.is_empty() {
         let _ = writeln!(body, "        {value}");
     }
-    let receiver = std::iter::once("&self".to_string()).chain(params.iter().cloned()).collect::<Vec<_>>().join(", ");
+    let receiver = std::iter::once(RECEIVER.to_string()).chain(params.iter().cloned()).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR);
     let arrow = if ret.is_empty() { String::new() } else { format!(" -> {ret}") };
     Ok(format!("    fn {name}({receiver}){arrow} {{\n{body}    }}\n\n"))
 }
@@ -90,20 +155,14 @@ pub fn generate(methods: &[(bool, String, Vec<String>, String)], crate_folder: &
     }
     let kinds: String = crate::gallium::KINDS
         .iter()
-        .filter(|(kind, _)| *kind != "Screen" && *kind != "Context")
+        .filter(|(kind, _)| *kind != SCREEN_KIND && *kind != CONTEXT_KIND)
         .map(|(kind, _)| format!("    type {kind} = Object;\n"))
         .collect();
-    let source = format!(
-        "{HEADER}//! A Gallium implementation that records every call: each method writes its name and its arguments as it\n//! received them into the shared `Log`, and every object asked for is a plain `Object` with a number of its own.\n//! For the serving glue's tests, which read the log to see what reached the implementation.\n\nuse std::sync::atomic::{{AtomicUsize, Ordering}};\nuse std::sync::{{Arc, Mutex, PoisonError}};\n\nuse wcontainers_gallium::*;\n\n/// The bytes of every mapping the recording implementation lends.\nconst MAPPED_BYTES: usize = 64;\n\n/// What the implementation received, in order, and the numbers of the objects it made.\n#[derive(Debug, Default)]\npub struct Log {{\n    calls: Mutex<Vec<String>>,\n    made: AtomicUsize,\n}}\n\nimpl Log {{\n    /// Records one call.\n    pub fn record(&self, call: String) {{\n        self.calls.lock().unwrap_or_else(PoisonError::into_inner).push(call);\n    }}\n\n    /// Every call recorded so far.\n    pub fn calls(&self) -> Vec<String> {{\n        self.calls.lock().unwrap_or_else(PoisonError::into_inner).clone()\n    }}\n\n    /// A new object of a kind.\n    pub fn made(&self, kind: &'static str) -> Object {{\n        Object {{ kind, number: self.made.fetch_add(1, Ordering::Relaxed) }}\n    }}\n}}\n\n/// Every object the recording implementation makes, of any kind but the context.\n#[derive(Debug, PartialEq, Eq)]\npub struct Object {{\n    /// Its kind, as the trait names it.\n    pub kind: &'static str,\n    /// Its number, in the order made.\n    pub number: usize,\n}}\n\n/// The recording screen.\n#[derive(Debug, Default)]\npub struct Recording {{\n    /// What every call received.\n    pub log: Arc<Log>,\n}}\n\nimpl Recording {{\n    /// A screen recording into a new log.\n    pub fn new() -> Recording {{\n        Recording::default()\n    }}\n}}\n\n/// A recording context, recording into its screen's log.\n#[derive(Debug)]\npub struct RecordingContext {{\n    /// The screen's log.\n    pub log: Arc<Log>,\n}}\n\nimpl Gallium for Recording {{\n    type Compiler = wcontainers_mesa_compiler_direct::Bridge;\n    type Context = RecordingContext;\n{kinds}\n{screen}}}\n\nimpl GalliumContext for RecordingContext {{\n    type Screen = Recording;\n\n{context}}}\n"
-    );
-    let folder = crate_folder.join("implementation").join("recording");
+    let source = format!("{HEADER}{RECORDING_TEMPLATE}{SCREEN_IMPLEMENTATION_START}{kinds}\n{screen}{CONTEXT_IMPLEMENTATION_START}{context}{IMPLEMENTATION_END}");
+    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(RECORDING_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    std::fs::write(folder.join("implementation.rs"), source).map_err(|error| error.to_string())?;
-    std::fs::write(
-        folder.join("Cargo.toml"),
-        "[package]\nname = \"wcontainers-gallium-recording\"\ndescription = \"A Gallium implementation that records every call, for the serving glue's tests.\"\nversion.workspace = true\nedition.workspace = true\nrust-version.workspace = true\nlicense.workspace = true\nrepository.workspace = true\npublish = false\n\n[lib]\npath = \"implementation.rs\"\n\n[dependencies]\nwcontainers-gallium = { path = \"../..\" }\nwcontainers-mesa-compiler = { path = \"../../../mesa-compiler\" }\nwcontainers-mesa-compiler-direct = { path = \"../../../mesa-compiler/implementation/direct\" }\n\n[lints]\nworkspace = true\n",
-    )
-    .map_err(|error| error.to_string())?;
+    std::fs::write(folder.join(SOURCE_FILE), source).map_err(|error| error.to_string())?;
+    std::fs::write(folder.join(MANIFEST_FILE), RECORDING_MANIFEST).map_err(|error| error.to_string())?;
     Ok(format!("GALLIUM RECORDING: {} methods\n", methods.len()))
 }
 

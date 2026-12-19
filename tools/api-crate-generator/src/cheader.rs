@@ -145,7 +145,8 @@ const BLOCK_COMMENT_END: &str = "*/";
 const LINE_COMMENT_START: &str = "//";
 const CONTINUED_WINDOWS_LINE: &str = "\\\r\n";
 const CONTINUED_LINE: &str = "\\\n";
-const WORD_SEPARATOR: &str = " ";
+/// The space between two words.
+pub(crate) const WORD_SEPARATOR: &str = " ";
 
 /// The punctuation of C11 6.7 the reader splits declarations at.
 const OPEN_PARENTHESIS: char = '(';
@@ -705,7 +706,8 @@ fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static
 const NAME_TYPE_SEPARATOR: char = ':';
 const ROW_HEAD_END: char = ':';
 const ROWS_HEADING: &str = "ROWS";
-const NAME_LIST_SEPARATOR: &str = ", ";
+/// The mark between two items of a list.
+pub(crate) const NAME_LIST_SEPARATOR: &str = ", ";
 
 /// Returns Gallium's census (AC8): each function pointer member with its parameters' types, and each type's count.
 ///
