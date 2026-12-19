@@ -54,16 +54,6 @@ const TIMES: &str = "*";
 const LEVELS: [&[&str]; 6] = [&[OR], &[EXCLUSIVE_OR], &[AND], &[SHIFT_LEFT, SHIFT_RIGHT], &[PLUS, MINUS], &[TIMES]];
 /// The characters that, doubled, make a shift.
 const SHIFT_CHARACTERS: [char; 2] = ['<', '>'];
-/// The number type of an enumeration with a negative value.
-const SIGNED_ENUMERATION: &str = "i32";
-/// The number type of an enumeration with none.
-const UNSIGNED_ENUMERATION: &str = "u32";
-/// The number type of a negative loose value.
-const SIGNED_LOOSE: &str = "i64";
-/// The number type of a loose value past `u32::MAX`.
-const WIDE_LOOSE: &str = "u64";
-/// The number type of any other loose value.
-const NARROW_LOOSE: &str = "u32";
 /// The summary of the values module.
 const VALUES_SUMMARY: &str = "//! Gallium's declared values, under their C names: each enumeration of Mesa's headers a type holding its\n//! enumerators, and the anonymous enumerations' enumerators and the `PIPE_*` defines as constants.\n\n";
 /// The text before and after a wide loose value's path in the list of values.
@@ -265,7 +255,7 @@ pub fn collect(header: &Header) -> Result<Values, String> {
             values.push((enumerator.clone(), value));
         }
         if kept {
-            let number = if values.iter().any(|(_, value)| *value < 0) { SIGNED_ENUMERATION } else { UNSIGNED_ENUMERATION };
+            let number = if values.iter().any(|(_, value)| *value < 0) { "i32" } else { "u32" };
             enumerations.push(Enumeration { c: name.clone(), rust: rust_name(name), number, values });
         } else if anonymous {
             loose.extend(values.into_iter().filter(|(enumerator, _)| enumerator.starts_with(GALLIUM_VALUE_PREFIX)));
@@ -312,7 +302,7 @@ pub fn rust(values: &Values, header_line: &str) -> String {
         let _ = writeln!(text, "}}\n");
     }
     for (name, value) in &values.loose {
-        let number = if *value < 0 { SIGNED_LOOSE } else if *value > i64::from(u32::MAX) { WIDE_LOOSE } else { NARROW_LOOSE };
+        let number = if *value < 0 { "i64" } else if *value > i64::from(u32::MAX) { "u64" } else { "u32" };
         let _ = writeln!(text, "/// `{name}`.\npub const {}: {number} = {value};", name.to_uppercase());
     }
     text
