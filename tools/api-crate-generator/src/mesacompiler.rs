@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::cheader::{CFunction, CParam, Header};
+use crate::rust_types;
 
 /// The first line of every file written.
 const HEADER: &str = "// Written by tools/api-crate-generator from the Mesa compiler bridge's bridge.h and flat.h (crates/mesa-compiler/implementation/direct/bridge). Do not edit.\n";
@@ -129,7 +130,7 @@ fn not_offered(name: &str) -> Option<&'static str> {
 /// A structure holding only bridge memory and its count: read out as a `Vec` of its element.
 fn container(name: &str) -> Option<&'static str> {
     match name {
-        "wc_bytes" => Some("u8"),
+        "wc_bytes" => Some(rust_types::U8),
         "wc_bindings" => Some("Binding"),
         "wc_glsl_names" => Some("GlslName"),
         _ => None,
@@ -186,13 +187,13 @@ enum FieldKind {
 
 fn number(base: &str) -> Option<(&'static str, &'static str)> {
     Some(match base {
-        "uint32_t" | "unsigned" => ("u32", "u32"),
-        "int32_t" => ("i32", "i32"),
-        "uint8_t" => ("u8", "u8"),
-        "uint64_t" => ("u64", "u64"),
-        "float" => ("f32", "f32"),
-        "size_t" => ("usize", "u64"),
-        enumeration if enumeration.starts_with("enum ") => ("u32", "u32"),
+        "uint32_t" | "unsigned" => (rust_types::U32, rust_types::U32),
+        "int32_t" => (rust_types::I32, rust_types::I32),
+        "uint8_t" => (rust_types::U8, rust_types::U8),
+        "uint64_t" => (rust_types::U64, rust_types::U64),
+        "float" => (rust_types::F32, rust_types::F32),
+        "size_t" => (rust_types::USIZE, rust_types::U64),
+        enumeration if enumeration.starts_with("enum ") => (rust_types::U32, rust_types::U32),
         _ => return None,
     })
 }
@@ -304,7 +305,7 @@ fn owned_structure(name: &str, header: &Header, prefix: &str) -> String {
 fn mirror_type(kind: &FieldKind) -> String {
     match kind {
         FieldKind::Number { mirror, .. } => (*mirror).to_string(),
-        FieldKind::Bool => "u8".to_string(),
+        FieldKind::Bool => rust_types::U8.to_string(),
         FieldKind::Structure(name) => format!("{}Mirror", type_name(name)),
         FieldKind::Text => "*mut u8".to_string(),
         FieldKind::Array { element, .. } => format!("*mut {}", mirror_type(element)),
@@ -318,7 +319,7 @@ fn mirror_type(kind: &FieldKind) -> String {
 fn owned_type(kind: &FieldKind, header: &Header, prefix: &str) -> String {
     match kind {
         FieldKind::Number { owned, .. } => (*owned).to_string(),
-        FieldKind::Bool => "bool".to_string(),
+        FieldKind::Bool => rust_types::BOOL.to_string(),
         FieldKind::Structure(name) => match container(name) {
             Some(element) => format!("Vec<{element}>"),
             None => owned_structure(name, header, prefix),
@@ -466,7 +467,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             let _ = writeln!(mirrors, "    pub(crate) {}: {},", crate::names::escaped(field.clone()), mirror_type(kind));
             if let FieldKind::Array { count, .. } = kind {
                 let count_base = header.structures[&name].iter().find(|f| &f.name == count).map(|f| f.base.clone()).unwrap_or_default();
-                let ty = if count_base == "size_t" { "usize" } else { "u32" };
+                let ty = if count_base == "size_t" { rust_types::USIZE } else { rust_types::U32 };
                 let _ = writeln!(mirrors, "    pub(crate) {count}: {ty},");
             }
         }
@@ -562,7 +563,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
 /// A mirror field's zero.
 fn zero(kind: &FieldKind) -> String {
     match kind {
-        FieldKind::Number { mirror: "f32", .. } => "0.0".to_string(),
+        FieldKind::Number { mirror: rust_types::F32, .. } => "0.0".to_string(),
         FieldKind::Number { .. } | FieldKind::Bool => "0".to_string(),
         FieldKind::Structure(name) => format!("{}Mirror::default()", type_name(name)),
         FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) => "core::ptr::null_mut()".to_string(),
@@ -574,7 +575,7 @@ fn zero(kind: &FieldKind) -> String {
 /// The owned value of a mirror's place.
 fn convert(kind: &FieldKind, place: &str) -> String {
     match kind {
-        FieldKind::Number { mirror: "usize", .. } => format!("u64::try_from({place}).unwrap_or(u64::MAX)"),
+        FieldKind::Number { mirror: rust_types::USIZE, .. } => format!("u64::try_from({place}).unwrap_or(u64::MAX)"),
         FieldKind::Number { .. } => place.to_string(),
         FieldKind::Bool => format!("{place} != 0"),
         FieldKind::Structure(_) => format!("{place}.owned()"),
@@ -587,7 +588,7 @@ fn convert(kind: &FieldKind, place: &str) -> String {
         FieldKind::Array { element, count } => {
             let owner = place.rsplit_once('.').map_or("self", |(owner, _)| owner);
             match element.as_ref() {
-                FieldKind::Number { mirror, .. } if *mirror != "usize" => format!("array({place}, {owner}.{count})"),
+                FieldKind::Number { mirror, .. } if *mirror != rust_types::USIZE => format!("array({place}, {owner}.{count})"),
                 _ => format!("array({place}, {owner}.{count}).iter_mut().map(|element| {}).collect()", convert_element(element)),
             }
         }
@@ -602,7 +603,7 @@ fn owning_parameter(handle: &str) -> String {
 /// The owned value of `element`, a `&mut` to one mirror element.
 fn convert_element(kind: &FieldKind) -> String {
     match kind {
-        FieldKind::Number { mirror: "usize", .. } => "u64::try_from(*element).unwrap_or(u64::MAX)".to_string(),
+        FieldKind::Number { mirror: rust_types::USIZE, .. } => "u64::try_from(*element).unwrap_or(u64::MAX)".to_string(),
         FieldKind::Number { .. } => "*element".to_string(),
         FieldKind::Bool => "*element != 0".to_string(),
         FieldKind::Structure(_) => "element.owned()".to_string(),
@@ -615,7 +616,7 @@ fn convert_element(kind: &FieldKind) -> String {
 /// The mirror's value of an owned place (plain kinds only).
 fn back(kind: &FieldKind, place: &str) -> String {
     match kind {
-        FieldKind::Number { mirror: "usize", .. } => format!("usize::try_from({place}).unwrap_or(usize::MAX)"),
+        FieldKind::Number { mirror: rust_types::USIZE, .. } => format!("usize::try_from({place}).unwrap_or(usize::MAX)"),
         FieldKind::Number { .. } => place.to_string(),
         FieldKind::Bool => format!("u8::from({place})"),
         FieldKind::Structure(name) => format!("{}Mirror::from(&{place})", type_name(name)),
@@ -631,7 +632,7 @@ fn back(kind: &FieldKind, place: &str) -> String {
 /// The mirror's value of `element`, a `&` to one element of an owned fixed array (plain kinds only).
 fn back_element(kind: &FieldKind) -> String {
     match kind {
-        FieldKind::Number { mirror: "usize", .. } => "usize::try_from(*element).unwrap_or(usize::MAX)".to_string(),
+        FieldKind::Number { mirror: rust_types::USIZE, .. } => "usize::try_from(*element).unwrap_or(usize::MAX)".to_string(),
         FieldKind::Number { .. } => "*element".to_string(),
         FieldKind::Bool => "u8::from(*element)".to_string(),
         FieldKind::Structure(name) => format!("{}Mirror::from(element)", type_name(name)),
@@ -669,7 +670,7 @@ fn uses_as_length(header: &Header, name: &str) -> bool {
 }
 
 fn c_scalar(base: &str) -> Option<&'static str> {
-    number(base).map(|(mirror, _)| mirror).or_else(|| (base == "bool").then_some("bool"))
+    number(base).map(|(mirror, _)| mirror).or_else(|| (base == "bool").then_some(rust_types::BOOL))
 }
 
 /// A function's parameters, its out-structure, and the names of the counts the slices give.
@@ -718,30 +719,30 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
             }
             "number or bool by value" => {
                 let ty = c_scalar(base).ok_or_else(|| format!("{}({}): {base}", function.name, param.name))?;
-                if let Some(slice) = counted_by(at).filter(|_| ty == "usize" || ty == "u32") {
+                if let Some(slice) = counted_by(at).filter(|_| ty == rust_types::USIZE || ty == rust_types::U32) {
                     // The count beside a slice (`count`, `capacity`, `buffers`).
-                    let ty_name = if ty == "usize" { "usize" } else { "u32" };
+                    let ty_name = if ty == rust_types::USIZE { rust_types::USIZE } else { rust_types::U32 };
                     Param {
                         signature: None,
-                        before: if ty_name == "u32" {
+                        before: if ty_name == rust_types::U32 {
                             vec![format!("let Ok({name}) = u32::try_from({slice}.len()) else {{ return Default::default(); }};")]
                         } else {
                             vec![]
                         },
-                        argument: if ty_name == "u32" { name.clone() } else { format!("{slice}.len()") },
+                        argument: if ty_name == rust_types::U32 { name.clone() } else { format!("{slice}.len()") },
                         c: ty_name.to_string(),
                         fact: Some(format!("{name} is {slice}'s length")),
                     }
                 } else {
                     let rust = match ty {
-                        "usize" => "u64",
+                        rust_types::USIZE => rust_types::U64,
                         other => other,
                     };
                     Param {
                         signature: Some(format!("{name}: {rust}")),
-                        before: if ty == "usize" { vec![format!("let Ok({name}) = usize::try_from({name}) else {{ return Default::default(); }};")] } else { vec![] },
-                        argument: if ty == "bool" { format!("u8::from({name})") } else { name.clone() },
-                        c: if ty == "bool" { "u8".to_string() } else { ty.to_string() },
+                        before: if ty == rust_types::USIZE { vec![format!("let Ok({name}) = usize::try_from({name}) else {{ return Default::default(); }};")] } else { vec![] },
+                        argument: if ty == rust_types::BOOL { format!("u8::from({name})") } else { name.clone() },
+                        c: if ty == rust_types::BOOL { rust_types::U8.to_string() } else { ty.to_string() },
                         fact: None,
                     }
                 }
@@ -756,7 +757,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                     signature: Some(format!("{name}: u32")),
                     before: vec![format!("if {name} >= {count} {{ return Default::default(); }}")],
                     argument: name.clone(),
-                    c: "u32".to_string(),
+                    c: rust_types::U32.to_string(),
                     fact: Some(format!("{name} is one of enum {enumeration}'s {count} values")),
                 }
             }
@@ -874,7 +875,7 @@ fn return_of(function: &CFunction, header: &Header) -> Result<(String, Option<St
         (handle, 1) if header.handle(handle).is_some() => (" -> *mut c_void".to_string(), Some(format!("Option<Self::{}>", handle_type(header.handle(handle).unwrap_or_default())))),
         // Mesa's options for a Gallium screen: declared, not offered.
         ("struct nir_shader_compiler_options", 1) => (" -> *const c_void".to_string(), None),
-        ("bool", 0) => (" -> u8".to_string(), Some("bool".to_string())),
+        ("bool", 0) => (" -> u8".to_string(), Some(rust_types::BOOL.to_string())),
         // A number, or an enumeration as `u32`.
         (number_type, 0) => {
             let ty = c_scalar(number_type).ok_or_else(|| format!("{}: returns {number_type}", function.name))?;
@@ -1011,8 +1012,8 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         let signature_params: Vec<String> = params.iter().filter_map(|p| p.signature.clone()).collect();
         let method_ret = match (&ret, &out_param) {
             (_, Some(out)) if function.name == "wc_glsl_to_nir" => format!("Result<{}, Vec<u8>>", out.ty),
-            (Some(r), Some(out)) if r == "u32" => format!("Result<{}, u32>", out.ty),
-            (Some(r), Some(out)) if r == "bool" => format!("Option<{}>", out.ty),
+            (Some(r), Some(out)) if r == rust_types::U32 => format!("Result<{}, u32>", out.ty),
+            (Some(r), Some(out)) if r == rust_types::BOOL => format!("Option<{}>", out.ty),
             (None, Some(out)) => out.ty.clone(),
             (Some(r), None) => r.clone(),
             (None, None) => String::new(),
@@ -1080,8 +1081,8 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
                 marks += 1;
                 let tail = match ret.as_deref() {
                     _ if function.name == "wc_glsl_to_nir" => "if result { Ok(copied) } else { Err(copied.log.unwrap_or_default()) }".to_string(),
-                    Some("u32") => "if result == 0 { Ok(copied) } else { Err(result) }".to_string(),
-                    Some("bool") => "result.then_some(copied)".to_string(),
+                    Some(rust_types::U32) => "if result == 0 { Ok(copied) } else { Err(result) }".to_string(),
+                    Some(rust_types::BOOL) => "result.then_some(copied)".to_string(),
                     _ => "copied".to_string(),
                 };
                 let _ = writeln!(glue_text, "        {tail}");

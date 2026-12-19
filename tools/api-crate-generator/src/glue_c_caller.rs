@@ -20,6 +20,7 @@ use std::path::Path;
 use super::{Glued, Part, Writer, direct_alias, snake};
 use crate::emit::{HEADER, Key, package};
 use crate::metadata::Method;
+use crate::rust_types;
 
 /// The glue's limit on array elements, as a number for C (src/glue.rs `MOST_ELEMENTS`).
 const MOST: u64 = super::MOST_ELEMENTS_NUMBER;
@@ -97,18 +98,18 @@ fn c_type(rust: &str) -> &'static str {
         "*mut u8" => "uint8_t *",
         "*const Raw" => "void *const *",
         "*mut Raw" => "void **",
-        "i8" => "int8_t",
-        "u8" => "uint8_t",
-        "i16" => "int16_t",
-        "u16" => "uint16_t",
-        "i32" => "int32_t",
-        "u32" => "uint32_t",
-        "i64" => "int64_t",
-        "u64" => "uint64_t",
-        "isize" => "intptr_t",
-        "usize" => "uintptr_t",
-        "f32" => "float",
-        "f64" => "double",
+        rust_types::I8 => "int8_t",
+        rust_types::U8 => "uint8_t",
+        rust_types::I16 => "int16_t",
+        rust_types::U16 => "uint16_t",
+        rust_types::I32 => "int32_t",
+        rust_types::U32 => "uint32_t",
+        rust_types::I64 => "int64_t",
+        rust_types::U64 => "uint64_t",
+        rust_types::ISIZE => "intptr_t",
+        rust_types::USIZE => "uintptr_t",
+        rust_types::F32 => "float",
+        rust_types::F64 => "double",
         "()" => "void",
         super::GUID_ABI => "GuidAbi",
         _ => "",
@@ -284,7 +285,7 @@ impl Writer<'_, '_> {
                         for offset in texts {
                             let _ = writeln!(text, "        if ({p}) for (uint64_t i = 0; i < ROOM(s, {p}_n, MOST); i++) put_text(s, {p} + i * {size} + {offset});");
                         }
-                        let count = if *count_type == "u32" { format!("uint32_t count = (uint32_t){p}_n;") } else { format!("uint64_t count = {p}_n;") };
+                        let count = if *count_type == rust_types::U32 { format!("uint32_t count = (uint32_t){p}_n;") } else { format!("uint64_t count = {p}_n;") };
                         let _ = writeln!(text, "        if ({a}) {{ {count} memcpy({a} + {count_at}, &count, sizeof count); memcpy({a} + {at}, &{p}, sizeof {p}); }}");
                         frees.push(p);
                     }

@@ -18,6 +18,7 @@ use windows_metadata::Type;
 use super::{GUID, Generator, Key, Typedef, UNKNOWN, integer_argument, key, named, pointee, primitive};
 use crate::api::{Exception, HANDLES, HandleKind, Hold, Special, Values};
 use crate::metadata::{Attribute, Literal, Method, Record, RecordKind, attribute_named};
+use crate::rust_types;
 
 /// The closed list of kinds a parameter, a return or a field is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -573,7 +574,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
                     let record_key = classifier.enumerations.borrow().get(enumeration).cloned()?;
                     g.read.records.get(&record_key)?.underlying.as_ref().and_then(primitive)
                 });
-                if let Some(rule) = classifier.value_rule(name, integer.unwrap_or("i32"), enumeration) {
+                if let Some(rule) = classifier.value_rule(name, integer.unwrap_or(rust_types::I32), enumeration) {
                     let mut text = format!("{name}: {enumeration}");
                     if rule.declared.is_some() {
                         text.push_str(" declared values only");
@@ -816,14 +817,14 @@ pub(super) fn check_tests(classified: &Classified, out: &Path, glue_written: boo
 /// The literal of `value` in the integer type `integer`, as the glue writes it.
 pub(super) fn literal(value: i128, integer: &str) -> String {
     match integer {
-        "i32" => format!("{}_i32", value as i32),
-        "u32" => format!("{:#x}_u32", value as u32),
-        "i16" => format!("{}_i16", value as i16),
-        "u16" => format!("{:#x}_u16", value as u16),
-        "i8" => format!("{}_i8", value as i8),
-        "u8" => format!("{:#x}_u8", value as u8),
-        "i64" => format!("{}_i64", value as i64),
-        "u64" => format!("{:#x}_u64", value as u64),
+        rust_types::I32 => format!("{}_i32", value as i32),
+        rust_types::U32 => format!("{:#x}_u32", value as u32),
+        rust_types::I16 => format!("{}_i16", value as i16),
+        rust_types::U16 => format!("{:#x}_u16", value as u16),
+        rust_types::I8 => format!("{}_i8", value as i8),
+        rust_types::U8 => format!("{:#x}_u8", value as u8),
+        rust_types::I64 => format!("{}_i64", value as i64),
+        rust_types::U64 => format!("{:#x}_u64", value as u64),
         other => format!("{value}_{other}"),
     }
 }

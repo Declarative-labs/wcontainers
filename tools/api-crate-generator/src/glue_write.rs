@@ -9,6 +9,7 @@ use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
 use crate::names;
+use crate::rust_types;
 
 /// The unit of the C side's failures the glue answers with.
 const STATUS_IMPORTS: &str = "use wcontainers_component_object_model::constants::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER};";
@@ -76,10 +77,10 @@ impl Writer<'_, '_> {
                 Part::Count => self.count_c_type(&param.ty),
                 Part::StructIn { .. } | Part::ValuesIn { .. } | Part::InitialData { .. } | Part::Riid | Part::FixedIn { .. } | Part::TextIn { .. } | Part::Upload { .. } | Part::Descriptor { by_pointer: true, .. } | Part::Descriptors { .. } => "*const u8".to_string(),
                 // A descriptor by value: its one field, the address (a SIZE_T), as the structure crosses by value.
-                Part::Descriptor { by_pointer: false, .. } => "u64".to_string(),
+                Part::Descriptor { by_pointer: false, .. } => rust_types::U64.to_string(),
                 // A GPU address by value: a UINT64.
-                Part::Address { .. } => "u64".to_string(),
-                Part::RangeFlag => "i32".to_string(),
+                Part::Address { .. } => rust_types::U64.to_string(),
+                Part::RangeFlag => rust_types::I32.to_string(),
                 Part::ObjectIn { .. } | Part::UnknownIn { .. } => "Raw".to_string(),
                 Part::ObjectsIn { .. } => "*const Raw".to_string(),
                 Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ObjectsOut { .. } => "*mut Raw".to_string(),
@@ -88,7 +89,7 @@ impl Writer<'_, '_> {
             parameters.push((name.clone(), c));
         }
         let returned = if glued.status {
-            "i32".to_string()
+            rust_types::I32.to_string()
         } else if glued.returns_pointer {
             // d3d12.h's C form of a structure returned by value: the caller's pointer, filled and returned.
             "*mut u8".to_string()
@@ -103,13 +104,13 @@ impl Writer<'_, '_> {
 
     /// A count of C's type as an `Option<usize>`: no conversion of a count that is already a `usize` (SIZE_T).
     pub(super) fn to_usize(&self, method: &Method, count: usize, name: &str) -> String {
-        if method.params.get(count).is_some_and(|param| self.count_c_type(&param.ty) == "usize") { format!("Some({name})") } else { format!("usize::try_from({name}).ok()") }
+        if method.params.get(count).is_some_and(|param| self.count_c_type(&param.ty) == rust_types::USIZE) { format!("Some({name})") } else { format!("usize::try_from({name}).ok()") }
     }
 
     pub(super) fn count_c_type(&self, ty: &windows_metadata::Type) -> String {
         match self.value_part(ty) {
             Ok(Part::Value { c, .. }) => c,
-            _ => "u32".to_string(),
+            _ => rust_types::U32.to_string(),
         }
     }
 
@@ -564,7 +565,7 @@ impl Writer<'_, '_> {
                     args.push(format!("&{name}"));
                 }
                 Part::TextIn { wide, optional } => {
-                    let (unit, typedef) = if *wide { ("u16", "PWSTR") } else { ("u8", "PSTR") };
+                    let (unit, typedef) = if *wide { (rust_types::U16, "PWSTR") } else { (rust_types::U8, "PSTR") };
                     if *optional {
                         let _ = writeln!(inner, "            let {name}_null = {name}.is_null();");
                     }
@@ -763,7 +764,7 @@ impl Writer<'_, '_> {
                     (None, [(_, Part::ValueOut { element, .. }, _)]) => {
                         let c = match element.as_ref() {
                             Part::Value { c, .. } => c.clone(),
-                            _ => "u32".to_string(),
+                            _ => rust_types::U32.to_string(),
                         };
                         // The value's own bytes, as the put helpers write them (little-endian): every byte of the out.
                         format!("({c}::to_le_bytes({}),)", Self::convert_out(element, "answer"))
@@ -1060,7 +1061,7 @@ impl Writer<'_, '_> {
                     Part::ValueOut { size, element } => {
                         let c = match element.as_ref() {
                             Part::Value { c, .. } => c.clone(),
-                            _ => "u32".to_string(),
+                            _ => rust_types::U32.to_string(),
                         };
                         let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; {}];", super::size_text(element, *size));
                         let _ = writeln!(inner, "            put_{c}(&mut {name}_bytes, usize::MIN, {});", Self::convert_out(element, &format!("{name}_value")));
@@ -1431,7 +1432,7 @@ impl Writer<'_, '_> {
                 _ => size.to_string(),
             };
             let chunk = if sized.starts_with("size_of") { format!("{{ {sized} }}") } else { sized.clone() };
-            let count = if *count_type == "usize" { format!("Some(get_usize(&{name}_bytes, {count_at}))") } else { format!("usize::try_from(get_{count_type}(&{name}_bytes, {count_at})).ok()") };
+            let count = if *count_type == rust_types::USIZE { format!("Some(get_usize(&{name}_bytes, {count_at}))") } else { format!("usize::try_from(get_{count_type}(&{name}_bytes, {count_at})).ok()") };
             let most = super::most_of(&item.what);
             let _ = writeln!(inner, "            let {at_name}_count = {};", fail(&format!("{count}.filter(|count| *count <= {most})")));
             let _ = writeln!(inner, "            let {at_name}_bytes = if {at_name}_count == 0 {{ Some(Vec::new()) }} else {{");
@@ -2309,7 +2310,7 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
         if !not_linked(dll, c_name) {
             continue;
         }
-        assert!(returned == "i32", "{c_name}: an export left unlinked answers an HRESULT");
+        assert!(returned == rust_types::I32, "{c_name}: an export left unlinked answers an HRESULT");
         let list: Vec<String> = parameters.iter().map(|(name, c)| format!("{name}: {c}")).collect();
         let types: Vec<&str> = parameters.iter().map(|(_, c)| c.as_str()).collect();
         let names: Vec<&str> = parameters.iter().map(|(name, _)| name.as_str()).collect();

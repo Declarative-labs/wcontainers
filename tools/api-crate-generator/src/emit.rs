@@ -12,6 +12,7 @@ use crate::api::{Api, Exception};
 use crate::mapping::Row;
 use crate::metadata::{self, Field, Interface, Literal, Method, Param, Record, RecordKind, attribute_named};
 use crate::names;
+use crate::rust_types;
 
 #[path = "glue.rs"]
 mod glue;
@@ -166,20 +167,20 @@ fn text_argument(attribute: &metadata::Attribute, name: &str) -> Option<String> 
 
 fn primitive(ty: &Type) -> Option<&'static str> {
     Some(match ty {
-        Type::Bool => "bool",
-        Type::Char => "u16",
-        Type::I8 => "i8",
-        Type::U8 => "u8",
-        Type::I16 => "i16",
-        Type::U16 => "u16",
-        Type::I32 => "i32",
-        Type::U32 => "u32",
-        Type::I64 => "i64",
-        Type::U64 => "u64",
-        Type::F32 => "f32",
-        Type::F64 => "f64",
-        Type::ISize => "isize",
-        Type::USize => "usize",
+        Type::Bool => rust_types::BOOL,
+        Type::Char => rust_types::U16,
+        Type::I8 => rust_types::I8,
+        Type::U8 => rust_types::U8,
+        Type::I16 => rust_types::I16,
+        Type::U16 => rust_types::U16,
+        Type::I32 => rust_types::I32,
+        Type::U32 => rust_types::U32,
+        Type::I64 => rust_types::I64,
+        Type::U64 => rust_types::U64,
+        Type::F32 => rust_types::F32,
+        Type::F64 => rust_types::F64,
+        Type::ISize => rust_types::ISIZE,
+        Type::USize => rust_types::USIZE,
         _ => return None,
     })
 }
@@ -301,7 +302,7 @@ fn literal_text(value: &Literal, rust_type: &str) -> String {
     match value {
         Literal::Integer(value) if *value > 0xff => format!("{value:#x}"),
         Literal::Integer(value) => format!("{value}"),
-        Literal::Float(value) if rust_type == "f32" => format!("{:?}_f32", *value as f32),
+        Literal::Float(value) if rust_type == rust_types::F32 => format!("{:?}_f32", *value as f32),
         Literal::Float(value) => format!("{value:?}"),
         Literal::Text(text) => format!("{text:?}"),
         Literal::Bool(value) => format!("{value}"),
@@ -311,7 +312,7 @@ fn literal_text(value: &Literal, rust_type: &str) -> String {
 /// The type a newtype holds its typedef's one field as: `usize` for a pointer, else its primitive; none for any other.
 fn newtype_inner(field: &Field) -> Option<&'static str> {
     match pointee(&field.ty) {
-        Some(_) => Some("usize"),
+        Some(_) => Some(rust_types::USIZE),
         None => primitive(&field.ty),
     }
 }
@@ -1063,7 +1064,7 @@ impl<'a> Generator<'a> {
             Type::Name(name) if name.namespace.is_empty() => {
                 let Some((outer, outer_name)) = outer else {
                     self.unmapped(Row::Unmapped, format!("{place}: nested type {} outside its record", name.name));
-                    return "u8".to_string();
+                    return rust_types::U8.to_string();
                 };
                 let generic = outer.nested.iter().find(|nested| nested.name == name.name).is_some_and(|nested| self.fields_generic(nested));
                 if outer.nested.iter().any(|nested| nested.name == name.name && nested.kind == RecordKind::Union) {
@@ -1086,13 +1087,13 @@ impl<'a> Generator<'a> {
                 }
                 let Some(record) = self.read.records.get(&named_key) else {
                     self.unmapped(Row::Unmapped, format!("{place}: type {}.{} not in the metadata read", named_key.0, named_key.1));
-                    return "u8".to_string();
+                    return rust_types::U8.to_string();
                 };
                 match record.kind {
                     RecordKind::Typedef => match self.typedef_form(&named_key) {
                         Typedef::Bool => {
                             self.count(Row::Bool);
-                            "bool".to_string()
+                            rust_types::BOOL.to_string()
                         }
                         Typedef::Status => {
                             self.count(Row::StatusResult);
@@ -1132,13 +1133,13 @@ impl<'a> Generator<'a> {
                     }
                     RecordKind::Delegate => {
                         self.unmapped(Row::Unmapped, format!("{place}: function pointer {}", named_key.1));
-                        "usize".to_string()
+                        rust_types::USIZE.to_string()
                     }
                 }
             }
             _ => {
                 self.unmapped(Row::Unmapped, format!("{place}: {ty:?}"));
-                "u8".to_string()
+                rust_types::U8.to_string()
             }
         }
     }
@@ -1312,7 +1313,7 @@ impl<'a> Generator<'a> {
         };
         // A not-yet exception line: `true` for S_OK, `false` for its status of success (nothing written).
         let value = if status && value == "()" && self.not_yet_of(place).is_some() {
-            "bool".to_string()
+            rust_types::BOOL.to_string()
         } else {
             value
         };
@@ -1451,7 +1452,7 @@ impl<'a> Generator<'a> {
                     if is_out || (is_in_out && !is_const) {
                         if count.is_some_and(|c| returned_counts.contains(&c)) {
                             self.count(Row::BytesOutCounted);
-                            return Passed::InAndOut("Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>".to_string(), "u32".to_string());
+                            return Passed::InAndOut("Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>".to_string(), rust_types::U32.to_string());
                         }
                         self.count(Row::BytesOut);
                         return Passed::In(optional("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string()));
@@ -1895,7 +1896,7 @@ impl<'a> Generator<'a> {
     }
 
     fn enumeration_text(&self, record: &Record, name: &str, out: &mut String) {
-        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
+        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or(rust_types::I32);
         let link = documentation(&record.attributes);
         out.push_str(&doc_line("", &record.name, link.as_deref()));
         let _ = writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]");
@@ -1947,7 +1948,7 @@ impl<'a> Generator<'a> {
                 && record.kind == RecordKind::Enum
             {
                 let path = self.data_path(self.record_owner(&named_key), Module::Enumerations, &self.record_name(&named_key), api);
-                let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
+                let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or(rust_types::I32);
                 let _ = writeln!(out, "pub const {name}: {path} = {path}({});", literal_text(value, underlying));
                 return;
             }

@@ -10,6 +10,7 @@ use std::path::Path;
 
 use crate::cheader::{NAME_LIST_SEPARATOR, WORD_SEPARATOR};
 use crate::names::PATH_SEPARATOR;
+use crate::rust_types;
 
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
 /// The recording crate's source up to its two trait implementations.
@@ -49,11 +50,11 @@ const PARAM_TYPE_SEPARATOR: &str = ": ";
 /// The start of a reference type.
 const REFERENCE: char = '&';
 /// The return type of a yes or no answer, and the recording's answer.
-const YES_RETURN: (&str, &str) = ("bool", "true");
+const YES_RETURN: (&str, &str) = (rust_types::BOOL, "true");
 /// The return type of bytes, and the recording's bytes.
 const BYTES_RETURN: (&str, &str) = ("Vec<u8>", "b\"recording\".to_vec()");
 /// The return type of a count, and the recording's count.
-const COUNT_RETURN: (&str, &str) = ("u64", "0");
+const COUNT_RETURN: (&str, &str) = (rust_types::U64, "0");
 /// The screen's return of a new context, and the recording's context. Only the screen's trait has `Self::Context`.
 const CONTEXT_RETURN: (&str, &str) = ("Option<Self::Context>", "Some(RecordingContext { log: Arc::clone(&self.log) })");
 /// The start of a plain data module's type, and the end of the recording's value of it: its zero.

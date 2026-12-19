@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 
 use crate::cheader::{CFunction, CParam, Header};
 use crate::gallium::{COUNTED, Entry, PLAN, Role};
+use crate::rust_types;
 
 /// The first line of every file written.
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers (p_defines.h, p_state.h, p_screen.h, p_context.h, u_transfer_helper.h; blend.h, shader_enums.h, u_formats.h and the build's u_format_gen.h for the values) and the plan in src/gallium.rs. Do not edit.\n";
@@ -149,18 +150,18 @@ fn counts_the_list_before(function: &CFunction, at: usize) -> bool {
 /// The number type of a C scalar.
 pub(crate) fn number(base: &str) -> Option<&'static str> {
     Some(match base {
-        "unsigned" | "uint32_t" | "uint" | "unsigned int" => "u32",
-        "int" | "int32_t" => "i32",
-        "uint8_t" | "unsigned char" => "u8",
-        "int8_t" => "i8",
-        "uint16_t" | "unsigned short" => "u16",
-        "int16_t" | "short" => "i16",
-        "uint64_t" | "uintptr_t" | "size_t" => "u64",
-        "int64_t" => "i64",
-        "float" => "f32",
-        "double" => "f64",
-        "bool" => "bool",
-        declared if declared.starts_with("enum ") || declared == "mesa_shader_stage" || declared == "gl_shader_stage" => "u32",
+        "unsigned" | "uint32_t" | "uint" | "unsigned int" => rust_types::U32,
+        "int" | "int32_t" => rust_types::I32,
+        "uint8_t" | "unsigned char" => rust_types::U8,
+        "int8_t" => rust_types::I8,
+        "uint16_t" | "unsigned short" => rust_types::U16,
+        "int16_t" | "short" => rust_types::I16,
+        "uint64_t" | "uintptr_t" | "size_t" => rust_types::U64,
+        "int64_t" => rust_types::I64,
+        "float" => rust_types::F32,
+        "double" => rust_types::F64,
+        rust_types::BOOL => rust_types::BOOL,
+        declared if declared.starts_with("enum ") || declared == "mesa_shader_stage" || declared == "gl_shader_stage" => rust_types::U32,
         _ => return None,
     })
 }
@@ -431,7 +432,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                 if (is_count(function, at) && !list_nullable) || counts_the_list_before(function, at) {
                     continue;
                 }
-                format!("{name}: {}", number(b).unwrap_or("u32"))
+                format!("{name}: {}", number(b).unwrap_or(rust_types::U32))
             }
             ("void", 1) if !is_const && (entry.pointer == "context_create" || entry.pointer == "flush_frontbuffer") => {
                 format!("{name}: u64")
@@ -543,9 +544,9 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
             ("void", 1) if entry.pointer.ends_with("_map") => format!("Option<Mapped<{}>>", kind_type("Mapping", screen)),
             (_, 1) => format!("Option<{}>", kind_type(made_kind().ok_or_else(|| format!("{}: returns an object of no kind", entry.pointer))?, screen)),
             // A turn that fails hands back what it took: Mesa keeps its handle (each turn's reason in the plan).
-            ("bool", 0) => match turns {
+            (rust_types::BOOL, 0) => match turns {
                 Some((from, to)) => format!("Result<{}, {}>", kind_type(to, screen), kind_type(from, screen)),
-                None => "bool".to_string(),
+                None => rust_types::BOOL.to_string(),
             },
             (b, 0) => match header.value_type(b) {
                 Some((ty, _)) => ty,

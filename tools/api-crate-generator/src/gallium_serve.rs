@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 use crate::cheader::Header;
 use crate::gallium::{Entry, PLAN, Role};
 use crate::gallium_glue::{c_flat, rust_flat};
+use crate::rust_types;
 
 /// How the slice's pointers are served.
 #[derive(Clone, Copy)]
@@ -84,12 +85,12 @@ fn entry_name(structure: &str, pointer: &str) -> String {
 /// keys, Rust return).
 fn entry_types(how: Served) -> (String, String, String, &'static str) {
     match how {
-        Served::ContextCreate => ("uintptr_t".into(), "uintptr_t priv, uint32_t flags".into(), "private: usize, flags: u32".into(), "usize"),
-        Served::ScreenDestroy | Served::ContextDestroy => ("uint8_t".into(), String::new(), String::new(), "u8"),
-        Served::Make(_, structure) => ("uintptr_t".into(), format!("struct {} state", c_flat(structure)), format!("state: {}", rust_flat(structure)), "usize"),
-        Served::MakeList(..) => ("uintptr_t".into(), "struct wc_vertex_elements list".into(), "list: VertexElementsList".into(), "usize"),
-        Served::Bind(_) | Served::Delete(_) => ("uint8_t".into(), "uintptr_t state".into(), "state: usize".into(), "u8"),
-        Served::BindSlots(..) => ("uint8_t".into(), "int32_t shader, uint32_t start_slot, struct wc_keys slots".into(), "shader: i32, start_slot: u32, slots: KeysList".into(), "u8"),
+        Served::ContextCreate => ("uintptr_t".into(), "uintptr_t priv, uint32_t flags".into(), "private: usize, flags: u32".into(), rust_types::USIZE),
+        Served::ScreenDestroy | Served::ContextDestroy => ("uint8_t".into(), String::new(), String::new(), rust_types::U8),
+        Served::Make(_, structure) => ("uintptr_t".into(), format!("struct {} state", c_flat(structure)), format!("state: {}", rust_flat(structure)), rust_types::USIZE),
+        Served::MakeList(..) => ("uintptr_t".into(), "struct wc_vertex_elements list".into(), "list: VertexElementsList".into(), rust_types::USIZE),
+        Served::Bind(_) | Served::Delete(_) => ("uint8_t".into(), "uintptr_t state".into(), "state: usize".into(), rust_types::U8),
+        Served::BindSlots(..) => ("uint8_t".into(), "int32_t shader, uint32_t start_slot, struct wc_keys slots".into(), "shader: i32, start_slot: u32, slots: KeysList".into(), rust_types::U8),
     }
 }
 

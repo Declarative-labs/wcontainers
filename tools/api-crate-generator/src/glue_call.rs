@@ -133,7 +133,7 @@ impl Writer<'_, '_> {
             // Its count, the copy's length, within the glue's limit and the C count's type; else `fail`.
             if let Some((_, _, count_type, _)) = &item.count {
                 // The limit (a `usize`) judged on the length, then the length in the count's type.
-                let converted = if *count_type == "usize" { String::new() } else { format!(".and_then(|count| {count_type}::try_from(count).ok())") };
+                let converted = if *count_type == rust_types::USIZE { String::new() } else { format!(".and_then(|count| {count_type}::try_from(count).ok())") };
                 let _ = writeln!(body, "        let Some({at_name}_count) = Some({name}.{rust}.len()).filter(|count| *count <= {}){converted} else {{ {fail} }};", super::most_of(&item.what));
             }
             let pointer = match &item.what {
@@ -240,7 +240,7 @@ impl Writer<'_, '_> {
         if ty.starts_with("Option<") {
             return Some("None".to_string());
         }
-        if ty == "bool" {
+        if ty == rust_types::BOOL {
             return Some("false".to_string());
         }
         if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
@@ -524,7 +524,7 @@ impl Writer<'_, '_> {
                         };
                         let _ = writeln!(body, "        if {name} != {keep:#x} && {span} {{ {fail} }}");
                     } else if let Some(first) = required.first().copied().or(users.first()) {
-                        if c == "usize" {
+                        if c == rust_types::USIZE {
                             let _ = writeln!(body, "        let {name}: usize = {};", length(first));
                         } else {
                             let _ = writeln!(body, "        let Ok({name}) = {c}::try_from({}) else {{ {fail} }};", length(first));
@@ -712,7 +712,7 @@ impl Writer<'_, '_> {
                     let kept = count_kept(glued, *count);
                     let c = match element.as_ref() {
                         Part::Value { c, .. } => c.clone(),
-                        _ => "u32".to_string(),
+                        _ => rust_types::U32.to_string(),
                     };
                     let mapped = match element.as_ref() {
                         Part::Value { form: super::ValueForm::Newtype, .. } => ".map(|value| value.0)".to_string(),
@@ -999,7 +999,7 @@ impl Writer<'_, '_> {
                 Part::ValueOut { size, element } => {
                     let c = match element.as_ref() {
                         Part::Value { c, .. } => c.clone(),
-                        _ => "u32".to_string(),
+                        _ => rust_types::U32.to_string(),
                     };
                     let _ = writeln!(body, "        let mut {name} = Aligned::<{}>::default();", super::size_argument(element, *size));
                     args.push(format!("{name}.0.as_mut_ptr()"));
@@ -1473,6 +1473,7 @@ impl Writer<'_, '_> {
 }
 
 use crate::names;
+use crate::rust_types;
 
 /// The calling glue's record of the system's memory lent by Map, until its Unmap: by context, resource and subresource.
 const LENT_BOOKKEEPING: &str = r#"/// The system's memory each Map lent and no Unmap has ended, by context, resource and subresource; none while a Map of

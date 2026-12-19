@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::cheader::{GALLIUM_VALUE_PREFIX, Header};
+use crate::rust_types;
 use crate::undo::FAILURE_SEPARATOR;
 
 /// Enumerations kept besides those named `pipe_*`.
@@ -255,7 +256,7 @@ pub fn collect(header: &Header) -> Result<Values, String> {
             values.push((enumerator.clone(), value));
         }
         if kept {
-            let number = if values.iter().any(|(_, value)| *value < 0) { "i32" } else { "u32" };
+            let number = if values.iter().any(|(_, value)| *value < 0) { rust_types::I32 } else { rust_types::U32 };
             enumerations.push(Enumeration { c: name.clone(), rust: rust_name(name), number, values });
         } else if anonymous {
             loose.extend(values.into_iter().filter(|(enumerator, _)| enumerator.starts_with(GALLIUM_VALUE_PREFIX)));
@@ -302,7 +303,7 @@ pub fn rust(values: &Values, header_line: &str) -> String {
         let _ = writeln!(text, "}}\n");
     }
     for (name, value) in &values.loose {
-        let number = if *value < 0 { "i64" } else if *value > i64::from(u32::MAX) { "u64" } else { "u32" };
+        let number = if *value < 0 { rust_types::I64 } else if *value > i64::from(u32::MAX) { rust_types::U64 } else { rust_types::U32 };
         let _ = writeln!(text, "/// `{name}`.\npub const {}: {number} = {value};", name.to_uppercase());
     }
     text

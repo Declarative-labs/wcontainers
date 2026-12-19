@@ -9,6 +9,7 @@ use super::classify::{Classified, Method, Part, Return, Scalar};
 use super::registry::{Param, Registry};
 use super::sets::Set;
 use crate::names;
+use crate::rust_types;
 
 /// Where the pinned inputs live, named in every generated file's first line and in each value's link.
 pub struct Sources {
@@ -83,24 +84,24 @@ fn values(registry: &Registry, set: &Set) -> BTreeSet<String> {
 /// crate does not carry.
 fn value_text(set: &Set, value: &str, suffix: Option<&str>) -> Option<(&'static str, String)> {
     let ty: &'static str = match (set.api, suffix) {
-        (_, Some("ull")) => "u64",
-        ("egl", _) => "i32",
-        _ => "u32",
+        (_, Some("ull")) => rust_types::U64,
+        ("egl", _) => rust_types::I32,
+        _ => rust_types::U32,
     };
     if let Some(inner) = value.strip_prefix("EGL_CAST(EGLint,").and_then(|v| v.strip_suffix(')')) {
-        return Some(("i32", inner.to_string()));
+        return Some((rust_types::I32, inner.to_string()));
     }
     // (Any other cast, and a parenthesized value, is no number: none.)
     let number = if let Some(hex) = value.strip_prefix("0x") {
         u64::from_str_radix(hex, 16).ok()?
     } else if let Some(negative) = value.strip_prefix('-') {
-        return Some(("i32", format!("-{}", negative.parse::<u64>().ok()?)));
+        return Some((rust_types::I32, format!("-{}", negative.parse::<u64>().ok()?)));
     } else {
         value.parse::<u64>().ok()?
     };
     // A value past i32 in EGL (EGL_FOREVER is `ull`) or past u32 in GL (only `ull` ones) keeps its own width.
     let ty = match ty {
-        "i32" if number > i32::MAX as u64 => "u32",
+        rust_types::I32 if number > i32::MAX as u64 => rust_types::U32,
         other => other,
     };
     Some((ty, format!("{:#x}", number)))
@@ -145,7 +146,7 @@ fn trait_type(part: &Part) -> Option<String> {
         Part::PixelUnpack { .. } => "PixelUnpack<'_>".to_string(),
         Part::PixelPack { .. } => "PixelPack<'_>".to_string(),
         Part::CompressedUnpack => "CompressedPixelUnpack<'_>".to_string(),
-        Part::ArrayBufferOffset | Part::ElementBufferOffset => "u64".to_string(),
+        Part::ArrayBufferOffset | Part::ElementBufferOffset => rust_types::U64.to_string(),
         Part::OptionalBytes { .. } => "Option<&[u8]>".to_string(),
         Part::AttributeList => "&[i32]".to_string(),
         Part::HandlesOut { kind, .. } => format!("&mut [Option<Self::{kind}>]"),
@@ -171,7 +172,7 @@ fn return_parts(method: &Method) -> (Option<String>, Vec<String>) {
         .iter()
         .filter_map(|part| match part {
             Part::SingleOut(s) => Some(s.rust.to_string()),
-            Part::WrittenOf => Some("i32".to_string()),
+            Part::WrittenOf => Some(rust_types::I32.to_string()),
             _ => None,
         })
         .collect();
@@ -185,7 +186,7 @@ fn tuple(types: &[String]) -> String {
 fn return_type(method: &Method) -> Option<String> {
     let (base, outs) = return_parts(method);
     let inner = match (&method.ret, base, outs.is_empty()) {
-        (Return::Success, _, true) => Some("bool".to_string()),
+        (Return::Success, _, true) => Some(rust_types::BOOL.to_string()),
         (Return::Success, _, false) => Some(format!("Option<{}>", tuple(&outs))),
         (_, None, true) => None,
         (_, None, false) => Some(tuple(&outs)),
@@ -348,7 +349,7 @@ fn c_return_type(ret: &Return) -> Option<String> {
     match ret {
         Return::Unit => None,
         Return::Value(s) => Some(s.c.to_string()),
-        Return::Success => Some("u32".to_string()),
+        Return::Success => Some(rust_types::U32.to_string()),
         Return::Handle(_) => Some("*mut c_void".to_string()),
         Return::Text => Some("*const u8".to_string()),
     }
@@ -383,8 +384,8 @@ fn gl_body(set: &Set, method: &Method) -> Body {
         let name = param_name(param);
         let argument = match part {
             Part::Value(s) => match (s.rust, s.c) {
-                ("bool", c) => format!("{c}::from({name})"),
-                ("i64", "isize") => {
+                (rust_types::BOOL, c) => format!("{c}::from({name})"),
+                (rust_types::I64, rust_types::ISIZE) => {
                     body.before.push(format!("let Ok({name}) = isize::try_from({name}) else {};", refuse("INVALID_VALUE")));
                     name.clone()
                 }
@@ -400,7 +401,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
             }
             Part::CountOf { slice, multiplier } => {
                 let slice_name = param_name(&command.params[*slice]);
-                let ty = super::classify_scalar(&param.ptype).map(|s| s.c).unwrap_or("i32");
+                let ty = super::classify_scalar(&param.ptype).map(|s| s.c).unwrap_or(rust_types::I32);
                 body.before.push(format!(
                     "let Some({name}) = runtime::counted::<{ty}>({slice_name}.len(), {multiplier}) else {};",
                     refuse("INVALID_VALUE")
@@ -412,7 +413,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
             Part::SliceOut { .. } => format!("{name}.as_mut_ptr()"),
             Part::SingleOut(s) => {
                 body.before.push(format!("let mut {name}: {} = Default::default();", s.c));
-                body.outs.push(if s.rust == "bool" { format!("{name} != 0") } else { name.clone() });
+                body.outs.push(if s.rust == rust_types::BOOL { format!("{name} != 0") } else { name.clone() });
                 body.facts.push(format!("{name} is one {} of ours", s.c));
                 format!("&raw mut {name}")
             }
@@ -444,7 +445,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
                 body.before.push(format!("let mut {name}_room = [{}::default(); {guard}];", elem.c));
                 body.after.push(format!(
                     "for (to, from) in {name}.iter_mut().zip({name}_room) {{ *to = {}; }}",
-                    if elem.rust == "bool" { "from != 0" } else { "from" }
+                    if elem.rust == rust_types::BOOL { "from != 0" } else { "from" }
                 ));
                 body.facts.push(format!("{name}_room holds {guard} values, more than any {by_name} writes"));
                 format!("{name}_room.as_mut_ptr()")
@@ -523,7 +524,7 @@ fn egl_body(method: &Method) -> Body {
         let name = param_name(param);
         let argument = match part {
             Part::Value(s) => match s.rust {
-                "bool" => format!("{}::from({name})", s.c),
+                rust_types::BOOL => format!("{}::from({name})", s.c),
                 _ => name.clone(),
             },
             Part::Handle { kind, optional } => {
@@ -602,7 +603,7 @@ fn result_text(method: &Method, body: &Body, egl: bool) -> String {
     let display = method.command.params.iter().position(|p| p.ptype == "EGLDisplay").map(|at| param_name(&method.command.params[at]));
     let base = match &method.ret {
         Return::Unit | Return::Success => None,
-        Return::Value(s) if s.rust == "bool" => Some("result != 0".to_string()),
+        Return::Value(s) if s.rust == rust_types::BOOL => Some("result != 0".to_string()),
         Return::Value(_) => Some("result".to_string()),
         Return::Text => Some("runtime::copied_text(result)".to_string()),
         Return::Handle(kind) if egl => Some(match *kind {
@@ -784,13 +785,13 @@ fn write_calls(set: &Set, classified: &Classified, registry: &Registry) -> Resul
 
 fn sample(scalar: &Scalar, seed: &str) -> String {
     match scalar.rust {
-        "bool" => format!("{seed}.is_multiple_of(2)"),
-        "f32" => format!("pick(&FLOATS, {seed})"),
-        "f64" => format!("f64::from(pick(&FLOATS, {seed}))"),
-        "i64" => format!("pick(&SIZES, {seed})"),
-        "u64" => format!("pick(&SIZES, {seed}).unsigned_abs()"),
-        "u32" => format!("pick(&WORDS, {seed})"),
-        "i32" => format!("pick(&NUMBERS, {seed})"),
+        rust_types::BOOL => format!("{seed}.is_multiple_of(2)"),
+        rust_types::F32 => format!("pick(&FLOATS, {seed})"),
+        rust_types::F64 => format!("f64::from(pick(&FLOATS, {seed}))"),
+        rust_types::I64 => format!("pick(&SIZES, {seed})"),
+        rust_types::U64 => format!("pick(&SIZES, {seed}).unsigned_abs()"),
+        rust_types::U32 => format!("pick(&WORDS, {seed})"),
+        rust_types::I32 => format!("pick(&NUMBERS, {seed})"),
         other => format!("pick(&NUMBERS, {seed}) as {other}"),
     }
 }
@@ -848,13 +849,13 @@ fn suite_call(set: &Set, method: &Method) -> String {
 
 fn zero(elem: &Scalar) -> &'static str {
     match elem.rust {
-        "bool" => "false",
-        "f32" => "0.0_f32",
-        "f64" => "0.0_f64",
-        "i64" => "0_i64",
-        "u64" => "0_u64",
-        "u32" => "0_u32",
-        "u8" => "0_u8",
+        rust_types::BOOL => "false",
+        rust_types::F32 => "0.0_f32",
+        rust_types::F64 => "0.0_f64",
+        rust_types::I64 => "0_i64",
+        rust_types::U64 => "0_u64",
+        rust_types::U32 => "0_u32",
+        rust_types::U8 => "0_u8",
         _ => "0_i32",
     }
 }
@@ -987,17 +988,17 @@ const FAKE_BY_HAND: &[&str] = &[
 fn c_of(rust: &str) -> String {
     let scalar = |t: &str| -> &'static str {
         match t {
-            "u32" => "uint32_t",
-            "i32" => "int32_t",
-            "u8" => "uint8_t",
-            "i8" => "int8_t",
-            "i16" => "int16_t",
-            "u16" => "uint16_t",
-            "f32" => "float",
-            "f64" => "double",
-            "i64" => "int64_t",
-            "u64" => "uint64_t",
-            "isize" => "intptr_t",
+            rust_types::U32 => "uint32_t",
+            rust_types::I32 => "int32_t",
+            rust_types::U8 => "uint8_t",
+            rust_types::I8 => "int8_t",
+            rust_types::I16 => "int16_t",
+            rust_types::U16 => "uint16_t",
+            rust_types::F32 => "float",
+            rust_types::F64 => "double",
+            rust_types::I64 => "int64_t",
+            rust_types::U64 => "uint64_t",
+            rust_types::ISIZE => "intptr_t",
             _ => "void",
         }
     };

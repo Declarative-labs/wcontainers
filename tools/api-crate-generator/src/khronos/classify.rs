@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use super::registry::{Command, Param, Registry};
 use super::sets::{Form, Set};
 
+use crate::rust_types;
+
 /// A plain C value and the Rust type the trait gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scalar {
@@ -18,20 +20,20 @@ pub struct Scalar {
 pub fn scalar(ptype: &str) -> Option<Scalar> {
     let same = |t: &'static str| Some(Scalar { rust: t, c: t });
     match ptype {
-        "GLenum" | "GLbitfield" | "GLuint" | "EGLenum" => same("u32"),
-        "GLint" | "GLsizei" | "GLfixed" | "GLclampx" | "EGLint" => same("i32"),
-        "GLbyte" => same("i8"),
-        "GLubyte" | "GLchar" | "char" => same("u8"),
-        "GLshort" => same("i16"),
-        "GLushort" | "GLhalf" => same("u16"),
-        "GLfloat" | "GLclampf" => same("f32"),
-        "GLdouble" | "GLclampd" => same("f64"),
-        "GLint64" | "GLint64EXT" => same("i64"),
-        "GLuint64" | "GLuint64EXT" | "EGLTime" => same("u64"),
-        "GLboolean" => Some(Scalar { rust: "bool", c: "u8" }),
-        "EGLBoolean" => Some(Scalar { rust: "bool", c: "u32" }),
+        "GLenum" | "GLbitfield" | "GLuint" | "EGLenum" => same(rust_types::U32),
+        "GLint" | "GLsizei" | "GLfixed" | "GLclampx" | "EGLint" => same(rust_types::I32),
+        "GLbyte" => same(rust_types::I8),
+        "GLubyte" | "GLchar" | "char" => same(rust_types::U8),
+        "GLshort" => same(rust_types::I16),
+        "GLushort" | "GLhalf" => same(rust_types::U16),
+        "GLfloat" | "GLclampf" => same(rust_types::F32),
+        "GLdouble" | "GLclampd" => same(rust_types::F64),
+        "GLint64" | "GLint64EXT" => same(rust_types::I64),
+        "GLuint64" | "GLuint64EXT" | "EGLTime" => same(rust_types::U64),
+        "GLboolean" => Some(Scalar { rust: rust_types::BOOL, c: rust_types::U8 }),
+        "EGLBoolean" => Some(Scalar { rust: rust_types::BOOL, c: rust_types::U32 }),
         // Pointer-sized offsets and sizes: i64 in the trait (the same on every target), checked into isize.
-        "GLintptr" | "GLsizeiptr" | "GLintptrARB" | "GLsizeiptrARB" => Some(Scalar { rust: "i64", c: "isize" }),
+        "GLintptr" | "GLsizeiptr" | "GLintptrARB" | "GLsizeiptrARB" => Some(Scalar { rust: rust_types::I64, c: rust_types::ISIZE }),
         _ => None,
     }
 }

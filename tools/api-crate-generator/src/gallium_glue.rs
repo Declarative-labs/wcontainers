@@ -15,6 +15,7 @@ use std::path::Path;
 use crate::cheader::{CParam, Header};
 use crate::gallium::COUNTED;
 use crate::gallium_interface::{HANDLE_KINDS, client_memory, declared_type, field_name, kinds_named, left_out, number, type_name};
+use crate::rust_types;
 
 /// The first line of every file written.
 const HEADER_RUST: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
@@ -77,16 +78,16 @@ pub(crate) fn rust_flat(name: &str) -> String {
 
 fn c_number(rust: &str) -> &'static str {
     match rust {
-        "u8" => "uint8_t",
-        "i8" => "int8_t",
-        "u16" => "uint16_t",
-        "i16" => "int16_t",
-        "u32" => "uint32_t",
-        "i32" => "int32_t",
-        "u64" => "uint64_t",
-        "i64" => "int64_t",
-        "f32" => "float",
-        "f64" => "double",
+        rust_types::U8 => "uint8_t",
+        rust_types::I8 => "int8_t",
+        rust_types::U16 => "uint16_t",
+        rust_types::I16 => "int16_t",
+        rust_types::U32 => "uint32_t",
+        rust_types::I32 => "int32_t",
+        rust_types::U64 => "uint64_t",
+        rust_types::I64 => "int64_t",
+        rust_types::F32 => "float",
+        rust_types::F64 => "double",
         _ => "uintptr_t",
     }
 }
@@ -151,7 +152,7 @@ fn kind_of(structure: &str, field: &CParam, header: &Header) -> Result<Kind, Str
             if let Some((ty, rust)) = header.field_value_type(structure, &field.name).or_else(|| header.value_type(base)) {
                 Kind::Number { rust, bits, value: Some(ty) }
             } else if let Some(rust) = number(base) {
-                if rust == "bool" { Kind::Flag } else { Kind::Number { rust, bits, value: None } }
+                if rust == rust_types::BOOL { Kind::Flag } else { Kind::Number { rust, bits, value: None } }
             } else if let Some(inner) = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union ")) {
                 if inner == "pipe_color_union" || (header.unions.iter().any(|union| union == inner) && !inner.contains('.')) {
                     Kind::Color
@@ -178,8 +179,8 @@ fn kind_of(structure: &str, field: &CParam, header: &Header) -> Result<Kind, Str
 fn rust_field_type(field: &Field) -> String {
     let mut ty = match &field.kind {
         Kind::Number { rust, .. } => (*rust).to_string(),
-        Kind::Flag => "u8".to_string(),
-        Kind::Object(_) | Kind::Memory(_) => "usize".to_string(),
+        Kind::Flag => rust_types::U8.to_string(),
+        Kind::Object(_) | Kind::Memory(_) => rust_types::USIZE.to_string(),
         Kind::Color => "[u32; 4]".to_string(),
         Kind::Nested(inner) => rust_flat(inner),
     };
