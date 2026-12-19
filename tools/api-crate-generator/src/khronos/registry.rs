@@ -1,7 +1,62 @@
-//! Reads a Khronos registry (gl.xml, egl.xml): its commands with their parameters' C types and attributes, its
-//! enumerants with the groups they belong to, its features and its extensions.
+//! Reads a Khronos registry (gl.xml, egl.xml).
+//!
+//! It reads the commands with their parameters' C types and attributes, the enumerants with the groups they belong to,
+//! the features and the extensions.
 
 use std::collections::{BTreeMap, BTreeSet};
+
+use crate::cheader::RETURN;
+
+/// The attribute naming the parameter that counts a pointer's elements.
+const LENGTH_ATTRIBUTE: &str = "len";
+/// The element holding a parameter's registry type.
+const TYPE_ELEMENT: &str = "ptype";
+/// The element holding a name, and the attribute naming what a require block or an extension names.
+const NAME: &str = "name";
+/// The text of an element's plain words, which has no tag name.
+const TEXT_NODE: &str = "";
+/// The mark of one level of pointer in a C type.
+const POINTER: char = '*';
+/// The C qualifier of a value that is only read (C11 6.7.3).
+const CONST_QUALIFIER: &str = "const";
+/// The element listing what a feature or an extension requires.
+const REQUIRE_ELEMENT: &str = "require";
+/// The attribute naming the one API an element is for.
+const API_ATTRIBUTE: &str = "api";
+/// The element of a command, inside a require block and inside the commands.
+const COMMAND_ELEMENT: &str = "command";
+/// The element of an enumerant, inside a require block and inside the enumerants.
+const ENUM_ELEMENT: &str = "enum";
+/// The element holding every command.
+const COMMANDS_ELEMENT: &str = "commands";
+/// The element holding a command's return type and name.
+const PROTOTYPE_ELEMENT: &str = "proto";
+/// The element of one parameter of a command.
+const PARAM_ELEMENT: &str = "param";
+/// The element holding a block of enumerants.
+const ENUMS_ELEMENT: &str = "enums";
+/// The attribute holding an enumerant's value.
+const VALUE_ATTRIBUTE: &str = "value";
+/// The attribute marking an enumerant's value unsigned or 64-bit.
+const TYPE_ATTRIBUTE: &str = "type";
+/// The attribute listing the groups an enumerant belongs to.
+const GROUP_ATTRIBUTE: &str = "group";
+/// The mark between two groups of an enumerant.
+const GROUP_SEPARATOR: char = ',';
+/// The element of a feature, one version of an API.
+const FEATURE_ELEMENT: &str = "feature";
+/// The attribute holding a feature's version.
+const NUMBER_ATTRIBUTE: &str = "number";
+/// The element holding every extension.
+const EXTENSIONS_ELEMENT: &str = "extensions";
+/// The element of one extension.
+const EXTENSION_ELEMENT: &str = "extension";
+/// The attribute listing the APIs an extension is defined for.
+const SUPPORTED_ATTRIBUTE: &str = "supported";
+/// The mark between two APIs an extension is defined for.
+const API_SEPARATOR: char = '|';
+/// The mark between a version's major and minor numbers.
+const VERSION_SEPARATOR: char = '.';
 
 /// One parameter, or a command's return (named `return`).
 #[derive(Clone, Debug, Default)]
@@ -69,7 +124,7 @@ pub struct Registry {
 
 fn param_of(node: roxmltree::Node<'_, '_>) -> Param {
     let mut param = Param {
-        len: node.attribute("len").map(str::to_string),
+        len: node.attribute(LENGTH_ATTRIBUTE).map(str::to_string),
         ..Param::default()
     };
     let mut before_type = String::new();
@@ -77,12 +132,12 @@ fn param_of(node: roxmltree::Node<'_, '_>) -> Param {
     let mut seen_type = false;
     for child in node.children() {
         match child.tag_name().name() {
-            "ptype" => {
+            TYPE_ELEMENT => {
                 param.ptype = child.text().unwrap_or_default().to_string();
                 seen_type = true;
             }
-            "name" => param.name = child.text().unwrap_or_default().to_string(),
-            "" => {
+            NAME => param.name = child.text().unwrap_or_default().to_string(),
+            TEXT_NODE => {
                 let text = child.text().unwrap_or_default();
                 if seen_type || !param.name.is_empty() {
                     after_type.push_str(text);
@@ -95,32 +150,32 @@ fn param_of(node: roxmltree::Node<'_, '_>) -> Param {
     }
     if !seen_type {
         // `const void *pixels`, `const char *procname`: the C type is in the text.
-        let words: Vec<&str> = before_type.split(|c: char| c.is_whitespace() || c == '*').filter(|w| !w.is_empty()).collect();
-        param.ptype = words.iter().rev().find(|w| **w != "const").map(|w| w.to_string()).unwrap_or_default();
-        param.is_const = words.first() == Some(&"const");
-        param.pointers = before_type.matches('*').count();
+        let words: Vec<&str> = before_type.split(|c: char| c.is_whitespace() || c == POINTER).filter(|w| !w.is_empty()).collect();
+        param.ptype = words.iter().rev().find(|w| **w != CONST_QUALIFIER).map(|w| w.to_string()).unwrap_or_default();
+        param.is_const = words.first() == Some(&CONST_QUALIFIER);
+        param.pointers = before_type.matches(POINTER).count();
     } else {
-        param.is_const = before_type.trim_start().starts_with("const");
-        param.pointers = after_type.matches('*').count();
-        param.inner_const = after_type.contains("const");
+        param.is_const = before_type.trim_start().starts_with(CONST_QUALIFIER);
+        param.pointers = after_type.matches(POINTER).count();
+        param.inner_const = after_type.contains(CONST_QUALIFIER);
     }
     param
 }
 
 fn requires_of(node: roxmltree::Node<'_, '_>, api: &str) -> Requires {
     let mut requires = Requires::default();
-    for require in node.children().filter(|c| c.tag_name().name() == "require") {
+    for require in node.children().filter(|c| c.tag_name().name() == REQUIRE_ELEMENT) {
         // A require block for one API only applies to that API.
-        if require.attribute("api").is_some_and(|a| a != api) {
+        if require.attribute(API_ATTRIBUTE).is_some_and(|a| a != api) {
             continue;
         }
         for item in require.children() {
-            let Some(name) = item.attribute("name") else { continue };
+            let Some(name) = item.attribute(NAME) else { continue };
             match item.tag_name().name() {
-                "command" => {
+                COMMAND_ELEMENT => {
                     requires.commands.insert(name.to_string());
                 }
-                "enum" => {
+                ENUM_ELEMENT => {
                     requires.enums.insert(name.to_string());
                 }
                 _ => {}
@@ -136,42 +191,42 @@ pub fn read(text: &str, api: &str) -> Result<Registry, String> {
     let mut registry = Registry::default();
     for top in document.root_element().children() {
         match top.tag_name().name() {
-            "commands" => {
-                for command in top.children().filter(|c| c.tag_name().name() == "command") {
-                    let Some(proto) = command.children().find(|c| c.tag_name().name() == "proto") else { continue };
+            COMMANDS_ELEMENT => {
+                for command in top.children().filter(|c| c.tag_name().name() == COMMAND_ELEMENT) {
+                    let Some(proto) = command.children().find(|c| c.tag_name().name() == PROTOTYPE_ELEMENT) else { continue };
                     let mut ret = param_of(proto);
-                    let name = std::mem::replace(&mut ret.name, "return".to_string());
-                    let params = command.children().filter(|c| c.tag_name().name() == "param").map(param_of).collect();
+                    let name = std::mem::replace(&mut ret.name, RETURN.to_string());
+                    let params = command.children().filter(|c| c.tag_name().name() == PARAM_ELEMENT).map(param_of).collect();
                     registry.commands.insert(name.clone(), Command { name, ret, params });
                 }
             }
-            "enums" => {
-                for item in top.children().filter(|c| c.tag_name().name() == "enum") {
-                    let (Some(name), Some(value)) = (item.attribute("name"), item.attribute("value")) else { continue };
+            ENUMS_ELEMENT => {
+                for item in top.children().filter(|c| c.tag_name().name() == ENUM_ELEMENT) {
+                    let (Some(name), Some(value)) = (item.attribute(NAME), item.attribute(VALUE_ATTRIBUTE)) else { continue };
                     registry.enumerants.entry(name.to_string()).or_default().push(Enumerant {
                         value: value.to_string(),
-                        suffix: item.attribute("type").map(str::to_string),
-                        api: item.attribute("api").map(str::to_string),
+                        suffix: item.attribute(TYPE_ATTRIBUTE).map(str::to_string),
+                        api: item.attribute(API_ATTRIBUTE).map(str::to_string),
                     });
-                    for group in item.attribute("group").unwrap_or_default().split(',').filter(|g| !g.is_empty()) {
+                    for group in item.attribute(GROUP_ATTRIBUTE).unwrap_or_default().split(GROUP_SEPARATOR).filter(|g| !g.is_empty()) {
                         registry.groups.entry(group.to_string()).or_default().insert(name.to_string());
                     }
                 }
             }
-            "feature" => {
-                let feature_api = top.attribute("api").unwrap_or_default().to_string();
+            FEATURE_ELEMENT => {
+                let feature_api = top.attribute(API_ATTRIBUTE).unwrap_or_default().to_string();
                 registry.features.push(Feature {
                     requires: requires_of(top, &feature_api),
                     api: feature_api,
-                    number: top.attribute("number").unwrap_or_default().to_string(),
+                    number: top.attribute(NUMBER_ATTRIBUTE).unwrap_or_default().to_string(),
                 });
             }
-            "extensions" => {
-                for extension in top.children().filter(|c| c.tag_name().name() == "extension") {
+            EXTENSIONS_ELEMENT => {
+                for extension in top.children().filter(|c| c.tag_name().name() == EXTENSION_ELEMENT) {
                     let supported: BTreeSet<String> =
-                        extension.attribute("supported").unwrap_or_default().split('|').map(str::to_string).collect();
+                        extension.attribute(SUPPORTED_ATTRIBUTE).unwrap_or_default().split(API_SEPARATOR).map(str::to_string).collect();
                     registry.extensions.push(Extension {
-                        name: extension.attribute("name").unwrap_or_default().to_string(),
+                        name: extension.attribute(NAME).unwrap_or_default().to_string(),
                         requires: requires_of(extension, api),
                         supported,
                     });
@@ -184,8 +239,9 @@ pub fn read(text: &str, api: &str) -> Result<Registry, String> {
 }
 
 impl Registry {
-    /// Adds another registry's commands, values, groups and extensions (ANGLE's own extensions beside gl.xml); a
-    /// command or value both name fails.
+    /// Adds another registry's commands, values, groups and extensions (ANGLE's own extensions beside gl.xml).
+    ///
+    /// A command or value both name fails.
     pub fn merge(&mut self, other: Registry) -> Result<(), String> {
         for (name, command) in other.commands {
             if self.commands.insert(name.clone(), command).is_some() {
@@ -205,13 +261,13 @@ impl Registry {
         Ok(())
     }
 
-    /// The value of an enumerant for this API: the one marked for it, else the one marked for none.
+    /// Returns the value of an enumerant for this API: the one marked for it, else the one marked for none.
     pub fn value(&self, name: &str, api: &str) -> Option<&Enumerant> {
         let all = self.enumerants.get(name)?;
         all.iter().find(|e| e.api.as_deref() == Some(api)).or_else(|| all.iter().find(|e| e.api.is_none()))
     }
 
-    /// The extensions of this API that require a command, by name.
+    /// Returns the extensions of this API that require a command, by name.
     pub fn extensions_of(&self, command: &str, api: &str) -> Vec<String> {
         self.extensions
             .iter()
@@ -220,17 +276,18 @@ impl Registry {
             .collect()
     }
 
-    /// Whether a feature of this API up to a version requires a command.
+    /// Says whether a feature of this API up to a version requires a command.
     pub fn in_core(&self, command: &str, api: &str, up_to: &str) -> bool {
         self.features.iter().any(|f| f.api == api && version_at_most(&f.number, up_to) && f.requires.commands.contains(command))
     }
 }
 
-/// `3.0` at most `3.2`.
+/// Says whether the version `number` is at most `up_to`, as `3.0` is at most `3.2`.
 pub fn version_at_most(number: &str, up_to: &str) -> bool {
+    // A missing or unreadable part counts as the lowest version number.
     let parse = |text: &str| -> (u32, u32) {
-        let mut parts = text.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
-        (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+        let mut parts = text.split(VERSION_SEPARATOR).map(|p| p.parse::<u32>().unwrap_or(u32::MIN));
+        (parts.next().unwrap_or(u32::MIN), parts.next().unwrap_or(u32::MIN))
     };
     parse(number) <= parse(up_to)
 }
@@ -258,13 +315,16 @@ mod made_up_registries {
         assert_eq!(registry.value("GL_B", "gles2").map(|value| value.value.as_str()), Some("4"));
     }
 
-    /// Checks that a parameter is const by the word before its type, also after white space.
+    /// Checks that a parameter is const by the word before its type, also after white space, and the return's name.
     #[test]
     fn a_parameter_is_const_by_the_word_before_its_type() {
         let text = "<registry><commands><command><proto>void <name>glMade</name></proto><param>\n  const <ptype>GLuint</ptype> *<name>read</name></param><param><ptype>GLuint</ptype> *<name>written</name></param></command></commands></registry>";
         let registry = read(text, "gles2").expect("the made-up registry reads");
         let params: Vec<(&str, bool, usize)> = registry.commands["glMade"].params.iter().map(|param| (param.name.as_str(), param.is_const, param.pointers)).collect();
         assert_eq!(params, [("read", true, 1), ("written", false, 1)]);
+        // The prototype gives the command its name, and its return is named `return`.
+        let made = &registry.commands["glMade"];
+        assert_eq!((made.name.as_str(), made.ret.name.as_str(), made.ret.ptype.as_str()), ("glMade", "return", "void"));
     }
 
     /// Checks that versions are compared by major number, then minor number.
