@@ -301,4 +301,90 @@ mod tests {
         assert_eq!(pointee(viewport), Some(uint));
         Ok(())
     }
+
+    /// A layer variable of a signed integer type takes the helper constants' layer by its bits: the
+    /// entry point stores into `ps_selected0` (an `i32`) the load of the helper constants' `layer`,
+    /// cast to a signed integer without conversion.
+    #[test]
+    fn a_signed_layer_variable_takes_the_layer_by_its_bits() {
+        use naga::{AddressSpace, GlobalVariable, TypeInner};
+        let mut module = Module::default();
+        let int = crate::build::scalar(&mut module, Scalar::I32);
+        let var = module.global_variables.append(
+            GlobalVariable {
+                name: Some(staged::value_name(VALUE_NAME, 0)),
+                space: AddressSpace::Private,
+                binding: None,
+                ty: int,
+                init: None,
+                memory_decorations: Default::default(),
+            },
+            Span::UNDEFINED,
+        );
+        module.entry_points.push(naga::EntryPoint {
+            name: crate::ENTRY_POINT.into(),
+            stage: naga::ShaderStage::Fragment,
+            early_depth_test: None,
+            workgroup_size: [0; 3],
+            workgroup_size_overrides: None,
+            function: naga::Function::default(),
+            mesh_info: None,
+            task_payload: None,
+            incoming_ray_payload: None,
+        });
+        let selected = [Selected {
+            system: SystemValue::RenderTargetArrayIndex,
+            helper: HelperValue::Layer,
+        }];
+        let mut reflection = Reflection {
+            stage: wcontainers_gpu::reflect::SourceStage::Pixel,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: wcontainers_gpu::reflect::StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        let variant = VariantKey::default();
+        finish(&mut module, &selected, &variant, &mut reflection, &[]).expect("finished");
+        let f = &module.entry_points[0].function;
+        let stored: Vec<_> = f
+            .body
+            .iter()
+            .filter_map(|s| match *s {
+                Statement::Store { pointer, value } => {
+                    Some((f.expressions[pointer].clone(), value))
+                }
+                _ => None,
+            })
+            .collect();
+        let [(Expression::GlobalVariable(to), value)] = stored[..] else {
+            panic!("one store: {stored:?}");
+        };
+        assert_eq!(to, var);
+        let Expression::As {
+            expr,
+            kind: ScalarKind::Sint,
+            convert: None,
+        } = f.expressions[value]
+        else {
+            panic!("a cast by its bits: {:?}", f.expressions[value]);
+        };
+        let Expression::Load { pointer } = f.expressions[expr] else {
+            panic!("a load: {:?}", f.expressions[expr]);
+        };
+        let Expression::AccessIndex { base, index } = f.expressions[pointer] else {
+            panic!("a member: {:?}", f.expressions[pointer]);
+        };
+        let Expression::GlobalVariable(helpers) = f.expressions[base] else {
+            panic!("the helper constants: {:?}", f.expressions[base]);
+        };
+        let helpers_ty = module.global_variables[helpers].ty;
+        let TypeInner::Struct { ref members, .. } = module.types[helpers_ty].inner else {
+            panic!("a structure");
+        };
+        assert_eq!(members[index as usize].name.as_deref(), Some("layer"));
+    }
 }

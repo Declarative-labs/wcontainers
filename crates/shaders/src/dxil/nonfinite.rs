@@ -301,3 +301,334 @@ pub(super) fn calls(module: &mut Module) -> Result<()> {
     naga::compact::compact(module, naga::compact::KeepUnused::No);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use naga::{EntryPoint, ShaderStage, VectorSize};
+
+    fn entry(function: Function) -> EntryPoint {
+        EntryPoint {
+            name: crate::ENTRY_POINT.into(),
+            stage: ShaderStage::Fragment,
+            early_depth_test: None,
+            workgroup_size: [0; 3],
+            workgroup_size_overrides: None,
+            function,
+            mesh_info: None,
+            task_payload: None,
+            incoming_ray_payload: None,
+        }
+    }
+
+    fn ty(module: &mut Module, inner: TypeInner) -> Handle<Type> {
+        module
+            .types
+            .insert(Type { name: None, inner }, Span::UNDEFINED)
+    }
+
+    fn vector(size: VectorSize, scalar: Scalar) -> TypeInner {
+        TypeInner::Vector { size, scalar }
+    }
+
+    /// A module whose entry point starts a local variable at a constant of type `inner`, made in the
+    /// global expressions by `init` (given that type).
+    fn starting_at(
+        inner: TypeInner,
+        init: impl FnOnce(&mut Arena<Expression>, Handle<Type>) -> Expression,
+    ) -> Module {
+        let mut module = Module::default();
+        let ty = ty(&mut module, inner);
+        let init = init(&mut module.global_expressions, ty);
+        let init = module.global_expressions.append(init, Span::UNDEFINED);
+        let c = module.constants.append(
+            Constant {
+                name: None,
+                ty,
+                init,
+            },
+            Span::UNDEFINED,
+        );
+        let mut f = Function::default();
+        let value = f
+            .expressions
+            .append(Expression::Constant(c), Span::UNDEFINED);
+        f.local_variables.append(
+            LocalVariable {
+                name: None,
+                ty,
+                init: Some(value),
+            },
+            Span::UNDEFINED,
+        );
+        module.entry_points.push(entry(f));
+        module
+    }
+
+    /// The float `e` of `f` gives: a literal, or the bits of a local variable read as a float.
+    fn float_of(f: &Function, e: Handle<Expression>) -> Option<f32> {
+        match f.expressions[e] {
+            Expression::Literal(Literal::F32(x)) => Some(x),
+            Expression::As {
+                expr,
+                kind: ScalarKind::Float,
+                convert: None,
+            } => {
+                let Expression::Load { pointer } = f.expressions[expr] else {
+                    return None;
+                };
+                let Expression::LocalVariable(v) = f.expressions[pointer] else {
+                    return None;
+                };
+                match f.expressions[f.local_variables[v].init?] {
+                    Expression::Literal(Literal::U32(bits)) => Some(f32::from_bits(bits)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The bits of each float `e` of `f` gives, component by component.
+    fn bits_given(f: &Function, e: Handle<Expression>) -> Vec<Option<u32>> {
+        match f.expressions[e] {
+            Expression::Splat { size, value } => {
+                alloc::vec![float_of(f, value).map(f32::to_bits); size as usize]
+            }
+            Expression::Compose { ref components, .. } => components
+                .iter()
+                .map(|&c| float_of(f, c).map(f32::to_bits))
+                .collect(),
+            _ => alloc::vec![float_of(f, e).map(f32::to_bits)],
+        }
+    }
+
+    /// What each function the module has (the helpers made) returns, as bits.
+    fn returned(module: &Module) -> Vec<Vec<Option<u32>>> {
+        module
+            .functions
+            .iter()
+            .filter_map(|(_, f)| {
+                f.body.iter().find_map(|s| match *s {
+                    Statement::Return { value: Some(v) } => Some(bits_given(f, v)),
+                    _ => None,
+                })
+            })
+            .collect()
+    }
+
+    /// Every float literal of the module that is infinite or NaN.
+    fn non_finite_literals(module: &Module) -> usize {
+        let functions = module.functions.iter().map(|(_, f)| &f.expressions);
+        let arenas = functions
+            .chain(module.entry_points.iter().map(|e| &e.function.expressions))
+            .chain(core::iter::once(&module.global_expressions));
+        arenas
+            .flat_map(|a| a.iter())
+            .filter(|(_, e)| match **e {
+                Expression::Literal(Literal::F32(x)) => !x.is_finite(),
+                Expression::Literal(Literal::F64(x)) => !x.is_finite(),
+                _ => false,
+            })
+            .count()
+    }
+
+    /// A 64-bit float constant that is infinite is refused by name (no bits of it are read); a
+    /// finite one is kept as it is.
+    #[test]
+    fn an_infinite_double_is_refused_and_a_finite_one_kept() {
+        let double = TypeInner::Scalar(Scalar::F64);
+        let mut infinite = starting_at(double.clone(), |_, _| {
+            Expression::Literal(Literal::F64(f64::INFINITY))
+        });
+        assert_eq!(
+            calls(&mut infinite),
+            Err(ConvertError::Unsupported(
+                crate::refusal::NON_FINITE_CONSTANT
+            ))
+        );
+        let mut finite = starting_at(double, |_, _| Expression::Literal(Literal::F64(1.5)));
+        assert_eq!(calls(&mut finite), Ok(()));
+        let f = &finite.entry_points[0].function;
+        let (_, local) = f.local_variables.iter().next().expect("the local variable");
+        assert!(
+            matches!(
+                f.expressions[local.init.expect("its start")],
+                Expression::Constant(_)
+            ),
+            "{:?}",
+            f.expressions
+        );
+        assert!(finite.functions.is_empty());
+    }
+
+    /// A constant vector splatting an infinity becomes the call of a function giving the splat of the
+    /// float read from its bits, and no infinite literal is left in the module.
+    #[test]
+    fn a_splat_of_an_infinity_is_read_from_its_bits() {
+        let mut module = starting_at(vector(VectorSize::Quad, Scalar::F32), |exprs, _| {
+            let value = exprs.append(
+                Expression::Literal(Literal::F32(f32::INFINITY)),
+                Span::UNDEFINED,
+            );
+            Expression::Splat {
+                size: VectorSize::Quad,
+                value,
+            }
+        });
+        assert_eq!(calls(&mut module), Ok(()));
+        assert_eq!(non_finite_literals(&module), 0);
+        let inf = Some(f32::INFINITY.to_bits());
+        assert_eq!(returned(&module), [alloc::vec![inf; 4]]);
+    }
+
+    /// Only an infinite or NaN float literal of a function becomes a call: a local variable started
+    /// at an infinity, one at a NaN and one at 2 keep 2 as a literal and read the other two from
+    /// their bits, stored when the function starts.
+    #[test]
+    fn only_infinite_and_nan_function_literals_become_calls() {
+        let mut module = Module::default();
+        let float = ty(&mut module, TypeInner::Scalar(Scalar::F32));
+        let mut f = Function::default();
+        for x in [f32::INFINITY, f32::NAN, 2.0] {
+            let value = f
+                .expressions
+                .append(Expression::Literal(Literal::F32(x)), Span::UNDEFINED);
+            f.local_variables.append(
+                LocalVariable {
+                    name: None,
+                    ty: float,
+                    init: Some(value),
+                },
+                Span::UNDEFINED,
+            );
+        }
+        module.entry_points.push(entry(f));
+        assert_eq!(calls(&mut module), Ok(()));
+        assert_eq!(non_finite_literals(&module), 0);
+        let mut got = returned(&module);
+        got.sort();
+        let mut want = alloc::vec![
+            alloc::vec![Some(f32::INFINITY.to_bits())],
+            alloc::vec![Some(f32::NAN.to_bits())]
+        ];
+        want.sort();
+        assert_eq!(got, want);
+        let f = &module.entry_points[0].function;
+        let starts: Vec<_> = f
+            .local_variables
+            .iter()
+            .map(|(_, v)| v.init.map(|i| f.expressions[i].clone()))
+            .collect();
+        assert_eq!(
+            starts,
+            [None, None, Some(Expression::Literal(Literal::F32(2.0)))]
+        );
+        let stored = f
+            .body
+            .iter()
+            .filter(|s| matches!(s, Statement::Store { .. }))
+            .count();
+        assert_eq!(stored, 2);
+    }
+
+    /// A constant vector of a finite float and an infinity keeps the finite float a literal in the
+    /// function made for it and reads the infinity from its bits.
+    #[test]
+    fn a_finite_part_of_a_constant_stays_a_literal() {
+        let mut module = starting_at(vector(VectorSize::Bi, Scalar::F32), |exprs, ty| {
+            let one = exprs.append(Expression::Literal(Literal::F32(1.0)), Span::UNDEFINED);
+            let inf = exprs.append(
+                Expression::Literal(Literal::F32(f32::INFINITY)),
+                Span::UNDEFINED,
+            );
+            Expression::Compose {
+                ty,
+                components: alloc::vec![one, inf],
+            }
+        });
+        assert_eq!(calls(&mut module), Ok(()));
+        assert_eq!(non_finite_literals(&module), 0);
+        assert_eq!(
+            returned(&module),
+            [alloc::vec![
+                Some(1.0f32.to_bits()),
+                Some(f32::INFINITY.to_bits())
+            ]]
+        );
+        let (_, f) = module.functions.iter().next().expect("the function made");
+        let first = f.expressions.iter().find_map(|(_, e)| match *e {
+            Expression::Compose { ref components, .. } => {
+                Some(f.expressions[components[0]].clone())
+            }
+            _ => None,
+        });
+        assert_eq!(first, Some(Expression::Literal(Literal::F32(1.0))));
+    }
+
+    /// A private variable starting at an infinity is stored when the entry point starts, never when
+    /// another function does: with a function the entry point calls, the entry point's body starts
+    /// with the call of the function made and a store of its result into the variable, and the
+    /// called function stores nothing.
+    #[test]
+    fn a_private_variable_starting_at_an_infinity_is_stored_by_the_entry_point() {
+        let mut module = Module::default();
+        let float = ty(&mut module, TypeInner::Scalar(Scalar::F32));
+        let init = module.global_expressions.append(
+            Expression::Literal(Literal::F32(f32::INFINITY)),
+            Span::UNDEFINED,
+        );
+        module.global_variables.append(
+            GlobalVariable {
+                name: Some("table".into()),
+                space: AddressSpace::Private,
+                binding: None,
+                ty: float,
+                init: Some(init),
+                memory_decorations: Default::default(),
+            },
+            Span::UNDEFINED,
+        );
+        let called = module
+            .functions
+            .append(Function::default(), Span::UNDEFINED);
+        let mut f = Function::default();
+        f.body.push(
+            Statement::Call {
+                function: called,
+                arguments: Vec::new(),
+                result: None,
+            },
+            Span::UNDEFINED,
+        );
+        module.entry_points.push(entry(f));
+        assert_eq!(calls(&mut module), Ok(()));
+        assert_eq!(non_finite_literals(&module), 0);
+        let stores = |f: &Function| -> Vec<String> {
+            f.body
+                .iter()
+                .filter_map(|s| match *s {
+                    Statement::Store { pointer, .. } => match f.expressions[pointer] {
+                        Expression::GlobalVariable(g) => module.global_variables[g].name.clone(),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let f = &module.entry_points[0].function;
+        assert_eq!(stores(f), ["table"]);
+        assert!(matches!(
+            f.body.iter().next(),
+            Some(Statement::Call {
+                result: Some(_),
+                ..
+            })
+        ));
+        for (_, f) in module.functions.iter() {
+            assert_eq!(stores(f), Vec::<String>::new());
+        }
+        let (_, table) = module.global_variables.iter().next().expect("the variable");
+        assert_eq!(table.init, None);
+    }
+}

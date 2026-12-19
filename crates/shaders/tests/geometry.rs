@@ -544,8 +544,88 @@ fn layered_geometry_shaders_name_each_vertex_run() {
     assert!(!stage::selects(&plain.reflection));
 }
 
+/// What a pixel program's entry point reads for its layer and viewport, named: a flat argument by
+/// `location <n>`, a helper constant by its member's name (`layer`, `viewport`); sorted.
+fn selection_reads(m: &naga::Module) -> Vec<String> {
+    let f = &m.entry_points[0].function;
+    let mut reads: Vec<String> = f
+        .expressions
+        .iter()
+        .filter_map(|(_, e)| match *e {
+            naga::Expression::FunctionArgument(i) => match f.arguments[i as usize].binding {
+                Some(naga::Binding::Location {
+                    location,
+                    interpolation: Some(naga::Interpolation::Flat),
+                    ..
+                }) => Some(format!("location {location}")),
+                _ => None,
+            },
+            naga::Expression::Load { pointer } => member_read(m, f, pointer),
+            _ => None,
+        })
+        .collect();
+    reads.sort();
+    reads
+}
+
+/// The name of the helper constant's member `pointer` of `f` points at, where it points at one.
+fn member_read(
+    m: &naga::Module,
+    f: &naga::Function,
+    pointer: naga::Handle<naga::Expression>,
+) -> Option<String> {
+    let naga::Expression::AccessIndex { base, index } = f.expressions[pointer] else {
+        return None;
+    };
+    let naga::Expression::GlobalVariable(g) = f.expressions[base] else {
+        return None;
+    };
+    let g = &m.global_variables[g];
+    match (&m.types[g.ty].inner, g.space) {
+        (naga::TypeInner::Struct { members, .. }, naga::AddressSpace::Uniform) => {
+            members[index as usize].name.clone()
+        }
+        _ => None,
+    }
+}
+
+/// What the DXIL route's entry point stores into each private selection variable, in order: the
+/// variable's name with the argument's name, or the helper constant's member's name.
+fn selection_stores(m: &naga::Module) -> Vec<(String, String)> {
+    let f = &m.entry_points[0].function;
+    let named = |e: naga::Handle<naga::Expression>| -> String {
+        let mut e = e;
+        while let naga::Expression::As { expr, .. } = f.expressions[e] {
+            e = expr;
+        }
+        match f.expressions[e] {
+            naga::Expression::FunctionArgument(i) => {
+                f.arguments[i as usize].name.clone().unwrap_or_default()
+            }
+            naga::Expression::Load { pointer } => member_read(m, f, pointer).unwrap_or_default(),
+            ref other => format!("{other:?}"),
+        }
+    };
+    f.body
+        .iter()
+        .filter_map(|s| match *s {
+            naga::Statement::Store { pointer, value } => match f.expressions[pointer] {
+                naga::Expression::GlobalVariable(g) => m.global_variables[g]
+                    .name
+                    .clone()
+                    .filter(|n| n.starts_with("ps_selected"))
+                    .map(|n| (n, named(value))),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
 /// Under `LAYER_FROM_STAGE` the pass-through passes the named layer as a flat value after the linked
-/// values and reads the views' layer count, and the pixel shader reads its layer from that value.
+/// values and reads the views' layer count, and the pixel shader reads its layer from that value (at
+/// location 1) and its viewport from the helper constants' `viewport`; without it, `ps_layer` reads
+/// each from its own helper constant, `layer` and `viewport`.
 #[test]
 fn the_named_layer_passes_from_the_stage_to_the_pixel_shader() {
     let key = VariantKey {
@@ -568,11 +648,29 @@ fn the_named_layer_passes_from_the_stage_to_the_pixel_shader() {
     assert!(pixel.contains("@location(1) @interpolate(flat)"), "{pixel}");
     let values: Vec<_> = ps.reflection.helpers.iter().map(|h| h.value).collect();
     assert_eq!(values, [HelperValue::Viewport]);
+    assert_eq!(
+        selection_reads(&ps.modules[0].module),
+        ["location 1", "viewport"],
+        "{pixel}"
+    );
+    let plain = convert(
+        Source::Dxbc(&own("ps_layer.dxbc")),
+        &VariantKey::default(),
+        None,
+    )
+    .unwrap();
+    let pixel = wgsl(&plain.modules[0]);
+    assert_eq!(
+        selection_reads(&plain.modules[0].module),
+        ["layer", "viewport"],
+        "{pixel}"
+    );
 }
 
-/// The same on the DXIL route: under `LAYER_FROM_STAGE` `ps_layer` reads its layer from the flat
-/// value after the linked values and its viewport from the helper constants; without it, both from
-/// the helper constants, the layer first, its position still an input and its colour an output.
+/// The same on the DXIL route: under `LAYER_FROM_STAGE` `ps_layer` stores the flat value after the
+/// linked values (`named_layer`, at location 1) into its layer and its viewport from the helper
+/// constants' `viewport`; without it, both from the helper constants, the layer from `layer` and the
+/// viewport from `viewport`, its position still an input and its colour an output.
 #[test]
 fn the_named_layer_reaches_the_pixel_shader_on_the_dxil_route() {
     let key = VariantKey {
@@ -591,6 +689,17 @@ fn the_named_layer_reaches_the_pixel_shader_on_the_dxil_route() {
     );
     let values: Vec<_> = ps.reflection.helpers.iter().map(|h| h.value).collect();
     assert_eq!(values, [HelperValue::Viewport]);
+    let stored = |pairs: [(&str, &str); 2]| -> Vec<(String, String)> {
+        pairs.map(|(a, b)| (a.to_string(), b.to_string())).to_vec()
+    };
+    assert_eq!(
+        selection_stores(&ps.modules[0].module),
+        stored([
+            ("ps_selected0", "named_layer"),
+            ("ps_selected1", "viewport")
+        ]),
+        "{pixel}"
+    );
     let plain = convert(
         Source::Dxil(&own("ps_layer.dxil")),
         &VariantKey::default(),
@@ -603,6 +712,11 @@ fn the_named_layer_reaches_the_pixel_shader_on_the_dxil_route() {
     assert!(pixel.contains("@location(0)"), "{pixel}");
     let values: Vec<_> = plain.reflection.helpers.iter().map(|h| h.value).collect();
     assert_eq!(values, [HelperValue::Layer, HelperValue::Viewport]);
+    assert_eq!(
+        selection_stores(&plain.modules[0].module),
+        stored([("ps_selected0", "layer"), ("ps_selected1", "viewport")]),
+        "{pixel}"
+    );
 }
 
 #[test]

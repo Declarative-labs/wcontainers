@@ -2992,34 +2992,110 @@ fn a_pixel_program_reads_a_single_linked_distance() {
     }
 }
 
+/// The plain reads of depth textures in `c`'s program (reads with no comparison and no gather): the
+/// constant level each sample takes (`None` where it is not a constant whole level), and the three
+/// components each read is widened with after the depth (`NaN` where one is not a constant).
+type DepthReads = (Vec<Option<i32>>, Vec<[f32; 3]>);
+
+fn plain_depth_reads(c: &wcontainers_shaders::Converted) -> DepthReads {
+    use naga::{Expression, ImageClass, Literal, SampleLevel, TypeInner};
+    let m = &c.modules[0].module;
+    let functions = m.functions.iter().map(|(_, f)| f);
+    let (mut levels, mut widened) = (Vec::new(), Vec::new());
+    for f in functions.chain(m.entry_points.iter().map(|e| &e.function)) {
+        let depth = |image| match f.expressions[image] {
+            Expression::GlobalVariable(g) => matches!(
+                m.types[m.global_variables[g].ty].inner,
+                TypeInner::Image {
+                    class: ImageClass::Depth { .. },
+                    ..
+                }
+            ),
+            _ => false,
+        };
+        let plain = |e| match f.expressions[e] {
+            Expression::ImageSample {
+                image,
+                depth_ref: None,
+                gather: None,
+                ..
+            }
+            | Expression::ImageLoad { image, .. } => depth(image),
+            _ => false,
+        };
+        let constant = |e| match f.expressions[e] {
+            Expression::Literal(Literal::F32(v)) => v,
+            _ => f32::NAN,
+        };
+        for (h, e) in f.expressions.iter() {
+            match *e {
+                Expression::ImageSample {
+                    level: SampleLevel::Exact(l),
+                    ..
+                } if plain(h) => levels.push(match f.expressions[l] {
+                    Expression::Literal(Literal::I32(v)) => Some(v),
+                    _ => None,
+                }),
+                Expression::Compose { ref components, .. }
+                    if components.len() == 4 && plain(components[0]) =>
+                {
+                    widened.push([1, 2, 3].map(|i| constant(components[i])));
+                }
+                _ => {}
+            }
+        }
+    }
+    (levels, widened)
+}
+
 /// WGSL samples a depth texture only at a whole constant level, without a bias or gradients, so a
 /// texture the program compares against (read as a depth texture) and also samples plainly takes a
 /// whole level and is refused by name otherwise, on both routes: `ps_depth_bias`,
 /// `ps_depth_gradient`, `ps_depth_half_level` (level 0.5) and `ps_depth_negative_level` (level -1)
-/// are refused, and `ps_depth_whole_level` (level 1) and `ps_depth_zero_level` (level 0) convert.
-/// On the DXIL route a 1D texture's level of detail (`ps_line_lod`, a scalar coordinate) converts.
+/// are refused; `ps_depth_whole_level` samples at level 1 and `ps_depth_zero_level` at level 0, each
+/// read giving (depth, 0, 0, 1) as Direct3D reads a depth view.
+/// On the DXIL route a 1D texture's level of detail (`ps_line_lod`, a scalar coordinate) converts,
+/// the texture made 2D, one texel high, before its level is asked.
 #[test]
 fn a_depth_texture_sampled_plainly_takes_only_a_whole_level() {
     use wcontainers_shaders::refusal;
     let plain = VariantKey::default();
-    let cases = [
-        ("ps_depth_bias", Some(refusal::DEPTH_SAMPLE_BIAS)),
-        ("ps_depth_gradient", Some(refusal::DEPTH_SAMPLE_GRADIENT)),
-        ("ps_depth_half_level", Some(refusal::DEPTH_SAMPLE_LEVEL)),
-        ("ps_depth_negative_level", Some(refusal::DEPTH_SAMPLE_LEVEL)),
-        ("ps_depth_whole_level", None),
-        ("ps_depth_zero_level", None),
+    let refused = [
+        ("ps_depth_bias", refusal::DEPTH_SAMPLE_BIAS),
+        ("ps_depth_gradient", refusal::DEPTH_SAMPLE_GRADIENT),
+        ("ps_depth_half_level", refusal::DEPTH_SAMPLE_LEVEL),
+        ("ps_depth_negative_level", refusal::DEPTH_SAMPLE_LEVEL),
     ];
-    for (name, want) in cases {
-        let want = want.map(ConvertError::Unsupported);
+    for (name, want) in refused {
+        let want = Some(ConvertError::Unsupported(want));
         assert_eq!(linux_dxbc(name, &plain).err(), want, "{name} (DXBC)");
         assert_eq!(linux(name, &plain).err(), want, "{name} (DXIL)");
     }
-    assert_eq!(
-        linux("ps_line_lod", &plain).err(),
-        None,
-        "ps_line_lod (DXIL)"
-    );
+    for (name, level) in [("ps_depth_whole_level", 1), ("ps_depth_zero_level", 0)] {
+        for (route, c) in [
+            ("DXBC", linux_dxbc(name, &plain)),
+            ("DXIL", linux(name, &plain)),
+        ] {
+            let c = c.unwrap_or_else(|e| panic!("{name} ({route}): {e}"));
+            assert_eq!(
+                plain_depth_reads(&c),
+                (vec![Some(level)], vec![[0.0, 0.0, 1.0]]),
+                "{name} ({route}): {}",
+                wgsl(&c)
+            );
+        }
+    }
+    let line = linux("ps_line_lod", &plain).unwrap_or_else(|e| panic!("ps_line_lod: {e}"));
+    let m = &line.modules[0].module;
+    let dimensions: Vec<_> = m
+        .global_variables
+        .iter()
+        .filter_map(|(_, g)| match m.types[g.ty].inner {
+            naga::TypeInner::Image { dim, .. } => Some(dim),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(dimensions, [naga::ImageDimension::D2], "{}", wgsl(&line));
 }
 
 /// A level of detail is asked of the texture the program names, at its own slot: `ps_lod_second_slot`

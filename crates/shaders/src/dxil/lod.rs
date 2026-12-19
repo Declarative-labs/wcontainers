@@ -210,17 +210,24 @@ fn query(
             class: ImageClass::Depth { .. },
             ..
         } if s.clamp => return Err(ConvertError::Unsupported(crate::refusal::SAMPLE_CLAMP)),
-        TypeInner::Image { dim, .. } => match dim {
-            ImageDimension::D1 => 1,
-            ImageDimension::D2 => VectorSize::Bi as u8,
-            ImageDimension::D3 => VectorSize::Tri as u8,
-            ImageDimension::Cube => {
-                return Err(ConvertError::Unsupported(match s.clamp {
-                    false => crate::refusal::CALCULATE_LEVEL_OF_DETAIL_CUBE,
-                    true => crate::refusal::SAMPLE_CLAMP,
-                }));
-            }
-        },
+        TypeInner::Image {
+            dim: ImageDimension::D2,
+            ..
+        } => VectorSize::Bi as u8,
+        TypeInner::Image {
+            dim: ImageDimension::D3,
+            ..
+        } => VectorSize::Tri as u8,
+        TypeInner::Image {
+            dim: ImageDimension::Cube,
+            ..
+        } => {
+            return Err(ConvertError::Unsupported(match s.clamp {
+                false => crate::refusal::CALCULATE_LEVEL_OF_DETAIL_CUBE,
+                true => crate::refusal::SAMPLE_CLAMP,
+            }));
+        }
+        // Every 1D texture was made 2D before (`one_d`).
         _ => return Err(malformed(IMAGE)),
     };
     let q = Query {

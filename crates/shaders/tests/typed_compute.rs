@@ -676,6 +676,61 @@ fn stores_into_sixteen_bit_elements_keep_their_neighbours() {
     assert_eq!(got[0], want);
 }
 
+/// The DXBC program `cs_read_narrow` (tests/linux/dxbc.hlsl), four invocations: a storage view of
+/// 16-bit elements only read (u0) is a buffer of plain words, which only a written view of elements
+/// narrower than a word needs atomic, and invocation i copies its element i into word i of u1.
+#[test]
+fn a_storage_view_of_narrow_elements_only_read_takes_plain_words() {
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/linux/cs_read_narrow.dxbc"),
+    )
+    .expect("cs_read_narrow");
+    let key = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        storage_formats: vec![(0, Format::R16Uint)],
+        ..Default::default()
+    };
+    let c = convert(Source::Dxbc(&bytes), &key, None).expect("converts");
+    let r = c
+        .reflection
+        .bindings
+        .iter()
+        .find(|b| b.kind == SlotKind::Storage && b.register == 0)
+        .unwrap_or_else(|| panic!("u0: {:?}", c.reflection.bindings));
+    let m = &c.modules[0].module;
+    let (_, g) = m
+        .global_variables
+        .iter()
+        .find(|(_, g)| {
+            g.binding
+                .as_ref()
+                .is_some_and(|b| (b.group, b.binding) == (r.set, r.binding))
+        })
+        .expect("u0's variable");
+    let naga::TypeInner::Array { base, .. } = m.types[g.ty].inner else {
+        panic!("u0: {:?}", m.types[g.ty].inner);
+    };
+    assert_eq!(
+        m.types[base].inner,
+        naga::TypeInner::Scalar(naga::Scalar::U32),
+        "u0's words"
+    );
+    let views = [
+        View {
+            register: 0,
+            words: vec![(101 << 16) | 100, (103 << 16) | 102],
+            typed: true,
+        },
+        View {
+            register: 1,
+            words: vec![0; 4],
+            typed: false,
+        },
+    ];
+    let got = run_placed("cs_read_narrow", &c, &views, &[], &[(0, 0, 4)]);
+    assert_eq!(got[1], [100, 101, 102, 103]);
+}
+
 /// `cs_branch_stores`, sixteen invocations: the store each branch of an if names, at its own place and
 /// of its own value, and no other.
 #[test]

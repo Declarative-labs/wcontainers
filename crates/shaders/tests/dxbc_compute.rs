@@ -996,6 +996,35 @@ fn a_texel_past_the_first_layer_through_its_buffer_is_its_own() {
     }
 }
 
+/// A storage texture read through a buffer of its texels holds pitch * rows * layers texels, even where
+/// its layout names a height past its rows: laid out with a row pitch of 3, 1 row a layer, 3 by 2 by 2,
+/// over a buffer of 18 words each seeded 100 + its place, `cs_through_layers` (DXBC and DXIL) and
+/// `cs_through_volume` add 5 to (1, 0, 1), at 4, inside the 6 texels; (1, 1, 1), at 7, reads zero and
+/// (0, 1, 1), at 6, takes no write, both past them.
+#[test]
+fn a_texel_past_the_layers_rows_through_its_buffer_is_outside_its_view() {
+    let seeded: Vec<u32> = (0..18).map(|i| 100 + i).collect();
+    let mut want = seeded.clone();
+    want[4] = seeded[4] + 5;
+    let dxil = |name: &str| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/linux/{name}.dxil"));
+        std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let (layers, layers_dxil, volume) = (
+        program("cs_through_layers"),
+        dxil("cs_through_layers"),
+        program("cs_through_volume"),
+    );
+    for (name, source) in [
+        ("cs_through_layers", Source::Dxbc(&layers)),
+        ("cs_through_layers as DXIL", Source::Dxil(&layers_dxil)),
+        ("cs_through_volume", Source::Dxbc(&volume)),
+    ] {
+        let got = run_through_source(name, source, Format::R32Uint, &seeded, [3, 1, 3, 2, 2]);
+        assert_eq!(got, want, "{name}");
+    }
+}
+
 /// A storage image is writable only where the program writes it and readable only where it reads it:
 /// `cs_image_access` only reads u0, only writes u1 and reads and writes u2, each bound as `R32Float`,
 /// so the converted module's images take the access LOAD, STORE and LOAD and STORE.

@@ -446,6 +446,14 @@ void cs_narrow_stores(uint3 id : SV_DispatchThreadID) {
     narrow_words[id.x] = id.x + 100;
 }
 
+// A typed storage view only read (u0), copied out through a structured one (u1).
+RWBuffer<uint> read_narrow : register(u0);
+RWStructuredBuffer<uint> read_out : register(u1);
+[numthreads(4, 1, 1)]
+void cs_read_narrow(uint3 id : SV_DispatchThreadID) {
+    read_out[id.x] = read_narrow[id.x];
+}
+
 // An atomic addition, a read and a store on layer 1 of a 2D array storage texture read through a buffer of its
 // texels: the addition's old value plus the read texel is stored to a third texel.
 RWTexture2DArray<uint> through_layers : register(u0);
