@@ -11,6 +11,34 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-19 (second): the record-start guard; mapping, registry, recording and values literals named
+
+His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
+generator's src and two new templates (templates/gallium/recording.rs, recording.toml). Evidence: d3d/evidence/run-1260/.
+
+- The check's G25 is caught: a C++ `class` dump and an empty dump add nothing and the dumps after them are still read.
+  Its siblings: a record now starts only at a line that is exactly clang's start line (G4, the check's equivalent
+  corner, is now caught too); lines before the first start add nothing. K05 is caught by a test of identifier
+  characters.
+- mapping.rs: the 37 statements are named; `Row::ALL` is a slice with a test that it lists each row once in order.
+- khronos/registry.rs: every element and attribute name is named; a version is read as major and minor with no
+  unreachable fallback (a one-number version, an unreadable number and a third part each have a test); a text type whose
+  last word is `const` has a test.
+- gallium_recording.rs: the fixed source and manifest moved to templates; every literal of the rules is named; a fixed
+  return value is for its type exactly (test).
+- gallium_values.rs: every operator, prefix and text is named; a kept name is one whose first word is `pipe` (the same
+  set as before; the written trees are unchanged); new tests for each integer constant form, precedence, two failures,
+  names like `pipeline_*` and `PIPEX_*`, and the types written. The five number type names stay literal: as constants
+  they made 134 other literals findings of `literal_restates_constant`.
+- Claims at 3b3f88207 and before (fresh clones, rented ARM64): suite 323 + 1 + 7 passed, clippy 0 (gacRt10); every hand
+  plant on a changed line caught (gacRp1 to gacRp9); cargo-mutants whole files gallium_values 123 / 123 / 0 / 0 (3),
+  gallium_recording 38 / 38 / 0 / 0, mapping 2 / 2 / 0 / 0, khronos/registry 44 / 44 / 0 / 0 (1) at ed9ab173a (gacRw2);
+  gallium_layouts 73 / 73 / 0 / 0 (2) at b435bd643 (gacRw3); over the run's whole diff 164 / 161 / 0 / 0 (3) at
+  3b3f88207 (gacRn3); warnings and rustdoc 0 over 68 packages (gacRv3).
+- Lint over the track's paths, each finding counted once: 55,137 to 55,102; magic_literal 18,033 to 17,877;
+  literal_restates_constant 1,473 to 1,576 (other files' literals that now equal a named constant, mostly tests);
+  summary_unanswered 4,378 to 4,395 (new doc lines wait on the model's answer) (gacQl2 to gacRl3).
+
 ## Run of 2026-12-19: the empty-word survivor; undo.rs, layout.rs and gallium_layouts.rs literals named
 
 His main is d7ae62e25 (merged: ef2d1145e for fef01137c, a810f5c42 for d7ae62e25; HEAD..FETCH_HEAD 0); every file of his
