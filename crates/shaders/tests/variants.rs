@@ -3105,6 +3105,8 @@ fn a_depth_texture_sampled_plainly_takes_only_a_whole_level() {
 /// A texture compared against (a depth texture) takes a level query (`ps_depth_lod`) and no clamped
 /// sample, which is taken through gradients, which a depth texture does not take (`ps_depth_clamp`,
 /// refused by that name).
+/// A 3D texture takes a level query (`ps_volume_lod`); a cube does not (`ps_cube_lod`, refused by
+/// name).
 #[test]
 fn a_level_of_detail_is_asked_of_the_texture_named() {
     use wcontainers_gpu::reflect::HelperValue;
@@ -3125,6 +3127,15 @@ fn a_level_of_detail_is_asked_of_the_texture_named() {
     assert_eq!(min_lods, [1], "{:?}", c.reflection.helpers);
     let plain = VariantKey::default();
     assert_eq!(linux("ps_depth_lod", &plain).err(), None, "ps_depth_lod");
+    // A 3D texture's level is asked over its three axes; a cube's is refused by name.
+    assert_eq!(linux("ps_volume_lod", &plain).err(), None, "ps_volume_lod");
+    assert_eq!(
+        linux("ps_cube_lod", &plain).err(),
+        Some(ConvertError::Unsupported(
+            wcontainers_shaders::refusal::CALCULATE_LEVEL_OF_DETAIL_CUBE
+        )),
+        "ps_cube_lod"
+    );
     assert_eq!(
         linux("ps_depth_clamp", &plain).err(),
         Some(ConvertError::Unsupported(

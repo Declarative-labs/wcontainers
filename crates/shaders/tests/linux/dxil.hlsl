@@ -546,3 +546,13 @@ float4 ps_depth_lod(float4 p : SV_Position) : SV_Target {
 float4 ps_depth_clamp(float4 p : SV_Position) : SV_Target {
     return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.Sample(shadow_plain, p.xy, int2(0, 0), 1.0);
 }
+
+// A level of detail asked of a 3D texture and of a cube.
+Texture3D<float4> lod_volume : register(t0);
+TextureCube<float4> lod_cube : register(t0);
+float4 ps_volume_lod(float4 p : SV_Position) : SV_Target {
+    return lod_volume.CalculateLevelOfDetail(lod_sampler, p.xyz);
+}
+float4 ps_cube_lod(float4 p : SV_Position) : SV_Target {
+    return lod_cube.CalculateLevelOfDetail(lod_sampler, p.xyz);
+}
