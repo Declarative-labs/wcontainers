@@ -161,6 +161,24 @@ pub assume_specification[ core::task::Waker::wake ](waker: core::task::Waker)
 #[allow(dead_code, reason = "only Verus reads the type, and no code reads its field")]
 pub struct ExAllocError(AllocError);
 
+// VERUS: no description of `serde::Serialize` in vstd, so the trait is named to Verus here.
+#[verifier::external_trait_specification]
+pub trait ExSerialize {
+    type ExternalTraitSpecificationFor: serde_core::Serialize;
+}
+
+// VERUS: no description of `serde::Deserialize` in vstd, so the trait is named to Verus here.
+#[verifier::external_trait_specification]
+pub trait ExDeserialize<'de>: Sized {
+    type ExternalTraitSpecificationFor: serde_core::Deserialize<'de>;
+}
+
+// VERUS: no description of `serde::de::DeserializeOwned` in vstd, so the trait is named to Verus here.
+#[verifier::external_trait_specification]
+pub trait ExDeserializeOwned: for <'de>serde_core::Deserialize<'de> {
+    type ExternalTraitSpecificationFor: serde_core::de::DeserializeOwned;
+}
+
 // TODO: remove once vstd describes `Vec::new` as never unwinding.
 // It allocates nothing: https://github.com/rust-lang/rust/blob/1.100.1/library/alloc/src/vec/mod.rs#L470-L472
 #[verifier::external_body]

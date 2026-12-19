@@ -10,6 +10,8 @@ use core::ops::Range;
 use core::ptr;
 
 use rangemap::RangeMap;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_memory_shard::{Access, MemoryPermissions};
@@ -28,12 +30,12 @@ pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::Call
     type ProcessorStateExpectation: Clone + Eq;
 
     /// What a program may do with a page of memory.
-    type PagePermission: Copy + Eq;
+    type PagePermission: Copy + Eq + Serialize + DeserializeOwned;
 
     /// An instruction at its most granular division.
     ///
     /// On A64 this is an [instruction variant](https://developer.arm.com/documentation/ddi0487/mc/-Part-C-The-AArch64-Instruction-Set/-Chapter-C1-The-A64-Instruction-Set/-C1-1-About-the-A64-instruction-set#:~:text=each%20syntax%20is%20an%20instruction%20variant), on x86 an [instruction form](https://intelxed.github.io/ref-manual/group__IFORM.html).
-    type Instruction: Copy + Eq;
+    type Instruction: Copy + Eq + Serialize + DeserializeOwned;
 
     /// An instruction with a specific pinned behavior that should be expected of it.
     // VERUS: no trait that refers back to itself, so code that simulates states `PreciseInstructionSimulator` itself.
@@ -279,7 +281,7 @@ pub ghost enum NoInstruction {
 }
 
 /// All stateful components of one processor.
-pub trait ProcessorState: Clone + Eq {
+pub trait ProcessorState: Clone + Eq + Serialize + DeserializeOwned {
     /// The processor state as the bytes it has in memory.
     spec fn to_bytes(self) -> Seq<u8>;
 
@@ -332,7 +334,9 @@ pub ghost struct RelativeMachineState<Architecture: ProcessorArchitecture> {
 }
 
 /// All state that some instruction might mutate during execution.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
+#[verifier::external_derive]
+#[serde(bound = "")]
 pub struct ExecutionState<'memory, Architecture: ProcessorArchitecture> {
     pub processor: Architecture::ProcessorState,
     /// The changes that have been applied to the memory (as if it started from a fully zeroed out state), in chronological order.
@@ -348,7 +352,8 @@ impl<Architecture: ProcessorArchitecture> View for ExecutionState<'static, Archi
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[verifier::external_derive]
 pub enum MemoryDelta<'memory, Architecture: ProcessorArchitecture> {
     PermissionAssignment { addresses: Range<u64>, permission: Architecture::PagePermission },
     ValueAssignment { start: u64, bytes: Cow<'memory, [u8]> },
