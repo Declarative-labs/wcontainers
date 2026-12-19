@@ -176,7 +176,7 @@ const TYPE_DEFINING_KEYWORDS: &[&str] = &[STRUCT, UNION, ENUM, TYPEDEF];
 /// The bridge's handle prefix and free suffix, Gallium's value prefix, and Mesa's cache line macro and its member.
 const HANDLE_PREFIX: &str = "wc_";
 const FREE_SUFFIX: &str = "_free";
-const GALLIUM_VALUE_PREFIX: &str = "PIPE_";
+pub(crate) const GALLIUM_VALUE_PREFIX: &str = "PIPE_";
 const NESTED_NAME_SEPARATOR: char = '.';
 const EXCLUSIVE_CACHELINE: &str = "EXCLUSIVE_CACHELINE(";
 const CACHE_LINE_SPACE: &str = "char __cl_space[MESA_CACHE_LINE_SIZE]";

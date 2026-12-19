@@ -9,10 +9,67 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::cheader::Header;
+use crate::cheader::{GALLIUM_VALUE_PREFIX, Header};
+use crate::undo::FAILURE_SEPARATOR;
 
 /// Enumerations kept besides those named `pipe_*`.
 const ALSO: &[&str] = &["mesa_shader_stage", "mesa_prim"];
+/// The start of the name of every enumeration kept, and the part of it the Rust type drops.
+const KEPT_PREFIX: &str = "pipe_";
+/// The start of the name the header reader gives an anonymous enumeration.
+const ANONYMOUS_PREFIX: &str = "anonymous ";
+/// The mark between the words of a C name.
+const WORD_SEPARATOR: char = '_';
+/// The path of the trait's values module, before a type's name.
+const VALUES_PATH: &str = "values::";
+/// The token opening a group (C11 6.5.1).
+const GROUP_OPEN: &str = "(";
+/// The token closing a group.
+const GROUP_CLOSE: &str = ")";
+/// The unary minus, and the binary one (C11 6.5.3.3, 6.5.6).
+const MINUS: &str = "-";
+/// The bitwise complement (C11 6.5.3.3).
+const COMPLEMENT: &str = "~";
+/// The suffixes of an integer constant: unsigned and long, in either case (C11 6.4.4.1).
+const INTEGER_SUFFIXES: [char; 4] = ['u', 'U', 'l', 'L'];
+/// The prefixes of a hexadecimal constant (C11 6.4.4.1).
+const HEX_PREFIXES: [&str; 2] = ["0x", "0X"];
+/// The radix of a hexadecimal constant.
+const HEX_RADIX: u32 = 16;
+/// The bitwise or (C11 6.5.12).
+const OR: &str = "|";
+/// The bitwise exclusive or (C11 6.5.11).
+const EXCLUSIVE_OR: &str = "^";
+/// The bitwise and (C11 6.5.10).
+const AND: &str = "&";
+/// The left shift (C11 6.5.7).
+const SHIFT_LEFT: &str = "<<";
+/// The right shift (C11 6.5.7).
+const SHIFT_RIGHT: &str = ">>";
+/// The addition (C11 6.5.6).
+const PLUS: &str = "+";
+/// The multiplication (C11 6.5.5).
+const TIMES: &str = "*";
+/// The binary operators by precedence, loosest first (C11 6.5.5 to 6.5.12).
+const LEVELS: [&[&str]; 6] = [&[OR], &[EXCLUSIVE_OR], &[AND], &[SHIFT_LEFT, SHIFT_RIGHT], &[PLUS, MINUS], &[TIMES]];
+/// The characters that, doubled, make a shift.
+const SHIFT_CHARACTERS: [char; 2] = ['<', '>'];
+/// The number type of an enumeration with a negative value.
+const SIGNED_ENUMERATION: &str = "i32";
+/// The number type of an enumeration with none.
+const UNSIGNED_ENUMERATION: &str = "u32";
+/// The number type of a negative loose value.
+const SIGNED_LOOSE: &str = "i64";
+/// The number type of a loose value past `u32::MAX`.
+const WIDE_LOOSE: &str = "u64";
+/// The number type of any other loose value.
+const NARROW_LOOSE: &str = "u32";
+/// The summary of the values module.
+const VALUES_SUMMARY: &str = "//! Gallium's declared values, under their C names: each enumeration of Mesa's headers a type holding its\n//! enumerators, and the anonymous enumerations' enumerators and the `PIPE_*` defines as constants.\n\n";
+/// The text before and after a wide loose value's path in the list of values.
+const WIDE_CONVERSION: (&str, &str) = ("i64::try_from(wcontainers_gallium::values::", ").unwrap_or(i64::MAX)");
+/// The text before and after a narrow loose value's path in the list of values.
+const NARROW_CONVERSION: (&str, &str) = ("i64::from(wcontainers_gallium::values::", ")");
 
 /// One enumeration: its C name, its Rust type, the Rust number its values fit, and its enumerators with their values.
 pub struct Enumeration {
@@ -38,7 +95,7 @@ impl Values {
         for (structure, field, prefix) in families {
             let matching: Vec<&Enumeration> = self.enumerations.iter().filter(|enumeration| !enumeration.values.is_empty() && enumeration.values.iter().all(|(name, _)| name.starts_with(prefix.as_str()))).collect();
             if let [enumeration] = matching.as_slice() {
-                out.insert((structure.clone(), field.clone()), (format!("values::{}", enumeration.rust), enumeration.number));
+                out.insert((structure.clone(), field.clone()), (format!("{VALUES_PATH}{}", enumeration.rust), enumeration.number));
             }
         }
         out
@@ -46,7 +103,7 @@ impl Values {
 
     /// Each enumeration's C name with its type in the trait and its number, for `Header::value_types`.
     pub fn types(&self) -> std::collections::BTreeMap<String, (String, &'static str)> {
-        self.enumerations.iter().map(|enumeration| (enumeration.c.clone(), (format!("values::{}", enumeration.rust), enumeration.number))).collect()
+        self.enumerations.iter().map(|enumeration| (enumeration.c.clone(), (format!("{VALUES_PATH}{}", enumeration.rust), enumeration.number))).collect()
     }
 }
 
@@ -77,16 +134,16 @@ impl Expression<'_> {
     fn primary(&mut self) -> Option<i64> {
         let token = self.next()?;
         match token.as_str() {
-            "(" => {
+            GROUP_OPEN => {
                 let value = self.or()?;
-                (self.next()? == ")").then_some(value)
+                (self.next()? == GROUP_CLOSE).then_some(value)
             }
-            "-" => self.primary().map(|value| -value),
-            "~" => self.primary().map(|value| !value),
+            MINUS => self.primary().map(|value| -value),
+            COMPLEMENT => self.primary().map(|value| !value),
             _ if token.starts_with(|c: char| c.is_ascii_digit()) => {
-                let digits = token.trim_end_matches(['u', 'U', 'l', 'L']);
-                match digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")) {
-                    Some(hex) => i64::from_str_radix(hex, 16).ok(),
+                let digits = token.trim_end_matches(INTEGER_SUFFIXES);
+                match HEX_PREFIXES.iter().find_map(|prefix| digits.strip_prefix(prefix)) {
+                    Some(hex) => i64::from_str_radix(hex, HEX_RADIX).ok(),
                     None => digits.parse().ok(),
                 }
             }
@@ -95,7 +152,6 @@ impl Expression<'_> {
     }
 
     fn binary(&mut self, level: usize) -> Option<i64> {
-        const LEVELS: [&[&str]; 6] = [&["|"], &["^"], &["&"], &["<<", ">>"], &["+", "-"], &["*"]];
         if level == LEVELS.len() {
             return self.primary();
         }
@@ -103,13 +159,13 @@ impl Expression<'_> {
         while let Some(operator) = self.next_if(|token| LEVELS[level].contains(&token)) {
             let right = self.binary(level + 1)?;
             value = match operator.as_str() {
-                "|" => value | right,
-                "^" => value ^ right,
-                "&" => value & right,
-                "<<" => value.checked_shl(u32::try_from(right).ok()?)?,
-                ">>" => value.checked_shr(u32::try_from(right).ok()?)?,
-                "+" => value.checked_add(right)?,
-                "-" => value.checked_sub(right)?,
+                OR => value | right,
+                EXCLUSIVE_OR => value ^ right,
+                AND => value & right,
+                SHIFT_LEFT => value.checked_shl(u32::try_from(right).ok()?)?,
+                SHIFT_RIGHT => value.checked_shr(u32::try_from(right).ok()?)?,
+                PLUS => value.checked_add(right)?,
+                MINUS => value.checked_sub(right)?,
                 _ => value.checked_mul(right)?,
             };
         }
@@ -117,7 +173,7 @@ impl Expression<'_> {
     }
 
     fn or(&mut self) -> Option<i64> {
-        self.binary(0)
+        self.binary(usize::MIN)
     }
 }
 
@@ -129,13 +185,13 @@ fn tokens(text: &str) -> Vec<String> {
         if c.is_whitespace() {
             continue;
         }
-        if c.is_ascii_alphanumeric() || c == '_' {
+        if c.is_ascii_alphanumeric() || c == WORD_SEPARATOR {
             let mut word = c.to_string();
-            while let Some(next) = characters.next_if(|next| next.is_ascii_alphanumeric() || *next == '_') {
+            while let Some(next) = characters.next_if(|next| next.is_ascii_alphanumeric() || *next == WORD_SEPARATOR) {
                 word.push(next);
             }
             out.push(word);
-        } else if (c == '<' || c == '>') && characters.next_if_eq(&c).is_some() {
+        } else if SHIFT_CHARACTERS.contains(&c) && characters.next_if_eq(&c).is_some() {
             out.push(format!("{c}{c}"));
         } else {
             out.push(c.to_string());
@@ -146,15 +202,15 @@ fn tokens(text: &str) -> Vec<String> {
 
 /// Evaluates `text` with `names` for the names it uses; None where any part is outside the subset.
 fn evaluate(text: &str, names: &dyn Fn(&str) -> Option<i64>) -> Option<i64> {
-    let mut expression = Expression { tokens: tokens(text), at: 0, names };
+    let mut expression = Expression { tokens: tokens(text), at: usize::MIN, names };
     let value = expression.or()?;
     (expression.at == expression.tokens.len()).then_some(value)
 }
 
 /// `pipe_compare_func` to `CompareFunc`, `mesa_shader_stage` to `MesaShaderStage`.
 fn rust_name(c: &str) -> String {
-    c.trim_start_matches("pipe_")
-        .split('_')
+    c.trim_start_matches(KEPT_PREFIX)
+        .split(WORD_SEPARATOR)
         .filter(|word| !word.is_empty())
         .map(|word| {
             let mut letters = word.chars();
@@ -186,17 +242,18 @@ pub fn collect(header: &Header) -> Result<Values, String> {
     let mut enumerations = Vec::new();
     let mut loose = Vec::new();
     for (name, enumerators) in &header.enumerators {
-        let kept = name.starts_with("pipe_") || ALSO.contains(&name.as_str());
-        let anonymous = name.starts_with("anonymous ");
+        let kept = name.starts_with(KEPT_PREFIX) || ALSO.contains(&name.as_str());
+        let anonymous = name.starts_with(ANONYMOUS_PREFIX);
         let mut values = Vec::new();
         let mut last: Option<i64> = None;
         for (enumerator, expression) in enumerators {
             let value = match expression {
                 Some(text) => evaluate(text, &|inner| define(inner, &known)),
-                None => Some(last.map_or(0, |last| last + 1)),
+                // An enumerator with no value is one past the one before it, and the first is zero (C11 6.7.2.2).
+                None => Some(last.map_or(i64::default(), |last| last + 1)),
             };
             let Some(value) = value else {
-                if kept || (anonymous && enumerator.starts_with("PIPE_")) {
+                if kept || (anonymous && enumerator.starts_with(GALLIUM_VALUE_PREFIX)) {
                     failures.push(format!("{name}.{enumerator} = {expression:?}"));
                 }
                 break;
@@ -206,13 +263,13 @@ pub fn collect(header: &Header) -> Result<Values, String> {
             values.push((enumerator.clone(), value));
         }
         if kept {
-            let number = if values.iter().any(|(_, value)| *value < 0) { "i32" } else { "u32" };
+            let number = if values.iter().any(|(_, value)| *value < 0) { SIGNED_ENUMERATION } else { UNSIGNED_ENUMERATION };
             enumerations.push(Enumeration { c: name.clone(), rust: rust_name(name), number, values });
         } else if anonymous {
-            loose.extend(values.into_iter().filter(|(enumerator, _)| enumerator.starts_with("PIPE_")));
+            loose.extend(values.into_iter().filter(|(enumerator, _)| enumerator.starts_with(GALLIUM_VALUE_PREFIX)));
         }
     }
-    for name in header.define_texts.keys().filter(|name| name.starts_with("PIPE_")) {
+    for name in header.define_texts.keys().filter(|name| name.starts_with(GALLIUM_VALUE_PREFIX)) {
         if let Some(value) = define(name, &known) {
             loose.push((name.clone(), value));
         }
@@ -234,13 +291,13 @@ pub fn collect(header: &Header) -> Result<Values, String> {
             known.insert(name.clone(), value);
         }
     }
-    if failures.is_empty() { Ok(Values { enumerations, loose, known }) } else { Err(format!("GALLIUM VALUES FAILED {}:\n  {}", failures.len(), failures.join("\n  "))) }
+    if failures.is_empty() { Ok(Values { enumerations, loose, known }) } else { Err(format!("GALLIUM VALUES FAILED {}:{FAILURE_SEPARATOR}{}", failures.len(), failures.join(FAILURE_SEPARATOR))) }
 }
 
 /// `crates/gallium/values.rs`.
 pub fn rust(values: &Values, header_line: &str) -> String {
     let mut text = String::from(header_line);
-    text.push_str("//! Gallium's declared values, under their C names: each enumeration of Mesa's headers a type holding its\n//! enumerators, and the anonymous enumerations' enumerators and the `PIPE_*` defines as constants.\n\n");
+    text.push_str(VALUES_SUMMARY);
     for enumeration in &values.enumerations {
         let _ = writeln!(text, "/// Mesa's `{}`.\n#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]\npub struct {}(pub {});\n", enumeration.c, enumeration.rust, enumeration.number);
         if enumeration.values.is_empty() {
@@ -253,7 +310,7 @@ pub fn rust(values: &Values, header_line: &str) -> String {
         let _ = writeln!(text, "}}\n");
     }
     for (name, value) in &values.loose {
-        let number = if *value < 0 { "i64" } else if *value > i64::from(u32::MAX) { "u64" } else { "u32" };
+        let number = if *value < 0 { SIGNED_LOOSE } else if *value > i64::from(u32::MAX) { WIDE_LOOSE } else { NARROW_LOOSE };
         let _ = writeln!(text, "/// `{name}`.\npub const {}: {number} = {value};", name.to_uppercase());
     }
     text
@@ -279,7 +336,7 @@ pub fn rust_list(values: &Values) -> String {
     }
     for (name, value) in &values.loose {
         let rust = name.to_uppercase();
-        let conversion = if *value > i64::from(u32::MAX) { format!("i64::try_from(wcontainers_gallium::values::{rust}).unwrap_or(i64::MAX)") } else { format!("i64::from(wcontainers_gallium::values::{rust})") };
+        let conversion = if *value > i64::from(u32::MAX) { format!("{}{rust}{}", WIDE_CONVERSION.0, WIDE_CONVERSION.1) } else { format!("{}{rust}{}", NARROW_CONVERSION.0, NARROW_CONVERSION.1) };
         let _ = writeln!(text, "        (\"{name}\", {conversion}),");
     }
     text
@@ -368,6 +425,31 @@ mod tests {
     fn two_names_of_one_upper_case_fail() {
         let failed = collect(&read(&["enum pipe_case { PIPE_ASTC_4x4, PIPE_ASTC_4X4, PIPE_OTHER };\n".to_string()])).err();
         assert_eq!(failed.as_deref(), Some("GALLIUM VALUES FAILED 1:\n  pipe_case.PIPE_ASTC_4X4: another enumerator has its name in upper case"));
+    }
+
+    /// Checks every form of integer constant C11 6.4.4.1 gives the headers: both hex prefixes and each suffix.
+    #[test]
+    fn each_form_of_integer_constant_is_read() {
+        let names = |_: &str| None;
+        let found = ["0x1f", "0X1F", "31u", "31U", "31l", "31L", "0x1FuL", "31UL"].map(|text| evaluate(text, &names));
+        assert_eq!(found, [Some(31); 8]);
+    }
+
+    /// Checks an enumeration's type, number and values, and the loose values' types, as written.
+    ///
+    /// The first enumerator with no value is zero and each next one more (C11 6.7.2.2); an enumeration with a negative
+    /// value is `i32`, any other `u32`; a negative loose value is `i64`.
+    #[test]
+    fn enumerations_and_loose_values_are_written_with_their_types() {
+        let text = "enum pipe_tex_filter { PIPE_TEX_FILTER_NEAREST, PIPE_TEX_FILTER_LINEAR };\nenum pipe_signed { PIPE_SIGNED_LOW = -1, PIPE_SIGNED_NEXT };\nenum { PIPE_LOOSE_NEGATIVE = -2, OTHER_LOOSE = 3 };\n";
+        let values = collect(&read(&[text.to_string()])).expect("every value reads");
+        let enumerations: Vec<(&str, &str, &str, Vec<(&str, i64)>)> =
+            values.enumerations.iter().map(|enumeration| (enumeration.c.as_str(), enumeration.rust.as_str(), enumeration.number, enumeration.values.iter().map(|(name, value)| (name.as_str(), *value)).collect())).collect();
+        assert_eq!(enumerations, [("pipe_tex_filter", "TexFilter", "u32", vec![("PIPE_TEX_FILTER_NEAREST", 0), ("PIPE_TEX_FILTER_LINEAR", 1)]), ("pipe_signed", "Signed", "i32", vec![("PIPE_SIGNED_LOW", -1), ("PIPE_SIGNED_NEXT", 0)])]);
+        assert_eq!(values.types().get("pipe_signed"), Some(&("values::Signed".to_string(), "i32")));
+        let written = rust(&values, "");
+        assert!(written.starts_with("//! Gallium's declared values, under their C names: each enumeration of Mesa's headers a type holding its\n//! enumerators, and the anonymous enumerations' enumerators and the `PIPE_*` defines as constants.\n\n"), "{written}");
+        assert!(written.ends_with("/// `PIPE_LOOSE_NEGATIVE`.\npub const PIPE_LOOSE_NEGATIVE: i64 = -2;\n"), "{written}");
     }
 
     /// Checks that a loose value up to u32's largest is a `u32` and one past it a `u64`, in the values and in the list.

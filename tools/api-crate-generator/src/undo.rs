@@ -172,7 +172,7 @@ const REASON_START: &str = "reason = \"";
 /// The quote that closes a mark's reason.
 const REASON_END: char = '"';
 /// The text between two failures of the check.
-const FAILURE_SEPARATOR: &str = "\n  ";
+pub(crate) const FAILURE_SEPARATOR: &str = "\n  ";
 
 /// Every mark reason in the Rust files under `folder`, with the file it is in.
 fn marks_under(folder: &Path, marks: &mut Vec<(String, String)>) -> Result<(), String> {
