@@ -5267,3 +5267,40 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   lavapipe 501 and the 3 known failures, shaders 424 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4
   known failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with
   `-D warnings` of the 13 track packages 0 errors. Cargo.lock 21fe056d5c39af7c before and after.
+
+## Run 81 (2026-12-18)
+- His main 5a6b9d7ae (pushed after his checkout's 97b730076, which it contains) merged (7d8f8f53a); every owner
+  interface file equal to it. It changes no graphics file; crates/volatile-bytes did not change, and no file of
+  crates/gpu changed, so the volatile-bytes call sites listed in earlier runs stand.
+- The check's K01, K03 and K09 (a typed atomic's old value dropped, its read at element 0, its compare and value
+  swapped): CAUGHT by `typed_atomics_give_the_texels_old_value` (`cs_through_old_values`: an addition and a
+  compare-exchange whose old values are stored, as `uint` and with its view made FLOAT) and
+  `a_typed_atomic_reads_the_texel_it_names` (`cs_through_read_elsewhere`). `cs_through_forms` now also runs with
+  its view made SINT and FLOAT.
+- K13 (a read-only storage image read by the wrong flag): CAUGHT by `a_storage_image_takes_the_access_the_program_makes`
+  (`cs_image_access`: u0 only read, u1 only written, u2 both). K14, K15 and K16 and the same look at loads and stores
+  (L1 to L3, S1, S2): CAUGHT by tests that place a typed view inside its buffer and shorten it
+  (`cs_buffer_atomics`, `cs_placed_views`, `cs_placed_texels` through a storage buffer and through a texture).
+- Every typed atomic form, its read and write too, is refused on a view of a format atomics refuse
+  (`TexelBuffer::atomic_scalar`): before, an atomic read or write on an `Rgba8Uint` view converted while every other
+  form was refused. This makes lower.rs's 4106:42 equivalent (READ: a one-component element is written alone).
+- The DXIL route's bitcasts between an atomic's value kind and its view's are removed: dxil-spirv gives both the
+  view's texel type (`emit_atomic_access_chain`), so nothing reached them (D3 survived; a float view's exchange
+  converts with both `Uint`, MEASURED).
+- Sixteen-bit typed stores (`cs_narrow_stores`, and `cs_through_2d` as `R16Uint`) keep their neighbours: lower.rs
+  868:90 and 975:85, planted, CAUGHT.
+- Plants of the run, 27, on the whole shaders suite at 244fd6d04 (baseline 433 passed, 0 failed, 5 ignored): 26
+  CAUGHT; D2 (the compare-exchange's exchanged flag) survives and is equivalent (READ: naga's SPIR-V reader takes
+  only the old value of a compare-exchange, front/spv/next_block.rs).
+- cargo-mutants 27.1.0 over the run's changed source lines at 244fd6d04: 16 mutants, 5 caught, 0 missed, 11
+  unviable. Whole lower/geometry.rs at 7d8f8f53a: 344 mutants, 216 caught, 41 missed, 87 unviable, 0 timeouts;
+  the 41 run again at 244fd6d04 all survive (open, listed in evidence/r81/out/geomre81/missed.txt).
+- Open misses of lower.rs: 121 to 115 (934:24, 4097:21, 4098:21 caught by cargo-mutants at 1888e0952; 868:90 and
+  975:85 by plants; 4035:22 equivalent, READ: a storage coordinate always has three parts).
+- Suites at 244fd6d04 (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 892,
+  lavapipe 501 and the 3 known failures, shaders 433 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4
+  known failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with
+  `-D warnings` of the 13 track packages 0 errors. Cargo.lock 2ab452978c10023f before and after.
+- His newer pushed main 4aa987ffe (byte sink, sink, channel and translator interfaces; no graphics file) merged
+  at the end (21d30a985). At 21d30a985: check and doc with `-D warnings` of the 13 track packages 0 errors,
+  shaders 433 and 5 ignored, recording 892, Cargo.lock 696fe1aee5b2850c before and after (MEASURED).
