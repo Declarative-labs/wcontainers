@@ -63,6 +63,8 @@ pub fn snake_case(name: &str) -> String {
 }
 
 /// Writes an upper snake case name in Pascal case: `TEXTURE2D_DESC` to `Texture2DDesc`.
+///
+/// A leading, trailing or doubled separator adds nothing (`_BUFFER__DESC` to `BufferDesc`).
 pub fn pascal_case_of_upper_snake(name: &str) -> String {
     let mut out = String::new();
     for word in name.split(WORD_SEPARATOR).filter(|word| !word.is_empty()) {
@@ -146,6 +148,8 @@ mod tests {
         assert_eq!(value_name("pSysMem"), "sys_mem");
         assert_eq!(pascal_case_of_upper_snake("TEXTURE2D_DESC"), "Texture2DDesc");
         assert_eq!(pascal_case_of_upper_snake("BUFFER_DESC"), "BufferDesc");
+        // A struct tag's leading separator, a doubled one and a trailing one each add nothing.
+        assert_eq!(pascal_case_of_upper_snake("_BUFFER__DESC_"), "BufferDesc");
         assert_eq!(interface_id_name("ID3D11", "Device"), "IID_ID3D11_DEVICE");
     }
 
