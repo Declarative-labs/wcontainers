@@ -26,7 +26,8 @@ const RECORDER_TESTS: &[(&str, &str)] = &[("hostile.rs", include_str!("../harnes
 const SERIAL_GUARD: &str = "\nfn serial() -> std::sync::MutexGuard<'static, ()> {\n";
 
 pub const HEADER: &str = "Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.";
-const UNKNOWN: (&str, &str) = ("Windows.Win32.System.Com", "IUnknown");
+/// The metadata's namespace and name of unknwn.h's `IUnknown`.
+pub(crate) const UNKNOWN: (&str, &str) = ("Windows.Win32.System.Com", "IUnknown");
 pub(crate) const FOUNDATION: &str = "Windows.Win32.Foundation";
 const GUID: (&str, &str) = ("System", "Guid");
 /// COM's status codes the glue itself answers with, from Windows.Win32.Foundation.
