@@ -340,6 +340,9 @@ mod made_up_registries {
         assert!(!version_at_most("3.2.0", "3.1"));
         assert!(version_at_most("3.1.9", "3.1"));
         assert!(!version_at_most("12.0", "3.0"));
+        // A version of one number is that major version, and an unreadable number counts as the lowest.
+        assert!(!version_at_most("2", "1.5"));
+        assert!(version_at_most("x.5", "0.9"));
         let text = "<registry><feature api=\"gles2\" number=\"3.1\"><require><command name=\"glLater\"/></require></feature></registry>";
         let registry = read(text, "gles2").expect("the made-up registry reads");
         assert!(!registry.in_core("glLater", "gles2", "3.0"));
