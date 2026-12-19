@@ -5343,3 +5343,45 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   501 and the 3 known failures, shaders 442 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
   failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings`
   of the 13 track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
+
+## Run 83 (2026-12-19)
+- His main is still d7ae62e25 (fetched three times, last before the last code commit); nothing to merge. Every owner
+  interface file, crates/volatile-bytes, AGENTS.md and reviewable-answers.toml equal it. No file of crates/gpu
+  changed, so the volatile-bytes call sites listed in earlier runs stand.
+- The check's N01 and N02 (a depth texture's whole level sampled as level 0, DXIL and DXBC): CAUGHT.
+  `a_depth_texture_sampled_plainly_takes_only_a_whole_level` now states, on both routes, the constant level each
+  plain depth sample takes (1 for `ps_depth_whole_level`, 0 for `ps_depth_zero_level`) and the (0, 0, 1) each read
+  is widened with. The same test catches N16c and N17c (DXIL widening) and S1b and S2b (the DXBC twin).
+- The check's N06 and N07 (the DXIL route's layer never stored; a helper value read from member 0): CAUGHT.
+  `the_named_layer_reaches_the_pixel_shader_on_the_dxil_route` states what is stored into each selection
+  variable, with the key and without it. Its DXBC twin now states which argument or helper member each read
+  takes (S3, S4 CAUGHT); S5 (the DXIL route's flag ignored) CAUGHT.
+- G4 (a signed layer variable read as unsigned) is no longer INFERRED unreachable: the unit test
+  `a_signed_layer_variable_takes_the_layer_by_its_bits` drives `finish` with an `i32` variable (S8 CAUGHT).
+- N13b (a storage texture's view counted pitch * pitch * layers): CAUGHT by
+  `a_texel_past_the_layers_rows_through_its_buffer_is_outside_its_view` (height past rows); siblings S6, S7, S9, S10
+  CAUGHT.
+- N15: `ps_line_lod` reaches the level query as a 2D texture (one_d runs first, dxil.rs 230 before 329), so the
+  D1 arm of dxil/lod.rs was reached by nothing. It is removed: a 1D image there falls to the malformed arm. Plant
+  N15b, which puts the arm back, survives, as code reached by nothing must.
+- lower.rs 867:13: `a_storage_view_of_narrow_elements_only_read_takes_plain_words` (new DXBC `cs_read_narrow`,
+  run on lavapipe) catches L867 and L867b.
+- lower.rs 4646 to 4649 (the clamp guard): `a_clamp_is_taken_only_by_a_plain_sample_in_a_pixel_shader` (three IRs
+  each given a clamp: a depth texture, a cube, a compute shader) catches C4646 to C4650.
+- dxil/nonfinite.rs: five unit tests (an infinite double refused, a finite one kept; a splat; only infinite and NaN
+  literals become calls; a finite part stays a literal; a private start value stored by the entry point only)
+  catch NF1 to NF9.
+- dxil/lod.rs's dimensions are now one match on the image type; the new DXIL `ps_volume_lod` and `ps_cube_lod`
+  state that a 3D texture takes a level query and a cube is refused by name (L217, L218, L221, L222 CAUGHT).
+- Plants of the run, 38, each alone on the whole shaders suite at a09edd531 (baseline 451 passed, 0 failed, 5
+  ignored): 37 CAUGHT; N15b survives (it puts back the removed arm, which nothing reaches).
+- cargo-mutants 27.1.0 at a09edd531, whole files (caught, missed, unviable, timeouts): dxil/lod.rs 26, 1, 8, 3
+  (212, the depth clamp guard; the timeouts are the loops at 130 and 134); dxil/nonfinite.rs 26, 0, 17, 0;
+  dxil/selected.rs 15, 1, 5, 0 (219, equivalent). First reached: dxil/components.rs 29, 12, 21, 0; dxil/one_d.rs
+  13, 3, 36, 0; dxil/tessellation.rs 20, 11, 22, 0.
+- Open misses: on the files counted before 339 to 323 (lower.rs 107 to 102, nonfinite.rs 10 to 0, selected.rs 2
+  to 1); the three files first reached add 26: 349 in all.
+- Suites at a09edd531 (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 892, lavapipe
+  501 and the 3 known failures, shaders 451 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
+  failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings`
+  of the 13 track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
