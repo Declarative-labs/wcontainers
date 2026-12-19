@@ -67,7 +67,8 @@ pub fn snake_case(name: &str) -> String {
 /// A leading, trailing or doubled separator adds nothing (`_BUFFER__DESC` to `BufferDesc`).
 pub fn pascal_case_of_upper_snake(name: &str) -> String {
     let mut out = String::new();
-    for word in name.split(WORD_SEPARATOR).filter(|word| !word.is_empty()) {
+    // An empty word writes no character.
+    for word in name.split(WORD_SEPARATOR) {
         let mut previous_digit = false;
         for (position, character) in word.chars().enumerate() {
             if position == 0 {

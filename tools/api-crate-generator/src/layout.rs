@@ -158,7 +158,6 @@ pub fn write_check(index: &TypeIndex, apis: &[&Api], out: &Path, left_out: &[Str
         .iter()
         .flat_map(|api| api.namespaces.iter().chain(api.referenced_namespaces))
         .copied()
-        .chain([UNKNOWN.0])
         .collect();
     let read = metadata::read(index, &namespaces);
     let layouts = Layouts { read: &read };
