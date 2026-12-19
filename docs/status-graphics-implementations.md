@@ -5304,3 +5304,42 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - His newer pushed main 4aa987ffe (byte sink, sink, channel and translator interfaces; no graphics file) merged
   at the end (21d30a985). At 21d30a985: check and doc with `-D warnings` of the 13 track packages 0 errors,
   shaders 433 and 5 ignored, recording 892, Cargo.lock 696fe1aee5b2850c before and after (MEASURED).
+
+## Run 82 (2026-12-19)
+- His main fef01137c merged first (34dc5526d; Cargo.lock's one conflict resolved by keeping the graphics packages
+  and dropping the removed translation-records package), then d7ae62e25 (619ccdf48). Every owner interface file,
+  crates/volatile-bytes, AGENTS.md and reviewable-answers.toml equal d7ae62e25. No file of crates/gpu changed, so the
+  volatile-bytes call sites listed in earlier runs stand.
+- The check's Q02 (the size guard of `TexelBuffer::atomic_scalar` removed): CAUGHT by
+  `typed_atomics_on_a_format_other_than_one_32_bit_component_are_refused_by_name`, which now binds `R16Uint` and
+  `R8Uint` too, and by the same formats in the typed route's and the storage route's refusal tests. Siblings, one
+  plant per conjunct and arm: A2 (components), A3 (a view without atomic words, by a unit test of `atomic_scalar`),
+  T1 to T3 (`texel_atomic`'s float arm, `written`, `narrow`; T2 and T3 by
+  `only_written_views_of_narrow_elements_take_atomic_words_on_the_dxbc_route`): all CAUGHT.
+- Q13 and Q14 (a DXIL atomic's layer dropped; a storage texture's view counted one layer long): CAUGHT by
+  `a_texel_past_the_first_layer_through_its_buffer_is_its_own` (`cs_through_layers` as DXBC and DXIL,
+  `cs_through_volume`).
+- lower.rs 4035:22 is no longer called equivalent: a coordinate of more than three places is malformed, CAUGHT by
+  `a_texel_named_by_more_than_three_places_is_malformed` (cs_through_volume's IR, its atomic given a layer).
+- Q07 (the DXIL compare-exchange's `exchanged` field) stays: the stand-in's result is the two-member structure naga
+  makes for a compare-exchange, so both members are written, and `exchanged` is what the structure means. naga's
+  SPIR-V reader reads only the old value, so the plant is equivalent (READ, next_block.rs).
+- New tests for open misses: structure addresses (`a_structure_address_names_its_member_and_at_most_a_component`,
+  `a_group_shared_structures_vector_member_takes_each_component`), depth textures read plainly on both routes
+  (`a_depth_texture_sampled_plainly_takes_only_a_whole_level`), the slot a level query names
+  (`a_level_of_detail_is_asked_of_the_texture_named`), the DXIL route's named layer
+  (`the_named_layer_reaches_the_pixel_shader_on_the_dxil_route`).
+- Plants of the run, 33, each alone on the whole shaders suite at 619ccdf48 (baseline 442 passed, 0 failed, 5
+  ignored): 30 CAUGHT. Survivors: F3 (lod.rs 212, a clamped sample of a depth texture taken; every clamped form is
+  refused earlier by the depth reads, MEASURED for the implicit form: INFERRED unreachable), G4 (selected.rs 144, a
+  signed layer variable; dxc refuses an `int` SV_RenderTargetArrayIndex, MEASURED: INFERRED unreachable), G6
+  (selected.rs 219, an empty Emit; the module still validates and an empty Emit emits nothing: equivalent).
+- cargo-mutants 27.1.0, whole dxil/{lod,depth,nonfinite,selected,aliases}.rs at 34dc5526d: 147 mutants, 57 caught,
+  24 missed, 63 unviable, 3 timeouts. The open misses looked at, again at 619ccdf48 (by mutation and function, any
+  line): 49 mutants, 25 caught, 22 missed, 2 unviable. The run's changed source lines (test code only): 0 mutants.
+- Open misses: on the files counted before 334 to 326 (lower.rs 115 to 107: 936:29, 4233 four, 4677 three); the five
+  dxil files add 13 (nonfinite.rs 10, selected.rs 2, lod.rs 1): 339 in all.
+- Suites at 619ccdf48 (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 892, lavapipe
+  501 and the 3 known failures, shaders 442 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
+  failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings`
+  of the 13 track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
