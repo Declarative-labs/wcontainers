@@ -95,7 +95,8 @@ fn clang_structures(dump: &str) -> BTreeMap<String, Vec<ClangField>> {
     let mut out: BTreeMap<String, Vec<ClangField>> = BTreeMap::new();
     for record in dump.split(RECORD_START).skip(1) {
         let mut lines = record.lines().filter_map(line_parts);
-        let Some((_, _, TOP_DEPTH, first)) = lines.next() else { continue };
+        // The first line is the record's own, at the top depth in every dump clang writes.
+        let Some((_, _, _, first)) = lines.next() else { continue };
         let Some(top) = first.strip_prefix(STRUCT_PREFIX).or_else(|| first.strip_prefix(UNION_PREFIX)) else { continue };
         // An unnamed record's own dump: its fields are read inside the named record holding it.
         if top.contains(UNNAMED_START) || out.contains_key(top) {
