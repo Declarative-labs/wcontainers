@@ -715,3 +715,55 @@ fn a_structure_address_names_its_member_and_at_most_a_component() {
     assert_eq!(with_address(address(&[])), malformed);
     assert_eq!(with_address(address(&[member, 0, 0])), malformed);
 }
+
+/// Direct3D's per-sample clamp is taken through gradients, so only a plain sample of a texture that is
+/// not a cube, at an implicit level, in a pixel shader takes it; every other sample given a clamp is
+/// refused by name. Each program's IR (each lowers as built) has its one plain sample given a clamp
+/// (a constant of the program) and its level taken away, so that one rule alone refuses it: the depth
+/// texture of `ps_depth_zero_level` (a pixel shader), the cube of the rig's `textures.ps_cube`, and
+/// the sample of `cs_view_sampled` (a compute shader).
+#[test]
+fn a_clamp_is_taken_only_by_a_plain_sample_in_a_pixel_shader() {
+    extern crate std;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let plain = VariantKey::default();
+    // `cs_view_sampled` writes its storage texture u0, which needs its format.
+    let written = VariantKey {
+        storage_formats: vec![(0, wcontainers_gpu::format::Format::Rgba32Uint)],
+        ..Default::default()
+    };
+    for (path, plain) in [
+        ("tests/linux/ps_depth_zero_level.dxbc", &plain),
+        (
+            "../graphics-test/shaders/dxbc/textures.ps_cube.dxbc",
+            &plain,
+        ),
+        ("tests/own/cs_view_sampled.dxbc", &written),
+    ] {
+        let bytes = std::fs::read(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let mut ir = crate::dxbc::to_ir(&bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert!(lower(&ir, plain).is_ok(), "{path} as built lowers");
+        let constant = ir
+            .ops
+            .iter()
+            .position(|o| o.code == code::CONSTANT)
+            .map(|i| i as u32 + 1)
+            .unwrap_or_else(|| panic!("{path}: a constant"));
+        let mut samples = ir
+            .ops
+            .iter_mut()
+            .filter(|o| o.code == code::IMAGE_SAMPLE && o.refs.get(10) == Some(&0));
+        let sample = samples
+            .next()
+            .unwrap_or_else(|| panic!("{path}: a plain sample"));
+        assert!(samples.next().is_none(), "{path}: one plain sample");
+        assert_eq!(sample.refs[7], 0, "{path}: no clamp as built");
+        sample.refs[5] = 0;
+        sample.refs[7] = constant;
+        assert_eq!(
+            lower(&ir, plain).map(|_| ()),
+            Err(ConvertError::Unsupported(crate::refusal::SAMPLE_CLAMP)),
+            "{path}"
+        );
+    }
+}
