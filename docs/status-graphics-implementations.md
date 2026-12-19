@@ -5385,3 +5385,47 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   501 and the 3 known failures, shaders 451 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
   failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings`
   of the 13 track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
+
+## Run 84 (2026-12-19)
+- His main is still d7ae62e25 (fetched at the start and again before each commit); nothing to merge. Every owner
+  interface file on his main, crates/volatile-bytes, AGENTS.md and reviewable-answers.toml equal it. No file of
+  crates/gpu changed, so the volatile-bytes call sites listed in earlier runs stand.
+- The check's X01 (a NaN in a constant read as infinity) and X02 (a shared variable starting at an infinity not
+  refused): CAUGHT by `a_nan_or_negative_infinity_constant_keeps_its_bits` (two NaN payloads and minus infinity
+  keep their bits) and `a_shared_variable_starting_at_an_infinity_is_refused`.
+- X07 and X08 (a clamped sample's bias dropped; its gradients swapped, DXIL route): CAUGHT by
+  `a_clamped_sample_passes_its_own_operands_on_the_dxil_route`, which states the constant gradients, bias and
+  clamp each call of `clamped_gradients` takes (new DXIL `ps_clamp_bias`, `ps_clamp_gradients`).
+- X09 and X10 (a level query or clamp outside a pixel program): CAUGHT by the unit test
+  `a_query_outside_a_pixel_program_is_refused_by_its_own_name` (vertex and compute, each stand-in by its name).
+- X23 (dxil/lod.rs 212, the depth texture's clamp guard) was reached by nothing and is REMOVED. A clamped plain
+  sample of a depth texture is refused as DepthSampleGradient before it (`ps_depth_clamp`, and the new
+  `ps_depth_bias_clamp`, `ps_depth_gradient_clamp`), and a clamped comparison by naga's reader (MinLod on a
+  Dref sample, the new `ps_depth_compare_clamp`); the test states all four.
+- dxil/components.rs: three unit tests drive `rows` on built modules and interpret the reader it makes: element i
+  of a pair view is words 2i and 2i + 1, a float view through float rows takes word i unconverted, and four
+  forms are refused (a float 8 bytes apart, three floats, rows of two words, a pointer loaded twice). 302:18
+  (`>` to `>=`) is equivalent: every member access and every read of a view comes through a counted member 0,
+  so with none counted both counts are 0 (READ).
+- dxil/tessellation.rs: unit tests build the domain program dxil-spirv writes for a patch of none (dxc builds
+  none from HLSL: it refuses `OutputPatch<T, 0>`, MEASURED exit 5): unread, its array of none goes with every
+  pointer to it, its name and decoration; read through an element or copied whole, it is refused by name;
+  `prepare` drops it only under a container of a patch of none (`ds_tri_none`), not of one point (`ds_tri`);
+  a value of another shape is refused by its own stage's name.
+- dxil/one_d.rs: `a_one_d_store_takes_row_zero_beside_a_two_d_store` (new DXIL `cs_line_store`) states that the 1D
+  store takes (x, 0) beside a 2D store (339 CAUGHT). 332 (the entry point arm) stays open: dxil-spirv's stores
+  sit in a function the entry point calls (MEASURED: stores per function [0, 1, 0]), so no DXIL program reaches
+  it; a built module whose entry point stores is owed.
+- lower.rs 1442 and 2401 (a function's name deleted) are equivalent: names are only identifiers (naga's namer,
+  proc/namer.rs 304 and 320), and nothing in the crate looks a function up by name (READ).
+- Plants: the check's seven on the whole shaders suite at 49b2e271c (baseline 462 passed, 0 failed, 5 ignored):
+  X01, X02, X07, X08, X09, X10 CAUGHT; X23's text is gone with the guard.
+- cargo-mutants 27.1.0 at 49b2e271c, whole files (caught, missed, unviable, timeouts): dxil/lod.rs 25, 0, 8, 3;
+  dxil/nonfinite.rs 26, 0, 17, 0; dxil/components.rs 40, 1, 21, 0 (302, equivalent); dxil/one_d.rs 14, 2, 36, 0
+  (332 twice); dxil/tessellation.rs 31, 0, 22, 0. First reached: dxil/geometry.rs 32, 6, 21, 0; dxil/staged.rs
+  45, 2, 48, 0; dxil/widths.rs 28, 17, 15, 0.
+- Open misses: on the files counted before 349 to 325; the three files first reached add 25: 350 in all.
+- Suites at 49b2e271c (fresh clone, --no-fail-fast, MEASURED): WebGL 869, GLES direct 18, recording 892, lavapipe
+  501 and the 3 known failures, shaders 462 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
+  failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings`
+  of the 13 track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
