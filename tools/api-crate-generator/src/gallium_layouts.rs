@@ -270,8 +270,8 @@ FIELDS AGREE 8
 
     /// Checks that only the first dump of each named structure is its layout.
     ///
-    /// An unnamed record's own dump and a second dump of a structure read already add nothing; a named union's dump is
-    /// read as a structure's is.
+    /// An unnamed record's own dump, a second dump of a structure read already, a dump with no row and a C++ class's
+    /// dump add nothing, and the dumps after them are still read; a named union's dump is read as a structure's is.
     #[test]
     fn only_the_first_dump_of_a_named_structure_counts() {
         let again = format!(
@@ -284,6 +284,13 @@ FIELDS AGREE 8
 *** Dumping AST Record Layout
          0 | struct pipe_sampler_state
          0 |   unsigned int other
+           | [sizeof=4, align=4]
+
+*** Dumping AST Record Layout
+
+*** Dumping AST Record Layout
+         0 | class pipe_class
+         0 |   int member
            | [sizeof=4, align=4]
 
 *** Dumping AST Record Layout

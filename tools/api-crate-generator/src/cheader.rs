@@ -1077,6 +1077,15 @@ mod made_up_headers {
         assert_eq!(read(&[text.to_string()]).field_families, Vec::<(String, String, String)>::new());
     }
 
+    /// Checks that an identifier holds letters, digits and underscores only (C11 6.4.2.1).
+    #[test]
+    fn an_identifier_holds_letters_digits_and_underscores() {
+        let held: String = "azAZ09_".chars().filter(|character| super::is_identifier_character(*character)).collect();
+        assert_eq!(held, "azAZ09_");
+        let refused: String = "[]{}(),;:*= \t.-".chars().filter(|character| super::is_identifier_character(*character)).collect();
+        assert_eq!(refused, "");
+    }
+
     /// Checks the census of a header.
     ///
     /// It gives the header's counts, each function's rows by parameter (a shader returned is made, so a const one has
