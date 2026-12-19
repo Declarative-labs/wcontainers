@@ -11,6 +11,28 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-19: the empty-word survivor; undo.rs, layout.rs and gallium_layouts.rs literals named
+
+His main is d7ae62e25 (merged: ef2d1145e for fef01137c, a810f5c42 for d7ae62e25; HEAD..FETCH_HEAD 0); every file of his
+is byte-identical to it. The run changed only the generator's src (names, undo, layout, gallium_layouts, cheader and
+emit). Evidence: d3d/evidence/run-1258/.
+
+- The check's N10 is caught: a test states `_BUFFER__DESC_` to `BufferDesc`. The plant N10b then showed the empty-word
+  filter decides nothing (an empty word writes no character), so the filter is removed.
+- undo.rs: the ten statements and the mark reader's texts are named; a new test states the whole failure of a mark no
+  line matches. layout.rs: the primitive sizes, the empty record's alignment and the hidden-field prefix are named; a
+  new test lays out made-up records by the C rules. The extra Com namespace decided nothing (L16) and is removed.
+- gallium_layouts.rs: every literal is named; the row words are constant patterns; a row whose width is no number is
+  not read (it was read as 0); a named union's dump has a test; the first line's depth check decided nothing (G05b) and
+  is removed.
+- Claims at a810f5c42 (fresh clones, rented ARM64): suite 317 + 1 + 7 passed, clippy 0 (gacQt3); plants of three rounds
+  56 + 34 + 3 caught, survivors only K05 (unchanged line) and the three removed (gacQp1, gacQp2, gacQp4); cargo-mutants
+  over the run's diff 85 / 83 / 0 / 0 (2) (gacQn3); gallium_layouts.rs whole 74 / 72 / 0 / 0 (2) (gacQw3); undo.rs
+  12 / 11 / 0 / 0 (1) and layout.rs 72 / 72 / 0 / 0 at b02bbfe6b (gacQw1); names.rs 32 / 32 / 0 / 0 at 2af430415
+  (gacQw2); warnings and rustdoc 0 over 68 packages (gacQv2).
+- Lint, each finding counted once: magic_literal undo.rs 17, layout.rs 18 and gallium_layouts.rs 27 each to 0; the
+  generator 11,259 to 11,227, magic_literal 5,911 to 5,849 (gacQl2).
+
 ## Run of 2026-12-18 (fourth): every row of the mapping rule decides one fact; the name writer's literals named
 
 His main is still 97b730076 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only
