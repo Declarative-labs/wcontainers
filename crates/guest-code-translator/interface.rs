@@ -13,7 +13,6 @@ use wcontainers_processor_architecture::{
 };
 use wcontainers_sink::Sink;
 use wcontainers_slice::Slice;
-use wcontainers_translation_records::TranslationRecords;
 use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
@@ -179,6 +178,109 @@ pub trait GuestCodeTranslator<
     /// The type of the direct exits of this translator's translated code.
     type DirectExit: DirectExit;
 
+    /// Whether the host code is a translation that has exactly the given direct exits, wherever each of them points.
+    spec fn is_translation_with_direct_exits(
+        &self,
+        guest_precise_instruction_set: impl PreciseInstructionSet<GuestArchitecture>,
+        host_precise_instruction_set: impl PreciseInstructionSet<HostArchitecture>,
+        translation: Translation,
+        direct_exits: Seq<Self::DirectExit>,
+        limit: TranslationLimit,
+        exit_handler_address: u64,
+    ) -> bool where
+        GuestArchitecture::PreciseInstruction: InstructionBehavior<GuestArchitecture>,
+        HostArchitecture::PreciseInstruction: InstructionBehavior<HostArchitecture>,
+    ;
+
+    /// A translation with direct exits is a translation under any translation records that hold where those exits point.
+    proof fn lemma_direct_exits_point_at_records(
+        &self,
+        guest_precise_instruction_set: impl PreciseInstructionSet<GuestArchitecture>,
+        host_precise_instruction_set: impl PreciseInstructionSet<HostArchitecture>,
+        translation: Translation,
+        direct_exits: Seq<Self::DirectExit>,
+        limit: TranslationLimit,
+        exit_handler_address: u64,
+        translation_records: Map<u64, u64>,
+    ) where
+        GuestArchitecture::PreciseInstruction: InstructionBehavior<GuestArchitecture>,
+        HostArchitecture::PreciseInstruction: InstructionBehavior<HostArchitecture>,
+
+        requires
+            self.is_translation_with_direct_exits(
+                guest_precise_instruction_set,
+                host_precise_instruction_set,
+                translation,
+                direct_exits,
+                limit,
+                exit_handler_address,
+            ),
+            are_direct_exits_recorded(
+                direct_exits,
+                translation.host_bytes,
+                translation_records,
+                exit_handler_address,
+            ),
+        ensures
+            is_translation(
+                |
+                    entry: RelativeMachineState<HostArchitecture>,
+                    host: RelativeMachineState<HostArchitecture>,
+                    guest: RelativeMachineState<GuestArchitecture>,
+                |
+                    self.holds_guest_state(entry, host, guest),
+                self.writable_host_memory(),
+                Self::SCRATCH_MEMORY_SIZE as nat,
+                guest_precise_instruction_set,
+                host_precise_instruction_set,
+                translation,
+                limit,
+                translation_records,
+                exit_handler_address,
+            ),
+    ;
+
+    /// A translation with direct exits stays one when one of those exits is rewritten.
+    proof fn lemma_rewrite_keeps_translation(
+        &self,
+        guest_precise_instruction_set: impl PreciseInstructionSet<GuestArchitecture>,
+        host_precise_instruction_set: impl PreciseInstructionSet<HostArchitecture>,
+        translation: Translation,
+        direct_exits: Seq<Self::DirectExit>,
+        limit: TranslationLimit,
+        exit_handler_address: u64,
+        direct_exit: Self::DirectExit,
+        rewritten_host_bytes: Seq<u8>,
+    ) where
+        GuestArchitecture::PreciseInstruction: InstructionBehavior<GuestArchitecture>,
+        HostArchitecture::PreciseInstruction: InstructionBehavior<HostArchitecture>,
+
+        requires
+            self.is_translation_with_direct_exits(
+                guest_precise_instruction_set,
+                host_precise_instruction_set,
+                translation,
+                direct_exits,
+                limit,
+                exit_handler_address,
+            ),
+            direct_exits.contains(direct_exit),
+            is_rewritten(direct_exit, translation.host_bytes, rewritten_host_bytes),
+        ensures
+            self.is_translation_with_direct_exits(
+                guest_precise_instruction_set,
+                host_precise_instruction_set,
+                Translation { host_bytes: rewritten_host_bytes, ..translation },
+                direct_exits,
+                limit,
+                exit_handler_address,
+            ),
+            forall|index: int|
+                0 <= index < direct_exits.len() && direct_exits[index] != direct_exit ==> (
+                #[trigger] direct_exits[index]).jump_target(rewritten_host_bytes)
+                    == direct_exits[index].jump_target(translation.host_bytes),
+    ;
+
     /// Translates whole guest instructions into the host code region, and returns the new code's range and the next starting guest address.
     ///
     /// The code is written right after the region's range, which grows to include it.
@@ -193,7 +295,6 @@ pub trait GuestCodeTranslator<
         host_code_region: &mut Slice<&mut [u8]>,
         host_code_address: u64,
         direct_exits: &mut DirectExits,
-        translation_records: &impl TranslationRecords,
         exit_handler_address: u64,
     ) -> (translated: Result<
         TranslationResult,
@@ -227,42 +328,6 @@ pub trait GuestCodeTranslator<
                 host_code_address,
                 old(host_code_region).0@.len(),
             ),
-            ({
-                let layout = |
-                    entry: RelativeMachineState<HostArchitecture>,
-                    host: RelativeMachineState<HostArchitecture>,
-                    guest: RelativeMachineState<GuestArchitecture>,
-                |
-                    self.holds_guest_state(entry, host, guest);
-                forall|guest_address: u64| #[trigger]
-                    translation_records.records().contains_key(guest_address) ==> exists|
-                        guest_bytes: Seq<u8>,
-                        host_bytes: Seq<u8>,
-                        earlier_limit: TranslationLimit,
-                        earlier_records: Map<u64, u64>,
-                    |
-                        {
-                            &&& earlier_records.submap_of(translation_records.records())
-                            &&& #[trigger] is_translation(
-                                layout,
-                                self.writable_host_memory(),
-                                Self::SCRATCH_MEMORY_SIZE as nat,
-                                *guest_precise_instruction_set,
-                                *host_precise_instruction_set,
-                                Translation {
-                                    guest_address,
-                                    guest_bytes,
-                                    host_address: translation_records.records().index(
-                                        guest_address,
-                                    ),
-                                    host_bytes,
-                                },
-                                earlier_limit,
-                                earlier_records,
-                                exit_handler_address,
-                            )
-                        }
-            }),
         ensures
             final(host_code_region).0@.len() == old(host_code_region).0@.len(),
             final(host_code_region).0@.take(old(host_code_region).1.end as int) == old(
@@ -285,6 +350,17 @@ pub trait GuestCodeTranslator<
                             output.newly_written.end as int,
                         ),
                     ) == Some(exit_handler_address)
+                &&& forall|index: int|
+                    old(direct_exits).received().len() <= index
+                        < final(direct_exits).received().len()
+                        ==> #[trigger] final(direct_exits).received()[index].can_reach(
+                        exit_handler_address,
+                    )
+                &&& forall|index: int, host_address: u64|
+                    old(direct_exits).received().len() <= index
+                        < final(direct_exits).received().len() && host_code_address <= host_address
+                        < host_code_address + final(host_code_region).0@.len()
+                        ==> #[trigger] final(direct_exits).received()[index].can_reach(host_address)
                 &&& output.next_starting_guest_address matches Some(next_guest_address)
                     ==> starting_guest_address < next_guest_address < guest_code_address
                     + guest_code.spec_view_target().length
@@ -301,15 +377,7 @@ pub trait GuestCodeTranslator<
                             starting_guest_address,
                             output.next_starting_guest_address,
                         )
-                        &&& is_translation(
-                            |
-                                entry: RelativeMachineState<HostArchitecture>,
-                                host: RelativeMachineState<HostArchitecture>,
-                                guest: RelativeMachineState<GuestArchitecture>,
-                            |
-                                self.holds_guest_state(entry, host, guest),
-                            self.writable_host_memory(),
-                            Self::SCRATCH_MEMORY_SIZE as nat,
+                        &&& self.is_translation_with_direct_exits(
                             *guest_precise_instruction_set,
                             *host_precise_instruction_set,
                             Translation {
@@ -322,8 +390,10 @@ pub trait GuestCodeTranslator<
                                     output.newly_written.end as int,
                                 ),
                             },
+                            final(direct_exits).received().skip(
+                                old(direct_exits).received().len() as int,
+                            ),
                             limit,
-                            translation_records.records(),
                             exit_handler_address,
                         )
                     }
@@ -349,6 +419,9 @@ pub trait DirectExit: Sized {
     /// Whether the jump of this direct exit can be rewritten to go to the given address.
     spec fn can_reach(&self, host_address: u64) -> bool;
 
+    /// The positions in the host code of the bytes that a rewrite of this direct exit may change.
+    spec fn jump_bytes(&self) -> Set<int>;
+
     /// Points this direct exit at the replacement host address, by rewriting its jump in the host code.
     fn rewrite(&self, host_code: &mut [u8], replacement_host_address: u64)
         requires
@@ -357,11 +430,43 @@ pub trait DirectExit: Sized {
         ensures
             final(host_code)@.len() == old(host_code)@.len(),
             self.jump_target(final(host_code)@) == Some(replacement_host_address),
-            forall|other: Self|
-                other != *self && (#[trigger] other.jump_target(old(host_code)@)) is Some
-                    ==> other.jump_target(final(host_code)@) == other.jump_target(old(host_code)@),
+            forall|index: int|
+                0 <= index < old(host_code)@.len() && !self.jump_bytes().contains(index)
+                    ==> #[trigger] final(host_code)@[index] == old(host_code)@[index],
         no_unwind
     ;
+}
+
+/// Whether each given direct exit points, in the host code, at the exit handler or at the record of its guest address.
+pub open spec fn are_direct_exits_recorded(
+    direct_exits: Seq<impl DirectExit>,
+    host_code: Seq<u8>,
+    translation_records: Map<u64, u64>,
+    exit_handler_address: u64,
+) -> bool {
+    forall|index: int|
+        0 <= index < direct_exits.len() ==> match (#[trigger] direct_exits[index]).jump_target(
+            host_code,
+        ) {
+            Some(host_address) => host_address == exit_handler_address || (
+            translation_records.contains_key(direct_exits[index].guest_address())
+                && translation_records.index(direct_exits[index].guest_address()) == host_address),
+            None => false,
+        }
+}
+
+/// Whether the host code after is the host code before with only the direct exit rewritten.
+pub open spec fn is_rewritten(
+    direct_exit: impl DirectExit,
+    before: Seq<u8>,
+    after: Seq<u8>,
+) -> bool {
+    &&& after.len() == before.len()
+    &&& direct_exit.jump_target(before) is Some
+    &&& direct_exit.jump_target(after) is Some
+    &&& forall|index: int|
+        0 <= index < before.len() && !direct_exit.jump_bytes().contains(index)
+            ==> #[trigger] after[index] == before[index]
 }
 
 /// A piece of guest code and the host code it was translated into, each with the address it sits at.

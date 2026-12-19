@@ -3772,7 +3772,6 @@ dependencies = [
  "wcontainers-processor-architecture",
  "wcontainers-sink",
  "wcontainers-slice",
- "wcontainers-translation-records",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4314,13 +4313,6 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-standard-library-assumptions",
-]
-
-[[package]]
-name = "wcontainers-translation-records"
-version = "0.1.0"
-dependencies = [
- "vstd",
 ]
 
 [[package]]
