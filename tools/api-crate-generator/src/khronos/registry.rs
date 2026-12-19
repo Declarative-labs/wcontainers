@@ -329,11 +329,12 @@ mod made_up_registries {
         let registry = read(text, "egl").expect("the made-up registry reads");
         let names = &registry.commands["eglMade"].params[0];
         assert_eq!((names.ptype.as_str(), names.is_const, names.pointers), ("char", true, 1));
-        // With no `<ptype>`, only a first word `const` makes the pointee const, and every `*` is a level of pointer.
-        let text = "<registry><commands><command><proto>void <name>eglOther</name></proto><param>char *const <name>a</name></param><param>const void **<name>b</name></param></command></commands></registry>";
+        // With no `<ptype>`, only a first word `const` makes the pointee const, every `*` is a level of pointer, and the
+        // type is the last word that is no `const`.
+        let text = "<registry><commands><command><proto>void <name>eglOther</name></proto><param>char *const <name>a</name></param><param>const void **<name>b</name></param><param>struct wl_display *<name>c</name></param></command></commands></registry>";
         let registry = read(text, "egl").expect("the made-up registry reads");
         let params: Vec<(&str, &str, bool, usize)> = registry.commands["eglOther"].params.iter().map(|param| (param.name.as_str(), param.ptype.as_str(), param.is_const, param.pointers)).collect();
-        assert_eq!(params, [("a", "char", false, 1), ("b", "void", true, 2)]);
+        assert_eq!(params, [("a", "char", false, 1), ("b", "void", true, 2), ("c", "wl_display", false, 1)]);
     }
 
     /// Checks that with a `<ptype>`, the stars after the type count the pointer levels and a `const` among them is an

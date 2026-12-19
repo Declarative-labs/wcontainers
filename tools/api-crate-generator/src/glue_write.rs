@@ -2468,10 +2468,12 @@ mod not_linked_tests {
 mod serialized_tests {
     use super::serialized;
 
+    /// Checks that a test is a `#[test]` line alone at the line's start, then its attributes, then its `fn` line: a
+    /// commented `#[test]` and a test inside a module are not opened.
     #[test]
     fn every_test_and_only_a_test_is_opened_by_the_guard() {
-        let text = "fn helper() {\n}\n#[test]\nfn first() {\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n}\nfn after() {\n}\n";
-        let expected = "fn helper() {\n}\n#[test]\nfn first() {\n    let _serial = serial();\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n    let _serial = serial();\n}\nfn after() {\n}\n";
+        let text = "fn helper() {\n}\n#[test]\nfn first() {\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n}\nfn after() {\n}\n// #[test]\nfn commented() {\n}\nmod inner {\n    #[test]\n    fn indented() {\n    }\n}\nfn last() {\n}\n";
+        let expected = "fn helper() {\n}\n#[test]\nfn first() {\n    let _serial = serial();\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n    let _serial = serial();\n}\nfn after() {\n}\n// #[test]\nfn commented() {\n}\nmod inner {\n    #[test]\n    fn indented() {\n    }\n}\nfn last() {\n}\n";
         assert_eq!(serialized(text), expected);
     }
 

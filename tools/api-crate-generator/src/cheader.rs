@@ -1289,7 +1289,7 @@ mod made_up_headers {
     /// memory filled into a structure is given back by that structure's own `<name>_free` only.
     #[test]
     fn each_row_holds_only_where_its_whole_pattern_does() {
-        let text = "struct wc_h;\nstruct wc_g;\nstruct pipe_blob;\nstruct wc_info { int x; };\nstruct wc_list { int y; };\nenum wc_kind { WC_KIND_A };\ntypedef int wc_info;\ntypedef int wc_kind;\n\
+        let text = "struct wc_h;\nstruct wc_g;\nstruct pipe_blob;\nstruct wc_info { int x; };\nstruct wc_list { int y; };\nstruct wc_constants { int z; };\nenum wc_kind { WC_KIND_A };\ntypedef int wc_info;\ntypedef int wc_kind;\n\
             struct wc_h *wc_h_make(void);\nstruct wc_h **wc_h_many(void);\nstruct wc_h wc_h_value(void);\nconst struct wc_h *wc_h_peek(void);\n\
             void wc_h_read(const struct wc_h *shader, const struct wc_h **shaders, const struct wc_h *stages[2]);\n\
             void wc_h_free(struct wc_h *shader);\nvoid wc_g_free(struct wc_h *other);\nvoid wc_h_take(struct wc_h *taken);\nvoid wc_h_keep(struct wc_h *kept);\n\
@@ -1303,7 +1303,8 @@ mod made_up_headers {
             void wc_reads(const struct wc_info *info, const struct wc_info **infos, const struct wc_info *each[2], const float *values, struct wc_info *filled, struct wc_info **lists, struct wc_info *many[2], float *out, struct pipe_opaque *opaque);\n\
             void wc_list_free(struct wc_list *list, struct wc_list **lists, struct wc_list *many[2], struct wc_info *info);\n\
             void pipe_blob_free(struct pipe_blob *blob, const struct pipe_blob *kept, struct wc_list *other);\n\
-            void wc_fill(struct wc_list *list, struct pipe_blob *blob, const struct pipe_blob *kept, struct wc_list **lists, struct wc_list *many[2]);\n";
+            void wc_fill(struct wc_list *list, struct pipe_blob *blob, const struct pipe_blob *kept, struct wc_list **lists, struct wc_list *many[2]);\n\
+            void wc_fill_constants(struct wc_constants *filled);\n";
         let nothing = Some("nothing");
         let made = Some("shader made: an owned shader of its place, given back by its free on drop, or None");
         let shader_read = Some("shader read: &Shader of its place");
@@ -1346,6 +1347,8 @@ mod made_up_headers {
             row("wc_list_free", &[nothing, memory_given_back, None, None, plain_written]),
             row("pipe_blob_free", &[nothing, memory_given_back, None, copied_out]),
             row("wc_fill", &[nothing, copied_out, copied_out, None, None, None]),
+            // A structure whose name holds `const` is no const: only a first word `const` makes the pointee const.
+            row("wc_fill_constants", &[nothing, plain_written]),
         ];
         assert_eq!(rows_of(text), expected);
     }
