@@ -1545,7 +1545,7 @@ impl Writer<'_, '_> {
         if bare.contains("::enumerations::") {
             return Some(format!("{reference}{bare}(r.value())"));
         }
-        if [rust_types::U8, rust_types::U16, rust_types::U32, rust_types::U64, rust_types::USIZE, rust_types::I8, rust_types::I16, rust_types::I32, rust_types::I64, rust_types::ISIZE, rust_types::BOOL, rust_types::F32, rust_types::F64].contains(&bare) {
+        if ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "bool", "f32", "f64"].contains(&bare) {
             return Some(format!("{reference}r.value::<{bare}>()"));
         }
         if bare.contains("Foreign") || bare.contains("impl ") || bare.contains("dyn ") {
@@ -2068,7 +2068,7 @@ pub(super) fn with_known(lines: String, then: &str) -> String {
 }
 
 /// The Rust integer types a known value is written for as a draw of the file's source.
-const KNOWN_INTEGERS: [&str; 10] = [rust_types::U8, rust_types::U16, rust_types::U32, rust_types::U64, rust_types::USIZE, rust_types::I8, rust_types::I16, rust_types::I32, rust_types::I64, rust_types::ISIZE];
+const KNOWN_INTEGERS: [&str; 10] = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];
 /// A known integer is one of `KNOWN_SPAN` values from 1: never zero, and within every integer type.
 const KNOWN_SPAN: usize = 126;
 /// What a known value's salt moves by from one field to the next.
@@ -2160,7 +2160,7 @@ impl Shapes {
         if KNOWN_INTEGERS.contains(&ty) {
             return Ok(Some(format!("{KNOWN_SOURCE}.draw::<{ty}>()")));
         }
-        if [rust_types::F32, rust_types::F64].contains(&ty) {
+        if ["f32", "f64"].contains(&ty) {
             return Ok(Some(format!("{KNOWN_SOURCE}.draw_half::<{ty}>()")));
         }
         if ty == rust_types::BOOL {
@@ -2251,10 +2251,10 @@ impl Shapes {
     fn layout(&self, ty: &str) -> Option<(usize, usize)> {
         let ty = ty.trim();
         match ty {
-            rust_types::U8 | rust_types::I8 => return Some((1, 1)),
-            rust_types::U16 | rust_types::I16 => return Some((2, 2)),
+            "u8" | "i8" => return Some((1, 1)),
+            "u16" | "i16" => return Some((2, 2)),
             rust_types::U32 | rust_types::I32 | rust_types::F32 => return Some((4, 4)),
-            rust_types::U64 | rust_types::I64 | rust_types::F64 | rust_types::USIZE | rust_types::ISIZE => return Some((8, 8)),
+            "u64" | "i64" | "f64" | "usize" | "isize" => return Some((8, 8)),
             _ => {}
         }
         if let Some((element, length)) = self.array_of(ty) {
@@ -2295,7 +2295,7 @@ impl Shapes {
             Some(value)
         };
         match ty {
-            rust_types::U8 | rust_types::U16 | rust_types::U32 | rust_types::U64 | rust_types::USIZE | rust_types::I8 | rust_types::I16 | rust_types::I32 | rust_types::I64 | rust_types::ISIZE => {
+            "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => {
                 let (size, _) = self.layout(ty)?;
                 return integer(size, read).map(|value| format!("{value:#x}_{ty}"));
             }
@@ -2329,7 +2329,7 @@ impl Shapes {
         if KNOWN_INTEGERS.contains(&ty) {
             return Some(format!("0_{ty}"));
         }
-        if [rust_types::F32, rust_types::F64].contains(&ty) {
+        if ["f32", "f64"].contains(&ty) {
             return Some(format!("0.0_{ty}"));
         }
         if ty == rust_types::BOOL {
@@ -2407,7 +2407,7 @@ impl Shapes {
         if KNOWN_INTEGERS.contains(&ty) {
             return Some("0".to_string());
         }
-        if [rust_types::F32, rust_types::F64].contains(&ty) {
+        if ["f32", "f64"].contains(&ty) {
             return Some("0.0".to_string());
         }
         if ty == rust_types::BOOL {
@@ -2512,7 +2512,7 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
                 let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
                 let field = rest[name.len()..].trim_start_matches("(pub ").trim_end_matches(");");
                 // (Only a tuple structure's one field, `(pub u32);`, trims to an integer's name.)
-                if [rust_types::U8, rust_types::U16, rust_types::U32, rust_types::U64, rust_types::USIZE, rust_types::I8, rust_types::I16, rust_types::I32, rust_types::I64, rust_types::ISIZE].contains(&field) {
+                if ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"].contains(&field) {
                     newtypes.insert(format!("{}::{module}::{name}", alias(spec)));
                 }
             }
@@ -3833,7 +3833,7 @@ fn refused_debug(ty: &str) -> Option<String> {
         return Some(format!("({})", parts?.join(", ")));
     }
     match ty {
-        rust_types::U8 | rust_types::U16 | rust_types::U32 | rust_types::U64 | rust_types::USIZE | rust_types::I8 | rust_types::I16 | rust_types::I32 | rust_types::I64 | rust_types::ISIZE => Some("0".to_string()),
+        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => Some("0".to_string()),
         _ => None,
     }
 }

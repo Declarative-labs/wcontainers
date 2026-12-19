@@ -574,7 +574,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
                     let record_key = classifier.enumerations.borrow().get(enumeration).cloned()?;
                     g.read.records.get(&record_key)?.underlying.as_ref().and_then(primitive)
                 });
-                if let Some(rule) = classifier.value_rule(name, integer.unwrap_or(rust_types::I32), enumeration) {
+                if let Some(rule) = classifier.value_rule(name, integer.unwrap_or("i32"), enumeration) {
                     let mut text = format!("{name}: {enumeration}");
                     if rule.declared.is_some() {
                         text.push_str(" declared values only");

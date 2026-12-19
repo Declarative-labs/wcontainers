@@ -712,7 +712,7 @@ impl Writer<'_, '_> {
                     let kept = count_kept(glued, *count);
                     let c = match element.as_ref() {
                         Part::Value { c, .. } => c.clone(),
-                        _ => rust_types::U32.to_string(),
+                        _ => "u32".to_string(),
                     };
                     let mapped = match element.as_ref() {
                         Part::Value { form: super::ValueForm::Newtype, .. } => ".map(|value| value.0)".to_string(),
@@ -999,7 +999,7 @@ impl Writer<'_, '_> {
                 Part::ValueOut { size, element } => {
                     let c = match element.as_ref() {
                         Part::Value { c, .. } => c.clone(),
-                        _ => rust_types::U32.to_string(),
+                        _ => "u32".to_string(),
                     };
                     let _ = writeln!(body, "        let mut {name} = Aligned::<{}>::default();", super::size_argument(element, *size));
                     args.push(format!("{name}.0.as_mut_ptr()"));

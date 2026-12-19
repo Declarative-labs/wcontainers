@@ -401,7 +401,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
             }
             Part::CountOf { slice, multiplier } => {
                 let slice_name = param_name(&command.params[*slice]);
-                let ty = super::classify_scalar(&param.ptype).map(|s| s.c).unwrap_or(rust_types::I32);
+                let ty = super::classify_scalar(&param.ptype).map(|s| s.c).unwrap_or("i32");
                 body.before.push(format!(
                     "let Some({name}) = runtime::counted::<{ty}>({slice_name}.len(), {multiplier}) else {};",
                     refuse("INVALID_VALUE")
@@ -413,7 +413,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
             Part::SliceOut { .. } => format!("{name}.as_mut_ptr()"),
             Part::SingleOut(s) => {
                 body.before.push(format!("let mut {name}: {} = Default::default();", s.c));
-                body.outs.push(if s.rust == rust_types::BOOL { format!("{name} != 0") } else { name.clone() });
+                body.outs.push(if s.rust == "bool" { format!("{name} != 0") } else { name.clone() });
                 body.facts.push(format!("{name} is one {} of ours", s.c));
                 format!("&raw mut {name}")
             }
@@ -787,7 +787,7 @@ fn sample(scalar: &Scalar, seed: &str) -> String {
     match scalar.rust {
         rust_types::BOOL => format!("{seed}.is_multiple_of(2)"),
         rust_types::F32 => format!("pick(&FLOATS, {seed})"),
-        rust_types::F64 => format!("f64::from(pick(&FLOATS, {seed}))"),
+        "f64" => format!("f64::from(pick(&FLOATS, {seed}))"),
         rust_types::I64 => format!("pick(&SIZES, {seed})"),
         rust_types::U64 => format!("pick(&SIZES, {seed}).unsigned_abs()"),
         rust_types::U32 => format!("pick(&WORDS, {seed})"),

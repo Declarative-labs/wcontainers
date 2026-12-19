@@ -110,7 +110,7 @@ impl Writer<'_, '_> {
     pub(super) fn count_c_type(&self, ty: &windows_metadata::Type) -> String {
         match self.value_part(ty) {
             Ok(Part::Value { c, .. }) => c,
-            _ => rust_types::U32.to_string(),
+            _ => "u32".to_string(),
         }
     }
 
@@ -764,7 +764,7 @@ impl Writer<'_, '_> {
                     (None, [(_, Part::ValueOut { element, .. }, _)]) => {
                         let c = match element.as_ref() {
                             Part::Value { c, .. } => c.clone(),
-                            _ => rust_types::U32.to_string(),
+                            _ => "u32".to_string(),
                         };
                         // The value's own bytes, as the put helpers write them (little-endian): every byte of the out.
                         format!("({c}::to_le_bytes({}),)", Self::convert_out(element, "answer"))
@@ -1061,7 +1061,7 @@ impl Writer<'_, '_> {
                     Part::ValueOut { size, element } => {
                         let c = match element.as_ref() {
                             Part::Value { c, .. } => c.clone(),
-                            _ => rust_types::U32.to_string(),
+                            _ => "u32".to_string(),
                         };
                         let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; {}];", super::size_text(element, *size));
                         let _ = writeln!(inner, "            put_{c}(&mut {name}_bytes, usize::MIN, {});", Self::convert_out(element, &format!("{name}_value")));

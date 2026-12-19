@@ -641,7 +641,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let count = match count {
                     Some(count_name) => {
                         let index = record.fields.iter().position(|f| f.name == count_name)?;
-                        let c = primitive(&record.fields[index].ty).filter(|p| matches!(*p, rust_types::U32 | rust_types::USIZE | rust_types::U64))?;
+                        let c = primitive(&record.fields[index].ty).filter(|p| matches!(*p, "u32" | "usize" | "u64"))?;
                         Some((format!("offset_of!({mirror}, {})", all_names[index]), places.get(index)?.0, c, count_name))
                     }
                     None => None,
@@ -842,7 +842,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         if !self.g.dropped_field(record, &count) {
             return Err(());
         }
-        if let Some(rust) = primitive(inner).filter(|p| *p != rust_types::BOOL) {
+        if let Some(rust) = primitive(inner).filter(|p| *p != "bool") {
             let (size, _) = primitive_or_record_size(&self.layouts, inner).ok_or(())?;
             return Ok(Some((Pointed::Values { rust, size }, Some(count))));
         }
@@ -899,10 +899,10 @@ impl<'g, 'a> Writer<'g, 'a> {
                 }
                 let record = self.g.read.records.get(&named_key)?;
                 match record.kind {
-                    RecordKind::Enum => Some(record.underlying.as_ref().and_then(primitive).unwrap_or(rust_types::I32).to_string()),
+                    RecordKind::Enum => Some(record.underlying.as_ref().and_then(primitive).unwrap_or("i32").to_string()),
                     RecordKind::Typedef => match self.g.typedef_form(&named_key) {
                         Typedef::Bool | Typedef::Status => Some(rust_types::I32.to_string()),
-                        Typedef::Newtype => Some(record.fields.first().map_or(rust_types::USIZE, |f| if pointee(&f.ty).is_some() { rust_types::USIZE } else { primitive(&f.ty).unwrap_or(rust_types::USIZE) }).to_string()),
+                        Typedef::Newtype => Some(record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") }).to_string()),
                         _ => None,
                     },
                     RecordKind::Struct | RecordKind::Union => Some(self.codec_of(&named_key)?.mirror),
@@ -942,7 +942,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let record = self.g.read.records.get(&named_key)?;
                 match record.kind {
                     RecordKind::Enum => {
-                        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or(rust_types::I32);
+                        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
                         let path = self.g.outside_data_path(self.g.record_owner(&named_key), Module::Enumerations, &self.g.record_name(&named_key));
                         Some(format!("{path}(get_{underlying}(bytes, {at}))"))
                     }
@@ -950,7 +950,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                         Typedef::Bool => Some(format!("get_i32(bytes, {at}) != 0")),
                         Typedef::Status => Some(format!("{}(get_i32(bytes, {at}))", self.g.outside_status_path())),
                         Typedef::Newtype => {
-                            let inner = record.fields.first().map_or(rust_types::USIZE, |f| if pointee(&f.ty).is_some() { rust_types::USIZE } else { primitive(&f.ty).unwrap_or(rust_types::USIZE) });
+                            let inner = record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") });
                             Some(format!("{}(get_{inner}(bytes, {at}))", self.record_path(&named_key)))
                         }
                         _ => None,
@@ -995,14 +995,14 @@ impl<'g, 'a> Writer<'g, 'a> {
                 match record.kind {
                     // A newtype's one field (an array's element, `*item`, is a reference: its field read through it).
                     RecordKind::Enum => {
-                        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or(rust_types::I32);
+                        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
                         Some(format!("put_{underlying}(bytes, {at}, {}.0);", value.trim_start_matches('*')))
                     }
                     RecordKind::Typedef => match self.g.typedef_form(&named_key) {
                         Typedef::Bool => Some(format!("put_i32(bytes, {at}, i32::from({value}));")),
                         Typedef::Status => Some(format!("put_i32(bytes, {at}, {}.0);", value.trim_start_matches('*'))),
                         Typedef::Newtype => {
-                            let inner = record.fields.first().map_or(rust_types::USIZE, |f| if pointee(&f.ty).is_some() { rust_types::USIZE } else { primitive(&f.ty).unwrap_or(rust_types::USIZE) });
+                            let inner = record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") });
                             Some(format!("put_{inner}(bytes, {at}, {}.0);", value.trim_start_matches('*')))
                         }
                         _ => None,
@@ -1038,14 +1038,14 @@ impl<'g, 'a> Writer<'g, 'a> {
         let record = self.g.read.records.get(&named_key).ok_or_else(|| format!("{} not read", named_key.1))?;
         match record.kind {
             RecordKind::Enum => {
-                let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or(rust_types::I32);
+                let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
                 let path = self.g.outside_data_path(self.g.record_owner(&named_key), Module::Enumerations, &self.g.record_name(&named_key));
                 Ok(Part::Value { c: underlying.to_string(), rust: path, form: ValueForm::Newtype })
             }
             RecordKind::Typedef => match self.g.typedef_form(&named_key) {
-                Typedef::Bool => Ok(Part::Value { c: rust_types::I32.to_string(), rust: rust_types::BOOL.to_string(), form: ValueForm::Bool }),
+                Typedef::Bool => Ok(Part::Value { c: "i32".to_string(), rust: "bool".to_string(), form: ValueForm::Bool }),
                 Typedef::Newtype => {
-                    let inner = record.fields.first().map_or(rust_types::USIZE, |f| if pointee(&f.ty).is_some() { rust_types::USIZE } else { primitive(&f.ty).unwrap_or(rust_types::USIZE) });
+                    let inner = record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") });
                     Ok(Part::Value { c: inner.to_string(), rust: self.record_path(&named_key), form: ValueForm::Newtype })
                 }
                 _ => Err(format!("a {} by value", named_key.1)),
@@ -1580,7 +1580,7 @@ fn primitive_size(c: &str) -> Option<u64> {
 
 /// One byte of an array of bytes.
 fn bytes_element() -> Part {
-    Part::Value { c: rust_types::U8.to_string(), rust: rust_types::U8.to_string(), form: ValueForm::Same }
+    Part::Value { c: "u8".to_string(), rust: "u8".to_string(), form: ValueForm::Same }
 }
 
 fn primitive_or_record_size(layouts: &Layouts<'_>, ty: &Type) -> Option<(u64, u64)> {

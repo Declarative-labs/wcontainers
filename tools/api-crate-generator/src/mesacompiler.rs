@@ -563,7 +563,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
 /// A mirror field's zero.
 fn zero(kind: &FieldKind) -> String {
     match kind {
-        FieldKind::Number { mirror: rust_types::F32, .. } => "0.0".to_string(),
+        FieldKind::Number { mirror: "f32", .. } => "0.0".to_string(),
         FieldKind::Number { .. } | FieldKind::Bool => "0".to_string(),
         FieldKind::Structure(name) => format!("{}Mirror::default()", type_name(name)),
         FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) => "core::ptr::null_mut()".to_string(),
@@ -616,7 +616,7 @@ fn convert_element(kind: &FieldKind) -> String {
 /// The mirror's value of an owned place (plain kinds only).
 fn back(kind: &FieldKind, place: &str) -> String {
     match kind {
-        FieldKind::Number { mirror: rust_types::USIZE, .. } => format!("usize::try_from({place}).unwrap_or(usize::MAX)"),
+        FieldKind::Number { mirror: "usize", .. } => format!("usize::try_from({place}).unwrap_or(usize::MAX)"),
         FieldKind::Number { .. } => place.to_string(),
         FieldKind::Bool => format!("u8::from({place})"),
         FieldKind::Structure(name) => format!("{}Mirror::from(&{place})", type_name(name)),
@@ -632,7 +632,7 @@ fn back(kind: &FieldKind, place: &str) -> String {
 /// The mirror's value of `element`, a `&` to one element of an owned fixed array (plain kinds only).
 fn back_element(kind: &FieldKind) -> String {
     match kind {
-        FieldKind::Number { mirror: rust_types::USIZE, .. } => "usize::try_from(*element).unwrap_or(usize::MAX)".to_string(),
+        FieldKind::Number { mirror: "usize", .. } => "usize::try_from(*element).unwrap_or(usize::MAX)".to_string(),
         FieldKind::Number { .. } => "*element".to_string(),
         FieldKind::Bool => "u8::from(*element)".to_string(),
         FieldKind::Structure(name) => format!("{}Mirror::from(element)", type_name(name)),
@@ -735,12 +735,12 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                     }
                 } else {
                     let rust = match ty {
-                        rust_types::USIZE => rust_types::U64,
+                        "usize" => "u64",
                         other => other,
                     };
                     Param {
                         signature: Some(format!("{name}: {rust}")),
-                        before: if ty == rust_types::USIZE { vec![format!("let Ok({name}) = usize::try_from({name}) else {{ return Default::default(); }};")] } else { vec![] },
+                        before: if ty == "usize" { vec![format!("let Ok({name}) = usize::try_from({name}) else {{ return Default::default(); }};")] } else { vec![] },
                         argument: if ty == rust_types::BOOL { format!("u8::from({name})") } else { name.clone() },
                         c: if ty == rust_types::BOOL { rust_types::U8.to_string() } else { ty.to_string() },
                         fact: None,

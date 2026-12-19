@@ -1064,7 +1064,7 @@ impl<'a> Generator<'a> {
             Type::Name(name) if name.namespace.is_empty() => {
                 let Some((outer, outer_name)) = outer else {
                     self.unmapped(Row::Unmapped, format!("{place}: nested type {} outside its record", name.name));
-                    return rust_types::U8.to_string();
+                    return "u8".to_string();
                 };
                 let generic = outer.nested.iter().find(|nested| nested.name == name.name).is_some_and(|nested| self.fields_generic(nested));
                 if outer.nested.iter().any(|nested| nested.name == name.name && nested.kind == RecordKind::Union) {
@@ -1896,7 +1896,7 @@ impl<'a> Generator<'a> {
     }
 
     fn enumeration_text(&self, record: &Record, name: &str, out: &mut String) {
-        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or(rust_types::I32);
+        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
         let link = documentation(&record.attributes);
         out.push_str(&doc_line("", &record.name, link.as_deref()));
         let _ = writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]");
@@ -1948,7 +1948,7 @@ impl<'a> Generator<'a> {
                 && record.kind == RecordKind::Enum
             {
                 let path = self.data_path(self.record_owner(&named_key), Module::Enumerations, &self.record_name(&named_key), api);
-                let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or(rust_types::I32);
+                let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
                 let _ = writeln!(out, "pub const {name}: {path} = {path}({});", literal_text(value, underlying));
                 return;
             }

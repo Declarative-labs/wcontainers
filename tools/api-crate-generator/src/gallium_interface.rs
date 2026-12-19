@@ -432,7 +432,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                 if (is_count(function, at) && !list_nullable) || counts_the_list_before(function, at) {
                     continue;
                 }
-                format!("{name}: {}", number(b).unwrap_or(rust_types::U32))
+                format!("{name}: {}", number(b).unwrap_or("u32"))
             }
             ("void", 1) if !is_const && (entry.pointer == "context_create" || entry.pointer == "flush_frontbuffer") => {
                 format!("{name}: u64")
