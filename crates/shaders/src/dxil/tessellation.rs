@@ -321,6 +321,8 @@ pub(crate) fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rspirv::dr::{Builder, Operand};
+    use spirv::{AddressingModel, Capability, Decoration, FunctionControl, MemoryModel};
 
     /// The SPIR-V built-ins a hull or domain shader takes (`BuiltIn`'s numbers, from the SPIR-V
     /// specification): position, primitive id, invocation (the control point), patch vertices and
@@ -374,5 +376,202 @@ mod tests {
             }
         }
         assert_eq!(taken, 2 * (5 + 2 * 2));
+    }
+
+    /// dxc's domain shaders of a patch of none (`ds_tri_none`) and of one control point (`ds_tri`).
+    const NONE: &[u8] = include_bytes!("../../tests/own/ds_tri_none.dxil");
+    const ONE: &[u8] = include_bytes!("../../tests/own/ds_tri.dxil");
+
+    /// How the domain program's body uses its input array of none.
+    #[derive(Clone, Copy, Debug)]
+    enum Body {
+        Nothing,
+        /// Loads one element through an access chain.
+        Element,
+        /// Copies the whole array into a function variable of its type.
+        Copy,
+    }
+
+    /// The ids `domain` gives a test the meaning of: the input array of none (variable, its array type,
+    /// its input pointer type, the function pointer type of a copy) and the four-float type it holds.
+    struct Made {
+        variable: u32,
+        array: u32,
+        pointer: u32,
+        local: u32,
+        vec4: u32,
+    }
+
+    /// A triangle domain program as dxil-spirv declares one taking a patch of none: an input array of
+    /// none at location 0 (named and decorated), used by its body as `body` says.
+    fn domain(body: Body) -> Result<(dr::Module, Made), dr::Error> {
+        let mut b = Builder::new();
+        b.capability(Capability::Tessellation);
+        b.memory_model(AddressingModel::Logical, MemoryModel::GLSL450);
+        let void = b.type_void();
+        let function_type = b.type_function(void, []);
+        let float = b.type_float(32, None);
+        let vec4 = b.type_vector(float, 4);
+        let uint = b.type_int(32, 0);
+        let none = b.constant_bit32(uint, 0);
+        let zero = b.constant_bit32(uint, 0);
+        let array = b.type_array(vec4, none);
+        let pointer = b.type_pointer(None, StorageClass::Input, array);
+        let element = b.type_pointer(None, StorageClass::Input, vec4);
+        let local = b.type_pointer(None, StorageClass::Function, array);
+        let variable = b.variable(pointer, None, StorageClass::Input, None);
+        b.name(variable, "points");
+        b.decorate(variable, Decoration::Location, [Operand::LiteralBit32(0)]);
+        let main = b.begin_function(void, None, FunctionControl::NONE, function_type)?;
+        b.begin_block(None)?;
+        match body {
+            Body::Nothing => {}
+            Body::Element => {
+                let at = b.access_chain(element, None, variable, [zero])?;
+                b.load(vec4, None, at, None, [])?;
+            }
+            Body::Copy => {
+                let copy = b.variable(local, None, StorageClass::Function, None);
+                b.copy_memory(copy, variable, None, None, [])?;
+            }
+        }
+        b.ret()?;
+        b.end_function()?;
+        b.entry_point(
+            ExecutionModel::TessellationEvaluation,
+            main,
+            crate::ENTRY_POINT,
+            [variable],
+        );
+        b.execution_mode(main, ExecutionMode::Triangles, []);
+        let made = Made {
+            variable,
+            array,
+            pointer,
+            local,
+            vec4,
+        };
+        Ok((b.module(), made))
+    }
+
+    /// Whether any instruction of `spirv` outside its functions makes or names `id`.
+    fn declared(spirv: &dr::Module, id: u32) -> bool {
+        let names = spirv.debug_names.iter().chain(&spirv.annotations);
+        spirv
+            .types_global_values
+            .iter()
+            .any(|i| i.result_id == Some(id))
+            || names
+                .into_iter()
+                .any(|i| i.operands.first() == Some(&Operand::IdRef(id)))
+    }
+
+    /// A domain program of a patch of none that never reads its input array of none converts: the
+    /// variable, its array type, every pointer type to that array, its name and its decoration go,
+    /// and nothing else declared does. One reading an element, or copying the whole array, is refused by name.
+    /// dxc builds no such program from HLSL (it refuses `OutputPatch<T, 0>`, and records an unread
+    /// `OutputPatch<T, 3>` as 3 points), so the program is written as dxil-spirv writes one.
+    #[test]
+    fn an_unread_patch_of_none_is_dropped_and_a_read_one_refused() -> Result<(), dr::Error> {
+        assert_eq!(crate::container::patch_input_points(NONE), Some(0));
+        let (mut spirv, made) = domain(Body::Nothing)?;
+        let declared_before = spirv.types_global_values.len();
+        let entry = staged::entry(&spirv, ExecutionModel::TessellationEvaluation).expect("entry");
+        assert_eq!(drop_arrays_of_none(&mut spirv, &entry), Ok(()));
+        for (what, id) in [
+            ("variable", made.variable),
+            ("array", made.array),
+            ("pointer", made.pointer),
+            ("function pointer", made.local),
+        ] {
+            assert!(!declared(&spirv, id), "{what}");
+        }
+        assert!(declared(&spirv, made.vec4));
+        assert_eq!(spirv.types_global_values.len(), declared_before - 4);
+        for body in [Body::Element, Body::Copy] {
+            let (mut spirv, _) = domain(body)?;
+            let entry =
+                staged::entry(&spirv, ExecutionModel::TessellationEvaluation).expect("entry");
+            assert_eq!(
+                drop_arrays_of_none(&mut spirv, &entry),
+                Err(ConvertError::Unsupported(
+                    crate::refusal::DOMAIN_WITHOUT_CONTROL_POINTS
+                )),
+                "{body:?}"
+            );
+        }
+        Ok(())
+    }
+
+    /// Only a domain program whose container records a patch of none has its arrays of none dropped
+    /// when it is prepared: under a container of one control point the array stays (for naga's
+    /// reader to refuse).
+    #[test]
+    fn only_a_patch_of_none_is_dropped_when_prepared() -> Result<(), dr::Error> {
+        assert_eq!(crate::container::patch_input_points(ONE), Some(1));
+        for (container, dropped) in [(NONE, true), (ONE, false)] {
+            let (mut spirv, made) = domain(Body::Nothing)?;
+            let prepared = prepare(&mut spirv, container).map(|d| d.map(|d| d.stage));
+            assert_eq!(prepared, Ok(Some(SourceStage::Domain)), "{dropped}");
+            assert_eq!(declared(&spirv, made.array), !dropped);
+        }
+        Ok(())
+    }
+
+    /// A stage value of a shape the passes cannot take (here a matrix) is refused by the name of its
+    /// stage's input shape: a hull shader's as a hull input, a domain shader's as a domain input.
+    #[test]
+    fn a_value_of_another_shape_is_refused_by_its_stages_name() {
+        use naga::{Scalar, Span, Type, TypeInner, VectorSize};
+        let mut module = Module::default();
+        let matrix = module.types.insert(
+            Type {
+                name: None,
+                inner: TypeInner::Matrix {
+                    columns: VectorSize::Quad,
+                    rows: VectorSize::Quad,
+                    scalar: Scalar::F32,
+                },
+            },
+            Span::UNDEFINED,
+        );
+        module.global_variables.append(
+            naga::GlobalVariable {
+                name: Some(staged::value_name(VALUE_NAME, 0)),
+                space: naga::AddressSpace::Private,
+                binding: None,
+                ty: matrix,
+                init: None,
+                memory_decorations: Default::default(),
+            },
+            Span::UNDEFINED,
+        );
+        for (stage, shape) in [
+            (SourceStage::Hull, crate::refusal::HULL_INPUT_SHAPE),
+            (SourceStage::Domain, crate::refusal::DOMAIN_INPUT_SHAPE),
+        ] {
+            let declared = Declared {
+                stage,
+                tessellation: Tessellation::default(),
+                entry: Entry {
+                    main: 0,
+                    modes: Vec::new(),
+                    values: alloc::vec![Interface {
+                        id: 1,
+                        side: Side::Input,
+                        location: Some(0),
+                        builtin: None,
+                        stream: 0,
+                        patch: false,
+                    }],
+                    constants: Vec::new(),
+                },
+            };
+            assert_eq!(
+                values(&module, &declared).err(),
+                Some(ConvertError::Unsupported(shape)),
+                "{stage:?}"
+            );
+        }
     }
 }

@@ -532,6 +532,50 @@ mod tests {
         assert_eq!(stored, 2);
     }
 
+    /// A constant at a NaN or at minus infinity is read from its own bits, a NaN's payload kept: the
+    /// function made returns exactly the float the constant held.
+    #[test]
+    fn a_nan_or_negative_infinity_constant_keeps_its_bits() {
+        for bits in [0x7fc0_1234, 0xffc0_0001, f32::NEG_INFINITY.to_bits()] {
+            let mut module = starting_at(TypeInner::Scalar(Scalar::F32), |_, _| {
+                Expression::Literal(Literal::F32(f32::from_bits(bits)))
+            });
+            assert_eq!(calls(&mut module), Ok(()));
+            assert_eq!(non_finite_literals(&module), 0);
+            assert_eq!(returned(&module), [alloc::vec![Some(bits)]], "{bits:#x}");
+        }
+    }
+
+    /// Only a private variable can be stored when the entry point starts: a variable of another space
+    /// starting at an infinity is refused by name.
+    #[test]
+    fn a_shared_variable_starting_at_an_infinity_is_refused() {
+        let mut module = Module::default();
+        let float = ty(&mut module, TypeInner::Scalar(Scalar::F32));
+        let init = module.global_expressions.append(
+            Expression::Literal(Literal::F32(f32::INFINITY)),
+            Span::UNDEFINED,
+        );
+        module.global_variables.append(
+            GlobalVariable {
+                name: Some("shared".into()),
+                space: AddressSpace::WorkGroup,
+                binding: None,
+                ty: float,
+                init: Some(init),
+                memory_decorations: Default::default(),
+            },
+            Span::UNDEFINED,
+        );
+        module.entry_points.push(entry(Function::default()));
+        assert_eq!(
+            calls(&mut module),
+            Err(ConvertError::Unsupported(
+                crate::refusal::NON_FINITE_CONSTANT
+            ))
+        );
+    }
+
     /// A constant vector of a finite float and an infinity keeps the finite float a literal in the
     /// function made for it and reads the infinity from its bits.
     #[test]

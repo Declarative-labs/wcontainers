@@ -254,6 +254,16 @@ void cs_line_arrays(uint3 id : SV_DispatchThreadID) {
     line_texels[id.x] = lines[id.y & 1][id.x];
 }
 
+// A 1D storage texture and a 2D one stored by one program, the 1D one at a value dxc folds to an
+// infinity, which takes a function of its own.
+RWTexture1D<float4> line_out : register(u0);
+RWTexture2D<float4> plane_out : register(u1);
+[numthreads(1, 1, 1)]
+void cs_line_store(uint3 id : SV_DispatchThreadID) {
+    line_out[id.x] = asfloat(0x7f800000u);
+    plane_out[id.xy] = float4(id.x, id.y, 0, 1);
+}
+
 // Structured buffers dxil-spirv declares in two views each (words, and vectors of four words), read
 // and written whole and by one component.
 RWStructuredBuffer<float4> doubled : register(u0);
@@ -555,4 +565,23 @@ float4 ps_volume_lod(float4 p : SV_Position) : SV_Target {
 }
 float4 ps_cube_lod(float4 p : SV_Position) : SV_Target {
     return lod_cube.CalculateLevelOfDetail(lod_sampler, p.xyz);
+}
+
+// Samples with a clamp and constant operands: a bias, two gradients that differ; a texture compared
+// against, with a clamp on the comparison and on each other kind of sample.
+float4 ps_clamp_bias(float4 p : SV_Position) : SV_Target {
+    return lod_first.SampleBias(lod_sampler, p.xy, 0.75, int2(0, 0), 2.0);
+}
+float4 ps_clamp_gradients(float4 p : SV_Position) : SV_Target {
+    return lod_first.SampleGrad(lod_sampler, p.xy, float2(0.25, 0.125), float2(0.0, 0.5), int2(0, 0), 3.0);
+}
+float4 ps_depth_compare_clamp(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5, int2(0, 0), 1.0);
+}
+float4 ps_depth_bias_clamp(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleBias(shadow_plain, p.xy, 0.5, int2(0, 0), 1.0);
+}
+float4 ps_depth_gradient_clamp(float4 p : SV_Position) : SV_Target {
+    return shadow.SampleCmp(shadow_compare, p.xy, 0.5)
+        + shadow.SampleGrad(shadow_plain, p.xy, float2(0.25, 0.0), float2(0.0, 0.25), int2(0, 0), 1.0);
 }

@@ -10,8 +10,8 @@ use crate::variant::lod::{self, Query};
 use alloc::vec::Vec;
 use naga::front::spv::{IMAGE_QUERY_LOD, IMAGE_SAMPLE_CLAMP};
 use naga::{
-    Block, Expression, Function, GlobalVariable, Handle, ImageClass, ImageDimension, Module,
-    Statement, TypeInner, VectorSize,
+    Block, Expression, Function, GlobalVariable, Handle, ImageDimension, Module, Statement,
+    TypeInner, VectorSize,
 };
 use wcontainers_gpu::{reflect::Reflection, reflect::VariantKey, shader::ShaderStage};
 
@@ -204,12 +204,9 @@ fn query(
     };
     let (g, texture) = slot(image, crate::refusal::TEXTURE_ARGUMENT)?;
     let (_, sampler) = slot(sampler, crate::refusal::SAMPLER_ARGUMENT)?;
+    // A clamp on a depth texture is refused before: plainly sampled, as gradients a depth texture
+    // does not take (`depth`); compared, by naga's reader.
     let dimensions = match module.types[module.global_variables[g].ty].inner {
-        // The clamp is taken through gradients, which a depth texture does not take.
-        TypeInner::Image {
-            class: ImageClass::Depth { .. },
-            ..
-        } if s.clamp => return Err(ConvertError::Unsupported(crate::refusal::SAMPLE_CLAMP)),
         TypeInner::Image {
             dim: ImageDimension::D2,
             ..
@@ -240,4 +237,81 @@ fn query(
         gradients,
     };
     Ok((q, clamp))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use naga::{FunctionArgument, ImageClass, Scalar, Span, Type};
+    use wcontainers_gpu::reflect::{SourceStage, StageExtras};
+
+    /// A module holding one reader stand-in named `name`, taking an image, a sampler and a
+    /// two-component coordinate, which nothing calls.
+    fn with_stand_in(name: &str) -> Module {
+        let mut module = Module::default();
+        let mut ty = |inner| {
+            module
+                .types
+                .insert(Type { name: None, inner }, Span::UNDEFINED)
+        };
+        let image = ty(TypeInner::Image {
+            dim: ImageDimension::D2,
+            arrayed: false,
+            class: ImageClass::Sampled {
+                kind: naga::ScalarKind::Float,
+                multi: false,
+            },
+        });
+        let sampler = ty(TypeInner::Sampler { comparison: false });
+        let coordinate = ty(TypeInner::Vector {
+            size: VectorSize::Bi,
+            scalar: Scalar::F32,
+        });
+        let argument = |ty| FunctionArgument {
+            name: None,
+            ty,
+            binding: None,
+        };
+        let f = Function {
+            name: Some(name.into()),
+            arguments: alloc::vec![argument(image), argument(sampler), argument(coordinate)],
+            ..Default::default()
+        };
+        module.functions.append(f, Span::UNDEFINED);
+        module
+    }
+
+    /// A program other than a pixel program has no derivatives, so a level query or a clamped
+    /// sample in it is refused, each by its own name, whatever the other stage.
+    #[test]
+    fn a_query_outside_a_pixel_program_is_refused_by_its_own_name() {
+        let cases = [
+            (IMAGE_QUERY_LOD, crate::refusal::CALCULATE_LEVEL_OF_DETAIL),
+            (IMAGE_SAMPLE_CLAMP, crate::refusal::SAMPLE_CLAMP),
+        ];
+        for stage in [ShaderStage::Vertex, ShaderStage::Compute] {
+            for (name, refusal) in cases {
+                let mut module = with_stand_in(name);
+                let mut reflection = Reflection {
+                    stage: SourceStage::Vertex,
+                    inputs: Vec::new(),
+                    outputs: Vec::new(),
+                    bindings: Vec::new(),
+                    helpers: Vec::new(),
+                    helper_size: 0,
+                    sampled_pairs: Vec::new(),
+                    extras: StageExtras::None,
+                    slow_paths: Vec::new(),
+                };
+                let done = queries(
+                    &mut module,
+                    stage,
+                    &VariantKey::default(),
+                    &[],
+                    &mut reflection,
+                );
+                assert_eq!(done, Err(ConvertError::Unsupported(refusal)), "{name}");
+            }
+        }
+    }
 }

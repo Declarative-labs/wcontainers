@@ -14,7 +14,9 @@ for e in ps_sample_position ps_sparse_load ps_component_of_second ps_pairs ps_sh
   "$DXC" -T ps_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 for e in ps_depth_bias ps_depth_gradient ps_depth_half_level ps_depth_whole_level ps_depth_zero_level \
-    ps_depth_negative_level ps_line_lod ps_lod_second_slot ps_depth_lod ps_depth_clamp ps_volume_lod ps_cube_lod; do
+    ps_depth_negative_level ps_line_lod ps_lod_second_slot ps_depth_lod ps_depth_clamp ps_volume_lod ps_cube_lod \
+    ps_clamp_bias ps_clamp_gradients ps_depth_compare_clamp \
+    ps_depth_bias_clamp ps_depth_gradient_clamp; do
   "$DXC" -T ps_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 "$DXC" -T ps_6_2 -enable-16bit-types -D SIXTEEN -E ps_half_to_int -Gis -Fo ps_half_to_int.dxil dxil.hlsl
@@ -28,7 +30,7 @@ done
 for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_images cs_texture_atomics \
     cs_line_arrays cs_vector_views cs_gather_offsets cs_gather_offsets_of_element cs_constant_component \
     cs_float_to_int cs_constants_beside_views cs_constants_past_storage cs_placed_views \
-    cs_placed_texels cs_through_layers; do
+    cs_placed_texels cs_through_layers cs_line_store; do
   "$DXC" -T cs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 for e in ds_factors_none ds_cull_one; do

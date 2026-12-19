@@ -2174,6 +2174,216 @@ fn clamped_samples_take_their_gradients_from_the_library() {
     }
 }
 
+/// The constant floats `e` of `f` in `m` gives, component by component (`None` where one is not a
+/// constant float).
+fn constant_floats(
+    m: &naga::Module,
+    f: &naga::Function,
+    e: naga::Handle<naga::Expression>,
+) -> Option<Vec<f32>> {
+    use naga::{Expression, Literal};
+    fn global(m: &naga::Module, e: naga::Handle<Expression>) -> Option<Vec<f32>> {
+        match m.global_expressions[e] {
+            Expression::Literal(Literal::F32(v)) => Some(vec![v]),
+            Expression::Constant(c) => global(m, m.constants[c].init),
+            Expression::Compose { ref components, .. } => {
+                let parts: Option<Vec<_>> = components.iter().map(|&c| global(m, c)).collect();
+                Some(parts?.concat())
+            }
+            Expression::Splat { size, value } => Some(global(m, value)?.repeat(size as usize)),
+            _ => None,
+        }
+    }
+    match f.expressions[e] {
+        Expression::Literal(Literal::F32(v)) => Some(vec![v]),
+        Expression::Constant(c) => global(m, m.constants[c].init),
+        Expression::Compose { ref components, .. } => {
+            let parts: Option<Vec<_>> = components
+                .iter()
+                .map(|&c| constant_floats(m, f, c))
+                .collect();
+            Some(parts?.concat())
+        }
+        Expression::Splat { size, value } => {
+            Some(constant_floats(m, f, value)?.repeat(size as usize))
+        }
+        _ => None,
+    }
+}
+
+/// What each call of the level-of-detail library's `clamped_gradients` in `c`'s program passes as
+/// its two gradients, its bias and its clamp (the constant floats of each, as `constant_floats`).
+type ClampedCall = [Option<Vec<f32>>; 4];
+
+fn clamped_calls(c: &wcontainers_shaders::Converted) -> Vec<ClampedCall> {
+    let m = &c.modules[0].module;
+    let functions = m.functions.iter().map(|(_, f)| f);
+    let mut calls = Vec::new();
+    for f in functions.chain(m.entry_points.iter().map(|e| &e.function)) {
+        let mut stack: Vec<&naga::Block> = vec![&f.body];
+        while let Some(block) = stack.pop() {
+            for s in block.iter() {
+                match *s {
+                    naga::Statement::Call {
+                        function,
+                        ref arguments,
+                        ..
+                    } if m.functions[function].name.as_deref() == Some("clamped_gradients") => {
+                        // size, x and y gradients, sampler state, sampler bias, the sample's bias, clamp
+                        calls.push([1, 2, 5, 6].map(|i| constant_floats(m, f, arguments[i])));
+                    }
+                    naga::Statement::Block(ref b) => stack.push(b),
+                    naga::Statement::If {
+                        ref accept,
+                        ref reject,
+                        ..
+                    } => stack.extend([accept, reject]),
+                    naga::Statement::Loop {
+                        ref body,
+                        ref continuing,
+                        ..
+                    } => stack.extend([body, continuing]),
+                    naga::Statement::Switch { ref cases, .. } => {
+                        stack.extend(cases.iter().map(|c| &c.body))
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    calls
+}
+
+/// A sample with a clamp passes its own operands to the library on the DXIL route: `ps_clamp_bias`
+/// its bias 0.75 and clamp 2 (its gradients taken from the coordinate, so not constants), and
+/// `ps_clamp_gradients` its x gradient (0.25, 0.125), its y gradient (0, 0.5), each made three wide
+/// with 0 as the library takes them, no bias (0) and its clamp 3.
+/// A texture compared against (a depth texture) takes no clamp, which is taken through gradients:
+/// a clamped plain sample of one is refused by the name of its kind of sample with gradients
+/// (`ps_depth_clamp`, `ps_depth_bias_clamp`, `ps_depth_gradient_clamp`), and a clamped comparison
+/// (`ps_depth_compare_clamp`) by naga's reader.
+#[test]
+fn a_clamped_sample_passes_its_own_operands_on_the_dxil_route() {
+    let plain = VariantKey::default();
+    let bias = linux("ps_clamp_bias", &plain).unwrap_or_else(|e| panic!("ps_clamp_bias: {e}"));
+    assert_eq!(
+        clamped_calls(&bias),
+        [[None, None, Some(vec![0.75]), Some(vec![2.0])]],
+        "{}",
+        wgsl(&bias)
+    );
+    let gradients =
+        linux("ps_clamp_gradients", &plain).unwrap_or_else(|e| panic!("ps_clamp_gradients: {e}"));
+    assert_eq!(
+        clamped_calls(&gradients),
+        [[
+            Some(vec![0.25, 0.125, 0.0]),
+            Some(vec![0.0, 0.5, 0.0]),
+            Some(vec![0.0]),
+            Some(vec![3.0])
+        ]],
+        "{}",
+        wgsl(&gradients)
+    );
+    use wcontainers_shaders::refusal;
+    for (name, want) in [
+        ("ps_depth_clamp", refusal::DEPTH_SAMPLE_GRADIENT),
+        ("ps_depth_bias_clamp", refusal::DEPTH_SAMPLE_GRADIENT),
+        ("ps_depth_gradient_clamp", refusal::DEPTH_SAMPLE_GRADIENT),
+    ] {
+        assert_eq!(
+            linux(name, &plain).err(),
+            Some(ConvertError::Unsupported(want)),
+            "{name}"
+        );
+    }
+    let compared = linux("ps_depth_compare_clamp", &plain).err();
+    assert!(
+        matches!(compared, Some(ConvertError::Reader(_))),
+        "{compared:?}"
+    );
+}
+
+/// Every image store of `c`'s program, in every function: the image's dimension, and the second
+/// component of its coordinate where the coordinate is a pair built with a literal (`None` otherwise).
+fn image_stores(
+    c: &wcontainers_shaders::Converted,
+) -> Vec<(naga::ImageDimension, Option<naga::Literal>)> {
+    use naga::{Expression, TypeInner};
+    let m = &c.modules[0].module;
+    let functions = m.functions.iter().map(|(_, f)| f);
+    let mut stores = Vec::new();
+    for f in functions.chain(m.entry_points.iter().map(|e| &e.function)) {
+        let mut stack: Vec<&naga::Block> = vec![&f.body];
+        while let Some(block) = stack.pop() {
+            for s in block.iter() {
+                match *s {
+                    naga::Statement::ImageStore {
+                        image, coordinate, ..
+                    } => {
+                        let Expression::GlobalVariable(g) = f.expressions[image] else {
+                            panic!("a store of {:?}", f.expressions[image]);
+                        };
+                        let TypeInner::Image { dim, .. } = m.types[m.global_variables[g].ty].inner
+                        else {
+                            panic!("a store to {:?}", m.global_variables[g]);
+                        };
+                        let second = match f.expressions[coordinate] {
+                            Expression::Compose { ref components, .. } if components.len() == 2 => {
+                                match f.expressions[components[1]] {
+                                    Expression::Literal(l) => Some(l),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        };
+                        stores.push((dim, second));
+                    }
+                    naga::Statement::Block(ref b) => stack.push(b),
+                    naga::Statement::If {
+                        ref accept,
+                        ref reject,
+                        ..
+                    } => stack.extend([accept, reject]),
+                    naga::Statement::Loop {
+                        ref body,
+                        ref continuing,
+                        ..
+                    } => stack.extend([body, continuing]),
+                    naga::Statement::Switch { ref cases, .. } => {
+                        stack.extend(cases.iter().map(|c| &c.body))
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    stores.sort_by_key(|s| format!("{s:?}"));
+    stores
+}
+
+/// A 1D storage texture is stored as a 2D one at row 0 beside a 2D texture the same program stores
+/// (`cs_line_store`, whose infinity takes a function of its own before the entry point): the 1D
+/// store's coordinate becomes (x, 0), the 2D store's is kept, and the program is valid.
+#[test]
+fn a_one_d_store_takes_row_zero_beside_a_two_d_store() {
+    let key = VariantKey {
+        storage_formats: vec![(0, Format::Rgba32Float), (1, Format::Rgba32Float)],
+        ..Default::default()
+    };
+    let c = linux("cs_line_store", &key).unwrap_or_else(|e| panic!("cs_line_store: {e}"));
+    assert!(!c.modules[0].module.functions.is_empty(), "{}", wgsl(&c));
+    assert_eq!(
+        image_stores(&c),
+        [
+            (naga::ImageDimension::D2, None),
+            (naga::ImageDimension::D2, Some(naga::Literal::U32(0))),
+        ],
+        "{}",
+        wgsl(&c)
+    );
+}
+
 /// Inputs evaluated elsewhere in the pixel convert on both routes at one and four samples: on DXIL the
 /// reader's stand-ins take the slopes the entry point leaves, both routes reflect the same named
 /// inputs, and DXIL's nothing unnamed (none of what the evaluations add). An input a program run per sample reads only at its own sample
