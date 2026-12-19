@@ -19,7 +19,7 @@ const BAR: char = '|';
 const BITS_START: char = ':';
 /// The mark between a bit-field's first and last bit.
 const BITS_RANGE: char = '-';
-/// The line clang writes before each record's layout.
+/// The line clang writes, alone, before each record's layout.
 const RECORD_START: &str = "*** Dumping AST Record Layout";
 /// The depth of a record's own line in its dump.
 const TOP_DEPTH: usize = 0;
@@ -93,8 +93,17 @@ fn line_parts(line: &str) -> Option<(u64, Option<u64>, usize, &str)> {
 /// structure's around it, as the generator reads them.
 fn clang_structures(dump: &str) -> BTreeMap<String, Vec<ClangField>> {
     let mut out: BTreeMap<String, Vec<ClangField>> = BTreeMap::new();
-    for record in dump.split(RECORD_START).skip(1) {
-        let mut lines = record.lines().filter_map(line_parts);
+    // Each record's lines, from the line after its start to the next start; lines before the first start are none.
+    let mut records: Vec<Vec<&str>> = Vec::new();
+    for line in dump.lines() {
+        if line == RECORD_START {
+            records.push(Vec::new());
+        } else if let Some(record) = records.last_mut() {
+            record.push(line);
+        }
+    }
+    for record in records {
+        let mut lines = record.into_iter().filter_map(line_parts);
         // The first line is the record's own, at the top depth in every dump clang writes.
         let Some((_, _, _, first)) = lines.next() else { continue };
         let Some(top) = first.strip_prefix(STRUCT_PREFIX).or_else(|| first.strip_prefix(UNION_PREFIX)) else { continue };
@@ -270,12 +279,15 @@ FIELDS AGREE 8
 
     /// Checks that only the first dump of each named structure is its layout.
     ///
-    /// An unnamed record's own dump, a second dump of a structure read already, a dump with no row and a C++ class's
-    /// dump add nothing, and the dumps after them are still read; a named union's dump is read as a structure's is.
+    /// Lines before the first start line (the start's text inside a longer line is none) add nothing. An unnamed
+    /// record's own dump, a second dump of a structure read already, a dump with no row and a C++ class's dump add
+    /// nothing, and the dumps after them are still read; a named union's dump is read as a structure's is.
     #[test]
     fn only_the_first_dump_of_a_named_structure_counts() {
         let again = format!(
-            "{DUMP}
+            "*** Dumping AST Record Layout, as text inside a line
+         0 | struct pipe_before_any_start
+{DUMP}
 *** Dumping AST Record Layout
          0 | union pipe_sampler_state::(anonymous at p_state.h:2:2)
          0 |   unsigned int c
