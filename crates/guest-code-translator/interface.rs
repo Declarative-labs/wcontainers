@@ -175,7 +175,6 @@ pub trait GuestCodeTranslator<
                 <= HostArchitecture::ADDRESSABLE.end - HostArchitecture::ADDRESSABLE.start,
     ;
 
-    /// The type of the direct exits of this translator's translated code.
     type DirectExit: DirectExit;
 
     /// Whether the host code is a translation that has exactly the given direct exits, wherever each of them points.
@@ -341,6 +340,7 @@ pub trait GuestCodeTranslator<
             translated matches Ok(output) ==> {
                 &&& output.newly_written.start == old(host_code_region).1.end
                 &&& output.newly_written.end == final(host_code_region).1.end
+                &&& output.newly_written.start < output.newly_written.end
                 &&& forall|index: int|
                     old(direct_exits).received().len() <= index
                         < final(direct_exits).received().len() ==> (
@@ -404,7 +404,7 @@ pub trait GuestCodeTranslator<
 
 /// A point where translated code jumps to a fixed guest address that is external to the translated code being jumped from.
 pub trait DirectExit: Sized {
-    /// The guest address that the guest runs next when translated code leaves through this direct exit.
+    /// The guest address that this exit is trying to jump to.
     spec fn guest_address(&self) -> u64;
 
     fn read_guest_address(&self) -> (guest_address: u64)
