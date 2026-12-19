@@ -1,8 +1,10 @@
-//! Gallium's declared values (AC8, the implementations track's "values"): every enumeration of the headers read whose
-//! name starts with `pipe_` (and `mesa_shader_stage`, `mesa_prim`), each a type of its own holding its enumerators as
-//! associated constants under their C names; the enumerators of the anonymous enumerations and the `PIPE_*` defines
-//! with a number for a value, as constants of their own. Each value is the generator's reading of the header's
-//! expression; the direct crate's test compares every one with C's own (flat.c's `wc_value`).
+//! Reads Gallium's declared values from Mesa's headers and writes them as Rust types and constants.
+//!
+//! These are the declared values of AC8 (the implementations track's "values"): every enumeration of the headers read
+//! whose name starts with `pipe_` (and `mesa_shader_stage`, `mesa_prim`), each a type of its own holding its
+//! enumerators as associated constants under their C names; the enumerators of the anonymous enumerations and the
+//! `PIPE_*` defines with a number for a value, as constants of their own. Each value is the generator's reading of the
+//! header's expression; the direct crate's test compares every one with C's own (flat.c's `wc_value`).
 //!
 //! A field or a parameter that C declares with one of these enumerations takes its type in the trait.
 
@@ -79,8 +81,10 @@ pub struct Values {
 }
 
 impl Values {
-    /// The type of each field whose comment names its values' prefix (`Header::field_families`): the one enumeration
-    /// every enumerator of which has that prefix; a prefix no enumeration or several have types nothing.
+    /// Returns the type of each field whose comment names its values' prefix (`Header::field_families`).
+    ///
+    /// The type is the one enumeration every enumerator of which has that prefix; a prefix no enumeration or several
+    /// have types nothing.
     pub fn field_types(&self, families: &[(String, String, String)]) -> std::collections::BTreeMap<(String, String), (String, &'static str)> {
         let mut out = std::collections::BTreeMap::new();
         for (structure, field, prefix) in families {
@@ -92,14 +96,16 @@ impl Values {
         out
     }
 
-    /// Each enumeration's C name with its type in the trait and its number, for `Header::value_types`.
+    /// Returns each enumeration's C name with its type in the trait and its number, for `Header::value_types`.
     pub fn types(&self) -> std::collections::BTreeMap<String, (String, &'static str)> {
         self.enumerations.iter().map(|enumeration| (enumeration.c.clone(), (format!("{VALUES_PATH}{}", enumeration.rust), enumeration.number))).collect()
     }
 }
 
-/// Reads a C integer expression of the subset the headers use: numbers (decimal, hex, with u, l suffixes), names of
-/// enumerators and defines, parentheses, unary `-` and `~`, and `* + - << >> & ^ |`.
+/// Reads a C integer expression of the subset the headers use.
+///
+/// The subset is numbers (decimal, hex, with u, l suffixes), names of enumerators and defines, parentheses, unary `-`
+/// and `~`, and `* + - << >> & ^ |`.
 struct Expression<'a> {
     tokens: Vec<String>,
     at: usize,
@@ -198,7 +204,7 @@ fn evaluate(text: &str, names: &dyn Fn(&str) -> Option<i64>) -> Option<i64> {
     (expression.at == expression.tokens.len()).then_some(value)
 }
 
-/// `pipe_compare_func` to `CompareFunc`, `mesa_shader_stage` to `MesaShaderStage`: the first word `pipe` dropped.
+/// Returns the Rust name of a C enumeration: `pipe_compare_func` gives `CompareFunc`, the first word `pipe` dropped.
 fn rust_name(c: &str) -> String {
     c.split_once(WORD_SEPARATOR)
         .filter(|(first, _)| *first == KEPT_WORD)
@@ -212,7 +218,7 @@ fn rust_name(c: &str) -> String {
         .collect()
 }
 
-/// Every value of the headers, evaluated; the names whose expression is outside the subset are listed in the error.
+/// Evaluates every value of the headers; the names whose expression is outside the subset are listed in the error.
 pub fn collect(header: &Header) -> Result<Values, String> {
     // Every enumerator's value first (each may name an earlier one or a define), then the defines on demand.
     let mut known: BTreeMap<String, i64> = BTreeMap::new();
@@ -287,7 +293,7 @@ pub fn collect(header: &Header) -> Result<Values, String> {
     if failures.is_empty() { Ok(Values { enumerations, loose, known }) } else { Err(format!("GALLIUM VALUES FAILED {}:{FAILURE_SEPARATOR}{}", failures.len(), failures.join(FAILURE_SEPARATOR))) }
 }
 
-/// `crates/gallium/values.rs`.
+/// Writes the text of `crates/gallium/values.rs`.
 pub fn rust(values: &Values, header_line: &str) -> String {
     let mut text = String::from(header_line);
     text.push_str(VALUES_SUMMARY);
@@ -309,7 +315,7 @@ pub fn rust(values: &Values, header_line: &str) -> String {
     text
 }
 
-/// flat.c's `wc_value`: each value as C computes it, in the order of `rust_list`.
+/// Writes flat.c's `wc_value`: each value as C computes it, in the order of `rust_list`.
 pub fn c_cases(values: &Values) -> String {
     let mut text = String::new();
     let names = values.enumerations.iter().flat_map(|enumeration| enumeration.values.iter().map(|(name, _)| name)).chain(values.loose.iter().map(|(name, _)| name));
@@ -319,7 +325,7 @@ pub fn c_cases(values: &Values) -> String {
     text
 }
 
-/// flat.rs's `values()`: each value as the trait gives it, with its name.
+/// Writes flat.rs's `values()`: each value as the trait gives it, with its name.
 pub fn rust_list(values: &Values) -> String {
     let mut text = String::new();
     for enumeration in &values.enumerations {

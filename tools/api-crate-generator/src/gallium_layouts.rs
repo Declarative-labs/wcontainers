@@ -1,10 +1,12 @@
-//! The independent count of Mesa's fields (AC8, after the check of ce6790aaa): clang's own record layouts of Mesa's
-//! headers (`clang -fsyntax-only -Xclang -fdump-record-layouts` over the direct crate's flat.c) compared field by field
-//! with what the glue's test printed (`FIELD` and `LEFT` rows of tests/layouts.rs, made from the generator's reading of
-//! the same headers). Every structure the flat forms carry must have, in clang's layout, exactly the fields the
-//! generator carries or leaves out, by name, each at the offset C's offsetof gave and each bit-field of the width the
-//! generator read. A field the header reader drops (as it dropped `min_lod` of `float min_lod, max_lod;`) is a field
-//! clang lists and the generator does not: it fails here.
+//! Compares clang's record layouts of Mesa's headers with the fields the generator carries.
+//!
+//! It is the independent count of Mesa's fields (AC8, after the check of ce6790aaa): clang's own record layouts of
+//! Mesa's headers (`clang -fsyntax-only -Xclang -fdump-record-layouts` over the direct crate's flat.c) compared field
+//! by field with what the glue's test printed (`FIELD` and `LEFT` rows of tests/layouts.rs, made from the generator's
+//! reading of the same headers). Every structure the flat forms carry must have, in clang's layout, exactly the fields
+//! the generator carries or leaves out, by name, each at the offset C's offsetof gave and each bit-field of the width
+//! the generator read. A field the header reader drops (as it dropped `min_lod` of `float min_lod, max_lod;`) is a
+//! field clang lists and the generator does not: it fails here.
 //!
 //!   api-crate-generator gallium-layouts <clang record dump> <test output>
 
@@ -54,8 +56,9 @@ const COUNT_ROW: &str = "FIELDS";
 /// The word after the first of the test's row of its count of fields.
 const AGREE: &str = "AGREE";
 
-/// One field as clang lays it out: its name, its byte offset from the structure holding it, and its width if it is a
-/// bit-field.
+/// One field as clang lays it out.
+///
+/// It holds the field's name, its byte offset from the structure holding it, and its width if it is a bit-field.
 #[derive(Debug, Clone)]
 struct ClangField {
     name: String,
@@ -63,11 +66,15 @@ struct ClangField {
     bits: Option<u64>,
 }
 
-/// What a line of the dump belongs to: the structure (by the generator's name) its fields go to with that structure's
-/// own offset, or nothing (the fields of a structure held by value, which has its own dump).
+/// What a line of the dump belongs to.
+///
+/// It is the structure (by the generator's name) its fields go to with that structure's own offset, or nothing (the
+/// fields of a structure held by value, which has its own dump).
 type Target = Option<(String, u64)>;
 
-/// `   8 |   float min_lod` or ` 1:0-2 |   unsigned int wrap_s` to (offset, bits, depth, text).
+/// Splits a line of the dump into its offset, bits, depth and text.
+///
+/// `   8 |   float min_lod` and ` 1:0-2 |   unsigned int wrap_s` are such lines.
 fn line_parts(line: &str) -> Option<(u64, Option<u64>, usize, &str)> {
     let (left, right) = line.split_once(BAR)?;
     let left = left.trim();
@@ -88,9 +95,10 @@ fn line_parts(line: &str) -> Option<(u64, Option<u64>, usize, &str)> {
     Some((offset, bits, spaces / 2, text))
 }
 
-/// Every structure of the dump, by the generator's names (`pipe_draw_info.index` for a union declared inside
-/// `pipe_draw_info` and named `index`), each with its fields; the fields of an anonymous structure or union are the
-/// structure's around it, as the generator reads them.
+/// Returns every structure of the dump with its fields, by the generator's names.
+///
+/// `pipe_draw_info.index` names a union declared inside `pipe_draw_info` and named `index`; the fields of an anonymous
+/// structure or union are the structure's around it, as the generator reads them.
 fn clang_structures(dump: &str) -> BTreeMap<String, Vec<ClangField>> {
     let mut out: BTreeMap<String, Vec<ClangField>> = BTreeMap::new();
     // Each record's lines, from the line after its start to the next start; lines before the first start are none.
@@ -248,8 +256,10 @@ mod tests {
            | [sizeof=24, align=4]
 ";
 
-    /// The test's rows with every field, then with the first name of `float min_lod, max_lod;` dropped as the header
-    /// reader dropped it: the first agrees, the second fails on min_lod.
+    /// Checks that rows missing a field the dump lists fail.
+    ///
+    /// The test's rows with every field agree; with the first name of `float min_lod, max_lod;` dropped, as the header
+    /// reader dropped it, they fail on min_lod.
     #[test]
     fn a_dropped_field_fails() {
         let all = "FIELD pipe_sampler_state wrap_s mesa_offset bits mesa_size bits flat_offset 0 flat_size 4 bits 3
