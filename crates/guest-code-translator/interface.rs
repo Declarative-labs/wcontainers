@@ -186,7 +186,7 @@ pub trait GuestCodeTranslator<
         translation: Translation,
         direct_exits: Seq<Self::DirectExit>,
         limit: TranslationLimit,
-        exit_handler_address: u64,
+        exit_handler_host_address: u64,
     ) -> bool where
         GuestArchitecture::PreciseInstruction: InstructionBehavior<GuestArchitecture>,
         HostArchitecture::PreciseInstruction: InstructionBehavior<HostArchitecture>,
@@ -200,7 +200,7 @@ pub trait GuestCodeTranslator<
         translation: Translation,
         direct_exits: Seq<Self::DirectExit>,
         limit: TranslationLimit,
-        exit_handler_address: u64,
+        exit_handler_host_address: u64,
         translation_records: Map<u64, u64>,
     ) where
         GuestArchitecture::PreciseInstruction: InstructionBehavior<GuestArchitecture>,
@@ -213,13 +213,13 @@ pub trait GuestCodeTranslator<
                 translation,
                 direct_exits,
                 limit,
-                exit_handler_address,
+                exit_handler_host_address,
             ),
             are_direct_exits_recorded(
                 direct_exits,
                 translation.host_bytes,
                 translation_records,
-                exit_handler_address,
+                exit_handler_host_address,
             ),
         ensures
             is_translation(
@@ -236,7 +236,7 @@ pub trait GuestCodeTranslator<
                 translation,
                 limit,
                 translation_records,
-                exit_handler_address,
+                exit_handler_host_address,
             ),
     ;
 
@@ -248,7 +248,7 @@ pub trait GuestCodeTranslator<
         translation: Translation,
         direct_exits: Seq<Self::DirectExit>,
         limit: TranslationLimit,
-        exit_handler_address: u64,
+        exit_handler_host_address: u64,
         direct_exit: Self::DirectExit,
         rewritten_host_bytes: Seq<u8>,
     ) where
@@ -262,7 +262,7 @@ pub trait GuestCodeTranslator<
                 translation,
                 direct_exits,
                 limit,
-                exit_handler_address,
+                exit_handler_host_address,
             ),
             direct_exits.contains(direct_exit),
             is_rewritten(direct_exit, translation.host_bytes, rewritten_host_bytes),
@@ -273,7 +273,7 @@ pub trait GuestCodeTranslator<
                 Translation { host_bytes: rewritten_host_bytes, ..translation },
                 direct_exits,
                 limit,
-                exit_handler_address,
+                exit_handler_host_address,
             ),
             forall|index: int|
                 0 <= index < direct_exits.len() && direct_exits[index] != direct_exit ==> (
@@ -295,7 +295,7 @@ pub trait GuestCodeTranslator<
         host_code_region: &mut Slice<&mut [u8]>,
         host_code_address: u64,
         direct_exits: &mut DirectExits,
-        exit_handler_address: u64,
+        exit_handler_host_address: u64,
     ) -> (translated: Result<
         TranslationResult,
         TranslateError<DirectExits::Error>,
@@ -349,12 +349,12 @@ pub trait GuestCodeTranslator<
                             output.newly_written.start as int,
                             output.newly_written.end as int,
                         ),
-                    ) == Some(exit_handler_address)
+                    ) == Some(exit_handler_host_address)
                 &&& forall|index: int|
                     old(direct_exits).received().len() <= index
                         < final(direct_exits).received().len()
                         ==> #[trigger] final(direct_exits).received()[index].can_reach(
-                        exit_handler_address,
+                        exit_handler_host_address,
                     )
                 &&& forall|index: int, host_address: u64|
                     old(direct_exits).received().len() <= index
@@ -394,7 +394,7 @@ pub trait GuestCodeTranslator<
                                 old(direct_exits).received().len() as int,
                             ),
                             limit,
-                            exit_handler_address,
+                            exit_handler_host_address,
                         )
                     }
             },
@@ -442,13 +442,13 @@ pub open spec fn are_direct_exits_recorded(
     direct_exits: Seq<impl DirectExit>,
     host_code: Seq<u8>,
     translation_records: Map<u64, u64>,
-    exit_handler_address: u64,
+    exit_handler_host_address: u64,
 ) -> bool {
     forall|index: int|
         0 <= index < direct_exits.len() ==> match (#[trigger] direct_exits[index]).jump_target(
             host_code,
         ) {
-            Some(host_address) => host_address == exit_handler_address || (
+            Some(host_address) => host_address == exit_handler_host_address || (
             translation_records.contains_key(direct_exits[index].guest_address())
                 && translation_records.index(direct_exits[index].guest_address()) == host_address),
             None => false,
@@ -495,7 +495,7 @@ pub open spec fn is_translation<
     translation: Translation,
     limit: TranslationLimit,
     translation_records: Map<u64, u64>,
-    exit_handler_address: u64,
+    exit_handler_host_address: u64,
 ) -> bool where
     GuestArchitecture::PreciseInstruction: InstructionBehavior<GuestArchitecture>,
     HostArchitecture::PreciseInstruction: InstructionBehavior<HostArchitecture>,
@@ -584,7 +584,7 @@ pub open spec fn is_translation<
                     translation.guest_address + translation.guest_bytes.len(),
                     guest_after.processor.exception_cause() is Some,
                     translation_records,
-                    exit_handler_address,
+                    exit_handler_host_address,
                 )
                 &&& writes_only_within(
                     host.memory_mutations,
@@ -599,22 +599,22 @@ pub open spec fn is_translation<
             }
 }
 
-/// The address of the guest processor's bytes, which a run's caller gives in input register 0.
-pub open spec fn guest_processor_address<HostArchitecture: ProcessorArchitecture>(
+/// The host address of the guest processor state's bytes, which a run's caller gives in input register 0.
+pub open spec fn guest_processor_state_host_address<HostArchitecture: ProcessorArchitecture>(
     processor: HostArchitecture::ProcessorState,
 ) -> u64 {
     HostArchitecture::input_register_value(processor, 0)->Some_0
 }
 
-/// The address of the translated code to enter, which a run's caller gives in input register 1.
-pub open spec fn translated_code_address<HostArchitecture: ProcessorArchitecture>(
+/// The host address of the translated code to enter, which a run's caller gives in input register 1.
+pub open spec fn translated_code_host_address<HostArchitecture: ProcessorArchitecture>(
     processor: HostArchitecture::ProcessorState,
 ) -> u64 {
     HostArchitecture::input_register_value(processor, 1)->Some_0
 }
 
-/// The address of the run's scratch memory, which a run's caller gives in input register 2.
-pub open spec fn scratch_memory_address<HostArchitecture: ProcessorArchitecture>(
+/// The host address of the run's scratch memory, which a run's caller gives in input register 2.
+pub open spec fn scratch_memory_host_address<HostArchitecture: ProcessorArchitecture>(
     processor: HostArchitecture::ProcessorState,
 ) -> u64 {
     HostArchitecture::input_register_value(processor, 2)->Some_0
@@ -628,7 +628,7 @@ pub open spec fn guest_processor_block<
     processor: HostArchitecture::ProcessorState,
     guest_processor: GuestArchitecture::ProcessorState,
 ) -> Set<u64> {
-    let start = guest_processor_address::<HostArchitecture>(processor);
+    let start = guest_processor_state_host_address::<HostArchitecture>(processor);
     Set::from_finite_type(
         |address: u64| start <= address < start + guest_processor.to_bytes().len(),
     )
@@ -654,7 +654,7 @@ pub open spec fn points_at_guest_processor<
     memory: Seq<MemoryDelta<'static, HostArchitecture>>,
     guest_processor: GuestArchitecture::ProcessorState,
 ) -> bool {
-    let address = guest_processor_address::<HostArchitecture>(processor);
+    let address = guest_processor_state_host_address::<HostArchitecture>(processor);
     let bytes = guest_processor.to_bytes();
     &&& address + bytes.len() <= u64::MAX + 1
     &&& forall|index: int|
@@ -669,7 +669,7 @@ pub open spec fn scratch_memory<HostArchitecture: ProcessorArchitecture>(
     processor: HostArchitecture::ProcessorState,
     scratch_memory_size: nat,
 ) -> Set<u64> {
-    let start = scratch_memory_address::<HostArchitecture>(processor);
+    let start = scratch_memory_host_address::<HostArchitecture>(processor);
     Set::from_finite_type(|address: u64| start <= address < start + scratch_memory_size)
 }
 
@@ -713,11 +713,11 @@ pub open spec fn enters_with_guest_processor<
         guest_processor,
     )
     &&& is_within_addressable::<HostArchitecture>(
-        guest_processor_address::<HostArchitecture>(entry.processor),
+        guest_processor_state_host_address::<HostArchitecture>(entry.processor),
         guest_processor.to_bytes().len(),
     )
     &&& is_within_addressable::<HostArchitecture>(
-        scratch_memory_address::<HostArchitecture>(entry.processor),
+        scratch_memory_host_address::<HostArchitecture>(entry.processor),
         scratch_memory_size,
     )
     &&& block.disjoint(scratch)
@@ -807,7 +807,7 @@ pub open spec fn is_entry_trampoline<
                     host_bytes.len(),
                 )
                 &&& HostArchitecture::next_instruction_address(host.processor)
-                    == translated_code_address::<HostArchitecture>(entry.processor)
+                    == translated_code_host_address::<HostArchitecture>(entry.processor)
                 &&& holds_guest_state(
                     entry,
                     host,
@@ -893,7 +893,7 @@ pub open spec fn is_exit_trampoline<
                 &&& HostArchitecture::next_instruction_address(returned.processor)
                     == HostArchitecture::return_location_register_value(entry.processor)
                 &&& HostArchitecture::output_register_value(returned.processor, 0) == Some(
-                    guest_processor_address::<HostArchitecture>(entry.processor),
+                    guest_processor_state_host_address::<HostArchitecture>(entry.processor),
                 )
                 &&& points_at_guest_processor::<GuestArchitecture, HostArchitecture>(
                     entry.processor,
@@ -981,13 +981,13 @@ pub open spec fn is_exit(
     next_guest_address: int,
     has_raised_exception: bool,
     translation_records: Map<u64, u64>,
-    exit_handler_address: u64,
+    exit_handler_host_address: u64,
 ) -> bool {
     ||| host_address == end_host_address && guest_address == next_guest_address
         && !has_raised_exception
     ||| translation_records.contains_key(guest_address) && translation_records.index(guest_address)
         == host_address && !has_raised_exception
-    ||| host_address == exit_handler_address
+    ||| host_address == exit_handler_host_address
 }
 
 /// Whether the memory changes after are those before followed only by value assignments to addresses of the set, none past the last address.
