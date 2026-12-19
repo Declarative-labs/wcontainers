@@ -162,7 +162,9 @@ const ENUMERATOR_VALUE: char = '=';
 /// The words of C11 6.7.2 and 6.7.3 a type's text starts or ends with, and the basic types and tag keywords.
 const CONST_PREFIX: &str = "const ";
 const ENUM_PREFIX: &str = "enum ";
-const STRUCT_PREFIX: &str = "struct ";
+pub(crate) const STRUCT_PREFIX: &str = "struct ";
+/// The words before a union's tag (C11 6.7.2.3).
+pub(crate) const UNION_PREFIX: &str = "union ";
 const POINTER_CONST_SUFFIX: &str = " const";
 const RETURN: &str = "return";
 const VOID: &str = "void";

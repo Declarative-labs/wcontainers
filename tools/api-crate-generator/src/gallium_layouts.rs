@@ -11,6 +11,49 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use crate::cheader::{STRUCT_PREFIX, UNION_PREFIX};
+
+/// The bar between a dump line's offset and its text.
+const BAR: char = '|';
+/// The mark between a bit-field's byte offset and its bits.
+const BITS_START: char = ':';
+/// The mark between a bit-field's first and last bit.
+const BITS_RANGE: char = '-';
+/// The line clang writes before each record's layout.
+const RECORD_START: &str = "*** Dumping AST Record Layout";
+/// The depth of a record's own line in its dump.
+const TOP_DEPTH: usize = 0;
+/// The start of an unnamed record's name in clang's dump (`(unnamed at p_state.h:1:1)`).
+const UNNAMED_START: char = '(';
+/// The end of an unnamed record's name, where no field name follows it.
+const UNNAMED_END: char = ')';
+/// Clang's name of an anonymous structure or union.
+const ANONYMOUS: &str = "(anonymous";
+/// Clang's name of a structure or union declared in place and named.
+const UNNAMED: &str = "(unnamed";
+/// The space before a field's name.
+const NAME_SEPARATOR: char = ' ';
+/// The mark between a structure's name and the name of a record declared in it (`pipe_draw_info.index`).
+const NESTED_SEPARATOR: char = '.';
+/// The first word of the test's row of a carried field.
+const FIELD_ROW: &str = "FIELD";
+/// The word before a carried field's offset in Mesa's structure.
+const MESA_OFFSET: &str = "mesa_offset";
+/// The word before a carried field's size in Mesa's structure.
+const MESA_SIZE: &str = "mesa_size";
+/// The word before a carried field's offset in the flat form.
+const FLAT_OFFSET: &str = "flat_offset";
+/// The word before a carried field's size in the flat form.
+const FLAT_SIZE: &str = "flat_size";
+/// The word before a carried field's width in bits (0 when it is no bit-field).
+const WIDTH: &str = "bits";
+/// The first word of the test's row of a field left out.
+const LEFT_ROW: &str = "LEFT";
+/// The first word of the test's row of its count of fields.
+const COUNT_ROW: &str = "FIELDS";
+/// The word after the first of the test's row of its count of fields.
+const AGREE: &str = "AGREE";
+
 /// One field as clang lays it out: its name, its byte offset from the structure holding it, and its width if it is a
 /// bit-field.
 #[derive(Debug, Clone)]
@@ -26,14 +69,14 @@ type Target = Option<(String, u64)>;
 
 /// `   8 |   float min_lod` or ` 1:0-2 |   unsigned int wrap_s` to (offset, bits, depth, text).
 fn line_parts(line: &str) -> Option<(u64, Option<u64>, usize, &str)> {
-    let (left, right) = line.split_once('|')?;
+    let (left, right) = line.split_once(BAR)?;
     let left = left.trim();
     if left.is_empty() {
         return None;
     }
-    let (offset, bits) = match left.split_once(':') {
+    let (offset, bits) = match left.split_once(BITS_START) {
         Some((byte, range)) => {
-            let (first, last) = range.split_once('-')?;
+            let (first, last) = range.split_once(BITS_RANGE)?;
             let width = last.parse::<u64>().ok()? + 1 - first.parse::<u64>().ok()?;
             (byte.parse().ok()?, Some(width))
         }
@@ -50,16 +93,16 @@ fn line_parts(line: &str) -> Option<(u64, Option<u64>, usize, &str)> {
 /// structure's around it, as the generator reads them.
 fn clang_structures(dump: &str) -> BTreeMap<String, Vec<ClangField>> {
     let mut out: BTreeMap<String, Vec<ClangField>> = BTreeMap::new();
-    for record in dump.split("*** Dumping AST Record Layout").skip(1) {
+    for record in dump.split(RECORD_START).skip(1) {
         let mut lines = record.lines().filter_map(line_parts);
-        let Some((_, _, 0, first)) = lines.next() else { continue };
-        let Some(top) = first.strip_prefix("struct ").or_else(|| first.strip_prefix("union ")) else { continue };
+        let Some((_, _, TOP_DEPTH, first)) = lines.next() else { continue };
+        let Some(top) = first.strip_prefix(STRUCT_PREFIX).or_else(|| first.strip_prefix(UNION_PREFIX)) else { continue };
         // An unnamed record's own dump: its fields are read inside the named record holding it.
-        if top.contains('(') || out.contains_key(top) {
+        if top.contains(UNNAMED_START) || out.contains_key(top) {
             continue;
         }
         out.insert(top.to_string(), Vec::new());
-        let mut stack: Vec<(usize, Target)> = vec![(0, Some((top.to_string(), 0)))];
+        let mut stack: Vec<(usize, Target)> = vec![(TOP_DEPTH, Some((top.to_string(), u64::MIN)))];
         for (offset, bits, depth, text) in lines {
             while stack.last().is_some_and(|(at, _)| *at >= depth) {
                 stack.pop();
@@ -69,17 +112,17 @@ fn clang_structures(dump: &str) -> BTreeMap<String, Vec<ClangField>> {
                 stack.push((depth, None));
                 continue;
             };
-            let unnamed = text.contains("(anonymous") || text.contains("(unnamed");
-            if unnamed && text.ends_with(')') {
+            let unnamed = text.contains(ANONYMOUS) || text.contains(UNNAMED);
+            if unnamed && text.ends_with(UNNAMED_END) {
                 // An anonymous structure or union: its fields are this structure's.
                 stack.push((depth, Some((structure, base))));
                 continue;
             }
-            let name = text.rsplit(' ').next().unwrap_or_default().to_string();
+            let name = text.rsplit(NAME_SEPARATOR).next().unwrap_or_default().to_string();
             out.entry(structure.clone()).or_default().push(ClangField { name: name.clone(), offset: offset - base, bits });
             if unnamed {
                 // A structure or union declared in place and named: the generator's `outer.name`.
-                let nested = format!("{structure}.{name}");
+                let nested = format!("{structure}{NESTED_SEPARATOR}{name}");
                 out.entry(nested.clone()).or_default();
                 stack.push((depth, Some((nested, offset))));
             } else {
@@ -106,11 +149,14 @@ pub fn compare(dump: &str, printed: &str) -> Result<String, String> {
     for line in printed.lines() {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words.as_slice() {
-            ["FIELD", structure, field, "mesa_offset", offset, "mesa_size", _, "flat_offset", _, "flat_size", _, "bits", bits] => {
-                carried.entry((*structure).to_string()).or_default().push(Printed { field: (*field).to_string(), mesa_offset: offset.parse().ok(), bits: bits.parse().unwrap_or(0) });
+            [FIELD_ROW, structure, field, MESA_OFFSET, offset, MESA_SIZE, _, FLAT_OFFSET, _, FLAT_SIZE, _, WIDTH, bits] => {
+                // A row whose width is no number is not read, so the count the test printed fails.
+                if let Ok(bits) = bits.parse() {
+                    carried.entry((*structure).to_string()).or_default().push(Printed { field: (*field).to_string(), mesa_offset: offset.parse().ok(), bits });
+                }
             }
-            ["LEFT", structure, field] => left.entry((*structure).to_string()).or_default().push((*field).to_string()),
-            ["FIELDS", "AGREE", count] => agreed = count.parse().ok(),
+            [LEFT_ROW, structure, field] => left.entry((*structure).to_string()).or_default().push((*field).to_string()),
+            [COUNT_ROW, AGREE, count] => agreed = count.parse().ok(),
             _ => {}
         }
     }
@@ -121,7 +167,7 @@ pub fn compare(dump: &str, printed: &str) -> Result<String, String> {
     if agreed != Some(rows) {
         problems.push(format!("the test printed {agreed:?} fields, {rows} rows read"));
     }
-    let (mut fields, mut offsets, mut widths) = (0, 0, 0);
+    let (mut fields, mut offsets, mut widths): (usize, usize, usize) = Default::default();
     for (structure, rows) in &carried {
         let Some(theirs) = clang.get(structure) else {
             problems.push(format!("{structure}: no record layout in clang's dump"));
@@ -215,11 +261,16 @@ FIELDS AGREE 8
         // A row the comparison could not read (sharing its line with other output) fails too.
         let hidden = all.replacen("FIELD pipe_sampler_state wrap_s", "test fields_agree ... FIELD pipe_sampler_state wrap_s", 1);
         assert!(compare(DUMP, &hidden).is_err());
+        // A row whose width is no number is not read.
+        let unreadable = all.replace("max_lod mesa_offset 8 mesa_size 4 flat_offset 8 flat_size 4 bits 0", "max_lod mesa_offset 8 mesa_size 4 flat_offset 8 flat_size 4 bits wide");
+        let report = compare(DUMP, &unreadable).expect_err("an unread row must fail");
+        assert!(report.contains("\n  the test printed Some(8) fields, 7 rows read\n"), "{report}");
     }
 
     /// Checks that only the first dump of each named structure is its layout.
     ///
-    /// An unnamed record's own dump and a second dump of a structure read already add nothing.
+    /// An unnamed record's own dump and a second dump of a structure read already add nothing; a named union's dump is
+    /// read as a structure's is.
     #[test]
     fn only_the_first_dump_of_a_named_structure_counts() {
         let again = format!(
@@ -233,11 +284,17 @@ FIELDS AGREE 8
          0 | struct pipe_sampler_state
          0 |   unsigned int other
            | [sizeof=4, align=4]
+
+*** Dumping AST Record Layout
+         0 | union pipe_color_union
+         0 |   float f
+         0 |   unsigned int ui
+           | [sizeof=4, align=4]
 "
         );
         let read = super::clang_structures(&again);
         let names: Vec<(&str, Vec<&str>)> = read.iter().map(|(structure, fields)| (structure.as_str(), fields.iter().map(|field| field.name.as_str()).collect())).collect();
-        assert_eq!(names, [("pipe_sampler_state", vec!["wrap_s", "min_lod", "max_lod", "u", "c", "box"]), ("pipe_sampler_state.u", vec!["a", "b"])]);
+        assert_eq!(names, [("pipe_color_union", vec!["f", "ui"]), ("pipe_sampler_state", vec!["wrap_s", "min_lod", "max_lod", "u", "c", "box"]), ("pipe_sampler_state.u", vec!["a", "b"])]);
     }
 
     /// Checks the whole report of rows that agree with the dump.
