@@ -324,6 +324,11 @@ mod made_up_registries {
         // The prototype gives the command its name, and its return is named `return`.
         let made = &registry.commands["glMade"];
         assert_eq!((made.name.as_str(), made.ret.name.as_str(), made.ret.ptype.as_str()), ("glMade", "return", "void"));
+        // With no `<ptype>`, the type is the last word of the text that is no `const`, wherever the `const` stands.
+        let text = "<registry><commands><command><proto>void <name>eglMade</name></proto><param>const char *const <name>names</name></param></command></commands></registry>";
+        let registry = read(text, "egl").expect("the made-up registry reads");
+        let names = &registry.commands["eglMade"].params[0];
+        assert_eq!((names.ptype.as_str(), names.is_const, names.pointers), ("char", true, 1));
     }
 
     /// Checks that versions are compared by major number, then minor number.
