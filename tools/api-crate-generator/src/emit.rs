@@ -3894,7 +3894,8 @@ mod written_text_tests {
     /// Made up from the `direct3d-11` set: a constant typed as D3D11_BUFFER_DESC's Usage (D3D11_USAGE, an enumeration
     /// of Direct3D 11), as DXGI_SWAP_CHAIN_DESC's OutputWindow (HWND, a newtype of the COM crate holding a pointer), as
     /// D3D11_RASTERIZER_DESC's FrontCounterClockwise (BOOL) and as D3D11_TEXTURE2D_DESC's SampleDesc (a structure); then
-    /// as HWND again, its field made a structure, and gone.
+    /// as HWND again, its field made a structure, and gone. A constant of D3D11_USAGE made an enumeration of `f32` is
+    /// written in that type.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_constant_of_an_enumeration_or_a_newtype_is_its_value() {
@@ -3924,6 +3925,14 @@ mod written_text_tests {
         // A newtype written as nothing (`typedef_text`): HWND's field made a structure, then gone.
         let window = type_of("DXGI_SWAP_CHAIN_DESC", "OutputWindow");
         let sample = type_of("D3D11_TEXTURE2D_DESC", "SampleDesc");
+        let usage_type = type_of("D3D11_BUFFER_DESC", "Usage");
+        // The value is written in its enumeration's own type: D3D11_USAGE made an enumeration of `f32` for this case.
+        let usage = g.read.records.iter().find(|(_, record)| record.name == "D3D11_USAGE").map(|(key, _)| key.clone()).expect("D3D11_USAGE");
+        g.read.records.get_mut(&usage).expect("D3D11_USAGE").underlying = Some(windows_metadata::Type::F32);
+        let half = Field { name: "MADE_UP".to_string(), ty: usage_type, constant: Some(Literal::Float(1.5)), attributes: Vec::new() };
+        let mut out = String::new();
+        g.constant_body(&half, 3, &mut out);
+        assert_eq!(out, "pub const MADE_UP: crate::enumerations::Usage = crate::enumerations::Usage(1.5_f32);\n");
         let hwnd = g.read.records.iter().find(|(_, record)| record.name == "HWND").map(|(key, _)| key.clone()).expect("HWND");
         for inner in [Some(sample), None] {
             let what = format!("{inner:?}");
