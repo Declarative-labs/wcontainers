@@ -2185,6 +2185,81 @@ mod made_up_tests {
         });
     }
 
+    /// Checks that a typedef of a number, or an enumeration, is C's number of its own type in every glue: by value, in a
+    /// structure's mirror, and read and written in a structure's bytes; a typedef of a pointer is a `usize`.
+    ///
+    /// Made up: in COM's set, typedefs `Made.SMALL` (a `u8`), `Made.COLOR` (a `u32`), `Made.WIDE` (an `i64`) and
+    /// `Made.HANDLE` (a pointer), and enumerations `Made.E_U8` (of `u8`) and `Made.E_I64` (of `i64`).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_typedef_or_an_enumeration_is_its_own_number_in_every_glue() {
+        use std::any::type_name;
+        let typedefs = [("SMALL", Type::U8), ("COLOR", Type::U32), ("WIDE", Type::I64), ("HANDLE", Type::PtrMut(Box::new(Type::Void), 1))];
+        let enumerations = [("E_U8", Type::U8), ("E_I64", Type::I64)];
+        let made = |read: &mut crate::metadata::Namespaces| {
+            for (name, ty) in typedefs.clone() {
+                read.records.insert(("Made".to_string(), name.to_string()), record("Made", name, RecordKind::Typedef, vec![("Value", ty)], Vec::new()));
+            }
+            for (name, ty) in enumerations.clone() {
+                let mut enumeration = record("Made", name, RecordKind::Enum, Vec::new(), Vec::new());
+                enumeration.underlying = Some(ty);
+                read.records.insert(("Made".to_string(), name.to_string()), enumeration);
+            }
+            read.records.insert(("Made".to_string(), "OUTER".to_string()), record("Made", "OUTER", RecordKind::Struct, vec![("a", Type::U32)], Vec::new()));
+        };
+        let wanted = [("SMALL", type_name::<u8>()), ("COLOR", type_name::<u32>()), ("WIDE", type_name::<i64>()), ("HANDLE", type_name::<usize>()), ("E_U8", type_name::<u8>()), ("E_I64", type_name::<i64>())];
+        with_changed_writer(&[&COMPONENT_OBJECT_MODEL], made, |writer| {
+            let outer = writer.g.read.records.get(&key("Made", "OUTER")).expect("the structure");
+            for (name, number) in wanted {
+                let ty = named_type(&template(&writer.g.read), "Made", name);
+                let part = writer.value_part(&ty);
+                assert!(matches!(&part, Ok(Part::Value { c, form: ValueForm::Newtype, .. }) if c == number), "{name}");
+                assert_eq!(writer.mirror_type(&ty, outer, "Outer").as_deref(), Some(number), "{name}");
+                let read = writer.read_value(&ty, outer, "Outer", "0").unwrap_or_default();
+                assert!(read.ends_with(&format!("(get_{number}(bytes, 0))")), "{name}: {read}");
+                assert_eq!(writer.write_value(&ty, outer, "Outer", "0", "value"), Some(format!("put_{number}(bytes, 0, value.0);")), "{name}");
+            }
+        });
+    }
+
+    /// Checks that a structure's array is counted only by a field of an unsigned integer of 32 bits or more: with any
+    /// other count field the structure has no byte form.
+    ///
+    /// Made up: in COM's set, a structure `Made.COUNTED_<n>` of a pointer to `u32` values and the field counting them,
+    /// of each integer type.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_structures_array_is_counted_only_by_an_unsigned_field_of_32_bits_or_more() {
+        use std::any::type_name;
+        let counts = [
+            (Type::U8, None),
+            (Type::U16, None),
+            (Type::U32, Some(type_name::<u32>())),
+            (Type::U64, Some(type_name::<u64>())),
+            (Type::USize, Some(type_name::<usize>())),
+            (Type::I8, None),
+            (Type::I16, None),
+            (Type::I32, None),
+            (Type::I64, None),
+            (Type::ISize, None),
+        ];
+        let made = |read: &mut crate::metadata::Namespaces| {
+            for (at, (count, _)) in counts.iter().enumerate() {
+                let name = format!("COUNTED_{at}");
+                let mut counted = record("Made", &name, RecordKind::Struct, vec![("values", Type::PtrConst(Box::new(Type::U32), 1)), ("count", count.clone())], Vec::new());
+                counted.fields[0].attributes = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountFieldName".to_string(), Literal::Text("count".to_string()))] }];
+                read.records.insert(("Made".to_string(), name), counted);
+            }
+        };
+        with_changed_writer(&[&COMPONENT_OBJECT_MODEL], made, |writer| {
+            for (at, (count, wanted)) in counts.iter().enumerate() {
+                let coded = writer.codec_of(&key("Made", &format!("COUNTED_{at}")));
+                let counted_by = coded.map(|coded| coded.indirect.iter().map(|item| item.count.as_ref().map(|(_, _, c, _)| *c)).collect::<Vec<_>>());
+                assert_eq!(counted_by, wanted.map(|c| vec![Some(c)]), "{count:?}");
+            }
+        });
+    }
+
     /// A structure holding a structure with a text, by value or in an array, has no byte form, and an array of a
     /// structure with a text crosses in only, counted by a parameter. An array of a nested structure is read and written
     /// element by element through the nested structure's own byte form, named after the structure holding it and its

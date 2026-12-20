@@ -2293,7 +2293,10 @@ impl Shapes {
                 let (size, _) = self.layout(ty)?;
                 return integer(size, read).map(|value| format!("{value:#x}_{ty}"));
             }
-            rust_types::F32 => return integer(4, read).map(|value| format!("f32::from_bits({value:#x})")),
+            float_type if rust_types::FLOATS.contains(&float_type) => {
+                let (size, _) = self.layout(ty)?;
+                return integer(size, read).map(|value| format!("{ty}::from_bits({value:#x})"));
+            }
             _ => {}
         }
         if let Some((element, length)) = self.array_of(ty) {
@@ -4456,6 +4459,144 @@ mod answer_text_tests {
         assert_eq!(shapes.zero_text("a::structures::Desc"), Some(format!("{wanted:?}")));
         assert_eq!(shapes.zero_text("a::structures::Either"), None);
         assert_eq!(shapes.zero_text("a::structures::Unknown"), None);
+    }
+}
+
+#[cfg(test)]
+mod number_tests {
+    use std::any::type_name;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::Shapes;
+
+    /// Rust's integer types, as Rust names them.
+    fn integers() -> [&'static str; 10] {
+        [type_name::<u8>(), type_name::<u16>(), type_name::<u32>(), type_name::<u64>(), type_name::<usize>(), type_name::<i8>(), type_name::<i16>(), type_name::<i32>(), type_name::<i64>(), type_name::<isize>()]
+    }
+
+    /// Rust's floating-point number types, as Rust names them.
+    fn floats() -> [&'static str; 2] {
+        [type_name::<f32>(), type_name::<f64>()]
+    }
+
+    /// Checks that a known value of every number type is the source's next draw of it: a whole draw for an integer, a
+    /// half for a float.
+    #[test]
+    fn a_known_value_of_every_number_type_is_a_draw_of_that_type() {
+        let shapes = Shapes::default();
+        for ty in integers() {
+            assert_eq!(shapes.known_answer_without_union(ty), Ok(Some(format!("drawn.draw::<{ty}>()"))), "{ty}");
+            assert_eq!(shapes.known_argument(ty, 0), Some(format!("drawn.draw::<{ty}>()")), "{ty}");
+        }
+        for ty in floats() {
+            assert_eq!(shapes.known_answer_without_union(ty), Ok(Some(format!("drawn.draw_half::<{ty}>()"))), "{ty}");
+            assert_eq!(shapes.known_argument(ty, 0), Some(format!("drawn.draw_half::<{ty}>()")), "{ty}");
+        }
+    }
+
+    /// Checks that the zero of every number type is a literal of that type, and that its text is Rust's `Debug` of zero.
+    #[test]
+    fn the_zero_of_every_number_type_is_a_literal_of_it_shown_as_rust_shows_zero() {
+        let shapes = Shapes::default();
+        let integer_zeros = [format!("{:?}", 0_u8), format!("{:?}", 0_u16), format!("{:?}", 0_u32), format!("{:?}", 0_u64), format!("{:?}", 0_usize), format!("{:?}", 0_i8), format!("{:?}", 0_i16), format!("{:?}", 0_i32), format!("{:?}", 0_i64), format!("{:?}", 0_isize)];
+        for (ty, shown) in integers().into_iter().zip(integer_zeros) {
+            assert_eq!(shapes.zero(ty), Some(format!("0_{ty}")), "{ty}");
+            assert_eq!(shapes.zero_text(ty), Some(shown), "{ty}");
+        }
+        for (ty, shown) in floats().into_iter().zip([format!("{:?}", 0.0_f32), format!("{:?}", 0.0_f64)]) {
+            assert_eq!(shapes.zero(ty), Some(format!("0.0_{ty}")), "{ty}");
+            assert_eq!(shapes.zero_text(ty), Some(shown), "{ty}");
+        }
+    }
+
+    /// Checks that a known value's text of every number type is the source's next draw: the value for an integer, the
+    /// value and a half for a float.
+    #[test]
+    fn a_known_text_of_every_number_type_is_the_next_draw() {
+        let shapes = Shapes::default();
+        for ty in integers() {
+            assert_eq!(shapes.known_text(ty, &mut 0).as_deref(), Some("1"), "{ty}");
+        }
+        for ty in floats() {
+            assert_eq!(shapes.known_text(ty, &mut 0).as_deref(), Some("1.5"), "{ty}");
+        }
+    }
+
+    /// Checks that a refused answer of every integer type shows Rust's `Debug` of zero, and of a float or a `bool` has no text.
+    #[test]
+    fn a_refused_integer_shows_zero_and_a_float_or_bool_no_text() {
+        let integer_zeros = [format!("{:?}", 0_u8), format!("{:?}", 0_u16), format!("{:?}", 0_u32), format!("{:?}", 0_u64), format!("{:?}", 0_usize), format!("{:?}", 0_i8), format!("{:?}", 0_i16), format!("{:?}", 0_i32), format!("{:?}", 0_i64), format!("{:?}", 0_isize)];
+        for (ty, shown) in integers().into_iter().zip(integer_zeros) {
+            assert_eq!(super::refused_debug(ty), Some(shown), "{ty}");
+        }
+        for ty in floats().into_iter().chain([type_name::<bool>()]) {
+            assert_eq!(super::refused_debug(ty), None, "{ty}");
+        }
+    }
+
+    /// Checks that every number type has Rust's own size and alignment, and is read from little-endian bytes as C lays
+    /// it out: an integer as its value, a float as its bits, marking exactly its own bytes read.
+    ///
+    /// The bytes are 1 to 8; each wanted value is Rust's own `from_le_bytes` of the type's first bytes.
+    #[test]
+    fn every_number_type_is_read_from_its_own_little_endian_bytes() {
+        let shapes = Shapes::default();
+        let bytes = [1_u8, 2, 3, 4, 5, 6, 7, 8];
+        let wanted = [
+            (size_of::<u8>(), align_of::<u8>(), format!("{:#x}_u8", u8::from_le_bytes([1]))),
+            (size_of::<u16>(), align_of::<u16>(), format!("{:#x}_u16", u16::from_le_bytes([1, 2]))),
+            (size_of::<u32>(), align_of::<u32>(), format!("{:#x}_u32", u32::from_le_bytes([1, 2, 3, 4]))),
+            (size_of::<u64>(), align_of::<u64>(), format!("{:#x}_u64", u64::from_le_bytes(bytes))),
+            (size_of::<usize>(), align_of::<usize>(), format!("{:#x}_usize", usize::from_le_bytes(bytes))),
+            (size_of::<i8>(), align_of::<i8>(), format!("{:#x}_i8", i8::from_le_bytes([1]))),
+            (size_of::<i16>(), align_of::<i16>(), format!("{:#x}_i16", i16::from_le_bytes([1, 2]))),
+            (size_of::<i32>(), align_of::<i32>(), format!("{:#x}_i32", i32::from_le_bytes([1, 2, 3, 4]))),
+            (size_of::<i64>(), align_of::<i64>(), format!("{:#x}_i64", i64::from_le_bytes(bytes))),
+            (size_of::<isize>(), align_of::<isize>(), format!("{:#x}_isize", isize::from_le_bytes(bytes))),
+            (size_of::<f32>(), align_of::<f32>(), format!("f32::from_bits({:#x})", f32::from_le_bytes([1, 2, 3, 4]).to_bits())),
+            (size_of::<f64>(), align_of::<f64>(), format!("f64::from_bits({:#x})", f64::from_le_bytes(bytes).to_bits())),
+        ];
+        for (ty, (size, align, value)) in integers().into_iter().chain(floats()).zip(wanted) {
+            assert_eq!(shapes.layout(ty), Some((size, align)), "{ty}");
+            let mut read = [false; 8];
+            assert_eq!(shapes.read_value(ty, &bytes, 0, &mut read), Some(value), "{ty}");
+            assert_eq!(read, core::array::from_fn(|at| at < size), "{ty}");
+        }
+    }
+
+    /// Checks that the hostile driver's random value of every number type and of a `bool` is one random value of it.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_random_value_of_every_number_type_is_one_of_it() {
+        super::super::with_writer_of_no_api(|writer| {
+            let codecs = super::Codecs { decoders: BTreeMap::new(), defaults: BTreeSet::new(), modules: Vec::new(), shapes: Shapes::default() };
+            for ty in integers().into_iter().chain(floats()).chain([type_name::<bool>()]) {
+                let (mut prelude, mut counter) = (String::new(), 0);
+                assert_eq!(writer.argument_random(ty, &[], &codecs, &mut prelude, &mut counter), Some(format!("r.value::<{ty}>()")), "{ty}");
+                assert_eq!((prelude.as_str(), counter), ("", 0), "{ty}");
+            }
+        });
+    }
+
+    /// Checks that a structure of one public field of an integer type is a newtype the hostile suite knows, and one of a
+    /// float or a `bool` is not.
+    ///
+    /// Made up: COM's structures.rs holding `N<type>(pub <type>)` for every number type and `bool`.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_structure_of_one_integer_field_is_a_newtype_and_of_a_float_or_bool_not() {
+        let out = std::env::temp_dir().join(format!("gac-newtypes-{}", std::process::id()));
+        let folder = out.join("component-object-model");
+        std::fs::create_dir_all(&folder).expect("a made-up crate");
+        let all: Vec<&str> = integers().into_iter().chain(floats()).chain([type_name::<bool>()]).collect();
+        let structures: String = all.iter().map(|ty| format!("pub struct N{ty}(pub {ty});\n")).collect();
+        std::fs::write(folder.join("structures.rs"), structures).expect("a made-up structures.rs");
+        super::super::with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
+            let codecs = super::codecs(writer, &out);
+            let known: Vec<bool> = all.iter().map(|ty| codecs.shapes.newtypes.contains(&format!("component_object_model::structures::N{ty}"))).collect();
+            assert_eq!(known, all.iter().map(|ty| integers().contains(ty)).collect::<Vec<bool>>());
+        });
+        let _ = std::fs::remove_dir_all(&out);
     }
 }
 
