@@ -429,6 +429,102 @@ mod made_up_registries {
         assert!(written.is_err_and(|error| error.contains("UNMAPPED glData(data)")));
     }
 
+    /// Checks that a count or a size is a value of its own parameter's type, never of the type it counts.
+    ///
+    /// Each count here is a GLuint (C's unsigned int) or a GLsizeiptr (C's signed pointer-sized integer), never the
+    /// GLsizei of the pinned registries.
+    #[test]
+    fn a_count_or_a_size_is_a_value_of_its_own_parameters_type() {
+        let unsigned = Scalar { rust: crate::rust_types::U32, c: crate::rust_types::U32 };
+        let pointer_sized = Scalar { rust: crate::rust_types::I64, c: crate::rust_types::ISIZE };
+        let float = Scalar { rust: crate::rust_types::F32, c: crate::rust_types::F32 };
+        let signed = Scalar { rust: crate::rust_types::I32, c: crate::rust_types::I32 };
+        // Compressed bytes sized by a GLuint.
+        let made = parts_of(
+            "<proto>void <name>glPacked</name></proto><param><ptype>GLuint</ptype> <name>size</name></param><param len=\"size\">const void *<name>data</name></param>",
+            &[("glPacked", "data", Form::CompressedUnpack)],
+            &["glPacked"],
+        );
+        assert!(matches!(made.as_deref(), Ok([Part::SizeOf { data: 1, scalar }, Part::CompressedUnpack]) if *scalar == unsigned), "{made:?}");
+        // Handles written, as many as a GLuint says room for.
+        let made = parts_of(
+            "<proto><ptype>EGLBoolean</ptype> <name>eglPick</name></proto><param><ptype>EGLSurface</ptype> *<name>configs</name></param><param><ptype>GLuint</ptype> <name>room</name></param><param><ptype>EGLint</ptype> *<name>written</name></param>",
+            &[("eglPick", "configs", Form::HandlesOut { count: "room", written: "written" })],
+            &["eglPick"],
+        );
+        assert!(
+            matches!(made.as_deref(), Ok([Part::HandlesOut { kind: "Surface", count: 1, written: 2 }, Part::CountOf { slice: 0, multiplier: 1, scalar }, Part::WrittenOf]) if *scalar == unsigned),
+            "{made:?}"
+        );
+        // Texts counted by a GLuint.
+        let made = parts_of(
+            "<proto>void <name>glSource</name></proto><param><ptype>GLuint</ptype> <name>count</name></param><param len=\"count\">const <ptype>GLchar</ptype> *const*<name>string</name></param>",
+            &[],
+            &["glSource"],
+        );
+        assert!(matches!(made.as_deref(), Ok([Part::CountOf { slice: 1, multiplier: 1, scalar }, Part::TextsIn { lengths: None }]) if *scalar == unsigned), "{made:?}");
+        // Bytes counted by a GLuint and by a GLsizeiptr.
+        for (ptype, expected) in [("GLuint", unsigned), ("GLsizeiptr", pointer_sized)] {
+            let text = format!("<proto>void <name>glData</name></proto><param><ptype>{ptype}</ptype> <name>size</name></param><param len=\"size\">const void *<name>data</name></param>");
+            let made = parts_of(&text, &[], &["glData"]);
+            assert!(matches!(made.as_deref(), Ok([Part::CountOf { slice: 1, multiplier: 1, scalar }, Part::BytesIn]) if *scalar == expected), "{ptype}: {made:?}");
+        }
+        // Values read, four per GLuint count, and values written, as many as a GLsizeiptr says.
+        let made = parts_of(
+            "<proto>void <name>glValues</name></proto><param><ptype>GLuint</ptype> <name>count</name></param><param len=\"count*4\">const <ptype>GLfloat</ptype> *<name>values</name></param>",
+            &[],
+            &["glValues"],
+        );
+        assert!(matches!(made.as_deref(), Ok([Part::CountOf { slice: 1, multiplier: 4, scalar }, Part::SliceIn { elem }]) if *scalar == unsigned && *elem == float), "{made:?}");
+        let made = parts_of(
+            "<proto>void <name>glGetValues</name></proto><param><ptype>GLsizeiptr</ptype> <name>count</name></param><param len=\"count\"><ptype>GLint</ptype> *<name>values</name></param>",
+            &[],
+            &["glGetValues"],
+        );
+        assert!(matches!(made.as_deref(), Ok([Part::CountOf { slice: 1, multiplier: 1, scalar }, Part::SliceOut { elem }]) if *scalar == pointer_sized && *elem == signed), "{made:?}");
+        // A count after the values it counts keeps the mark the values gave it, in its own type.
+        let made = parts_of(
+            "<proto>void <name>glLate</name></proto><param len=\"count\">const <ptype>GLfloat</ptype> *<name>values</name></param><param><ptype>GLuint</ptype> <name>count</name></param>",
+            &[],
+            &["glLate"],
+        );
+        assert!(matches!(made.as_deref(), Ok([Part::SliceIn { elem }, Part::CountOf { slice: 0, multiplier: 1, scalar }]) if *scalar == unsigned && *elem == float), "{made:?}");
+    }
+
+    /// Checks that a value a form takes is of its own parameter's type.
+    #[test]
+    fn a_value_a_form_takes_is_of_its_own_parameters_type() {
+        let made = parts_of(
+            "<proto>void <name>glGetMade</name></proto><param><ptype>GLenum</ptype> <name>pname</name></param><param len=\"COMPSIZE(pname)\"><ptype>GLint64</ptype> *<name>params</name></param>",
+            &[("glGetMade", "params", Form::GuardedOut { by: "pname", guard: 4, refused: &[] })],
+            &["glGetMade"],
+        );
+        let enumerant = Scalar { rust: crate::rust_types::U32, c: crate::rust_types::U32 };
+        let wide = Scalar { rust: crate::rust_types::I64, c: crate::rust_types::I64 };
+        assert!(
+            matches!(made.as_deref(), Ok([Part::Value(by), Part::GuardedOut { elem, by: 0, guard: 4, refused }]) if *by == enumerant && *elem == wide && refused.is_empty()),
+            "{made:?}"
+        );
+        let made = parts_of(
+            "<proto>void <name>glMade</name></proto><param><ptype>GLenum</ptype> <name>pname</name></param><param len=\"COMPSIZE(pname)\">const <ptype>GLshort</ptype> *<name>params</name></param>",
+            &[("glMade", "params", Form::BoundedIn { most: 4 })],
+            &["glMade"],
+        );
+        let short = Scalar { rust: crate::rust_types::I16, c: crate::rust_types::I16 };
+        assert!(matches!(made.as_deref(), Ok([Part::Value(_), Part::BoundedIn { elem, most: 4 }]) if *elem == short), "{made:?}");
+        let made = parts_of(
+            "<proto>void <name>eglQueryMade</name></proto><param><ptype>EGLTime</ptype> *<name>value</name></param>",
+            &[("eglQueryMade", "value", Form::SingleOut)],
+            &["eglQueryMade"],
+        );
+        let time = Scalar { rust: crate::rust_types::U64, c: crate::rust_types::U64 };
+        assert!(matches!(made.as_deref(), Ok([Part::SingleOut(elem)]) if *elem == time), "{made:?}");
+        // One value written, marked by a length of 1.
+        let made = parts_of("<proto>void <name>glGetOne</name></proto><param len=\"1\"><ptype>GLushort</ptype> *<name>value</name></param>", &[], &["glGetOne"]);
+        let half = Scalar { rust: crate::rust_types::U16, c: crate::rust_types::U16 };
+        assert!(matches!(made.as_deref(), Ok([Part::SingleOut(elem)]) if *elem == half), "{made:?}");
+    }
+
     /// Checks that a returned text is a const GLubyte or char pointer, and a writable one fails.
     #[test]
     fn a_returned_text_is_const() {
