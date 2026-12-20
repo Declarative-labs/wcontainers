@@ -1,5 +1,7 @@
-//! The C layout of every record, as the glue will lay it out, written as compile-time assertions against the
-//! headers a C compiler has (MinGW's, through zig), so that a wrong size or offset fails to compile.
+//! The C layout of every record, as the glue will lay it out, written as compile-time assertions.
+//!
+//! The assertions hold against the headers a C compiler has (MinGW's, through zig), so that a wrong size or offset
+//! fails to compile.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -96,8 +98,10 @@ impl Layouts<'_> {
         }
     }
 
-    /// Size and alignment, by C's rules: each field at its alignment (no more than the packing), the whole padded
-    /// to the largest; a union is as large as its largest member.
+    /// Returns a record's size and alignment by C's rules.
+    ///
+    /// Each field is at its alignment (no more than the packing), the whole padded to the largest; a union is as large
+    /// as its largest member.
     pub(crate) fn of_record(&self, record: &Record) -> Option<(u64, u64)> {
         let pack = record.packing.map(u64::from);
         let mut size = u64::MIN;
@@ -115,7 +119,7 @@ impl Layouts<'_> {
         Some((round_up(size, align), align))
     }
 
-    /// Every field's offset and size, anonymous members included; none when a field's layout is unknown.
+    /// Returns every field's offset and size, anonymous members included; none when a field's layout is unknown.
     pub(crate) fn field_places(&self, record: &Record) -> Option<Vec<(u64, u64)>> {
         let pack = record.packing.map(u64::from);
         let mut offset = u64::MIN;

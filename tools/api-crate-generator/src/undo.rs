@@ -69,7 +69,7 @@ impl Reliance {
         Reliance::StandIn,
     ];
 
-    /// What is relied on.
+    /// Returns what is relied on.
     pub fn statement(self) -> &'static str {
         match self {
             Reliance::Layout => LAYOUT_STATEMENT,
@@ -94,8 +94,9 @@ enum Match {
     Contains(&'static str),
 }
 
-/// Every mark reason the generator and its templates write, each with what it relies on; the first line that matches
-/// decides.
+/// Every mark reason the generator and its templates write, each with what it relies on.
+///
+/// The first line that matches decides.
 const REASONS: &[(Match, &[Reliance])] = &[
     (Match::Ends(", the library's export, called out"), &[Reliance::LibraryExport, Reliance::Layout, Reliance::ReturnsNormally, Reliance::NoCallback, Reliance::FreeThreaded]),
     (Match::Ends(", called out"), &[Reliance::Layout, Reliance::LiveObject, Reliance::FreeThreaded, Reliance::ReturnsNormally, Reliance::NoCallback]),
@@ -174,7 +175,7 @@ const REASON_END: char = '"';
 /// The text between two failures of the check.
 pub(crate) const FAILURE_SEPARATOR: &str = "\n  ";
 
-/// Every mark reason in the Rust files under `folder`, with the file it is in.
+/// Adds to `marks` every mark reason in the Rust files under `folder`, with the file it is in.
 fn marks_under(folder: &Path, marks: &mut Vec<(String, String)>) -> Result<(), String> {
     let Ok(entries) = std::fs::read_dir(folder) else { return Ok(()) };
     let mut paths: Vec<_> = entries.filter_map(Result::ok).map(|entry| entry.path()).collect();

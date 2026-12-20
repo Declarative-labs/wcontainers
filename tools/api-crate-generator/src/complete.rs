@@ -1,6 +1,8 @@
-//! Every entry of every table is a function, and no body the generator writes for an implementation panics: checked on
-//! every set written, from the files written. A method the glue does not carry is refused (src/glue.rs `refusal`), never
-//! left null for C to jump to address 0, and never answered by `unimplemented!` for safe code to reach.
+//! The check that every table entry is a function and that no written implementation body panics.
+//!
+//! It runs on every set written, from the files written. A method the glue does not carry is refused (src/glue.rs
+//! `refusal`), never left null for C to jump to address 0, and never answered by `unimplemented!` for safe code to
+//! reach.
 
 use std::path::{Path, PathBuf};
 
@@ -16,11 +18,12 @@ const RUST_FILE: &str = ".rs";
 /// The end of the name of a file of tests only.
 const TESTS_FILE: &str = "_tests.rs";
 
-/// The implementations whose bodies are checked: the glue and the recorder. The hostile implementation panics on
-/// purpose (its lies), and tests assert.
+/// The implementations whose bodies are checked: the glue and the recorder.
+///
+/// The hostile implementation panics on purpose (its lies), and tests assert.
 const CHECKED: [&str; 2] = ["direct", "recorder"];
 
-/// One finding in a file's text: a null entry or a panicking body.
+/// Returns the findings in a file's text: each a null entry or a panicking body.
 fn findings_in(name: &str, text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut in_table = false;
@@ -64,8 +67,10 @@ fn rust_files(folder: &Path, into: &mut Vec<PathBuf>) {
     }
 }
 
-/// Checks every direct and recorder crate written under `out`, and the generator's own failures (what it could not write
-/// without a null entry or a panic); returns the report's lines, or the findings as the failure.
+/// Checks every direct and recorder crate written under `out`, and the generator's own failures.
+///
+/// The failures are what it could not write without a null entry or a panic. It returns the report's lines, or the
+/// findings as the failure.
 pub fn check(out: &Path, failures: &[String]) -> Result<String, String> {
     let mut files = Vec::new();
     let crates = out.join("crates");
@@ -109,7 +114,7 @@ mod tests {
         );
     }
 
-    /// A `None` is a null entry only inside a table's public constant.
+    /// Checks that a `None` is a null entry only inside a table's public constant.
     ///
     /// A public constant of another type, or a table that is no public constant, holds none.
     #[test]
@@ -122,7 +127,7 @@ mod tests {
         assert_eq!(findings_in("serve.rs", no_constant), Vec::<String>::new());
     }
 
-    /// The check names each finding of a written file by its path, after the generator's own failures.
+    /// Checks that the check names each finding of a written file by its path, after the generator's own failures.
     ///
     /// It reads each direct and recorder crate's file, in its folders too, but never a test file or a test folder, and
     /// never another implementation (the hostile one panics on purpose).

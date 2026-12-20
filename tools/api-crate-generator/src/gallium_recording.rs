@@ -55,7 +55,7 @@ const YES_RETURN: (&str, &str) = (rust_types::BOOL, "true");
 const BYTES_RETURN: (&str, &str) = ("Vec<u8>", "b\"recording\".to_vec()");
 /// The return type of a count, and the recording's count.
 const COUNT_RETURN: (&str, &str) = (rust_types::U64, "0");
-/// The screen's return of a new context, and the recording's context. Only the screen's trait has `Self::Context`.
+/// The screen's return of a new context, and the recording's context; only the screen's trait has `Self::Context`.
 const CONTEXT_RETURN: (&str, &str) = ("Option<Self::Context>", "Some(RecordingContext { log: Arc::clone(&self.log) })");
 /// The start of a plain data module's type, and the end of the recording's value of it: its zero.
 const VALUES_RETURN: (&str, &str) = ("values::", "(0)");
@@ -100,7 +100,7 @@ fn split_params(params: &[String]) -> Vec<(String, String)> {
     out.iter().filter_map(|param| param.trim().split_once(PARAM_TYPE_SEPARATOR).map(|(name, ty)| (name.to_string(), ty.to_string()))).collect()
 }
 
-/// The value a recording method returns for a return type, or None where no rule makes one.
+/// Returns the value a recording method returns for a return type, or none where no rule makes one.
 fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
     let last = |text: &str| text.trim_end_matches(GENERIC_CLOSE).rsplit(PATH_SEPARATOR).next().unwrap_or_default().to_string();
     let fixed = [YES_RETURN, BYTES_RETURN, COUNT_RETURN, CONTEXT_RETURN];

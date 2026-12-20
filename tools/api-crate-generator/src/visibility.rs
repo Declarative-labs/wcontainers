@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// Every identifier of `text`, comments included (a doc naming an item keeps it, which errs on the side of public).
+/// Counts every identifier of `text` into `into`, comments included (a doc naming an item keeps it public).
 fn identifiers(text: &str, into: &mut BTreeMap<String, usize>) {
     let mut word = String::new();
     for ch in text.chars().chain(std::iter::once(' ')) {
@@ -42,7 +42,7 @@ fn rust_files(folder: &Path, files: &mut Vec<PathBuf>) {
 /// The keywords an item's line has after `pub `, and the name after them.
 const ITEMS: [&str; 10] = ["unsafe extern \"system\" fn ", "extern \"system\" fn ", "unsafe fn ", "const fn ", "fn ", "struct ", "enum ", "const ", "static ", "type "];
 
-/// The item a line declares `pub`: its name, or a field's.
+/// Returns the item a line declares `pub`: its name, or a field's.
 fn declared(line: &str) -> Option<String> {
     let rest = line.trim_start().strip_prefix("pub ")?;
     let after = ITEMS.iter().find_map(|keyword| rest.strip_prefix(keyword)).or_else(|| {
@@ -54,7 +54,7 @@ fn declared(line: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// The text of the declaration starting at line `at`: to its first `{` or `;` at no depth, or a struct's whole body.
+/// Returns the declaration starting at line `at`: to its first `{` or `;` at no depth, or a struct's whole body.
 fn signature(lines: &[&str], at: usize) -> String {
     let mut text = String::new();
     let whole_body = lines[at].contains("struct ");
@@ -80,8 +80,9 @@ fn signature(lines: &[&str], at: usize) -> String {
     text
 }
 
-/// The names `text` reaches through one of `paths` (a crate's package name or alias): `path::Name`, and each name of a
-/// `use path::{..}` list.
+/// Adds to `into` the names `text` reaches through one of `paths`, a crate's package name or alias.
+///
+/// They are `path::Name`, and each name of a `use path::{..}` list.
 fn named_through(text: &str, paths: &[String], into: &mut BTreeSet<String>) {
     for path in paths {
         let prefix = format!("{path}::");
@@ -121,9 +122,11 @@ fn named_through(text: &str, paths: &[String], into: &mut BTreeSet<String>) {
     }
 }
 
-/// Whether line `at` is inside an impl block whose attribute, just above its header, allows dead code
-/// (`#[allow(dead_code, ..)]`): the nearest line above at no indent is the block's header. Its associated items may be
-/// narrowed though the crate does not use them, as a file's may (the tables of every interface, of which a kind uses some).
+/// Returns whether line `at` is inside an impl block whose attribute allows dead code (`#[allow(dead_code, ..)]`).
+///
+/// The attribute stands just above the block's header, the nearest line above at no indent. The block's associated
+/// items may be narrowed though the crate does not use them, as a file's may (the tables of every interface, of which a
+/// kind uses some).
 fn in_dead_code_impl(lines: &[&str], at: usize) -> bool {
     lines[..at]
         .iter()

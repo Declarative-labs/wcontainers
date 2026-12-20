@@ -827,8 +827,9 @@ mod tests {
         assert_eq!(header.several_names.len(), 4);
     }
 
-    /// Checks that only a `const` word at the end of the type, the pointer's own, leaves the type: a tag that begins
-    /// with `const` keeps its whole name.
+    /// Checks that only a `const` word at the end of the type, the pointer's own, leaves the type.
+    ///
+    /// A tag that begins with `const` keeps its whole name.
     #[test]
     fn only_the_pointers_own_const_leaves_the_type() {
         let header = read(&["struct s { struct constant_buffer *buffer; const char *const *names; };".to_string()]);

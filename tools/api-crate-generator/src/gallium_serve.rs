@@ -1,10 +1,11 @@
-//! Gallium's serving glue (AC8 step 2), its first slice: the screen's and the context's life and the five states
-//! (made, bound, given back). For each pointer, a C trampoline (serve.c) that Mesa calls, which flattens what Mesa
-//! passes into plain data of our own and calls one Rust function through the screen's table, by value: keys and flat
-//! copies, never a pointer Rust follows (a bounded list goes as a fixed array with its count, refused past its bound in
-//! C); and that Rust function (serve.rs), which finds the screen and the objects by key in the registry, refuses a key
-//! it does not hold, makes the trait's owned values, and calls the implementation with no lock held. C frees an object
-//! it allocated only when Rust answers that it was live.
+//! Gallium's serving glue (AC8 step 2), its first slice: the screen's and the context's life and the five states.
+//!
+//! The states are made, bound and given back. For each pointer, a C trampoline (serve.c) that Mesa calls, which
+//! flattens what Mesa passes into plain data of our own and calls one Rust function through the screen's table, by
+//! value: keys and flat copies, never a pointer Rust follows (a bounded list goes as a fixed array with its count,
+//! refused past its bound in C); and that Rust function (serve.rs), which finds the screen and the objects by key in
+//! the registry, refuses a key it does not hold, makes the trait's owned values, and calls the implementation with no
+//! lock held. C frees an object it allocated only when Rust answers that it was live.
 //!
 //! Written with the rest of the direct crate by `api-crate-generator gallium`.
 
@@ -18,11 +19,11 @@ use crate::rust_types;
 /// How the slice's pointers are served.
 #[derive(Clone, Copy)]
 enum Served {
-    /// pipe_screen.context_create.
+    /// `pipe_screen.context_create`.
     ContextCreate,
-    /// pipe_screen.destroy.
+    /// `pipe_screen.destroy`.
     ScreenDestroy,
-    /// pipe_context.destroy.
+    /// `pipe_context.destroy`.
     ContextDestroy,
     /// A state made from one plain structure: (kind, structure).
     Make(&'static str, &'static str),
@@ -72,7 +73,7 @@ fn field_of(kind: &str) -> &'static str {
     HELD.iter().find(|(held, _)| *held == kind).map_or("contexts", |(_, field)| field)
 }
 
-/// The table entry's name: the pointer's, the screen's destroy `screen_destroy`, the context's `context_destroy`.
+/// Returns the table entry's name: the pointer's, the screen's destroy `screen_destroy`, the context's `context_destroy`.
 fn entry_name(structure: &str, pointer: &str) -> String {
     match (structure, pointer) {
         ("pipe_screen", "destroy") => "screen_destroy".to_string(),
@@ -81,8 +82,10 @@ fn entry_name(structure: &str, pointer: &str) -> String {
     }
 }
 
-/// The C and Rust types of one table entry: (C return, C parameters after the two keys, Rust parameters after the two
-/// keys, Rust return).
+/// Returns the C and Rust types of one table entry.
+///
+/// They are the C return, the C parameters after the two keys, the Rust parameters after the two keys, and the Rust
+/// return.
 fn entry_types(how: Served) -> (String, String, String, &'static str) {
     match how {
         Served::ContextCreate => ("uintptr_t".into(), "uintptr_t priv, uint32_t flags".into(), "private: usize, flags: u32".into(), rust_types::USIZE),
@@ -94,7 +97,7 @@ fn entry_types(how: Served) -> (String, String, String, &'static str) {
     }
 }
 
-/// The Rust function one entry points at, generic over the implementation.
+/// Returns the Rust function one entry points at, generic over the implementation.
 fn rust_function(structure: &str, pointer: &str, how: Served) -> String {
     let name = entry_name(structure, pointer);
     let (_, _, params, ret) = entry_types(how);
@@ -129,7 +132,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served) -> String {
     format!("/// Mesa's `{structure}.{pointer}`, from its trampoline in serve.c.\nextern \"C\" fn {name}<G: Servable>({key_params}{params}) -> {ret} {{\n{body}}}\n")
 }
 
-/// The C trampoline of one pointer.
+/// Returns the C trampoline of one pointer.
 fn c_trampoline(structure: &str, pointer: &str, how: Served) -> String {
     let name = entry_name(structure, pointer);
     match how {

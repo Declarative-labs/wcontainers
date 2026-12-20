@@ -1,5 +1,7 @@
-//! COM's bookkeeping, written once: the generator copies it into `component-object-model/implementation/direct`,
-//! which every generated `direct` crate stands on. Its text is in templates/ beside this program.
+//! COM's bookkeeping, written once, which every generated `direct` crate stands on.
+//!
+//! The generator copies it into `component-object-model/implementation/direct`. Its text is in templates/ beside this
+//! program.
 
 use std::path::Path;
 

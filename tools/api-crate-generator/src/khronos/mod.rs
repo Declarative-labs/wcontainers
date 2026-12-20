@@ -1,5 +1,6 @@
-//! The generator's front end for Khronos's registries (gl.xml, egl.xml, and ANGLE's gl_angle_ext.xml for ANGLE's own
-//! extensions): the OpenGL ES and EGL crates the WebGL route calls natively.
+//! The generator's front end for Khronos's registries: the OpenGL ES and EGL crates the WebGL route calls natively.
+//!
+//! It reads gl.xml, egl.xml, and ANGLE's gl_angle_ext.xml for ANGLE's own extensions.
 //!
 //!   api-crate-generator khronos <gl.xml> <egl.xml> <gl_angle_ext.xml> <output folder>
 

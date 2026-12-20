@@ -1,9 +1,11 @@
-//! Gallium's trait layer, planned (AC8): the driver interface Mesa calls in our OpenGL driver (p_screen.h, p_context.h
-//! and u_transfer_helper.h's vtable), limited to the function pointers our driver sets (graphics-implementations
-//! 92cfc5a76, crates/opengl/src). Each pointer gets its roles over the kinds of object the trait types: a kind is made
-//! only by the pointers that make it and given back only by those that take it by value, so a Rust caller can write
-//! no other order; the serving glue maps Mesa's handles onto them and refuses a handle of another kind or none.
-//! Each pointer names the place in Mesa 26.3.1 (fec8830e9) that calls it, the order the trait follows.
+//! Gallium's trait layer, planned (AC8): the driver interface Mesa calls in our OpenGL driver.
+//!
+//! It covers p_screen.h, p_context.h and u_transfer_helper.h's vtable, limited to the function pointers our driver sets
+//! (graphics-implementations 92cfc5a76, crates/opengl/src). Each pointer gets its roles over the kinds of object the
+//! trait types: a kind is made only by the pointers that make it and given back only by those that take it by value, so
+//! a Rust caller can write no other order; the serving glue maps Mesa's handles onto them and refuses a handle of
+//! another kind or none. Each pointer names the place in Mesa 26.3.1 (fec8830e9) that calls it, the order the trait
+//! follows.
 //!
 //!   api-crate-generator gallium-plan <in-scope list> <p_defines.h> <p_state.h> <p_screen.h> <p_context.h> [u_transfer_helper.h]
 
@@ -12,8 +14,9 @@ use std::fmt::Write as _;
 
 use crate::cheader;
 
-/// The kinds of object the trait types, each an associated type: the library (the screen), what it makes, and the
-/// places a query and a mapping pass through.
+/// The kinds of object the trait types, each an associated type.
+///
+/// They are the library (the screen), what it makes, and the places a query and a mapping pass through.
 pub const KINDS: &[(&str, &str)] = &[
     ("Screen", "the library: made by the loader, given back by destroy"),
     ("Context", "a rendering context"),
@@ -38,9 +41,11 @@ pub const KINDS: &[(&str, &str)] = &[
     ("Mapping", "a resource's bytes mapped for the CPU, between a map and its unmap"),
 ];
 
-/// The kinds Mesa counts (a `pipe_reference` in the object, or fence_reference): the trait passes each as a counted handle
-/// (`Arc` of the kind), so an implementation keeps one past the call by cloning it, and the object ends where its last
-/// handle is dropped, which may be inside the implementation. The glue holds one handle for all of Mesa's references.
+/// The kinds Mesa counts, by a `pipe_reference` in the object or by fence_reference.
+///
+/// The trait passes each as a counted handle (`Arc` of the kind), so an implementation keeps one past the call by cloning
+/// it, and the object ends where its last handle is dropped, which may be inside the implementation. The glue holds one
+/// handle for all of Mesa's references.
 pub const COUNTED: &[&str] = &["Resource", "Fence", "SamplerView", "StreamOutputTarget"];
 
 /// What one function pointer does with the kinds.
@@ -56,15 +61,19 @@ pub enum Role {
     Reads(&'static [&'static str]),
     /// Counts references to an object of the kind (the glue's clone and drop); the last release ends it.
     Counts(&'static str),
-    /// Takes an object of the first kind by value and returns it as the second; a failure hands the first back, because
-    /// Mesa keeps its handle and uses it again (the third: where, READ in Mesa 26.3.1).
+    /// Takes an object of the first kind by value and returns it as the second.
+    ///
+    /// A failure hands the first back, because Mesa keeps its handle and uses it again (the third: where, READ in Mesa
+    /// 26.3.1).
     TurnsOrGivesBack(&'static str, &'static str, &'static str),
-    /// Filled by the direct crate with Mesa's own function of this name, not a method of the implementation (our
-    /// driver sets these pointers to Mesa's helpers: crates/opengl context.rs:225 to 227 and its sample position).
+    /// Filled by the direct crate with Mesa's own function of this name, not a method of the implementation.
+    ///
+    /// Our driver sets these pointers to Mesa's helpers: crates/opengl context.rs:225 to 227 and its sample position.
     MesaFills(&'static str),
-    /// The same function as another planned pointer (structure.pointer): served by that pointer's glue, no method of
-    /// its own (our driver sets u_transfer_vtbl's resource_create and resource_destroy to the screen's, screen.rs:547
-    /// to 548).
+    /// The same function as another planned pointer (structure.pointer), served by that pointer's glue.
+    ///
+    /// It is no method of its own: our driver sets u_transfer_vtbl's resource_create and resource_destroy to the
+    /// screen's, screen.rs:547 to 548.
     SameAs(&'static str),
 }
 
@@ -180,8 +189,9 @@ pub const PLAN: &[Entry] = &[
     Entry { structure: "u_transfer_vtbl", pointer: "transfer_flush_region", roles: &[Role::Reads(&["Mapping"])], caller: "gallium/auxiliary/util/u_inlines.h:589" },
 ];
 
-/// A field of `struct pipe_screen` the driver fills once, when the screen is made, and Mesa reads from then on (not a
-/// pointer): each a method of the screen's trait that changes Mesa's defaults in place.
+/// A field of `struct pipe_screen` (not a pointer) the driver fills once, when the screen is made.
+///
+/// Mesa reads it from then on. Each is a method of the screen's trait that changes Mesa's defaults in place.
 pub struct Filled {
     /// The field of pipe_screen.
     pub field: &'static str,
@@ -195,16 +205,19 @@ pub struct Filled {
     pub reader: &'static str,
 }
 
-/// The fields the driver fills (G5 of the implementations track: screen.rs `fill_caps`, `fill_shader_caps`,
-/// `fill_compute_caps`). `nir_options` is the Mesa compiler's, filled by the glue; `transfer_helper` the glue's own.
+/// The fields the driver fills (G5 of the implementations track).
+///
+/// They are those of screen.rs `fill_caps`, `fill_shader_caps` and `fill_compute_caps`. `nir_options` is the Mesa
+/// compiler's, filled by the glue; `transfer_helper` the glue's own.
 pub const FILLED: &[Filled] = &[
     Filled { field: "caps", structure: "pipe_caps", by_stage: false, defaults: "Mesa's defaults, as u_init_pipe_screen_caps sets them (gallium/auxiliary/util/u_screen.c:41)", reader: "mesa/state_tracker/st_extensions.c:136" },
     Filled { field: "shader_caps", structure: "pipe_shader_caps", by_stage: true, defaults: "zero (Mesa sets no default)", reader: "mesa/state_tracker/st_atom_atomicbuf.c:74" },
     Filled { field: "compute_caps", structure: "pipe_compute_caps", by_stage: false, defaults: "zero (Mesa sets no default)", reader: "mesa/state_tracker/st_extensions.c:1741" },
 ];
 
-/// Checks the plan against the list of pointers in scope and the headers' census, and prints it by kind: every pointer
-/// in scope placed once, each found in its structure, every kind made and given back by some pointer.
+/// Checks the plan against the list of pointers in scope and the headers' census, and prints it by kind.
+///
+/// Every pointer in scope is placed once, each found in its structure, every kind made and given back by some pointer.
 pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result<String, String> {
     let mut report = String::new();
     let mut problems = Vec::new();
@@ -356,7 +369,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("flush_frontbuffer", "winsys_drawable_handle", "the frontend's own value, carried as a number: the DRI frontend passes its drawable (drisw.c:173); our WGL target reads it as the device context it finds the window by (crates/opengl present.rs:272, 286)"),
 ];
 
-/// One row of the Gallium mapping rule for a parameter (or the return) of a planned pointer.
+/// Returns the row of the Gallium mapping rule for a parameter (or the return) of a planned pointer.
 fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, header: &cheader::Header) -> Option<&'static str> {
     // The same function as another pointer: that pointer's rows.
     if let Some(other) = entry.roles.iter().find_map(|role| if let Role::SameAs(other) = role { Some(*other) } else { None })
@@ -405,7 +418,7 @@ fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, head
     })
 }
 
-/// Every parameter and return of every planned pointer of the two headers, by row; the unmapped ones listed.
+/// Counts every parameter and return of every planned pointer of the two headers by row, and lists the unmapped ones.
 fn mapping(plan: &[Entry], header: &cheader::Header) -> (BTreeMap<&'static str, usize>, Vec<String>) {
     let mut rows = BTreeMap::new();
     let mut unmapped = Vec::new();
@@ -421,8 +434,10 @@ fn mapping(plan: &[Entry], header: &cheader::Header) -> (BTreeMap<&'static str, 
     (rows, unmapped)
 }
 
-/// The structures a planned pointer reads as plain data, each with its field count as read and the fields (reached
-/// through structures held by value) that hold a handle of one of the kinds.
+/// Returns the structures a planned pointer reads as plain data.
+///
+/// Each comes with its field count as read and the fields (reached through structures held by value) that hold a handle
+/// of one of the kinds.
 fn plain_structures(plan: &[Entry], header: &cheader::Header) -> BTreeMap<String, (usize, usize, Vec<String>)> {
     let mut out = BTreeMap::new();
     for entry in plan {
@@ -444,7 +459,7 @@ fn plain_structures(plan: &[Entry], header: &cheader::Header) -> BTreeMap<String
     out
 }
 
-/// Whether a structure (or a structure it holds by value) holds a handle of one of the kinds.
+/// Returns whether a structure (or a structure it holds by value) holds a handle of one of the kinds.
 fn names_objects(header: &cheader::Header, base: &str) -> bool {
     let name = base.trim_start_matches("struct ").trim_start_matches("union ");
     let mut handles = Vec::new();

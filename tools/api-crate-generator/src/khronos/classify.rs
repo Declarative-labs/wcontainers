@@ -1,6 +1,7 @@
-//! Default deny for a Khronos API: every parameter and return of every command a set carries gets one kind, by its
-//! C type and the registry's attributes (`len`, `class`) or by an exception line of src/khronos/sets.rs. A
-//! parameter of no kind fails the generator.
+//! Default deny for a Khronos API: every parameter and return of every command a set carries gets one kind.
+//!
+//! The kind comes from its C type and the registry's attributes (`len`, `class`) or from an exception line of
+//! src/khronos/sets.rs. A parameter of no kind fails the generator.
 
 use std::collections::BTreeMap;
 
@@ -16,7 +17,7 @@ pub struct Scalar {
     pub c: &'static str,
 }
 
-/// The plain value types of both registries; anything else is a handle, a pointer or unknown.
+/// Returns the plain value type of both registries a type is; anything else is a handle, a pointer or unknown.
 pub fn scalar(ptype: &str) -> Option<Scalar> {
     let same = |t: &'static str| Some(Scalar { rust: t, c: t });
     match ptype {
@@ -38,7 +39,7 @@ pub fn scalar(ptype: &str) -> Option<Scalar> {
     }
 }
 
-/// The handle kinds: opaque pointers the implementation makes, carried as values of the glue's own types.
+/// Returns the handle kind a type is: an opaque pointer the implementation makes, held as a value of the glue's type.
 fn handle(ptype: &str) -> Option<&'static str> {
     match ptype {
         "GLsync" => Some("Fence"),
@@ -122,7 +123,7 @@ fn position(command: &Command, name: &str) -> Result<usize, String> {
     command.params.iter().position(|p| p.name == name).ok_or_else(|| format!("{}: no parameter {name}", command.name))
 }
 
-/// `count`, `count*4`, `n`: the parameter named and the multiplier.
+/// Returns the parameter a `len` (`count`, `count*4`, `n`) names and its multiplier.
 fn len_of(command: &Command, len: &str) -> Option<(usize, usize)> {
     let (name, multiplier) = match len.split_once('*') {
         Some((name, by)) => (name, by.parse().ok()?),
