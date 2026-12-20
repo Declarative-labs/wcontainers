@@ -4469,18 +4469,19 @@ mod number_tests {
 
     use super::Shapes;
 
-    /// Rust's integer types, as Rust names them.
+    /// Returns Rust's integer types, as Rust names them.
     fn integers() -> [&'static str; 10] {
         [type_name::<u8>(), type_name::<u16>(), type_name::<u32>(), type_name::<u64>(), type_name::<usize>(), type_name::<i8>(), type_name::<i16>(), type_name::<i32>(), type_name::<i64>(), type_name::<isize>()]
     }
 
-    /// Rust's floating-point number types, as Rust names them.
+    /// Returns Rust's floating-point number types, as Rust names them.
     fn floats() -> [&'static str; 2] {
         [type_name::<f32>(), type_name::<f64>()]
     }
 
-    /// Checks that a known value of every number type is the source's next draw of it: a whole draw for an integer, a
-    /// half for a float.
+    /// Checks that a known value of every number type is the source's next draw of it.
+    ///
+    /// It is a whole draw for an integer, a half for a float.
     #[test]
     fn a_known_value_of_every_number_type_is_a_draw_of_that_type() {
         let shapes = Shapes::default();
@@ -4509,8 +4510,9 @@ mod number_tests {
         }
     }
 
-    /// Checks that a known value's text of every number type is the source's next draw: the value for an integer, the
-    /// value and a half for a float.
+    /// Checks that a known value's text of every number type is the source's next draw.
+    ///
+    /// It is the value for an integer, the value and a half for a float.
     #[test]
     fn a_known_text_of_every_number_type_is_the_next_draw() {
         let shapes = Shapes::default();
@@ -4534,10 +4536,10 @@ mod number_tests {
         }
     }
 
-    /// Checks that every number type has Rust's own size and alignment, and is read from little-endian bytes as C lays
-    /// it out: an integer as its value, a float as its bits, marking exactly its own bytes read.
+    /// Checks that every number type has Rust's own layout and is read from its own little-endian bytes.
     ///
-    /// The bytes are 1 to 8; each wanted value is Rust's own `from_le_bytes` of the type's first bytes.
+    /// An integer is read as its value, a float as its bits, marking exactly its own bytes read. The bytes are 1 to 8;
+    /// each wanted value is Rust's own `from_le_bytes` of the type's first bytes.
     #[test]
     fn every_number_type_is_read_from_its_own_little_endian_bytes() {
         let shapes = Shapes::default();
@@ -4578,8 +4580,9 @@ mod number_tests {
         });
     }
 
-    /// Checks that a structure of one public field of an integer type is a newtype the hostile suite knows, and one of a
-    /// float or a `bool` is not.
+    /// Checks that a structure of one public integer field is a newtype the hostile suite knows, and of a float not.
+    ///
+    /// A structure of one `bool` field is no such newtype either.
     ///
     /// Made up: COM's structures.rs holding `N<type>(pub <type>)` for every number type and `bool`.
     #[test]

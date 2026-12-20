@@ -1026,7 +1026,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         self.g.interface_api.contains_key(k) || *k == key(UNKNOWN.0, UNKNOWN.1)
     }
 
-    /// A count of `ty` passed by value, in C's type of it; an error for one of no value form.
+    /// Returns the part of a count of `ty` passed by value, in C's type of it; an error for one of no value form.
     fn count_part(&self, ty: &Type) -> Result<Part, String> {
         match self.value_part(ty) {
             Ok(Part::Value { c, .. }) => Ok(Part::Count { c }),
@@ -2013,8 +2013,9 @@ mod count_limit_tests {
         assert_eq!(count_limit(&out_bytes, 0), Some(MOST_ELEMENTS));
     }
 
-    /// Checks that a count, a part the trait drops or a value, is taken as a `usize` as it is only when C's type of it is
-    /// `SIZE_T`, a `usize`; any other is converted, and so is a count by pointer.
+    /// Checks that a count is taken as a `usize` as it is only when C's type of it is `SIZE_T`, a `usize`.
+    ///
+    /// That holds for a part the trait drops and for a value; any other count is converted, as is a count by pointer.
     #[test]
     fn a_count_is_a_usize_as_it_is_only_when_c_s_type_of_it_is_size_t() {
         let (size, word) = (std::any::type_name::<usize>(), std::any::type_name::<u32>());
@@ -2211,8 +2212,10 @@ mod made_up_tests {
         });
     }
 
-    /// Checks that a typedef of a number, or an enumeration, is C's number of its own type in every glue: by value, in a
-    /// structure's mirror, and read and written in a structure's bytes; a typedef of a pointer is a `usize`.
+    /// Checks that a typedef of a number, or an enumeration, is C's number of its own type in every glue.
+    ///
+    /// That is by value, in a structure's mirror, and read and written in a structure's bytes; a typedef of a pointer
+    /// is a `usize`.
     ///
     /// Made up: in COM's set, typedefs `Made.SMALL` (a `u8`), `Made.COLOR` (a `u32`), `Made.WIDE` (an `i64`) and
     /// `Made.HANDLE` (a pointer), and enumerations `Made.E_U8` (of `u8`) and `Made.E_I64` (of `i64`).
@@ -2248,8 +2251,9 @@ mod made_up_tests {
         });
     }
 
-    /// Checks that a count, by its array's `NativeArrayInfo` or by the descriptor line, is in C's type of it, and that a
-    /// count of no value form is refused.
+    /// Checks that a count is in C's type of it, and that a count of no value form is refused.
+    ///
+    /// Both hold for a count its array's `NativeArrayInfo` names and for one the descriptor line names.
     ///
     /// Made up: in the Direct3D 12 set, a method counting a `u32` array by an `i32` and by a C99 bool, and
     /// OMSetRenderTargets's descriptor count (`NumRenderTargetDescriptors`) as an `i32` and as a C99 bool.
@@ -2273,8 +2277,9 @@ mod made_up_tests {
         });
     }
 
-    /// Checks that a structure's array is counted only by a field of an unsigned integer of 32 bits or more: with any
-    /// other count field the structure has no byte form.
+    /// Checks that a structure's array is counted only by a field of an unsigned integer of 32 bits or more.
+    ///
+    /// With any other count field the structure has no byte form.
     ///
     /// Made up: in COM's set, a structure `Made.COUNTED_<n>` of a pointer to `u32` values and the field counting them,
     /// of each integer type.
