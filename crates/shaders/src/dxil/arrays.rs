@@ -428,7 +428,8 @@ pub(crate) fn split_with(
             inners.push(typifier.get(w, &module.types).clone());
         }
         let result = inners.pop().expect("the user's");
-        passed.extend(wanted[..wanted.len() - 1].iter().copied().zip(inners));
+        // `inners` no longer holds the user's, so the zip stops before it.
+        passed.extend(wanted.iter().copied().zip(inners));
         plans.push((i, h, image, sampler.map(|s| s.1), passed, result));
     }
     let mut made = Vec::new();
@@ -869,5 +870,643 @@ mod tests {
         };
         assert!(same_value(f, a, a));
         assert!(!same_value(f, a, b));
+    }
+
+    /// A module with two constants (5 and 9, unsigned) and two private float variables.
+    fn module() -> Module {
+        naga::front::wgsl::parse_str(
+            "const five: u32 = 5u; const nine: u32 = 9u; var<private> p: f32; var<private> q: f32;",
+        )
+        .expect("parses")
+    }
+
+    /// Two expressions of each kind `same_value` compares, equal in all but the part a pair names,
+    /// give the same value only where every part is the same: literals by value, constants,
+    /// arguments and globals by which, conversions by kind, width and operand, unary and binary
+    /// operations by operator and operands, member accesses by index and base. A load (a read of
+    /// memory) gives the same value only as the same expression, and two expressions of different
+    /// kinds never do.
+    #[test]
+    fn values_are_the_same_only_where_every_part_is() {
+        use naga::{BinaryOperator as B, ScalarKind, UnaryOperator as U};
+        let m = module();
+        let mut f = Function::default();
+        let mut e = |x: Expression| f.expressions.append(x, Span::UNDEFINED);
+        let [five, nine] = [0, 1].map(|k| m.constants.iter().nth(k).expect("a constant").0);
+        let [p, q] = [0, 1].map(|k| m.global_variables.iter().nth(k).expect("a global").0);
+        let (one, one_too, two) = (
+            e(Expression::Literal(Literal::F32(1.0))),
+            e(Expression::Literal(Literal::F32(1.0))),
+            e(Expression::Literal(Literal::F32(2.0))),
+        );
+        let (c, c_too, c_other) = (
+            e(Expression::Constant(five)),
+            e(Expression::Constant(five)),
+            e(Expression::Constant(nine)),
+        );
+        let (a, a_too, a_other) = (
+            e(Expression::FunctionArgument(0)),
+            e(Expression::FunctionArgument(0)),
+            e(Expression::FunctionArgument(1)),
+        );
+        let (g, g_too, g_other) = (
+            e(Expression::GlobalVariable(p)),
+            e(Expression::GlobalVariable(p)),
+            e(Expression::GlobalVariable(q)),
+        );
+        let cast = |expr, kind, convert| Expression::As {
+            expr,
+            kind,
+            convert,
+        };
+        let (cast_a, cast_b, cast_kind, cast_width, cast_operand) = (
+            e(cast(one, ScalarKind::Sint, Some(4))),
+            e(cast(one_too, ScalarKind::Sint, Some(4))),
+            e(cast(one, ScalarKind::Uint, Some(4))),
+            e(cast(one, ScalarKind::Sint, None)),
+            e(cast(two, ScalarKind::Sint, Some(4))),
+        );
+        let unary = |op, expr| Expression::Unary { op, expr };
+        let (un_a, un_b, un_op, un_operand) = (
+            e(unary(U::Negate, one)),
+            e(unary(U::Negate, one_too)),
+            e(unary(U::BitwiseNot, one)),
+            e(unary(U::Negate, two)),
+        );
+        let binary = |op, left, right| Expression::Binary { op, left, right };
+        let (bin_a, bin_b, bin_op, bin_left, bin_right) = (
+            e(binary(B::Add, one, a)),
+            e(binary(B::Add, one_too, a_too)),
+            e(binary(B::Subtract, one, a)),
+            e(binary(B::Add, two, a)),
+            e(binary(B::Add, one, a_other)),
+        );
+        let member = |base, index| Expression::AccessIndex { base, index };
+        let (m_a, m_b, m_index, m_base) = (
+            e(member(g, 1)),
+            e(member(g_too, 1)),
+            e(member(g, 2)),
+            e(member(g_other, 1)),
+        );
+        let (load, load_too) = (
+            e(Expression::Load { pointer: g }),
+            e(Expression::Load { pointer: g_too }),
+        );
+        let same = [
+            (one, one_too),
+            (c, c_too),
+            (a, a_too),
+            (g, g_too),
+            (cast_a, cast_b),
+            (un_a, un_b),
+            (bin_a, bin_b),
+            (m_a, m_b),
+            (load, load),
+        ];
+        let different = [
+            (one, two),
+            (c, c_other),
+            (a, a_other),
+            (g, g_other),
+            (cast_a, cast_kind),
+            (cast_a, cast_width),
+            (cast_a, cast_operand),
+            (un_a, un_op),
+            (un_a, un_operand),
+            (bin_a, bin_op),
+            (bin_a, bin_left),
+            (bin_a, bin_right),
+            (m_a, m_index),
+            (m_a, m_base),
+            (load, load_too),
+            (one, c),
+        ];
+        for (x, y) in same {
+            assert!(
+                same_value(&f, x, y),
+                "{:?} {:?}",
+                f.expressions[x],
+                f.expressions[y]
+            );
+        }
+        for (x, y) in different {
+            assert!(
+                !same_value(&f, x, y),
+                "{:?} {:?}",
+                f.expressions[x],
+                f.expressions[y]
+            );
+        }
+    }
+
+    /// A literal, a constant and a zero value are known before the program runs, and so are a
+    /// composite and a splat of known values; a composite or splat holding an argument is not, nor is
+    /// an argument.
+    #[test]
+    fn only_values_built_of_constants_are_constant() {
+        let m = module();
+        let ty = m.types.iter().next().expect("a type").0;
+        let mut f = Function::default();
+        let mut e = |x: Expression| f.expressions.append(x, Span::UNDEFINED);
+        let one = e(Expression::Literal(Literal::F32(1.0)));
+        let five = e(Expression::Constant(
+            m.constants.iter().next().expect("five").0,
+        ));
+        let zero = e(Expression::ZeroValue(ty));
+        let argument = e(Expression::FunctionArgument(0));
+        let compose = |components| Expression::Compose { ty, components };
+        let splat = |value| Expression::Splat {
+            size: naga::VectorSize::Bi,
+            value,
+        };
+        let known = [
+            one,
+            five,
+            zero,
+            e(compose(alloc::vec![one, five, zero])),
+            e(splat(one)),
+        ];
+        let unknown = [
+            argument,
+            e(compose(alloc::vec![one, argument])),
+            e(splat(argument)),
+        ];
+        for x in known {
+            assert!(constant(&f, x), "{:?}", f.expressions[x]);
+        }
+        for x in unknown {
+            assert!(!constant(&f, x), "{:?}", f.expressions[x]);
+        }
+    }
+
+    /// A constant index is an unsigned literal, a signed literal that is not negative, or a constant
+    /// holding one (here 9); a negative or float literal is none.
+    #[test]
+    fn constant_indices_are_unsigned_or_non_negative() {
+        let m = module();
+        let nine = m.constants.iter().nth(1).expect("nine").0;
+        let mut f = Function::default();
+        let cases = [
+            (Expression::Literal(Literal::U32(5)), Some(5)),
+            (Expression::Literal(Literal::I32(7)), Some(7)),
+            (Expression::Literal(Literal::I32(-1)), None),
+            (Expression::Literal(Literal::F32(3.0)), None),
+            (Expression::Constant(nine), Some(9)),
+        ];
+        for (x, want) in cases {
+            let h = f.expressions.append(x.clone(), Span::UNDEFINED);
+            assert_eq!(constant_index(&m, &f, h), want, "{x:?}");
+        }
+    }
+
+    /// The 128 texture slots bound a texture array: a constant length of 128 is taken and 129
+    /// refused; an array with no length takes the rest of the range holding its first register,
+    /// counted from that register, and is refused where that rest is 129.
+    #[test]
+    fn array_lengths_stop_at_the_slots_of_their_kind() {
+        use crate::ir::class::VIEW;
+        use wcontainers_gpu::reflect::SlotKind;
+        let beyond = Err(ConvertError::Unsupported(
+            crate::refusal::BINDINGS_BEYOND_LIMIT,
+        ));
+        let constant = |n| ArraySize::Constant(core::num::NonZeroU32::new(n).expect("not zero"));
+        let plain = VariantKey::default();
+        assert_eq!(array_length(&plain, VIEW, 0, 5, constant(128)), Ok(128));
+        assert_eq!(array_length(&plain, VIEW, 0, 5, constant(129)), beyond);
+        let ranged = |range| VariantKey {
+            register_ranges: alloc::vec![(SlotKind::Texture, 0, range)],
+            ..Default::default()
+        };
+        let unbounded = |variant: &VariantKey, register| {
+            array_length(variant, VIEW, 0, register, ArraySize::Dynamic)
+        };
+        assert_eq!(unbounded(&ranged(3..131), 3), Ok(128));
+        assert_eq!(unbounded(&ranged(3..131), 4), Ok(127));
+        assert_eq!(unbounded(&ranged(3..132), 3), beyond);
+    }
+
+    /// In the copy a function is typed in, each texel pointer (an access into an image, into an
+    /// element of an array of images picked by a constant, or into one picked at run time) stands for
+    /// its image; the picks themselves and an access into an array of words stay.
+    #[test]
+    fn texel_pointers_stand_for_their_image_when_typed() {
+        let m = naga::front::wgsl::parse_str(
+            "enable wgpu_binding_array;
+             @group(0) @binding(0) var one_image: texture_storage_2d<r32uint, read_write>;
+             @group(0) @binding(1) var images: binding_array<texture_storage_2d<r32uint, read_write>, 4>;
+             var<private> words: array<u32, 4>;",
+        )
+        .expect("parses");
+        let [g_image, g_images, g_words] =
+            [0, 1, 2].map(|k| m.global_variables.iter().nth(k).expect("a global").0);
+        let mut f = Function::default();
+        let mut e = |x: Expression| f.expressions.append(x, Span::UNDEFINED);
+        let one = e(Expression::Literal(Literal::U32(1)));
+        let image = e(Expression::GlobalVariable(g_image));
+        let images = e(Expression::GlobalVariable(g_images));
+        let words = e(Expression::GlobalVariable(g_words));
+        let fixed = e(Expression::AccessIndex {
+            base: images,
+            index: 2,
+        });
+        let picked = e(Expression::Access {
+            base: images,
+            index: one,
+        });
+        let texel = e(Expression::Access {
+            base: image,
+            index: one,
+        });
+        let fixed_texel = e(Expression::Access {
+            base: fixed,
+            index: one,
+        });
+        let picked_texel = e(Expression::Access {
+            base: picked,
+            index: one,
+        });
+        let word = e(Expression::Access {
+            base: words,
+            index: one,
+        });
+        let typed = typing_copy(&m, &f, &|_: &Module, f: &Function| Ok(f.clone())).expect("typed");
+        let want = [
+            (texel, Expression::GlobalVariable(g_image)),
+            (
+                fixed_texel,
+                Expression::AccessIndex {
+                    base: images,
+                    index: 2,
+                },
+            ),
+            (
+                picked_texel,
+                Expression::Access {
+                    base: images,
+                    index: one,
+                },
+            ),
+            (
+                picked,
+                Expression::Access {
+                    base: images,
+                    index: one,
+                },
+            ),
+            (
+                fixed,
+                Expression::AccessIndex {
+                    base: images,
+                    index: 2,
+                },
+            ),
+            (
+                word,
+                Expression::Access {
+                    base: words,
+                    index: one,
+                },
+            ),
+        ];
+        for (h, want) in want {
+            assert_eq!(typed.expressions[h], want, "{h:?}");
+        }
+    }
+
+    /// Bindings 10 and up for the elements of the array of constant length at binding 0, 20 and up
+    /// for those of the one at binding 1.
+    fn elements_from_ten(
+        _: &Module,
+        binding: ResourceBinding,
+        _: Handle<Type>,
+        size: ArraySize,
+    ) -> Result<Vec<ResourceBinding>> {
+        let ArraySize::Constant(n) = size else {
+            return Err(refused());
+        };
+        Ok((0..n.get())
+            .map(|k| ResourceBinding {
+                group: binding.group,
+                binding: 10 + 10 * binding.binding + k,
+            })
+            .collect())
+    }
+
+    /// What a statement made for a body uses: the function, the array of four storage textures, the
+    /// index (an argument) and the function `take` of one word.
+    type Made =
+        fn(&mut Function, Handle<Expression>, Handle<Expression>, Handle<Function>) -> Statement;
+
+    /// `split_with` over a module with an array of four storage textures and a function `take`,
+    /// whose compute entry point holds `made`'s statement at `depth`: 0 the top of its body, 1 a
+    /// block, 2 and 3 the accepting and rejecting branch of an if, 4 and 5 a loop's body and its
+    /// continuing, 6 a switch's case.
+    fn split_made(made: Made, depth: usize) -> Result<()> {
+        let span = Span::UNDEFINED;
+        let mut m = naga::front::wgsl::parse_str(
+            "enable wgpu_binding_array;
+             @group(0) @binding(0) var t: binding_array<texture_storage_2d<r32uint, read_write>, 4>;
+             fn take(x: u32) {}",
+        )
+        .expect("parses");
+        let take = m.functions.iter().next().expect("take").0;
+        let t = m.global_variables.iter().next().expect("t").0;
+        let word = m.types.insert(
+            Type {
+                name: None,
+                inner: TypeInner::Scalar(naga::Scalar::U32),
+            },
+            span,
+        );
+        let mut f = Function {
+            arguments: alloc::vec![FunctionArgument {
+                name: None,
+                ty: word,
+                binding: None,
+            }],
+            ..Default::default()
+        };
+        let array = f.expressions.append(Expression::GlobalVariable(t), span);
+        let index = f.expressions.append(Expression::FunctionArgument(0), span);
+        let s = made(&mut f, array, index, take);
+        let one = |s| Block::from_vec(alloc::vec![s]);
+        let s = match depth {
+            0 => s,
+            1 => Statement::Block(one(s)),
+            2 | 3 => {
+                let condition = f
+                    .expressions
+                    .append(Expression::Literal(Literal::Bool(true)), span);
+                let (accept, reject) = match depth {
+                    2 => (one(s), Block::new()),
+                    _ => (Block::new(), one(s)),
+                };
+                Statement::If {
+                    condition,
+                    accept,
+                    reject,
+                }
+            }
+            4 | 5 => {
+                let (body, continuing) = match depth {
+                    4 => (one(s), Block::new()),
+                    _ => (Block::new(), one(s)),
+                };
+                Statement::Loop {
+                    body,
+                    continuing,
+                    break_if: None,
+                }
+            }
+            _ => Statement::Switch {
+                selector: index,
+                cases: alloc::vec![SwitchCase {
+                    value: SwitchValue::Default,
+                    body: one(s),
+                    fall_through: false,
+                }],
+            },
+        };
+        f.body.push(s, span);
+        m.entry_points.push(naga::EntryPoint {
+            name: crate::ENTRY_POINT.into(),
+            stage: naga::ShaderStage::Compute,
+            early_depth_test: None,
+            workgroup_size: [1; 3],
+            workgroup_size_overrides: None,
+            function: f,
+            mesh_info: None,
+            task_payload: None,
+            incoming_ray_payload: None,
+        });
+        split_with(&mut m, elements_from_ten, |_, f| Ok(f.clone()))
+    }
+
+    /// A pick at run time passed to a function, the whole array passed, and an atomic operation on a
+    /// texel of a pick (through a pointer or on the image) are refused wherever they stand, as is a
+    /// constant pick past the array's end. A call passing a word, an atomic operation on a texel of
+    /// an element picked by a constant, and a constant pick of the last element are taken.
+    #[test]
+    fn picks_that_escape_and_atomics_on_picks_are_refused_at_any_depth() {
+        /// `e` appended to `f`, and the statement emitting it.
+        fn emitted(f: &mut Function, e: Expression) -> (Handle<Expression>, Statement) {
+            let h = f.expressions.append(e, Span::UNDEFINED);
+            (h, Statement::Emit(Range::new_from_bounds(h, h)))
+        }
+        let refused_made: [(&str, Made); 5] = [
+            ("a pick passed", |f, array, index, take| {
+                let (pick, _) = emitted(f, Expression::Access { base: array, index });
+                Statement::Call {
+                    function: take,
+                    arguments: alloc::vec![pick],
+                    result: None,
+                }
+            }),
+            ("the array passed", |_, array, _, take| Statement::Call {
+                function: take,
+                arguments: alloc::vec![array],
+                result: None,
+            }),
+            ("an atomic on a texel of a pick", |f, array, index, _| {
+                let (pick, _) = emitted(f, Expression::Access { base: array, index });
+                let (texel, _) = emitted(f, Expression::Access { base: pick, index });
+                Statement::Atomic {
+                    pointer: texel,
+                    fun: naga::AtomicFunction::Add,
+                    value: index,
+                    result: None,
+                }
+            }),
+            ("an image atomic on a pick", |f, array, index, _| {
+                let (pick, _) = emitted(f, Expression::Access { base: array, index });
+                Statement::ImageAtomic {
+                    image: pick,
+                    coordinate: index,
+                    array_index: None,
+                    fun: naga::AtomicFunction::Add,
+                    value: index,
+                }
+            }),
+            ("element 4 of four", |f, array, _, _| {
+                emitted(
+                    f,
+                    Expression::AccessIndex {
+                        base: array,
+                        index: 4,
+                    },
+                )
+                .1
+            }),
+        ];
+        let taken_made: [(&str, Made); 3] = [
+            ("a word passed", |_, _, index, take| Statement::Call {
+                function: take,
+                arguments: alloc::vec![index],
+                result: None,
+            }),
+            ("an atomic on a texel of element 1", |f, array, index, _| {
+                let (element, _) = emitted(
+                    f,
+                    Expression::AccessIndex {
+                        base: array,
+                        index: 1,
+                    },
+                );
+                let (texel, _) = emitted(
+                    f,
+                    Expression::Access {
+                        base: element,
+                        index,
+                    },
+                );
+                Statement::Atomic {
+                    pointer: texel,
+                    fun: naga::AtomicFunction::Add,
+                    value: index,
+                    result: None,
+                }
+            }),
+            ("element 3 of four", |f, array, _, _| {
+                emitted(
+                    f,
+                    Expression::AccessIndex {
+                        base: array,
+                        index: 3,
+                    },
+                )
+                .1
+            }),
+        ];
+        for depth in 0..7 {
+            for (what, made) in refused_made {
+                assert_eq!(split_made(made, depth), Err(refused()), "{what} at {depth}");
+            }
+            for (what, made) in taken_made {
+                assert_eq!(split_made(made, depth), Ok(()), "{what} at {depth}");
+            }
+        }
+    }
+
+    /// Splits a fragment program sampling an array of `textures` textures and one of `samplers`
+    /// samplers (bound from 10 and 20 up): at run time with the texture picked by `i` and the sampler by
+    /// `sampler_index`, and with both picked by constants (texture 2, sampler 1), in an entry point
+    /// placed after a function of the module's own.
+    fn split_samples(textures: u32, samplers: u32, sampler_index: &str) -> Result<Module> {
+        let mut m = naga::front::wgsl::parse_str(&alloc::format!(
+            "enable wgpu_binding_array;
+             @group(0) @binding(0) var t: binding_array<texture_2d<f32>, {textures}>;
+             @group(0) @binding(1) var s: binding_array<sampler, {samplers}>;
+             fn twice(x: f32) -> f32 {{ return x * 2.0; }}
+             @fragment fn main(@location(0) uv: vec2<f32>, @location(1) @interpolate(flat) i: u32,
+                 @location(2) @interpolate(flat) j: u32) -> @location(0) vec4<f32> {{
+                 return textureSampleLevel(t[i], s[{sampler_index}], uv, 0.0)
+                     + textureSampleLevel(t[2], s[1], uv, twice(0.5));
+             }}"
+        ))
+        .expect("parses");
+        split_with(&mut m, elements_from_ten, |_, f| Ok(f.clone()))?;
+        Ok(m)
+    }
+
+    /// The binding of the global `e` of `f` names.
+    fn binding_of(m: &Module, f: &Function, e: Handle<Expression>) -> u32 {
+        match f.expressions[e] {
+            Expression::GlobalVariable(g) => m.global_variables[g].binding.expect("bound").binding,
+            ref other => panic!("{other:?} is no global"),
+        }
+    }
+
+    /// A sample whose texture and sampler are both picked at run time by one index becomes a call
+    /// of a helper taking the index and the coordinate (the constant level copied in), whose switch
+    /// samples texture element k (binding 10 + k) with sampler element k (binding 20 + k) in case k,
+    /// the last as the default; a sample of texture 2 with sampler 1 uses bindings 12 and 21, in an
+    /// entry point
+    /// placed after a function. The module is valid. Picks at two indices, or from arrays of
+    /// different lengths, are refused as a pair.
+    #[test]
+    fn a_sample_picked_at_run_time_switches_over_the_elements() {
+        use naga::valid::{Capabilities, ValidationFlags, Validator};
+        let m = split_samples(4, 4, "i").expect("split");
+        Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&m)
+            .expect("valid");
+        let (_, helper) = m
+            .functions
+            .iter()
+            .find(|(_, f)| f.body.iter().any(|s| matches!(s, Statement::Switch { .. })))
+            .expect("the helper");
+        let arguments: Vec<&TypeInner> = helper
+            .arguments
+            .iter()
+            .map(|a| &m.types[a.ty].inner)
+            .collect();
+        assert_eq!(
+            arguments,
+            [
+                &TypeInner::Scalar(naga::Scalar::U32),
+                &TypeInner::Vector {
+                    size: naga::VectorSize::Bi,
+                    scalar: naga::Scalar::F32
+                }
+            ]
+        );
+        let cases = helper
+            .body
+            .iter()
+            .find_map(|s| match s {
+                Statement::Switch { cases, .. } => Some(cases),
+                _ => None,
+            })
+            .expect("a switch");
+        let mut seen = Vec::new();
+        for c in cases {
+            let sample = c
+                .body
+                .iter()
+                .find_map(|s| match *s {
+                    Statement::Store { value, .. } => Some(value),
+                    _ => None,
+                })
+                .expect("a store");
+            let Expression::ImageSample { image, sampler, .. } = helper.expressions[sample] else {
+                panic!("{:?}", helper.expressions[sample]);
+            };
+            seen.push((
+                c.value,
+                binding_of(&m, helper, image),
+                binding_of(&m, helper, sampler),
+            ));
+        }
+        assert_eq!(
+            seen,
+            [
+                (SwitchValue::U32(0), 10, 20),
+                (SwitchValue::U32(1), 11, 21),
+                (SwitchValue::U32(2), 12, 22),
+                (SwitchValue::Default, 13, 23),
+            ]
+        );
+        let main = &m.entry_points[0].function;
+        let fixed: Vec<(u32, u32)> = main
+            .expressions
+            .iter()
+            .filter_map(|(_, e)| match *e {
+                Expression::ImageSample { image, sampler, .. } => {
+                    Some((binding_of(&m, main, image), binding_of(&m, main, sampler)))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fixed, [(12, 21)]);
+        let pair = Err(ConvertError::Unsupported(
+            crate::refusal::RESOURCE_ARRAY_PAIR,
+        ));
+        for (textures, samplers, index) in [(4, 4, "j"), (4, 3, "i"), (3, 4, "i")] {
+            assert_eq!(
+                split_samples(textures, samplers, index).map(|_| ()),
+                pair,
+                "{textures} {samplers} {index}"
+            );
+        }
     }
 }

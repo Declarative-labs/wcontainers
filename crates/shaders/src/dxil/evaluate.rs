@@ -1064,33 +1064,42 @@ fn replace(
     let mut body = core::mem::take(&mut f.body);
     let mut failed = None;
     each_block(&mut body, &mut |block: &mut Block| {
-        let mut i = 0;
-        while i < block.len() && failed.is_none() {
-            let Statement::Call {
-                function,
-                ref arguments,
-                ..
-            } = block[i]
-            else {
-                i += 1;
-                continue;
-            };
-            let Some(&s) = stand_ins.iter().find(|s| s.function == function) else {
-                i += 1;
-                continue;
-            };
-            let arguments = arguments.clone();
-            let mut made = Block::new();
-            match evaluation_arguments(module, f, &mut made, s, &arguments, inputs, shared, vec2) {
-                Ok(new) => {
-                    if let Statement::Call { arguments, .. } = &mut block[i] {
-                        *arguments = new;
-                    }
-                    let n = made.len();
-                    block.splice(i..i, made);
-                    i += n + 1;
+        for (statement, span) in core::mem::take(block).span_into_iter() {
+            let stand_in = match statement {
+                Statement::Call { function, .. } if failed.is_none() => {
+                    stand_ins.iter().find(|s| s.function == function).copied()
                 }
-                Err(e) => failed = Some(e),
+                _ => None,
+            };
+            let (
+                Some(s),
+                Statement::Call {
+                    function,
+                    arguments,
+                    result,
+                },
+            ) = (stand_in, &statement)
+            else {
+                block.push(statement, span);
+                continue;
+            };
+            let mut made = Block::new();
+            match evaluation_arguments(module, f, &mut made, s, arguments, inputs, shared, vec2) {
+                Ok(arguments) => {
+                    block.append(&mut made);
+                    block.push(
+                        Statement::Call {
+                            function: *function,
+                            arguments,
+                            result: *result,
+                        },
+                        span,
+                    );
+                }
+                Err(e) => {
+                    failed = Some(e);
+                    block.push(statement, span);
+                }
             }
         }
     });
@@ -1155,4 +1164,432 @@ fn evaluation_arguments(
         _ => return Err(malformed(NO_PLACE)),
     };
     Ok(alloc::vec![value, x, y, w, w_slopes, at, target])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::string::String;
+
+    /// The reader's three stand-ins, over four floats, one a line.
+    const STAND_INS: &str = "
+        fn interpolate_at_centroid(x: vec4f) -> vec4f { return x; }
+        fn interpolate_at_sample(x: vec4f, i: i32) -> vec4f { return x; }
+        fn interpolate_at_offset(x: vec4f, o: vec2f) -> vec4f { return x; }";
+
+    /// The stand-ins `body` calls: the reader declares only those.
+    fn stand_ins_of(body: &str) -> String {
+        STAND_INS
+            .lines()
+            .filter(|l| {
+                [
+                    INTERPOLATE_AT_CENTROID,
+                    INTERPOLATE_AT_SAMPLE,
+                    INTERPOLATE_AT_OFFSET,
+                ]
+                .iter()
+                .any(|name| {
+                    l.contains(&format!("fn {name}(")) && body.contains(&format!("{name}("))
+                })
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// A pixel program shaped as the reader gives it: the entry point takes `arguments`, runs
+    /// `stores` (each input into its private copy: `v`, `u`, `t` or `q`, four floats each) and calls
+    /// `shader`, which runs `body` and leaves its result in `r`.
+    fn program(arguments: &str, stores: &str, body: &str) -> String {
+        let stand_ins = stand_ins_of(body);
+        format!(
+            "{stand_ins}
+             var<private> v: vec4f; var<private> u: vec4f; var<private> t: vec4f;
+             var<private> q: vec4f; var<private> r: vec4f;
+             fn shader() {{ {body} }}
+             @fragment fn main({arguments}) -> @location(0) vec4f {{ {stores} shader(); return r; }}"
+        )
+    }
+
+    /// `inputs` over the WGSL `text` for targets of `samples` samples.
+    fn run(text: &str, samples: u8) -> Result<(Module, Vec<SystemValue>)> {
+        let mut m = naga::front::wgsl::parse_str(text).expect("parses");
+        let added = inputs(&mut m, samples, None)?;
+        Ok((m, added))
+    }
+
+    /// How many globals are named `name`.
+    fn named(m: &Module, name: &str) -> usize {
+        m.global_variables
+            .iter()
+            .filter(|(_, g)| g.name.as_deref() == Some(name))
+            .count()
+    }
+
+    fn global(m: &Module, name: &str) -> Handle<GlobalVariable> {
+        m.global_variables
+            .iter()
+            .find(|(_, g)| g.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("no {name}"))
+            .0
+    }
+
+    /// The function `shader`.
+    fn shader(m: &Module) -> &Function {
+        m.functions
+            .iter()
+            .find(|(_, f)| f.name.as_deref() == Some("shader"))
+            .expect("shader")
+            .1
+    }
+
+    /// The arguments of the first call of a stand-in in `shader`.
+    fn call_arguments(m: &Module) -> Vec<Handle<Expression>> {
+        shader(m)
+            .body
+            .iter()
+            .find_map(|s| match s {
+                Statement::Call {
+                    function,
+                    arguments,
+                    ..
+                } if is_stand_in(&m.functions[*function]) => Some(arguments.clone()),
+                _ => None,
+            })
+            .expect("a call of a stand-in")
+    }
+
+    /// The global the expression `e` of `shader` loads, with the constant indices it loads through,
+    /// if it loads one.
+    fn loaded(m: &Module, e: Handle<Expression>) -> Option<(Handle<GlobalVariable>, Vec<u32>)> {
+        let f = shader(m);
+        let Expression::Load { mut pointer } = f.expressions[e] else {
+            return None;
+        };
+        let mut indices = Vec::new();
+        loop {
+            match f.expressions[pointer] {
+                Expression::GlobalVariable(g) => {
+                    indices.reverse();
+                    return Some((g, indices));
+                }
+                Expression::AccessIndex { base, index } => {
+                    indices.push(index);
+                    pointer = base;
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    /// An evaluation at the centroid of a perspective input, in a block, either branch of an if, a
+    /// loop's body or continuing, or a switch's case, is found: the program takes the position.
+    #[test]
+    fn evaluations_anywhere_in_the_body_are_found() {
+        for body in [
+            "{ r = interpolate_at_centroid(v); }",
+            "if v.x > 0.0 { r = interpolate_at_centroid(v); }",
+            "if v.x > 0.0 { } else { r = interpolate_at_centroid(v); }",
+            "loop { r = interpolate_at_centroid(v); break; }",
+            "loop { continuing { r = interpolate_at_centroid(v); break if true; } }",
+            "switch 1 { default { r = interpolate_at_centroid(v); } }",
+        ] {
+            let text = program("@location(0) a: vec4f", "v = a;", body);
+            let (_, added) = run(&text, 1).unwrap_or_else(|e| panic!("{body}: {e:?}"));
+            assert_eq!(added, [SystemValue::Position], "{body}");
+        }
+    }
+
+    /// A perspective input evaluated at the centroid of one sample: the program takes the position;
+    /// the input has slopes, w where it was taken and its place; w's slopes and the centroid are
+    /// declared once and no sample table; the evaluation takes the value, its slopes, that w and
+    /// w's slopes, its place and the centroid.
+    #[test]
+    fn a_perspective_input_at_the_centroid_takes_w_and_its_slopes() {
+        let text = program(
+            "@location(0) a: vec4f",
+            "v = a;",
+            "r = interpolate_at_centroid(v);",
+        );
+        let (m, added) = run(&text, 1).expect("evaluated");
+        assert_eq!(added, [SystemValue::Position]);
+        for (name, count) in [
+            ("slope_x0", 1),
+            ("slope_y0", 1),
+            ("w_at0", 1),
+            ("evaluated_at0", 1),
+            (W_SLOPE, 1),
+            (CENTROID, 1),
+            (SAMPLE_POSITIONS, 0),
+        ] {
+            assert_eq!(named(&m, name), count, "{name}");
+        }
+        let arguments = call_arguments(&m);
+        let loads: Vec<_> = arguments[1..].iter().map(|&a| loaded(&m, a)).collect();
+        let whole = |name| Some((global(&m, name), Vec::new()));
+        assert_eq!(
+            loads,
+            [
+                whole("slope_x0"),
+                whole("slope_y0"),
+                whole("w_at0"),
+                whole(W_SLOPE),
+                whole("evaluated_at0"),
+                whole(CENTROID)
+            ]
+        );
+    }
+
+    /// At the centroid of four samples the program also takes the coverage, compares it with all
+    /// four samples covered (0b1111), and holds Direct3D's standard positions of four samples in
+    /// pixels from the centre: (-2, -6), (6, -2), (-6, 2) and (2, 6) sixteenths.
+    #[test]
+    fn the_centroid_of_four_samples_uses_the_coverage_and_the_standard_positions() {
+        let text = program(
+            "@location(0) a: vec4f",
+            "v = a;",
+            "r = interpolate_at_centroid(v);",
+        );
+        let (m, added) = run(&text, 4).expect("evaluated");
+        assert_eq!(added, [SystemValue::Position, SystemValue::Coverage]);
+        let ep = &m.entry_points[0].function;
+        let full = ep
+            .expressions
+            .iter()
+            .filter(|(_, e)| matches!(e, Expression::Literal(Literal::U32(0b1111))))
+            .count();
+        assert_eq!(full, 1);
+        let table = &m.global_variables[global(&m, SAMPLE_POSITIONS)];
+        let word = |e: Handle<Expression>| match m.global_expressions[e] {
+            Expression::Literal(Literal::F32(x)) => x,
+            ref e => panic!("{e:?}"),
+        };
+        let Expression::Compose { ref components, .. } =
+            m.global_expressions[table.init.expect("an initial value")]
+        else {
+            panic!("no table");
+        };
+        let positions: Vec<(f32, f32)> = components
+            .iter()
+            .map(|&c| match m.global_expressions[c] {
+                Expression::Compose { ref components, .. } => {
+                    (word(components[0]), word(components[1]))
+                }
+                ref e => panic!("{e:?}"),
+            })
+            .collect();
+        assert_eq!(
+            positions,
+            [
+                (-0.125, -0.375),
+                (0.375, -0.125),
+                (-0.375, 0.125),
+                (0.125, 0.375)
+            ]
+        );
+    }
+
+    /// A linear input evaluated at an offset (targets of no known sample count) has slopes and a
+    /// place but no w, no w's slopes, no centroid and no sample table, and the program takes nothing
+    /// more; two perspective inputs share one declaration of w's slopes.
+    #[test]
+    fn only_perspective_inputs_take_w() {
+        let text = program(
+            "@location(0) @interpolate(linear) a: vec4f",
+            "v = a;",
+            "r = interpolate_at_offset(v, vec2f(0.25, 0.0));",
+        );
+        let (m, added) = run(&text, 0).expect("evaluated");
+        assert!(added.is_empty(), "{added:?}");
+        for (name, count) in [
+            ("slope_x0", 1),
+            ("evaluated_at0", 1),
+            ("w_at0", 0),
+            (W_SLOPE, 0),
+            (CENTROID, 0),
+            (SAMPLE_POSITIONS, 0),
+        ] {
+            assert_eq!(named(&m, name), count, "{name}");
+        }
+        let text = program(
+            "@location(0) a: vec4f, @location(4) b: vec4f",
+            "v = a; u = b;",
+            "r = interpolate_at_offset(v, vec2f()) + interpolate_at_offset(u, vec2f());",
+        );
+        let (m, _) = run(&text, 0).expect("evaluated");
+        for (name, count) in [("w_at0", 1), ("w_at1", 1), (W_SLOPE, 1)] {
+            assert_eq!(named(&m, name), count, "{name}");
+        }
+    }
+
+    /// A flat input of floats evaluated at the centroid has no slopes or place, and its evaluation
+    /// takes the value, zero slopes, a w of 1 and zero places.
+    #[test]
+    fn a_flat_input_is_evaluated_as_itself() {
+        let text = program(
+            "@location(0) @interpolate(flat) a: vec4f",
+            "v = a;",
+            "r = interpolate_at_centroid(v);",
+        );
+        let (m, _) = run(&text, 1).expect("evaluated");
+        assert_eq!(named(&m, "slope_x0"), 0);
+        assert_eq!(named(&m, "evaluated_at0"), 0);
+        let f = shader(&m);
+        let arguments: Vec<&Expression> = call_arguments(&m)
+            .iter()
+            .map(|&a| &f.expressions[a])
+            .collect();
+        assert_eq!(arguments.len(), 7);
+        assert!(matches!(arguments[1], Expression::ZeroValue(_)));
+        assert_eq!(arguments[3], &Expression::Literal(Literal::F32(1.0)));
+        assert!(matches!(arguments[6], Expression::ZeroValue(_)));
+    }
+
+    /// An input array of two rows evaluated in its row 1 has slopes of the array's type, stored row
+    /// by row, and the evaluation reads row 1 of each.
+    #[test]
+    fn a_row_of_an_input_array_is_evaluated_through_its_rows_slopes() {
+        let body = "r = interpolate_at_centroid(rows[1]);";
+        let stand_ins = stand_ins_of(body);
+        let text = format!(
+            "{stand_ins}
+             var<private> rows: array<vec4f, 2>; var<private> r: vec4f;
+             fn shader() {{ {body} }}
+             @fragment fn main(@location(0) a: array<vec4f, 2>) -> @location(0) vec4f {{
+                 rows = a; shader(); return r; }}"
+        );
+        let (m, _) = run(&text, 1).expect("evaluated");
+        let x = global(&m, "slope_x0");
+        assert!(matches!(
+            m.types[m.global_variables[x].ty].inner,
+            TypeInner::Array { .. }
+        ));
+        let ep = &m.entry_points[0].function;
+        let stored_rows: Vec<u32> = ep
+            .body
+            .iter()
+            .filter_map(|s| match *s {
+                Statement::Store { pointer, .. } => match ep.expressions[pointer] {
+                    Expression::AccessIndex { base, index }
+                        if ep.expressions[base] == Expression::GlobalVariable(x) =>
+                    {
+                        Some(index)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stored_rows, [0, 1]);
+        let arguments = call_arguments(&m);
+        assert_eq!(loaded(&m, arguments[1]), Some((x, alloc::vec![1])));
+    }
+
+    /// An input of integers that is not flat cannot be evaluated; nor can a copy of the position, a
+    /// built-in rather than a located input.
+    #[test]
+    fn integers_and_built_ins_are_refused() {
+        let text = "
+            fn interpolate_at_centroid(x: vec4i) -> vec4i { return x; }
+            var<private> v: vec4i; var<private> r: vec4i;
+            fn shader() { r = interpolate_at_centroid(v); }
+            @fragment fn main(@location(0) a: vec4i) -> @location(0) vec4i {
+                v = a; shader(); return r; }";
+        assert_eq!(run(text, 1).map(|_| ()), Err(malformed(NOT_FLOATS)));
+        let text = program(
+            "@builtin(position) p: vec4f",
+            "v = p;",
+            "r = interpolate_at_centroid(v);",
+        );
+        assert_eq!(
+            run(&text, 1).map(|_| ()),
+            Err(ConvertError::Unsupported(crate::refusal::INTERPOLATE_AT))
+        );
+    }
+
+    /// A program declaring an invariant position is taken as declaring the position.
+    #[test]
+    fn an_invariant_position_is_the_position() {
+        let text = program(
+            "@invariant @builtin(position) p: vec4f, @location(0) a: vec4f",
+            "v = a;",
+            "r = interpolate_at_centroid(v);",
+        );
+        let (m, added) = run(&text, 1).expect("evaluated");
+        assert!(added.is_empty(), "{added:?}");
+        let positions = m.entry_points[0]
+            .function
+            .arguments
+            .iter()
+            .filter(|a| matches!(a.binding, Some(Binding::BuiltIn(BuiltIn::Position { .. }))))
+            .count();
+        assert_eq!(positions, 1);
+    }
+
+    /// In a program run once per sample, an input evaluated only at samples, alone in its register
+    /// and not read otherwise, is interpolated at the sample being run, and its place is that
+    /// sample's position; one also evaluated at the centroid, one sharing its register, and one also
+    /// read as it is keep their sampling (the centre) and their place is the centre.
+    #[test]
+    fn only_inputs_read_alone_at_samples_are_interpolated_per_sample() {
+        // `t` is the copy of c, which shares register 2 with d.
+        let text = program(
+            "@builtin(sample_index) si: u32, @location(0) a: vec4f, @location(4) b: vec4f,
+             @location(8) c: vec4f, @location(10) d: vec2f, @location(12) e: vec4f",
+            "v = a; u = b; t = c; q = e;",
+            "r = interpolate_at_sample(v, 1) + interpolate_at_sample(u, 1)
+                 + interpolate_at_centroid(u) + interpolate_at_sample(t, 1)
+                 + interpolate_at_sample(q, 1) + q;",
+        );
+        let (m, _) = run(&text, 4).expect("evaluated");
+        let ep = &m.entry_points[0].function;
+        let sampling: Vec<Option<Sampling>> = ep
+            .arguments
+            .iter()
+            .filter_map(|a| match a.binding {
+                Some(Binding::Location { sampling, .. }) => Some(sampling),
+                _ => None,
+            })
+            .collect();
+        let centre = Some(Sampling::Center);
+        assert_eq!(
+            sampling,
+            [Some(Sampling::Sample), centre, centre, centre, centre]
+        );
+        let place = |name| {
+            let g = global(&m, name);
+            ep.body
+                .iter()
+                .find_map(|s| match *s {
+                    Statement::Store { pointer, value }
+                        if ep.expressions[pointer] == Expression::GlobalVariable(g) =>
+                    {
+                        Some(matches!(ep.expressions[value], Expression::Load { .. }))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("no store to {name}"))
+        };
+        assert!(place("evaluated_at0"), "a is at its sample's position");
+        for name in ["evaluated_at1", "evaluated_at2", "evaluated_at3"] {
+            assert!(!place(name), "{name} is at the centre");
+        }
+    }
+
+    /// An input declared at the centroid cannot be evaluated where the targets have more than one
+    /// sample (the slopes between lanes at different places are not the value's); with one it can.
+    #[test]
+    fn a_centroid_input_is_evaluated_only_with_one_sample() {
+        let text = program(
+            "@location(0) @interpolate(perspective, centroid) a: vec4f",
+            "v = a;",
+            "r = interpolate_at_offset(v, vec2f());",
+        );
+        assert_eq!(
+            run(&text, 4).map(|_| ()),
+            Err(ConvertError::Unsupported(
+                crate::refusal::EVALUATED_CENTROID_INPUT
+            ))
+        );
+        assert!(run(&text, 1).is_ok());
+    }
 }

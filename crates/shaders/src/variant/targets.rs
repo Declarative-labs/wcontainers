@@ -736,3 +736,83 @@ fn combine(
     w.changed = true;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wcontainers_gpu::format::Format;
+    use wcontainers_gpu::reflect::{SourceStage, StageExtras};
+
+    /// A pixel program writing a zero value of the WGSL type `ty` to target 0.
+    fn writing(ty: &str) -> Module {
+        naga::front::wgsl::parse_str(&alloc::format!(
+            "@fragment fn {}() -> @location(0) {ty} {{ return {ty}(); }}",
+            crate::ENTRY_POINT
+        ))
+        .expect("parses")
+    }
+
+    fn result_type(m: &Module) -> Handle<Type> {
+        m.entry_points[0]
+            .function
+            .result
+            .as_ref()
+            .expect("a result")
+            .ty
+    }
+
+    /// Into a target of four floats, an output of four floats stays as it is, and a pair of floats
+    /// keeps its scalar and is widened to four components: its own two, then zeros.
+    #[test]
+    fn a_narrow_output_is_widened_to_its_formats_components() {
+        let t = TargetInShader {
+            target: 0,
+            format: Format::Rgba32Float,
+            combine: false,
+        };
+        let whole = writing("vec4f");
+        assert_eq!(retyped(&whole, result_type(&whole), &t), Ok(None));
+        let mut m = writing("vec2f");
+        assert_eq!(
+            retyped(&m, result_type(&m), &t),
+            Ok(Some((Scalar::F32, 4, 2)))
+        );
+        let mut w = Wrapped::new(&mut m).expect("wrapped");
+        let mut reflection = Reflection {
+            stage: SourceStage::Pixel,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        targets_in_shader(&mut m, &mut w, &[t], 1, &mut reflection).expect("retyped");
+        let o = &w.outputs[0];
+        assert_eq!(
+            m.types[o.ty].inner,
+            TypeInner::Vector {
+                size: VectorSize::Quad,
+                scalar: Scalar::F32
+            }
+        );
+        let Expression::Compose { ref components, .. } = w.f.expressions[o.value] else {
+            panic!("{:?}", w.f.expressions[o.value]);
+        };
+        let parts: Vec<&Expression> = components.iter().map(|&c| &w.f.expressions[c]).collect();
+        assert!(
+            matches!(
+                parts[..],
+                [
+                    Expression::AccessIndex { index: 0, .. },
+                    Expression::AccessIndex { index: 1, .. },
+                    Expression::ZeroValue(_),
+                    Expression::ZeroValue(_)
+                ]
+            ),
+            "{parts:?}"
+        );
+    }
+}

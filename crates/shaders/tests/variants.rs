@@ -918,6 +918,17 @@ fn clip_distances_and_depth_clamp_pass_through_the_linked_location() {
     refused(
         VariantKey {
             linked: LinkedValues {
+                location,
+                clip_distances: 3,
+            },
+            ..key.clone()
+        },
+        &vs,
+        wcontainers_shaders::refusal::LINKED_CLIP_DISTANCE_COUNT,
+    );
+    refused(
+        VariantKey {
+            linked: LinkedValues {
                 location: 0,
                 clip_distances: 2,
             },

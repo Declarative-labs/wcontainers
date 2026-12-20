@@ -1820,4 +1820,78 @@ mod tests {
         );
         Ok(())
     }
+
+    /// Each texel pointer serves exactly one atomic operation: one pointer per operation is found,
+    /// in each; a pointer loaded instead of operated on, or one serving two operations, is refused.
+    #[test]
+    fn each_texel_pointer_serves_one_atomic_operation() {
+        use super::{found_in, texel_pointer};
+        use naga::{Expression, Function, Span, Statement};
+        let m = naga::front::wgsl::parse_str(
+            "@group(0) @binding(0) var image: texture_storage_2d<r32uint, read_write>;",
+        )
+        .expect("parses");
+        let g = m.global_variables.iter().next().expect("image").0;
+        // `operations[k]` is how many atomic operations use pointer k; `loaded` adds a plain load of
+        // pointer 0.
+        let function = |operations: &[usize], loaded: bool| {
+            let mut f = Function::default();
+            let image = f
+                .expressions
+                .append(Expression::GlobalVariable(g), Span::UNDEFINED);
+            let one = f
+                .expressions
+                .append(Expression::Literal(naga::Literal::U32(1)), Span::UNDEFINED);
+            let pointers: alloc::vec::Vec<_> = operations
+                .iter()
+                .map(|_| {
+                    f.expressions.append(
+                        Expression::Access {
+                            base: image,
+                            index: one,
+                        },
+                        Span::UNDEFINED,
+                    )
+                })
+                .collect();
+            for (&pointer, &n) in pointers.iter().zip(operations) {
+                for _ in 0..n {
+                    f.body.push(
+                        Statement::Atomic {
+                            pointer,
+                            fun: naga::AtomicFunction::Add,
+                            value: one,
+                            result: None,
+                        },
+                        Span::UNDEFINED,
+                    );
+                }
+            }
+            if loaded {
+                f.expressions.append(
+                    Expression::Load {
+                        pointer: pointers[0],
+                    },
+                    Span::UNDEFINED,
+                );
+            }
+            assert!(
+                pointers
+                    .iter()
+                    .all(|&p| texel_pointer(&m, &f, p) == Some(g))
+            );
+            f
+        };
+        let found = |operations: &[usize], loaded| {
+            found_in(&m, &function(operations, loaded)).map(|found| found.len())
+        };
+        let refused = Err(crate::ConvertError::Unsupported(
+            crate::refusal::TEXEL_POINTER_USE,
+        ));
+        assert_eq!(found(&[1], false), Ok(1));
+        assert_eq!(found(&[1, 1], false), Ok(2));
+        assert_eq!(found(&[1, 0], false), refused);
+        assert_eq!(found(&[2], false), refused);
+        assert_eq!(found(&[0], true), refused);
+    }
 }

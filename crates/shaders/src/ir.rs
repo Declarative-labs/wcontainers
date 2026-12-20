@@ -293,6 +293,18 @@ mod tests {
         assert!(op.ty.dims.is_empty() && op.refs.is_empty() && op.lits.is_empty());
     }
 
+    /// The first token counts the instructions that follow: a form holding one instruction under a
+    /// count of zero or two is no form.
+    #[test]
+    fn the_instruction_count_must_match_the_instructions() {
+        let one = [0xc2, 0x07, 0xff, 0x00, 0x04, 0x72];
+        for (count, whole) in [(0, false), (1, true), (2, false)] {
+            let mut bytes = alloc::vec![count];
+            bytes.extend(one);
+            assert_eq!(Ir::decode(&bytes).is_some(), whole, "{count}");
+        }
+    }
+
     /// A non-negative token in the fewest bytes of the variable-length form.
     fn token(v: u64) -> Vec<u8> {
         match v {

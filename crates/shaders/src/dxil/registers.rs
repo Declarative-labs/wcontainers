@@ -621,4 +621,220 @@ mod tests {
             ))
         );
     }
+
+    /// `lay_out` over the WGSL program `text`, whose entry point is named `ENTRY`.
+    fn laid_out(text: &str) -> Result<Module, ConvertError> {
+        let mut m = naga::front::wgsl::parse_str(&text.replace("ENTRY", crate::ENTRY_POINT))
+            .expect("parses");
+        lay_out(&mut m)?;
+        Ok(m)
+    }
+
+    fn location(binding: Option<&Binding>) -> Option<u32> {
+        match binding {
+            Some(&Binding::Location { location, .. }) => Some(location),
+            _ => None,
+        }
+    }
+
+    /// The location and type of each argument of the entry point bound to a location.
+    fn inputs(m: &Module) -> Vec<(u32, TypeInner)> {
+        m.entry_points[0]
+            .function
+            .arguments
+            .iter()
+            .filter_map(|a| Some((location(a.binding.as_ref())?, m.types[a.ty].inner.clone())))
+            .collect()
+    }
+
+    /// The location of the argument `e` reads, if it reads one.
+    fn argument_location(m: &Module, e: Handle<Expression>) -> Option<u32> {
+        let f = &m.entry_points[0].function;
+        match f.expressions[e] {
+            Expression::FunctionArgument(i) => location(f.arguments[i as usize].binding.as_ref()),
+            _ => None,
+        }
+    }
+
+    /// The location and value of each output of the entry point bound to a location.
+    fn outputs(m: &Module) -> Vec<(u32, Handle<Expression>)> {
+        let f = &m.entry_points[0].function;
+        let value = f
+            .body
+            .iter()
+            .find_map(|s| match *s {
+                naga::Statement::Return { value } => value,
+                _ => None,
+            })
+            .expect("a return");
+        let result = f.result.as_ref().expect("a result");
+        let (TypeInner::Struct { members, .. }, Expression::Compose { components, .. }) =
+            (&m.types[result.ty].inner, &f.expressions[value])
+        else {
+            panic!("{:?}", f.expressions[value]);
+        };
+        members
+            .iter()
+            .zip(components)
+            .filter_map(|(member, &c)| Some((location(member.binding.as_ref())?, c)))
+            .collect()
+    }
+
+    fn vec(size: VectorSize, scalar: Scalar) -> TypeInner {
+        TypeInner::Vector { size, scalar }
+    }
+
+    /// A pixel program's register shared by a float (component 0) and a pair (components 1 and 2)
+    /// is one argument of four floats, the pair read through components y and z and the float
+    /// through x; a pair alone at a register's first component keeps its type; a float alone at
+    /// component 1 takes four components and is read from y. Four components from component 1 pass
+    /// the register and are refused.
+    #[test]
+    fn a_pixel_programs_registers_are_read_by_component() {
+        let m = laid_out(
+            "@fragment fn ENTRY(@location(0) a: f32, @location(1) b: vec2f, @location(4) c: vec2f,
+                 @location(9) d: f32) -> @location(0) vec4f { return vec4f(a + b.x + b.y + d, c); }",
+        )
+        .expect("laid out");
+        assert_eq!(
+            inputs(&m),
+            [
+                (0, vec(VectorSize::Quad, Scalar::F32)),
+                (1, vec(VectorSize::Bi, Scalar::F32)),
+                (2, vec(VectorSize::Quad, Scalar::F32))
+            ]
+        );
+        let f = &m.entry_points[0].function;
+        let mut components = Vec::new();
+        let mut swizzles = Vec::new();
+        for (_, e) in f.expressions.iter() {
+            match *e {
+                Expression::AccessIndex { base, index } => {
+                    if let Some(l) = argument_location(&m, base) {
+                        components.push((l, index));
+                    }
+                }
+                Expression::Swizzle {
+                    size,
+                    vector,
+                    pattern,
+                } => swizzles.push((argument_location(&m, vector), size, pattern[..2].to_vec())),
+                _ => {}
+            }
+        }
+        components.sort_unstable();
+        assert_eq!(components, [(0, 0), (2, 1)]);
+        use naga::SwizzleComponent::{Y, Z};
+        assert_eq!(swizzles, [(Some(0), VectorSize::Bi, alloc::vec![Y, Z])]);
+        assert_eq!(
+            laid_out(
+                "@fragment fn ENTRY(@location(1) v: vec4f) -> @location(0) vec4f { return v; }"
+            )
+            .map(|_| ()),
+            Err(ConvertError::Malformed(PAST_REGISTER.into()))
+        );
+    }
+
+    /// A vertex program's input array of two rows at register 1 takes one argument per register (1
+    /// and 2), composed in order; its output register 1, shared by a float (component 0) and a pair
+    /// (components 1 and 2), is four floats: the float, the pair's x and y, and zero.
+    #[test]
+    fn a_vertex_programs_rows_and_shared_register_are_laid_out() {
+        let m = laid_out(
+            "struct Out { @builtin(position) p: vec4f, @location(4) a: f32, @location(5) b: vec2f }
+             @vertex fn ENTRY(@location(4) v: array<vec4f, 2>) -> Out { return Out(v[0], v[1].x, v[1].yz); }",
+        )
+        .expect("laid out");
+        let quad = vec(VectorSize::Quad, Scalar::F32);
+        assert_eq!(inputs(&m), [(1, quad.clone()), (2, quad)]);
+        let f = &m.entry_points[0].function;
+        let rows: Vec<Vec<Option<u32>>> = f
+            .expressions
+            .iter()
+            .filter_map(|(_, e)| match e {
+                Expression::Compose { components, .. }
+                    if components
+                        .iter()
+                        .all(|&c| argument_location(&m, c).is_some()) =>
+                {
+                    Some(
+                        components
+                            .iter()
+                            .map(|&c| argument_location(&m, c))
+                            .collect(),
+                    )
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows, [[Some(1), Some(2)]]);
+        let outputs = outputs(&m);
+        let [(1, register)] = outputs[..] else {
+            panic!("{outputs:?}");
+        };
+        let Expression::Compose { ref components, .. } = f.expressions[register] else {
+            panic!("{:?}", f.expressions[register]);
+        };
+        let [_, x, y, w] = components[..] else {
+            panic!("{components:?}");
+        };
+        let (
+            Expression::AccessIndex {
+                base: pair,
+                index: 0,
+            },
+            Expression::AccessIndex {
+                base: pair_too,
+                index: 1,
+            },
+        ) = (&f.expressions[x], &f.expressions[y])
+        else {
+            panic!("{:?} {:?}", f.expressions[x], f.expressions[y]);
+        };
+        assert_eq!(pair, pair_too);
+        assert_eq!(f.expressions[w], Expression::Literal(Literal::F32(0.0)));
+    }
+
+    /// A pixel program's target array of two rows at register 1 gives targets 1 and 2, each its own
+    /// row; a pair of signed integers at register 3 takes four components, the last two a signed
+    /// zero.
+    #[test]
+    fn a_pixel_programs_target_rows_and_signed_padding_are_laid_out() {
+        let m = laid_out(
+            "struct Out { @location(4) t: array<vec4f, 2>, @location(12) s: vec2i }
+             @fragment fn ENTRY() -> Out { return Out(array(vec4f(1.0), vec4f(2.0)), vec2i(3, 4)); }",
+        )
+        .expect("laid out");
+        let f = &m.entry_points[0].function;
+        let outputs = outputs(&m);
+        let [(1, first), (2, second), (3, signed)] = outputs[..] else {
+            panic!("{outputs:?}");
+        };
+        let (
+            Expression::AccessIndex {
+                base: rows,
+                index: 0,
+            },
+            Expression::AccessIndex {
+                base: rows_too,
+                index: 1,
+            },
+        ) = (&f.expressions[first], &f.expressions[second])
+        else {
+            panic!("{:?} {:?}", f.expressions[first], f.expressions[second]);
+        };
+        assert_eq!(rows, rows_too);
+        let Expression::Compose { ref components, .. } = f.expressions[signed] else {
+            panic!("{:?}", f.expressions[signed]);
+        };
+        let padding: Vec<&Expression> =
+            components[2..].iter().map(|&c| &f.expressions[c]).collect();
+        assert_eq!(
+            padding,
+            [
+                &Expression::Literal(Literal::I32(0)),
+                &Expression::Literal(Literal::I32(0))
+            ]
+        );
+    }
 }

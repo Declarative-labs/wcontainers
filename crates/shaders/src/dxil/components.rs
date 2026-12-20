@@ -430,6 +430,10 @@ mod tests {
         Twice(u32),
         /// A member of the view other than its array, read by nothing.
         Member(u32),
+        /// A pointer to the element, loaded by nothing.
+        Unloaded(u32),
+        /// Component 1 of the element, loaded through a pointer to the element.
+        Component(u32),
     }
 
     /// A compute program reading the view of words of `element` (`stride` bytes apart, 64 bytes in
@@ -454,6 +458,23 @@ mod tests {
         let array = emit(&mut f, Expression::AccessIndex { base, index: 0 });
         for &read in reads {
             let (pointer, loads) = match read {
+                Read::Unloaded(k) | Read::Component(k) => {
+                    let index = f
+                        .expressions
+                        .append(Expression::Literal(Literal::U32(k)), span);
+                    let element = emit(&mut f, Expression::Access { base: array, index });
+                    if matches!(read, Read::Component(_)) {
+                        let component = emit(
+                            &mut f,
+                            Expression::AccessIndex {
+                                base: element,
+                                index: 1,
+                            },
+                        );
+                        emit(&mut f, Expression::Load { pointer: component });
+                    }
+                    continue;
+                }
                 Read::Member(m) => {
                     emit(&mut f, Expression::AccessIndex { base, index: m });
                     continue;
@@ -669,8 +690,9 @@ mod tests {
 
     /// An element that does not fill its stride or would straddle two rows, an element of a scalar
     /// that is not one word wide (16 or 64 bits) even where it fills its stride, a view with no rows
-    /// of four words beside it, a pointer to an element loaded twice, and a member of the view other
-    /// than its array are refused by name.
+    /// of four 32-bit words beside it, a pointer to an element loaded twice or loaded by nothing, one
+    /// component read through a pointer to the element, and a member of the view other than its
+    /// array are refused by name.
     #[test]
     fn a_view_rows_cannot_read_is_refused() {
         let vec3 = TypeInner::Vector {
@@ -688,6 +710,10 @@ mod tests {
         let double = Scalar {
             kind: ScalarKind::Float,
             width: 8,
+        };
+        let vec4 = |scalar| TypeInner::Vector {
+            size: VectorSize::Quad,
+            scalar,
         };
         let cases = [
             (
@@ -712,8 +738,24 @@ mod tests {
                 program(VEC2_F32, 8, vec2_u32, &[Read::Run(1)]),
             ),
             (
+                "rows of four 16-bit words",
+                program(VEC2_F32, 8, vec4(half), &[Read::Run(1)]),
+            ),
+            (
+                "rows of four 64-bit words",
+                program(VEC2_F32, 8, vec4(double), &[Read::Run(1)]),
+            ),
+            (
                 "a pointer loaded twice",
                 program(VEC2_F32, 8, VEC4_U32, &[Read::Twice(1)]),
+            ),
+            (
+                "a pointer to an element loaded by nothing",
+                program(VEC2_F32, 8, VEC4_U32, &[Read::Run(1), Read::Unloaded(2)]),
+            ),
+            (
+                "one component of an element loaded through its pointer",
+                program(VEC2_F32, 8, VEC4_U32, &[Read::Component(1)]),
             ),
         ];
         for (what, mut module) in cases {

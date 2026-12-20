@@ -210,9 +210,12 @@ fn programs_from_a_module_are_refused_by_name() {
         &plain,
         &key,
     );
-    assert!(
-        matches!(points, Err(ConvertError::Malformed(_))),
-        "{points:?}"
+    // Points take several streams, but stream 1 has no emit function.
+    assert_eq!(
+        points.map(|_| ()),
+        Err(ConvertError::Malformed(
+            "a geometry shader without an emit function per stream and a cut function".into()
+        ))
     );
     // A built-in no geometry form has.
     values[0] = staged::StageVariable {

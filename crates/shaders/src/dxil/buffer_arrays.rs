@@ -321,8 +321,8 @@ fn typed_uses(
     for (user, chain, operation) in here {
         let mut wanted = alloc::vec![chain.index];
         wanted.extend(chain.steps.iter().filter_map(|s| match *s {
-            Step::Index(e) if !constant(f, e) => Some(e),
-            _ => None,
+            Step::Index(e) => Some(e),
+            Step::Constant(_) => None,
         }));
         match operation {
             Operation::Store { value } | Operation::Atomic { value, .. } => wanted.push(value),
@@ -535,4 +535,158 @@ fn helper(f: &Function, u: &Use, elements: &[Handle<GlobalVariable>]) -> Functio
             .push(Statement::Return { value: Some(load) }, Span::UNDEFINED);
     }
     h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::class::STORAGE;
+
+    /// A compute program over an array of four storage blocks of four words at binding 0, whose
+    /// entry point runs `body` with `i` its invocation index, beside an array of four plain words at
+    /// binding 1; the resource list holds both (unordered access views at registers 0 and 4).
+    fn program(body: &str) -> Module {
+        naga::front::wgsl::parse_str(&alloc::format!(
+            "struct Block {{ v: array<u32, 4>, }}
+             @group(0) @binding(0) var<storage, read_write> b: array<Block, 4>;
+             @group(0) @binding(1) var<storage, read_write> words: array<u32, 4>;
+             fn take(x: u32) {{}}
+             @compute @workgroup_size(1) fn main(@builtin(local_invocation_index) i: u32) {{ {body} }}"
+        ))
+        .expect("parses")
+    }
+
+    fn split_program(module: &mut Module) -> Result<Resources> {
+        let mut resources: Resources = alloc::vec![[STORAGE, 0, 0], [STORAGE, 0, 4]];
+        split(module, &mut resources, &VariantKey::default(), |_, f| {
+            Ok(f.clone())
+        })?;
+        Ok(resources)
+    }
+
+    /// The store of each helper made: its pointer's element binding, the steps after it, and its
+    /// value, per case.
+    fn stores(m: &Module, h: &Function) -> Vec<(u32, Vec<u32>, Expression)> {
+        let Some(Statement::Switch { cases, .. }) = h.body.iter().next() else {
+            panic!("no switch");
+        };
+        cases
+            .iter()
+            .map(|c| {
+                let (pointer, value) = c
+                    .body
+                    .iter()
+                    .find_map(|s| match *s {
+                        Statement::Store { pointer, value } => Some((pointer, value)),
+                        _ => None,
+                    })
+                    .expect("a store");
+                let mut steps = Vec::new();
+                let mut p = pointer;
+                let binding = loop {
+                    match h.expressions[p] {
+                        Expression::AccessIndex { base, index } => {
+                            steps.push(index);
+                            p = base;
+                        }
+                        Expression::GlobalVariable(g) => {
+                            break m.global_variables[g].binding.expect("bound").binding;
+                        }
+                        ref e => panic!("{e:?}"),
+                    }
+                };
+                steps.reverse();
+                (binding, steps, h.expressions[value].clone())
+            })
+            .collect()
+    }
+
+    /// Each element of the array of blocks becomes a buffer bound after the resource list (bindings
+    /// 2 to 5, registers 0 to 3); a store of a value made at run time through an element picked at
+    /// run time is a helper taking the index and the value, storing the value (argument 1) through
+    /// element k's word 1 in case k; a store of a constant one takes only the index and stores the
+    /// constant. The array of plain words is no array of blocks and stays as it is.
+    #[test]
+    fn stores_through_a_pick_store_their_own_value_in_each_element() {
+        let mut m = program("b[i].v[1] = i + 1u; b[i].v[2] = 7u; words[i] = 3u;");
+        let resources = split_program(&mut m).expect("split");
+        assert_eq!(
+            resources,
+            [
+                [STORAGE, 0, 0],
+                [STORAGE, 0, 4],
+                [STORAGE, 0, 0],
+                [STORAGE, 0, 1],
+                [STORAGE, 0, 2],
+                [STORAGE, 0, 3]
+            ]
+        );
+        let words: Vec<_> = m
+            .global_variables
+            .iter()
+            .filter(|(_, v)| v.binding.is_some_and(|b| b.binding == 1))
+            .map(|(_, v)| m.types[v.ty].inner.clone())
+            .collect();
+        assert!(matches!(words[..], [TypeInner::Array { .. }]), "{words:?}");
+        let helpers: Vec<&Function> = m
+            .functions
+            .iter()
+            .map(|(_, f)| f)
+            .filter(|f| matches!(f.body.iter().next(), Some(Statement::Switch { .. })))
+            .collect();
+        let [run_time, constant_value] = helpers[..] else {
+            panic!("{} helpers", helpers.len());
+        };
+        assert_eq!(run_time.arguments.len(), 2);
+        assert_eq!(
+            stores(&m, run_time),
+            (2..6)
+                .map(|b| (b, alloc::vec![0, 1], Expression::FunctionArgument(1)))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(constant_value.arguments.len(), 1);
+        assert_eq!(
+            stores(&m, constant_value),
+            (2..6)
+                .map(|b| (
+                    b,
+                    alloc::vec![0, 2],
+                    Expression::Literal(naga::Literal::U32(7))
+                ))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// A pointer through an element picked at run time passed to a function is refused; a word
+    /// loaded through it and passed is not.
+    #[test]
+    fn a_pointer_through_a_pick_passed_to_a_function_is_refused() {
+        for (passes_pointer, want) in [(true, Err(refused())), (false, Ok(()))] {
+            let mut m = program("let w = b[i].v[1]; take(w);");
+            let f = &mut m.entry_points[0].function;
+            let (pointer, word) = f
+                .expressions
+                .iter()
+                .find_map(|(h, e)| match *e {
+                    Expression::Load { pointer } => Some((pointer, h)),
+                    _ => None,
+                })
+                .expect("a load");
+            let argument = if passes_pointer { pointer } else { word };
+            let call = f
+                .body
+                .iter_mut()
+                .find_map(|s| match s {
+                    Statement::Call { arguments, .. } => Some(arguments),
+                    _ => None,
+                })
+                .expect("a call");
+            call[0] = argument;
+            assert_eq!(
+                split_program(&mut m).map(|_| ()),
+                want,
+                "pointer passed: {passes_pointer}"
+            );
+        }
+    }
 }
