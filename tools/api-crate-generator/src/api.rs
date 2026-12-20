@@ -1019,15 +1019,23 @@ const DIRECT3D_12_SUBSET: &[&str] = &[
     "ID3D12Fence::SetEventOnCompletion",
 ];
 
+/// A set of APIs written in one generation, by the name the generator is given.
+pub struct Set {
+    pub name: &'static str,
+    pub apis: &'static [&'static Api],
+    /// Whether its direct crates are written: the whole APIs' glue sets.
+    pub writes_glue: bool,
+}
+
 /// The crates written together: each API with the ones it names, lowest first.
-pub const SETS: &[(&str, &[&Api])] = &[
-    ("direct3d-11", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11]),
+pub const SETS: &[Set] = &[
+    Set { name: "direct3d-11", apis: &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11], writes_glue: false },
     // The same APIs with both glues for every method (AC3), kept apart from the trait layer until they build.
-    ("direct3d-11-glue", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11]),
+    Set { name: "direct3d-11-glue", apis: &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11], writes_glue: true },
     // Direct3D 12's trait layer (AC6's first step), beside the APIs it names.
-    ("direct3d-12", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_12]),
+    Set { name: "direct3d-12", apis: &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_12], writes_glue: false },
     // Every Direct3D API with both glues, one generation (one COM crate holds the plain data all of them name).
-    ("direct3d-glue", &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12]),
+    Set { name: "direct3d-glue", apis: &[&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12], writes_glue: true },
 ];
 
 /// The interfaces whose entries the hostile C caller of the whole APIs' glue set can never reach, each with why: no
@@ -1048,17 +1056,17 @@ pub const LIMITS_NOT_SWEPT: &[(&str, &str)] = &[
     ("ID3D12GraphicsCommandList::ClearRenderTargetView", "the descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptor"),
 ];
 
-/// Whether a set's direct crates are written: the whole APIs' glue sets.
+/// Whether a set's direct crates are written, as its line in `SETS` says; a name of no set writes none.
 pub fn writes_glue(name: &str) -> bool {
-    name != "direct3d-11" && name != "direct3d-12"
+    SETS.iter().any(|set| set.name == name && set.writes_glue)
 }
 
 pub fn by_name(name: &str) -> Option<&'static [&'static Api]> {
-    SETS.iter().find(|(set, _)| *set == name).map(|(_, apis)| *apis)
+    SETS.iter().find(|set| set.name == name).map(|set| set.apis)
 }
 
 pub fn names() -> Vec<&'static str> {
-    SETS.iter().map(|(set, _)| *set).collect()
+    SETS.iter().map(|set| set.name).collect()
 }
 
 /// What a UINT64 of Direct3D 12 is: d3d12.h names its GPU virtual addresses `D3D12_GPU_VIRTUAL_ADDRESS`, a type the
@@ -1267,5 +1275,6 @@ mod sets {
     fn only_the_glue_sets_write_glue() {
         let written: Vec<(&str, bool)> = names().into_iter().map(|name| (name, writes_glue(name))).collect();
         assert_eq!(written, [("direct3d-11", false), ("direct3d-11-glue", true), ("direct3d-12", false), ("direct3d-glue", true)]);
+        assert!(!writes_glue("made-up"));
     }
 }
