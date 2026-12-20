@@ -15,7 +15,7 @@ for e in ps_sample_position ps_sparse_load ps_component_of_second ps_pairs ps_sh
 done
 for e in ps_depth_bias ps_depth_gradient ps_depth_half_level ps_depth_whole_level ps_depth_zero_level \
     ps_depth_negative_level ps_line_lod ps_lod_second_slot ps_depth_lod ps_depth_clamp ps_volume_lod ps_cube_lod \
-    ps_clamp_bias ps_clamp_gradients ps_depth_compare_clamp \
+    ps_clamp_plain ps_cube_clamp ps_clamp_bias ps_clamp_gradients ps_depth_compare_clamp \
     ps_depth_bias_clamp ps_depth_gradient_clamp; do
   "$DXC" -T ps_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done

@@ -567,8 +567,14 @@ float4 ps_cube_lod(float4 p : SV_Position) : SV_Target {
     return lod_cube.CalculateLevelOfDetail(lod_sampler, p.xyz);
 }
 
-// Samples with a clamp and constant operands: a bias, two gradients that differ; a texture compared
-// against, with a clamp on the comparison and on each other kind of sample.
+// Samples with a clamp and constant operands: none but the clamp, a bias, two gradients that differ; a
+// cube; a texture compared against, with a clamp on the comparison and on each other kind of sample.
+float4 ps_clamp_plain(float4 p : SV_Position) : SV_Target {
+    return lod_first.Sample(lod_sampler, p.xy, int2(0, 0), 1.5);
+}
+float4 ps_cube_clamp(float4 p : SV_Position) : SV_Target {
+    return lod_cube.Sample(lod_sampler, p.xyz, 1.5);
+}
 float4 ps_clamp_bias(float4 p : SV_Position) : SV_Target {
     return lod_first.SampleBias(lod_sampler, p.xy, 0.75, int2(0, 0), 2.0);
 }

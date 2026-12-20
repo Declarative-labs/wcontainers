@@ -504,4 +504,28 @@ mod tests {
         assert_eq!(id(def, FUNCTION_TYPE), Some(main_type));
         Ok(())
     }
+
+    /// Fresh ids start at the module's bound (the first id it does not use) and count up by one; the
+    /// bound stored after them is one past the last id given. A module with no header starts at 1.
+    #[test]
+    fn fresh_ids_start_at_the_bound_and_the_bound_passes_them() {
+        let mut b = dr::Builder::new();
+        b.capability(Capability::Shader);
+        b.memory_model(AddressingModel::Logical, MemoryModel::GLSL450);
+        let void = b.type_void();
+        let mut spirv = b.module();
+        let bound = spirv.header.as_ref().map(|h| h.bound);
+        assert_eq!(bound, Some(void + 1));
+        let mut ids = Ids::of(&spirv);
+        assert_eq!(
+            [ids.next(), ids.next(), ids.next()],
+            [void + 1, void + 2, void + 3]
+        );
+        ids.store(&mut spirv);
+        assert_eq!(spirv.header.as_ref().map(|h| h.bound), Some(void + 4));
+        let mut headless = dr::Module::new();
+        assert_eq!(Ids::of(&headless).next(), 1);
+        Ids::of(&headless).store(&mut headless);
+        assert!(headless.header.is_none());
+    }
 }

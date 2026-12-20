@@ -366,3 +366,70 @@ pub(super) fn as_two_d(module: &mut Module, declared: &[Declared]) -> Result<()>
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A compute entry point storing to a 1D texture at x = 3, beside one function of the module's
+    /// own that stands before it (giving a constant).
+    const BESIDE: &str = "
+        @group(0) @binding(0) var line: texture_storage_1d<r32float, write>;
+        fn other() -> f32 { return 2.0; }
+        @compute @workgroup_size(1)
+        fn main() { textureStore(line, 3, vec4<f32>(other())); }
+    ";
+    /// The same, its other function reading a second 1D texture, so that a helper is put first.
+    const BESIDE_A_READ: &str = "
+        @group(0) @binding(0) var line: texture_storage_1d<r32float, write>;
+        @group(0) @binding(1) var sampled: texture_1d<f32>;
+        fn other() -> f32 { return textureLoad(sampled, 1, 0).x; }
+        @compute @workgroup_size(1)
+        fn main() { textureStore(line, 3, vec4<f32>(other())); }
+    ";
+
+    /// The coordinates of every image store in `f`'s body.
+    fn stores(f: &Function) -> Vec<Expression> {
+        let mut found = Vec::new();
+        for s in f.body.iter() {
+            if let Statement::ImageStore { coordinate, .. } = *s {
+                found.push(f.expressions[coordinate].clone());
+            }
+        }
+        found
+    }
+
+    /// A store to a 1D texture in the entry point takes (x, 0) when functions of the module's own,
+    /// and the helpers its reads become, stand before the entry point: the store's coordinate is
+    /// the pair of its x (3) and a zero of the same scalar, no other function holds a store, and the
+    /// module is valid to naga.
+    #[test]
+    fn an_entry_points_store_takes_row_zero_beside_other_functions() {
+        use naga::valid::{Capabilities, ValidationFlags, Validator};
+        for (what, source) in [("beside", BESIDE), ("beside a read", BESIDE_A_READ)] {
+            let mut module = naga::front::wgsl::parse_str(source).expect(what);
+            assert_eq!(as_two_d(&mut module, &[]), Ok(()), "{what}");
+            let f = &module.entry_points[0].function;
+            let [Expression::Compose { ref components, .. }] = stores(f)[..] else {
+                panic!("{what}: {:?}", stores(f));
+            };
+            let pair: Vec<_> = components
+                .iter()
+                .map(|&c| f.expressions[c].clone())
+                .collect();
+            assert_eq!(
+                pair,
+                [
+                    Expression::Literal(Literal::I32(3)),
+                    Expression::Literal(Literal::I32(0))
+                ],
+                "{what}"
+            );
+            let elsewhere: usize = module.functions.iter().map(|(_, g)| stores(g).len()).sum();
+            assert_eq!(elsewhere, 0, "{what}");
+            let valid =
+                Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module);
+            assert!(valid.is_ok(), "{what}: {valid:?}");
+        }
+    }
+}

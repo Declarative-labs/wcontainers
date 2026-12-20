@@ -2254,10 +2254,11 @@ fn clamped_calls(c: &wcontainers_shaders::Converted) -> Vec<ClampedCall> {
     calls
 }
 
-/// A sample with a clamp passes its own operands to the library on the DXIL route: `ps_clamp_bias`
-/// its bias 0.75 and clamp 2 (its gradients taken from the coordinate, so not constants), and
-/// `ps_clamp_gradients` its x gradient (0.25, 0.125), its y gradient (0, 0.5), each made three wide
-/// with 0 as the library takes them, no bias (0) and its clamp 3.
+/// A sample with a clamp passes its own operands to the library on the DXIL route: `ps_clamp_plain`
+/// no bias (0) and its clamp 1.5, `ps_clamp_bias` its bias 0.75 and clamp 2 (the gradients of both
+/// taken from the coordinate, so not constants), and `ps_clamp_gradients` its x gradient (0.25,
+/// 0.125), its y gradient (0, 0.5), each made three wide with 0 as the library takes them, no bias
+/// (0) and its clamp 3. A clamped sample of a cube is refused by that name (`ps_cube_clamp`).
 /// A texture compared against (a depth texture) takes no clamp, which is taken through gradients:
 /// a clamped plain sample of one is refused by the name of its kind of sample with gradients
 /// (`ps_depth_clamp`, `ps_depth_bias_clamp`, `ps_depth_gradient_clamp`), and a clamped comparison
@@ -2265,6 +2266,13 @@ fn clamped_calls(c: &wcontainers_shaders::Converted) -> Vec<ClampedCall> {
 #[test]
 fn a_clamped_sample_passes_its_own_operands_on_the_dxil_route() {
     let plain = VariantKey::default();
+    let only = linux("ps_clamp_plain", &plain).unwrap_or_else(|e| panic!("ps_clamp_plain: {e}"));
+    assert_eq!(
+        clamped_calls(&only),
+        [[None, None, Some(vec![0.0]), Some(vec![1.5])]],
+        "{}",
+        wgsl(&only)
+    );
     let bias = linux("ps_clamp_bias", &plain).unwrap_or_else(|e| panic!("ps_clamp_bias: {e}"));
     assert_eq!(
         clamped_calls(&bias),
@@ -2287,6 +2295,7 @@ fn a_clamped_sample_passes_its_own_operands_on_the_dxil_route() {
     );
     use wcontainers_shaders::refusal;
     for (name, want) in [
+        ("ps_cube_clamp", refusal::SAMPLE_CLAMP),
         ("ps_depth_clamp", refusal::DEPTH_SAMPLE_GRADIENT),
         ("ps_depth_bias_clamp", refusal::DEPTH_SAMPLE_GRADIENT),
         ("ps_depth_gradient_clamp", refusal::DEPTH_SAMPLE_GRADIENT),

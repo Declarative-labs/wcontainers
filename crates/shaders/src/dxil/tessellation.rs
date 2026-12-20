@@ -382,15 +382,40 @@ mod tests {
     const NONE: &[u8] = include_bytes!("../../tests/own/ds_tri_none.dxil");
     const ONE: &[u8] = include_bytes!("../../tests/own/ds_tri.dxil");
 
-    /// How the domain program's body uses its input array of none.
+    /// How the domain program's body uses its input array of none: once through each instruction
+    /// that names a pointer it reads or writes through, and as a call's argument.
     #[derive(Clone, Copy, Debug)]
     enum Body {
         Nothing,
         /// Loads one element through an access chain.
         Element,
+        /// The same through an in-bounds access chain.
+        InBounds,
+        /// The same through a pointer access chain.
+        PointerChain,
+        /// Loads the whole array.
+        Load,
+        /// Stores a whole array (loaded from a function variable) into it.
+        Store,
         /// Copies the whole array into a function variable of its type.
         Copy,
+        /// Copies a function variable of its type into it.
+        CopyInto,
+        /// Passes it to a function taking a pointer to it.
+        Call,
     }
+
+    /// Every body that reads or writes the array of none.
+    const USES: [Body; 8] = [
+        Body::Element,
+        Body::InBounds,
+        Body::PointerChain,
+        Body::Load,
+        Body::Store,
+        Body::Copy,
+        Body::CopyInto,
+        Body::Call,
+    ];
 
     /// The ids `domain` gives a test the meaning of: the input array of none (variable, its array type,
     /// its input pointer type, the function pointer type of a copy) and the four-float type it holds.
@@ -422,17 +447,56 @@ mod tests {
         let variable = b.variable(pointer, None, StorageClass::Input, None);
         b.name(variable, "points");
         b.decorate(variable, Decoration::Location, [Operand::LiteralBit32(0)]);
+        // A call's function, taking a pointer to the array and doing nothing with it.
+        let callee = match body {
+            Body::Call => {
+                let taking = b.type_function(void, [pointer]);
+                let callee = b.begin_function(void, None, FunctionControl::NONE, taking)?;
+                b.function_parameter(pointer)?;
+                b.begin_block(None)?;
+                b.ret()?;
+                b.end_function()?;
+                callee
+            }
+            _ => 0,
+        };
         let main = b.begin_function(void, None, FunctionControl::NONE, function_type)?;
         b.begin_block(None)?;
+        let copy = match body {
+            Body::Store | Body::Copy | Body::CopyInto => {
+                b.variable(local, None, StorageClass::Function, None)
+            }
+            _ => 0,
+        };
         match body {
             Body::Nothing => {}
             Body::Element => {
                 let at = b.access_chain(element, None, variable, [zero])?;
                 b.load(vec4, None, at, None, [])?;
             }
+            Body::InBounds => {
+                let at = b.in_bounds_access_chain(element, None, variable, [zero])?;
+                b.load(vec4, None, at, None, [])?;
+            }
+            Body::PointerChain => {
+                let at = b.ptr_access_chain(element, None, variable, zero, [zero])?;
+                b.load(vec4, None, at, None, [])?;
+            }
+            Body::Load => {
+                b.load(array, None, variable, None, [])?;
+            }
+            Body::Store => {
+                let whole = b.load(array, None, copy, None, [])?;
+                b.store(variable, whole, None, [])?;
+            }
             Body::Copy => {
-                let copy = b.variable(local, None, StorageClass::Function, None);
                 b.copy_memory(copy, variable, None, None, [])?;
+            }
+            Body::CopyInto => {
+                b.copy_memory(variable, copy, None, None, [])?;
+            }
+            Body::Call => {
+                b.function_call(void, None, callee, [variable])?;
             }
         }
         b.ret()?;
@@ -468,7 +532,9 @@ mod tests {
 
     /// A domain program of a patch of none that never reads its input array of none converts: the
     /// variable, its array type, every pointer type to that array, its name and its decoration go,
-    /// and nothing else declared does. One reading an element, or copying the whole array, is refused by name.
+    /// and nothing else declared does. One reading or writing the array in any way (an element
+    /// through each kind of access chain, the whole array loaded, stored, copied out or in, or the
+    /// array passed to a function) is refused by name.
     /// dxc builds no such program from HLSL (it refuses `OutputPatch<T, 0>`, and records an unread
     /// `OutputPatch<T, 3>` as 3 points), so the program is written as dxil-spirv writes one.
     #[test]
@@ -488,7 +554,7 @@ mod tests {
         }
         assert!(declared(&spirv, made.vec4));
         assert_eq!(spirv.types_global_values.len(), declared_before - 4);
-        for body in [Body::Element, Body::Copy] {
+        for body in USES {
             let (mut spirv, _) = domain(body)?;
             let entry =
                 staged::entry(&spirv, ExecutionModel::TessellationEvaluation).expect("entry");

@@ -348,6 +348,84 @@ mod tests {
         }
     }
 
+    /// The primitives the execution modes name, as dxbc-spirv numbers them (`PrimitiveType` in its
+    /// `ir/ir.h`: points 0, lines 1, lines with adjacency 2, triangles 3, triangles with adjacency
+    /// 4): an input's five modes and an output's three; every other mode names none on either side.
+    #[test]
+    fn execution_modes_name_their_primitives() {
+        use ExecutionMode as M;
+        let inputs = [
+            (M::InputPoints, 0),
+            (M::InputLines, 1),
+            (M::InputLinesAdjacency, 2),
+            (M::Triangles, 3),
+            (M::InputTrianglesAdjacency, 4),
+        ];
+        let outputs = [
+            (M::OutputPoints, 0),
+            (M::OutputLineStrip, 1),
+            (M::OutputTriangleStrip, 3),
+        ];
+        let mut named = 0;
+        for m in (0..7000).filter_map(M::from_u32) {
+            let want = |table: &[(M, u64)]| table.iter().find(|(x, _)| *x == m).map(|(_, p)| *p);
+            assert_eq!(input_primitive(m), want(&inputs), "{m:?} input");
+            assert_eq!(output_primitive(m), want(&outputs), "{m:?} output");
+            named += usize::from(want(&inputs).is_some()) + usize::from(want(&outputs).is_some());
+        }
+        assert_eq!(named, 5 + 3);
+    }
+
+    /// A geometry shader's streams are those its outputs are declared on and those it emits into,
+    /// either alone enough: dxc's build of `gs_rows_streams` declares outputs on streams 0, 1 and 2
+    /// and emits into each, and its stream mask is streams 0 to 2 as it is, with every emitted
+    /// stream's constant made 0, and with every output's stream decoration made 0. One empty function
+    /// stands in for each of the three streams' emits (`gs_emit`, `gs_emit1`, `gs_emit2`) and none
+    /// for a stream past them.
+    #[test]
+    fn declared_and_emitted_streams_each_count() {
+        let dxil = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/own/gs_rows_streams.dxil"
+        ));
+        let (words, _) = super::super::to_spirv(dxil, 0).unwrap();
+        let spirv = staged::load(&words).unwrap();
+        let emitted: Vec<u32> = spirv
+            .all_inst_iter()
+            .filter(|i| i.class.opcode == Op::EmitStreamVertex)
+            .filter_map(|i| staged::id(i, STREAM_OPERAND))
+            .collect();
+        let stream = |i: &Instruction| staged::decorates(i, Decoration::Stream);
+        let mut emits = spirv.clone();
+        for i in &mut emits.types_global_values {
+            if i.class.opcode == Op::Constant && i.result_id.is_some_and(|r| emitted.contains(&r)) {
+                i.operands[0] = Operand::LiteralBit32(0);
+            }
+        }
+        let mut declares = spirv.clone();
+        for i in declares.annotations.iter_mut().filter(|i| stream(i)) {
+            i.operands[staged::DECORATION_LITERAL] = Operand::LiteralBit32(0);
+        }
+        let candidates: Vec<String> = (0..2 * u64::BITS as usize).map(emit_name).collect();
+        for (what, mut module) in [("both", spirv), ("declared", emits), ("emitted", declares)] {
+            let mask = match prepare(&mut module, dxil) {
+                Ok(Some(d)) => d.stream_mask,
+                Ok(None) => panic!("{what}: no geometry shader"),
+                Err(e) => panic!("{what}: {e:?}"),
+            };
+            assert_eq!(mask, 0b111, "{what}");
+            let stand_ins: Vec<&str> = module
+                .debug_names
+                .iter()
+                .filter_map(|i| match i.operands.get(1) {
+                    Some(Operand::LiteralString(n)) if candidates.contains(n) => Some(n.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(stand_ins, ["gs_emit", "gs_emit1", "gs_emit2"], "{what}");
+        }
+    }
+
     /// The SPIR-V built-ins a geometry shader takes (`BuiltIn`'s numbers, from the SPIR-V
     /// specification): position, primitive id and the distances on either side, the invocation
     /// as an input only, the layer and viewport as outputs only; any other on either side is

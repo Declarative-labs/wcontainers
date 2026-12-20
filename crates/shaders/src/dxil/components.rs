@@ -265,14 +265,12 @@ pub(super) fn rows(module: &mut Module) -> Result<()> {
             _ => None,
         };
         // Every use of a view must be a read of one element: member 0, an element, a load.
-        let mut chain = 0;
         for (h, e) in f.expressions.iter() {
             match *e {
                 Expression::AccessIndex { base, index } if view_of(base).is_some() => {
                     if index != 0 {
                         return Err(refused());
                     }
-                    chain += 1;
                 }
                 Expression::Load { pointer } => {
                     let (base, index) = match f.expressions[pointer] {
@@ -299,7 +297,7 @@ pub(super) fn rows(module: &mut Module) -> Result<()> {
             })
             .count();
         let read_here = reads.iter().filter(|r| r.0 == i).count();
-        if chain > 0 && members != read_here {
+        if members != read_here {
             return Err(refused());
         }
     }
@@ -430,6 +428,8 @@ mod tests {
         Constant(u32),
         /// One pointer to the element, loaded twice.
         Twice(u32),
+        /// A member of the view other than its array, read by nothing.
+        Member(u32),
     }
 
     /// A compute program reading the view of words of `element` (`stride` bytes apart, 64 bytes in
@@ -454,6 +454,10 @@ mod tests {
         let array = emit(&mut f, Expression::AccessIndex { base, index: 0 });
         for &read in reads {
             let (pointer, loads) = match read {
+                Read::Member(m) => {
+                    emit(&mut f, Expression::AccessIndex { base, index: m });
+                    continue;
+                }
                 Read::Run(k) | Read::Twice(k) => {
                     let index = f
                         .expressions
@@ -663,8 +667,10 @@ mod tests {
         assert_eq!(converted, 0);
     }
 
-    /// An element that does not fill its stride or would straddle two rows, a view with no rows of
-    /// four words beside it, and a pointer to an element loaded twice are refused by name.
+    /// An element that does not fill its stride or would straddle two rows, an element of a scalar
+    /// that is not one word wide (16 or 64 bits) even where it fills its stride, a view with no rows
+    /// of four words beside it, a pointer to an element loaded twice, and a member of the view other
+    /// than its array are refused by name.
     #[test]
     fn a_view_rows_cannot_read_is_refused() {
         let vec3 = TypeInner::Vector {
@@ -675,12 +681,32 @@ mod tests {
             size: VectorSize::Bi,
             scalar: Scalar::U32,
         };
+        let half = Scalar {
+            kind: ScalarKind::Float,
+            width: 2,
+        };
+        let double = Scalar {
+            kind: ScalarKind::Float,
+            width: 8,
+        };
         let cases = [
             (
                 "a float 8 bytes apart",
                 program(TypeInner::Scalar(Scalar::F32), 8, VEC4_U32, &[Read::Run(1)]),
             ),
             ("three floats", program(vec3, 12, VEC4_U32, &[Read::Run(1)])),
+            (
+                "a 16-bit float 4 bytes apart",
+                program(TypeInner::Scalar(half), 4, VEC4_U32, &[Read::Run(1)]),
+            ),
+            (
+                "a 64-bit float 4 bytes apart",
+                program(TypeInner::Scalar(double), 4, VEC4_U32, &[Read::Run(1)]),
+            ),
+            (
+                "member 1 of the view",
+                program(VEC2_F32, 8, VEC4_U32, &[Read::Run(1), Read::Member(1)]),
+            ),
             (
                 "rows of two words",
                 program(VEC2_F32, 8, vec2_u32, &[Read::Run(1)]),

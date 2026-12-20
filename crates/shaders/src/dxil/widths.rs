@@ -7,7 +7,7 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::vec::Vec;
-use naga::{Module, ScalarKind, TypeInner};
+use naga::Module;
 use rspirv::binary::Assemble;
 use rspirv::dr::{self, Instruction, Operand};
 use spirv::{GlslStd450Op as GLOp, Op, StorageClass};
@@ -170,34 +170,18 @@ fn double_width(spirv: &dr::Module) -> Option<&'static str> {
     })
 }
 
-/// Reads `spirv` with naga's reader, refusing a module with 64-bit types by name: where the reader
-/// fails on them, and where the module keeps them (WebGPU has neither).
+/// Reads `spirv` with naga's reader, refusing a module that declares a 64-bit type by that type's
+/// name first (WebGPU has neither 64-bit integers nor 64-bit floats).
 pub(crate) fn read(
     spirv: &dr::Module,
     options: &naga::front::spv::Options,
 ) -> Result<Module, ConvertError> {
-    let double = double_width(spirv);
-    let module = naga::front::spv::Frontend::new(spirv.assemble().into_iter(), options)
-        .parse()
-        .map_err(|e| match double {
-            Some(name) => ConvertError::Unsupported(name),
-            None => ConvertError::Reader(format!("{e}")),
-        })?;
-    let wide = |s: naga::Scalar| (s.width as u32) * u8::BITS == DOUBLE_BITS;
-    for (_, ty) in module.types.iter() {
-        let scalar = match ty.inner {
-            TypeInner::Scalar(s) | TypeInner::Vector { scalar: s, .. } => s,
-            TypeInner::Matrix { scalar, .. } => scalar,
-            _ => continue,
-        };
-        if wide(scalar) {
-            return Err(ConvertError::Unsupported(match scalar.kind {
-                ScalarKind::Float => crate::refusal::FLOAT_64,
-                _ => "Int64",
-            }));
-        }
+    if let Some(name) = double_width(spirv) {
+        return Err(ConvertError::Unsupported(name));
     }
-    Ok(module)
+    naga::front::spv::Frontend::new(spirv.assemble().into_iter(), options)
+        .parse()
+        .map_err(|e| ConvertError::Reader(format!("{e}")))
 }
 
 /// A 32-bit constant of type `ty`.
@@ -494,6 +478,226 @@ mod tests {
             let widened = widen(&mut m);
             let want = refused.then(|| ConvertError::Reader("ExtInst on 16-bit integers".into()));
             assert_eq!(widened.err(), want, "GLSL.std.450: {glsl_set}");
+        }
+        Ok(())
+    }
+
+    /// The function's instructions after `widen`.
+    fn body(m: &dr::Module) -> Vec<&Instruction> {
+        m.functions
+            .iter()
+            .flat_map(|f| &f.blocks)
+            .flat_map(|b| &b.instructions)
+            .collect()
+    }
+
+    /// The global instruction whose result is `id`.
+    fn global(m: &dr::Module, id: u32) -> &Instruction {
+        let found = m
+            .types_global_values
+            .iter()
+            .find(|i| i.result_id == Some(id));
+        found.expect("a global")
+    }
+
+    /// A module declaring a 64-bit integer, or a 64-bit float, is refused by that type's name before
+    /// naga's reader reads it; one declaring 8-, 16- and 32-bit integers and 16- and 32-bit floats
+    /// declares no 64-bit type.
+    #[test]
+    fn a_64_bit_type_is_refused_by_its_name() -> Result<(), dr::Error> {
+        let options = naga::front::spv::Options::default();
+        for (float, want) in [(false, "Int64"), (true, crate::refusal::FLOAT_64)] {
+            let m = narrow_module(|b, _, _, _| {
+                match float {
+                    true => b.type_float(64, None),
+                    false => b.type_int(64, 1),
+                };
+                Ok(())
+            })?;
+            assert_eq!(double_width(&m), Some(want));
+            assert_eq!(
+                read(&m, &options).err(),
+                Some(ConvertError::Unsupported(want))
+            );
+        }
+        let m = narrow_module(|b, _, _, _| {
+            b.type_int(8, 0);
+            b.type_int(32, 1);
+            b.type_float(16, None);
+            b.type_float(32, None);
+            Ok(())
+        })?;
+        assert_eq!(double_width(&m), None);
+        Ok(())
+    }
+
+    /// An array whose stride is laid out (decorated `ArrayStride`) stores its 16-bit elements as 16
+    /// bits, which is refused; one with no stride widens.
+    #[test]
+    fn an_array_laid_out_by_its_stride_stores_16_bit_elements() -> Result<(), dr::Error> {
+        for laid_out in [false, true] {
+            let mut m = narrow_module(|b, short, _, _| {
+                let uint = b.type_int(32, 0);
+                let two = b.constant_bit32(uint, 2);
+                let array = b.type_array(short, two);
+                if laid_out {
+                    b.decorate(array, Decoration::ArrayStride, [Operand::LiteralBit32(4)]);
+                }
+                let pointer = b.type_pointer(None, StorageClass::Private, array);
+                b.variable(pointer, None, StorageClass::Private, None);
+                Ok(())
+            })?;
+            let want =
+                laid_out.then_some(ConvertError::Unsupported(crate::refusal::INT_16_STORAGE));
+            assert_eq!(widen(&mut m).err(), want, "laid out: {laid_out}");
+        }
+        Ok(())
+    }
+
+    /// A 16-bit integer, or a vector of them, passed between stages (an input or output variable) is
+    /// refused by name; a private one widens.
+    #[test]
+    fn a_16_bit_stage_value_is_refused() -> Result<(), dr::Error> {
+        for vector in [false, true] {
+            for class in [
+                StorageClass::Input,
+                StorageClass::Output,
+                StorageClass::Private,
+            ] {
+                let mut m = narrow_module(|b, short, _, _| {
+                    let held = match vector {
+                        true => b.type_vector(short, 2),
+                        false => short,
+                    };
+                    let pointer = b.type_pointer(None, class, held);
+                    // Declared among the globals, as a stage's variables are: outside the block.
+                    let block = b.selected_block();
+                    b.select_block(None)?;
+                    b.variable(pointer, None, class, None);
+                    b.select_block(block)?;
+                    Ok(())
+                })?;
+                let want = (class != StorageClass::Private).then_some(ConvertError::Unsupported(
+                    crate::refusal::INT_16_STAGE_VALUE,
+                ));
+                assert_eq!(widen(&mut m).err(), want, "{class:?} vector: {vector}");
+            }
+        }
+        Ok(())
+    }
+
+    /// A sum of two 16-bit vectors may carry past 16 bits, so it is masked: the addition gives a fresh
+    /// id (one past the module's ids), and the sum's own id is that ANDed with a vector of two 0xFFFF constants of the widened
+    /// type.
+    #[test]
+    fn a_vector_sum_is_masked_by_a_vector_of_masks() -> Result<(), dr::Error> {
+        let mut sum = 0;
+        let mut pair = 0;
+        let mut short_type = 0;
+        let mut m = narrow_module(|b, short, _, _| {
+            short_type = short;
+            pair = b.type_vector(short, 2);
+            let three = b.constant_bit32(short, 3);
+            let v = b.composite_construct(pair, None, [three, three])?;
+            sum = b.i_add(pair, None, v, v)?;
+            Ok(())
+        })?;
+        let bound = m.header.as_ref().map_or(0, |h| h.bound);
+        assert_eq!(widen(&mut m), Ok(()));
+        let body = body(&m);
+        let add = body
+            .iter()
+            .find(|i| i.class.opcode == Op::IAdd)
+            .expect("the addition");
+        assert!(
+            add.result_id.is_some_and(|r| r >= bound),
+            "{add:?} from {bound}"
+        );
+        let and = body
+            .iter()
+            .find(|i| i.result_id == Some(sum))
+            .expect("the sum");
+        assert_eq!(and.class.opcode, Op::BitwiseAnd);
+        assert_eq!(and.result_type, Some(pair));
+        assert_eq!(id(and, 0), add.result_id);
+        let masks = global(&m, id(and, 1).expect("the masks"));
+        assert_eq!(
+            (masks.class.opcode, masks.result_type),
+            (Op::ConstantComposite, Some(pair))
+        );
+        for k in 0..2 {
+            let mask = global(&m, id(masks, k).expect("a mask"));
+            assert_eq!(mask.result_type, Some(short_type));
+            assert_eq!(mask.operands, [Operand::LiteralBit32(0xFFFF)]);
+        }
+        assert_eq!(literal(global(&m, short_type), WIDTH), Some(32));
+        Ok(())
+    }
+
+    /// Only 16-bit integers widen: 8-, 32- and 64-bit integer types keep their widths. A 16-bit
+    /// constant keeps only its 16 bits (a signed -1, written sign-extended, becomes 0xFFFF; 3 stays
+    /// 3); a 32-bit constant keeps all of its bits.
+    #[test]
+    fn only_16_bit_integers_and_their_constants_change() -> Result<(), dr::Error> {
+        let (mut types, mut constants) = (Vec::new(), Vec::new());
+        let mut m = narrow_module(|b, short, _, _| {
+            let signed = b.type_int(16, 1);
+            let (byte, word, double) = (b.type_int(8, 0), b.type_int(32, 0), b.type_int(64, 0));
+            types = alloc::vec![(signed, 32), (byte, 8), (word, 32), (double, 64)];
+            constants = alloc::vec![
+                (b.constant_bit32(signed, 0xFFFF_FFFF), 0xFFFF),
+                (b.constant_bit32(short, 3), 3),
+                (b.constant_bit32(word, 0x1234_5678), 0x1234_5678),
+            ];
+            Ok(())
+        })?;
+        assert_eq!(widen(&mut m), Ok(()));
+        for (t, width) in types {
+            assert_eq!(literal(global(&m, t), WIDTH), Some(width), "type {t}");
+        }
+        for (c, value) in constants {
+            assert_eq!(
+                global(&m, c).operands,
+                [Operand::LiteralBit32(value)],
+                "{c}"
+            );
+        }
+        Ok(())
+    }
+
+    /// An instruction this module does not widen (here GLSL.std.450's `Round`, and `OpBitReverse`) is
+    /// refused naming it when it touches a 16-bit integer at either end: a 16-bit result of 32-bit
+    /// operands, or a 32-bit result of a 16-bit operand.
+    #[test]
+    fn an_unlisted_instruction_touching_16_bits_at_either_end_is_refused() -> Result<(), dr::Error>
+    {
+        for glsl_set in [true, false] {
+            for narrow_result in [true, false] {
+                let mut m = narrow_module(|b, short, glsl, _| {
+                    let word = b.type_int(32, 0);
+                    let (result, operand) = match narrow_result {
+                        true => (short, b.constant_bit32(word, 3)),
+                        false => (word, b.constant_bit32(short, 3)),
+                    };
+                    match glsl_set {
+                        true => {
+                            let operands = [Operand::IdRef(operand)];
+                            b.ext_inst(result, None, glsl, GLOp::Round as u32, operands)?
+                        }
+                        false => b.bit_reverse(result, None, operand)?,
+                    };
+                    Ok(())
+                })?;
+                let name = match glsl_set {
+                    true => "Round",
+                    false => "BitReverse",
+                };
+                assert_eq!(
+                    widen(&mut m).err(),
+                    Some(ConvertError::Reader(format!("{name} on 16-bit integers"))),
+                    "narrow result: {narrow_result}"
+                );
+            }
         }
         Ok(())
     }
