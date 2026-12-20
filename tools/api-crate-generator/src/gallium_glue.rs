@@ -1,10 +1,12 @@
-//! Gallium's serving glue (AC8), first layer: the plain data. Mesa hands a driver its structures with bit-fields and
-//! unions, which Rust cannot read without unsafe code; so the direct crate's C (generated here, `flat.h` and the
-//! flattening functions of `serve.c`) reads each structure a planned pointer takes into a flat copy of our own (every
-//! bit-field a whole field, every union's members each a field, every object a key: the address Mesa knows it by), and
-//! the Rust side (`flat.rs`) mirrors those flat copies, lists the keys and client memory each names, and turns a flat
-//! copy into the trait's owned structure once the objects it names are held. The layouts of the flat copies are ours
-//! (no bit-field, no union), each checked at run time against C's `sizeof`.
+//! Gallium's serving glue (AC8), first layer: the plain data.
+//!
+//! Mesa hands a driver its structures with bit-fields and unions, which Rust cannot read without unsafe code; so the
+//! direct crate's C (generated here, `flat.h` and the flattening functions of `serve.c`) reads each structure a planned
+//! pointer takes into a flat copy of our own (every bit-field a whole field, every union's members each a field, every
+//! object a key: the address Mesa knows it by), and the Rust side (`flat.rs`) mirrors those flat copies, lists the keys
+//! and client memory each names, and turns a flat copy into the trait's owned structure once the objects it names are
+//! held. The layouts of the flat copies are ours (no bit-field, no union), each checked at run time against C's
+//! `sizeof`.
 //!
 //! Written with the trait layer by `api-crate-generator gallium` into `crates/gallium/implementation/direct/`.
 
@@ -21,8 +23,10 @@ use crate::rust_types;
 const HEADER_RUST: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
 const HEADER_C: &str = "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n";
 
-/// How many bytes of client memory a field names, read by the glue during the call (`gallium_interface::CLIENT_MEMORY`
-/// says why each is carried): an expression over the flat copy's fields, or the length the call gives.
+/// How many bytes of client memory a field names, read by the glue during the call.
+///
+/// Each is an expression over the flat copy's fields, or the length the call gives; `gallium_interface::CLIENT_MEMORY`
+/// says why each is carried.
 const MEMORY_LENGTH: &[(&str, &str, MemoryLength)] = &[
     ("pipe_draw_info.index", "user", MemoryLength::IndexBytes),
     ("pipe_constant_buffer", "user_buffer", MemoryLength::Fields("buffer_offset", "buffer_size")),
@@ -66,7 +70,7 @@ struct Field {
     dims: Vec<usize>,
 }
 
-/// The flat name of a structure: `pipe_draw_info.index` to `wc_flat_pipe_draw_info__index`.
+/// Returns the flat name of a structure: `pipe_draw_info.index` to `wc_flat_pipe_draw_info__index`.
 pub(crate) fn c_flat(name: &str) -> String {
     format!("wc_flat_{}", name.replace('.', "__"))
 }
@@ -92,14 +96,17 @@ fn c_number(rust: &str) -> &'static str {
     }
 }
 
-/// The lengths of an array of arrays (`A][B`, as the reader keeps `[A][B]`), outermost first, each as `array_length`
-/// reads it; None where one is not a number.
+/// Returns the lengths of an array of arrays (`A][B`, as the reader keeps `[A][B]`), outermost first.
+///
+/// Each is read as `array_length` reads it; none where one is not a number.
 pub(crate) fn array_lengths(header: &Header, array: &str) -> Option<Vec<usize>> {
     array.split("][").map(|length| array_length(header, length.trim())).collect()
 }
 
-/// An array length or a bit-field width as a number: written as one, an evaluated value, or a define naming one (in
-/// parentheses, or through other defines; a loop of defines names none).
+/// Returns an array length or a bit-field width as a number.
+///
+/// It is written as one, an evaluated value, or a define naming one (in parentheses, or through other defines; a loop
+/// of defines names none).
 pub(crate) fn array_length(header: &Header, text: &str) -> Option<usize> {
     if let Ok(number) = text.parse() {
         return Some(number);
@@ -122,7 +129,7 @@ pub(crate) fn array_length(header: &Header, text: &str) -> Option<usize> {
     }
 }
 
-/// The fields of a structure as its flat copy holds them (the fields the trait leaves out are left out here too).
+/// Returns the fields of a structure as its flat copy holds them (the fields the trait leaves out are left out too).
 fn fields(name: &str, header: &Header) -> Result<Vec<Field>, String> {
     let Some(declared) = header.structures.get(name) else { return Err(format!("{name}: no structure read")) };
     let mut out = Vec::new();
@@ -175,7 +182,7 @@ fn kind_of(structure: &str, field: &CParam, header: &Header) -> Result<Kind, Str
     })
 }
 
-/// The Rust type of a flat field.
+/// Returns the Rust type of a flat field.
 fn rust_field_type(field: &Field) -> String {
     let mut ty = match &field.kind {
         Kind::Number { rust, .. } => (*rust).to_string(),
@@ -190,7 +197,7 @@ fn rust_field_type(field: &Field) -> String {
     ty
 }
 
-/// The C declaration of a flat field.
+/// Returns the C declaration of a flat field.
 fn c_field(field: &Field) -> String {
     let ty = match &field.kind {
         Kind::Number { rust, .. } => c_number(rust).to_string(),
@@ -282,7 +289,7 @@ impl Writer<'_> {
     }
 }
 
-/// Whether a field names any object or client memory (else its flat copy lists no keys).
+/// Returns whether a field names any object or client memory (else its flat copy lists no keys).
 ///
 /// `within`: the structures the walk is inside, never entered again (a structure holding itself, which C forbids).
 fn names_keys(kind: &Kind, header: &Header, within: &[&str]) -> bool {
@@ -296,7 +303,7 @@ fn names_keys(kind: &Kind, header: &Header, within: &[&str]) -> bool {
     }
 }
 
-/// The statements listing one field's keys (`place` the field's Rust expression; inside a loop, a reference).
+/// Writes the statements listing one field's keys (`place` the field's Rust expression; inside a loop, a reference).
 fn keys_of(field: &Field, place: &str, siblings: &[Field], depth: usize, out: &mut String) {
     let indent = "        ".to_string() + &"    ".repeat(depth);
     if depth < field.dims.len() {
@@ -326,7 +333,7 @@ fn keys_of(field: &Field, place: &str, siblings: &[Field], depth: usize, out: &m
     }
 }
 
-/// The expression of one field's owned value (`place` its Rust expression; inside a closure, a reference).
+/// Returns the expression of one field's owned value (`place` its Rust expression; inside a closure, a reference).
 fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize) -> String {
     if depth < field.dims.len() {
         // A plain array of numbers without a width to check is copied whole.
@@ -361,8 +368,9 @@ fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize) -> 
     }
 }
 
-/// The C statements copying one field into its flat copy (`from` and `to` its C expressions, `indent` how deep the
-/// loops around it go, which also names their indices).
+/// Writes the C statements copying one field into its flat copy.
+///
+/// `from` and `to` are its C expressions, `indent` how deep the loops around it go, which also names their indices.
 fn c_copy(field: &Field, from: &str, to: &str, header: &Header, indent: usize, out: &mut String) -> Result<(), String> {
     c_copy_at(field, from, to, header, 0, indent, out)
 }
@@ -462,16 +470,17 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     Ok(format!("GALLIUM GLUE: {} flat structures ({} with a flattening function), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), writer.done.iter().filter(|name| !name.contains('.')).count(), counted.join(" ")))
 }
 
-/// The C type of a Mesa structure by the generator's name (`pipe_draw_info.index` is reached from `struct pipe_draw_info`).
+/// Returns the C type of a Mesa structure by the generator's name, and the path inside it (`pipe_draw_info.index`).
 fn mesa_top(header: &Header, name: &str) -> (String, String) {
     let (top, path) = name.split_once('.').map_or((name, ""), |(top, path)| (top, path));
     let keyword = if header.unions.iter().any(|union| union == top) { "union" } else { "struct" };
     (format!("{keyword} {top}"), path.to_string())
 }
 
-/// For every field of every flat form: flat.c's `wc_flat_layout` cases (offset and size in the flat form and in Mesa's
-/// structure, by C's own offsetof and sizeof), flat.rs's FIELDS rows (the same in Rust by offset_of and size_of) and
-/// LEFT_OUT rows, and the count of fields.
+/// Returns the layout checks of every field of every flat form, and the count of fields.
+///
+/// They are flat.c's `wc_flat_layout` cases (offset and size in the flat form and in Mesa's structure, by C's own
+/// offsetof and sizeof), flat.rs's FIELDS rows (the same in Rust by offset_of and size_of) and LEFT_OUT rows.
 fn field_layouts(header: &Header, done: &BTreeSet<String>) -> Result<(String, String, String, usize), String> {
     let (mut cases, mut rows, mut left) = (String::new(), String::new(), String::new());
     let mut which = 0_usize;
