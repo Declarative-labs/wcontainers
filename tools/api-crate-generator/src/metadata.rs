@@ -69,12 +69,23 @@ pub struct Interface {
     pub attributes: Vec<Attribute>,
 }
 
+/// The bytes of a GUID's last part, `Data4`.
+pub const GUID_TAIL_LENGTH: usize = 8;
+/// What the name of every attribute class of the metadata ends with, which an attribute's name here leaves out.
+const ATTRIBUTE_SUFFIX: &str = "Attribute";
+/// The attribute giving an interface's GUID, as an attribute's name here.
+const GUID_ATTRIBUTE: &str = "Guid";
+/// The attribute class marking a structure as a C typedef.
+const NATIVE_TYPEDEF_ATTRIBUTE: &str = "NativeTypedefAttribute";
+/// The class holding a namespace's constants and functions.
+const APIS_CLASS: &str = "Apis";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Guid {
     pub data1: u32,
     pub data2: u16,
     pub data3: u16,
-    pub data4: [u8; 8],
+    pub data4: [u8; GUID_TAIL_LENGTH],
 }
 
 #[derive(Clone, Debug)]
@@ -126,14 +137,14 @@ fn attributes_of<'a>(row: &impl HasAttributes<'a>) -> Vec<Attribute> {
     row.attributes()
         .map(|attribute| {
             let full = attribute.ctor().parent().name().to_string();
-            let name = full.strip_suffix("Attribute").unwrap_or(&full).to_string();
+            let name = full.strip_suffix(ATTRIBUTE_SUFFIX).unwrap_or(&full).to_string();
             Attribute { name, arguments: attribute.value().into_iter().map(|(name, value)| (name, literal_of(value))).collect() }
         })
         .collect()
 }
 
 fn guid_of(attributes: &[Attribute]) -> Option<Guid> {
-    let guid = attribute_named(attributes, "Guid")?;
+    let guid = attribute_named(attributes, GUID_ATTRIBUTE)?;
     let mut words = guid.arguments.iter().map(|(_, value)| value);
     let mut next = || match words.next() {
         Some(Literal::Integer(value)) => Some(*value),
@@ -142,7 +153,7 @@ fn guid_of(attributes: &[Attribute]) -> Option<Guid> {
     let data1 = u32::try_from(next()?).ok()?;
     let data2 = u16::try_from(next()?).ok()?;
     let data3 = u16::try_from(next()?).ok()?;
-    let mut data4 = [0u8; 8];
+    let mut data4 = [u8::MIN; GUID_TAIL_LENGTH];
     for byte in &mut data4 {
         *byte = u8::try_from(next()?).ok()?;
     }
@@ -202,7 +213,7 @@ fn kind_of(def: TypeDef<'_>) -> Option<RecordKind> {
     match def.category() {
         TypeCategory::Enum => Some(RecordKind::Enum),
         TypeCategory::Delegate => Some(RecordKind::Delegate),
-        TypeCategory::Struct if def.has_attribute("NativeTypedefAttribute") => Some(RecordKind::Typedef),
+        TypeCategory::Struct if def.has_attribute(NATIVE_TYPEDEF_ATTRIBUTE) => Some(RecordKind::Typedef),
         TypeCategory::Struct if def.flags().contains(TypeAttributes::ExplicitLayout) => Some(RecordKind::Union),
         TypeCategory::Struct => Some(RecordKind::Struct),
         _ => None,
@@ -217,7 +228,7 @@ pub fn read(index: &TypeIndex, namespaces: &[&str]) -> Namespaces {
             continue;
         }
         let key = (namespace.to_string(), def.name().to_string());
-        if def.name() == "Apis" {
+        if def.name() == APIS_CLASS {
             for field in def.fields() {
                 read.constants.insert(
                     (namespace.to_string(), field.name().to_string()),

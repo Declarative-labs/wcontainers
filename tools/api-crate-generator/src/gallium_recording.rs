@@ -11,6 +11,7 @@ use std::path::Path;
 use crate::cheader::{NAME_LIST_SEPARATOR, WORD_SEPARATOR};
 use crate::names::PATH_SEPARATOR;
 use crate::rust_types;
+use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
 /// The recording crate's source up to its two trait implementations.
@@ -23,14 +24,8 @@ const SCREEN_IMPLEMENTATION_START: &str = "impl Gallium for Recording {\n    typ
 const CONTEXT_IMPLEMENTATION_START: &str = "}\n\nimpl GalliumContext for RecordingContext {\n    type Screen = Recording;\n\n";
 /// The end of the context's implementation.
 const IMPLEMENTATION_END: &str = "}\n";
-/// The folder of a crate's implementations.
-const IMPLEMENTATIONS_FOLDER: &str = "implementation";
 /// The recording implementation's folder.
 const RECORDING_FOLDER: &str = "recording";
-/// The recording implementation's source file.
-const SOURCE_FILE: &str = "implementation.rs";
-/// The recording implementation's manifest file.
-const MANIFEST_FILE: &str = "Cargo.toml";
 /// The kind the screen's trait is, which is no `Object`.
 const SCREEN_KIND: &str = "Screen";
 /// The kind the context's trait is, which is no `Object`.

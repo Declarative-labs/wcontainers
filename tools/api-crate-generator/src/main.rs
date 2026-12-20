@@ -25,6 +25,7 @@ mod names;
 mod own_process;
 mod runtime;
 mod rust_types;
+mod tree;
 mod trust;
 mod undo;
 mod visibility;

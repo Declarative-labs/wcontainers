@@ -30,9 +30,9 @@ fn read(path: &str, api: &str) -> Result<registry::Registry, String> {
 
 /// Writes the OpenGL ES and EGL crates into `out/crates`, and returns the report.
 pub fn generate(gl: &str, egl: &str, angle: &str, out: &std::path::Path) -> Result<String, String> {
-    let mut gl_registry = read(gl, "gles2")?;
-    gl_registry.merge(read(angle, "gles2")?)?;
-    let egl_registry = read(egl, "egl")?;
+    let mut gl_registry = read(gl, sets::OPENGL_ES.api)?;
+    gl_registry.merge(read(angle, sets::OPENGL_ES.api)?)?;
+    let egl_registry = read(egl, sets::EGL.api)?;
     let mut report = String::new();
     let mut failures = Vec::new();
     let mut written = Vec::new();

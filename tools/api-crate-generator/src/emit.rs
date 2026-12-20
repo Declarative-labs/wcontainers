@@ -2043,7 +2043,7 @@ fn metadata_guid(attributes: &[metadata::Attribute]) -> Option<metadata::Guid> {
         })
         .collect();
     let [data1, data2, data3, rest @ ..] = values.as_slice() else { return None };
-    let mut data4 = [0u8; 8];
+    let mut data4 = [u8::MIN; crate::metadata::GUID_TAIL_LENGTH];
     for (byte, value) in data4.iter_mut().zip(rest) {
         *byte = u8::try_from(*value).ok()?;
     }
