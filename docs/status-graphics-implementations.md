@@ -5429,3 +5429,39 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   501 and the 3 known failures, shaders 462 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known
   failures; clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings`
   of the 13 track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
+
+## Run 85 (2026-12-19)
+- His main is still d7ae62e25 (fetched at the start, before each commit and at the end); nothing to merge. The 66
+  owner files (every interface.rs on his main, crates/volatile-bytes, AGENTS.md, reviewable-answers.toml) equal
+  it. No file of crates/gpu changed, so the volatile-bytes call sites listed in earlier runs stand.
+- The check's W03 (a plain clamped sample takes its clamp as a bias too) and its sibling W05 (a clamped cube sample
+  refused by the cube level query's name): CAUGHT by `a_clamped_sample_passes_its_own_operands_on_the_dxil_route`,
+  which now states the plain form's operands (no bias, 0; clamp 1.5; new DXIL `ps_clamp_plain`) and refuses a
+  clamped cube sample as SampleClamp (new DXIL `ps_cube_clamp`).
+- Z14, Z17 and Z15b (a whole load, a store, a call argument of the array of none not refused): CAUGHT. The domain
+  unit test now uses the array once through every row of `POINTER_OPERANDS` (each access chain kind, load, store,
+  copy out, copy in) and as a call's argument; seven sibling plants S01 to S07 on that table are CAUGHT too.
+- Z06 (a member other than 0 of a constant view) and W10 (a view of 16- or 64-bit scalars): CAUGHT by new cases of
+  `a_view_rows_cannot_read_is_refused`. components.rs's `chain` count (302, equivalent) is removed.
+- one_d.rs 332: CAUGHT by `an_entry_points_store_takes_row_zero_beside_other_functions` (WGSL modules whose entry
+  point stores to a 1D texture beside a function of their own, with and without a read made a helper).
+- staged.rs `Ids::next`: CAUGHT by `fresh_ids_start_at_the_bound_and_the_bound_passes_them`.
+- geometry.rs: the mode tables are stated against dxbc-spirv's `PrimitiveType` numbers; the stream mask is stated
+  as 0b111 for `gs_rows_streams` as it is, with its emitted streams made 0, and with its declared streams made 0,
+  and one stand-in function per stream (three).
+- widths.rs: a module declaring a 64-bit type is refused by that type's name before naga reads it (the scan of the
+  read module, reached only where the reader took a 64-bit type, is gone); new unit tests state the laid-out array
+  refusal, the 16-bit stage value refusal (scalar and vector, input and output), the masked vector sum, which
+  widths and constants change, and the refusal of an unlisted instruction with 16 bits at either end.
+- Plants at 0097baf6a, each alone on the whole shaders suite (baseline 472 passed, 0 failed, 5 ignored): the check's
+  W03, W05, W10, Z06, Z14, Z15b, Z17 and this run's S01 to S04, S05b, S06, S07 CAUGHT (S05 did not build: its
+  constant went unused under `warnings = deny`).
+- cargo-mutants 27.1.0 at 0097baf6a, whole files (caught, missed, unviable, timeouts): dxil/components.rs 35, 0, 21,
+  0; dxil/geometry.rs 38, 0, 21, 0; dxil/one_d.rs 16, 0, 36, 0; dxil/staged.rs 47, 0, 48, 0; dxil/tessellation.rs
+  31, 0, 22, 0; dxil/widths.rs 39, 0, 15, 0. First reached: dxil/evaluate.rs 71, 35, 110, 3; dxil/arrays.rs 69, 47,
+  49, 0; dxil/buffer_arrays.rs 24, 5, 17, 0; dxil/registers.rs 70, 11, 59, 0.
+- Open misses: on the files counted before 350 to 322; the four files first reached add 98: 420 in all.
+- Suites at 0097baf6a (fresh clone, --no-fail-fast): WebGL 869, GLES direct 18, recording 892, lavapipe 501 and the
+  3 known failures, shaders 472 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known failures;
+  clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings` of the 13
+  track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
