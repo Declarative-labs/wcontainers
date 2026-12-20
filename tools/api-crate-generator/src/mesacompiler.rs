@@ -1197,7 +1197,7 @@ mod made_up_bridges {
         let result = generate(&[format!("{STAGES}{text}")], &out).map(|_| {
             let crate_folder = out.join("crates").join("mesa-compiler");
             let file = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
-            (file(crate_folder.join("interface.rs")), file(crate_folder.join("constants.rs")), file(crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join(SOURCE_FILE)))
+            (file(crate_folder.join("interface.rs")), file(crate_folder.join("constants.rs")), file(crate_folder.join("implementation").join("direct").join("implementation.rs")))
         });
         let _ = std::fs::remove_dir_all(&out);
         result
