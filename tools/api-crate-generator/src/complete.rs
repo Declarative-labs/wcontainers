@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::cheader::LINE_COMMENT_START;
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
 
 /// What a generated implementation's body may not hold: each panics when reached.
@@ -20,8 +21,6 @@ const RUST_FILE: &str = ".rs";
 /// The end of the name of a file of tests only.
 const TESTS_FILE: &str = "_tests.rs";
 
-/// What starts a line comment, which the check skips.
-const LINE_COMMENT: &str = "//";
 /// What ends a written table field the glue left null.
 const ABSENT_FIELD: &str = ": Absent,";
 /// What starts a written constant.
@@ -44,7 +43,7 @@ fn findings_in(name: &str, text: &str) -> Vec<String> {
     let mut in_table = false;
     for (number, line) in text.lines().enumerate() {
         let trimmed = line.trim();
-        if trimmed.starts_with(LINE_COMMENT) {
+        if trimmed.starts_with(LINE_COMMENT_START) {
             continue;
         }
         for panic in PANICS {

@@ -23,7 +23,7 @@ const TEMPLATES: write::Templates = write::Templates {
     fake: include_str!("../../templates/khronos/fake-egl.c"),
 };
 
-/// Reads a set's registry file for the set's API, with the commands, values and extensions of `more` files added.
+/// Reads a set's registry files for the set's API: `path` whole, and what `more` adds.
 fn read(set: &sets::Set, path: &str, more: &[&str]) -> Result<registry::Registry, String> {
     let read_one = |path: &str| -> Result<registry::Registry, String> {
         let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
@@ -61,8 +61,9 @@ pub fn generate(gl: &str, egl: &str, angle: &str, out: &std::path::Path) -> Resu
 mod made_up_files {
     use super::{read, sets};
 
-    /// Returns a registry text of one extension for OpenGL ES and EGL that requires `glEach` for every API and
-    /// `glOwn<Api>` for each API alone; with `value`, it also holds that value.
+    /// Returns a registry text of one extension and one value, both named by the caller.
+    ///
+    /// The extension requires `glEach` for every API and `glOwn<Api>` for each API alone.
     fn registry_text(extension: &str, value: &str) -> String {
         let only = |api: &str| format!("<require api=\"{api}\"><command name=\"glOwn{api}\"/></require>");
         format!(

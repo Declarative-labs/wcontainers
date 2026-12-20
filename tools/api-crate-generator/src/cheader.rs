@@ -142,7 +142,7 @@ const NOT_DEFINED_ON_LINUX: &[&str] = &["__cplusplus", "UTIL_ARCH_BIG_ENDIAN", "
 /// The comment marks and line continuations of C11 5.1.1.2 and 6.4.9, and the space that joins words.
 const BLOCK_COMMENT_START: &str = "/*";
 const BLOCK_COMMENT_END: &str = "*/";
-const LINE_COMMENT_START: &str = "//";
+pub(crate) const LINE_COMMENT_START: &str = "//";
 const CONTINUED_WINDOWS_LINE: &str = "\\\r\n";
 const CONTINUED_LINE: &str = "\\\n";
 /// The space between two words.
