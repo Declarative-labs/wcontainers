@@ -513,8 +513,8 @@ mod made_up_registries {
         let short = Scalar { rust: crate::rust_types::I16, c: crate::rust_types::I16 };
         assert!(matches!(made.as_deref(), Ok([Part::Value(_), Part::BoundedIn { elem, most: 4 }]) if *elem == short), "{made:?}");
         let made = parts_of(
-            "<proto>void <name>eglQueryMade</name></proto><param><ptype>EGLTime</ptype> *<name>value</name></param>",
-            &[("eglQueryMade", "value", Form::SingleOut)],
+            "<proto>void <name>eglQueryMade</name></proto><param><ptype>EGLTime</ptype> *<name>time</name></param>",
+            &[("eglQueryMade", "time", Form::SingleOut)],
             &["eglQueryMade"],
         );
         let time = Scalar { rust: crate::rust_types::U64, c: crate::rust_types::U64 };
