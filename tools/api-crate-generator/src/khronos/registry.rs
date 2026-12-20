@@ -319,6 +319,28 @@ mod made_up_registries {
         assert_eq!(registry.value("GL_B", "gles2").map(|value| value.value.as_str()), Some("4"));
     }
 
+    /// Checks that a require block marked for one API counts only for that API.
+    ///
+    /// An extension's blocks count for the API the registry is read for; a feature's for the feature's own API.
+    #[test]
+    fn a_require_block_of_one_api_counts_only_for_that_api() {
+        let text = "<registry><feature api=\"gl\" number=\"1.0\"><require api=\"gl\"><command name=\"glFeatureGl\"/></require><require api=\"gles2\"><command name=\"glFeatureEs\"/></require><require><command name=\"glFeatureAll\"/></require></feature><extensions><extension name=\"GL_X_made\" supported=\"gl|gles2\"><require><command name=\"glBoth\"/></require><require api=\"gl\"><command name=\"glOnlyGl\"/><enum name=\"GL_ONLY_GL\"/></require><require api=\"gles2\"><command name=\"glOnlyEs\"/><enum name=\"GL_ONLY_ES\"/></require></extension></extensions></registry>";
+        let made = ["GL_X_made".to_string()];
+        for (api, other) in [("gles2", "gl"), ("gl", "gles2")] {
+            let registry = read(text, api).expect("the made-up registry reads");
+            assert_eq!(registry.extensions_of("glBoth", api), made, "{api}");
+            assert_eq!(registry.extensions_of(if api == "gl" { "glOnlyGl" } else { "glOnlyEs" }, api), made, "{api}");
+            assert_eq!(registry.extensions_of(if other == "gl" { "glOnlyGl" } else { "glOnlyEs" }, api), Vec::<String>::new(), "{api}");
+            let enums: Vec<&str> = registry.extensions[0].requires.enums.iter().map(String::as_str).collect();
+            assert_eq!(enums, [if api == "gl" { "GL_ONLY_GL" } else { "GL_ONLY_ES" }], "{api}");
+            // The feature is OpenGL's whatever API is read: its blocks for OpenGL and for every API count.
+            assert!(registry.in_core("glFeatureGl", "gl", "1.0"), "{api}");
+            assert!(registry.in_core("glFeatureAll", "gl", "1.0"), "{api}");
+            assert!(!registry.in_core("glFeatureEs", "gl", "1.0"), "{api}");
+            assert!(!registry.in_core("glFeatureEs", "gles2", "1.0"), "{api}");
+        }
+    }
+
     /// Checks that a parameter is const by the word before its type, also after white space, and the return's name.
     #[test]
     fn a_parameter_is_const_by_the_word_before_its_type() {
