@@ -1720,7 +1720,7 @@ fn with_writer_of(apis: &[&crate::api::Api], test: impl FnOnce(&Writer<'_, '_>))
 #[cfg(test)]
 fn generation_with(failures: &[String]) -> Result<String, String> {
     let out = std::env::temp_dir().join(format!("gac-failures-{}-{:?}", std::process::id(), std::thread::current().id()));
-    std::fs::create_dir_all(out.join("crates")).expect("an empty tree");
+    std::fs::create_dir_all(out.join(crate::tree::CRATES_FOLDER)).expect("an empty tree");
     let answer = crate::complete::check(&out, failures);
     let _ = std::fs::remove_dir_all(&out);
     answer

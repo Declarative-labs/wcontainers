@@ -1,5 +1,7 @@
 //! The folders and files of a crate the generator writes, as it lays them out in the tree.
 
+/// The folder of the written tree that holds the crates.
+pub(crate) const CRATES_FOLDER: &str = "crates";
 /// The folder of a crate's implementations.
 pub(crate) const IMPLEMENTATIONS_FOLDER: &str = "implementation";
 /// The folder of the implementation that calls the outside API through its C ABI.

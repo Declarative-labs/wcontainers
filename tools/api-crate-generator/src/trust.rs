@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::tree::DIRECT_FOLDER;
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER};
 
 /// Who writes a trait's implementation that the glue meets.
 #[derive(Clone, Copy, Debug)]
@@ -493,7 +493,7 @@ pub fn check(out: &Path, ledger: Option<&Ledger>) -> Result<String, String> {
         let _ = writeln!(report, "  {} [{:?}]: calls {}; {}", trusted.name, trusted.party, trusted.called, trusted.held);
     }
     let mut files = Vec::new();
-    direct_files(&out.join("crates"), &mut files);
+    direct_files(&out.join(CRATES_FOLDER), &mut files);
     let mut failures = Vec::new();
     let mut seen = 0;
     let mut template = 0;

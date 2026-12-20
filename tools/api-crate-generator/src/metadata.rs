@@ -75,6 +75,8 @@ pub const GUID_TAIL_LENGTH: usize = 8;
 const ATTRIBUTE_SUFFIX: &str = "Attribute";
 /// The attribute class marking a structure as a C typedef.
 const NATIVE_TYPEDEF_ATTRIBUTE: &str = "NativeTypedefAttribute";
+/// The attribute giving an interface's or a constant's GUID, its name without the suffix.
+const GUID_ATTRIBUTE: &str = "Guid";
 /// The class holding a namespace's constants and functions.
 const APIS_CLASS: &str = "Apis";
 
@@ -141,8 +143,9 @@ fn attributes_of<'a>(row: &impl HasAttributes<'a>) -> Vec<Attribute> {
         .collect()
 }
 
-fn guid_of(attributes: &[Attribute]) -> Option<Guid> {
-    let guid = attribute_named(attributes, "Guid")?;
+/// Returns the GUID an attribute list gives: its eleven numbers, as Microsoft's GUID structure orders them.
+pub fn guid_of(attributes: &[Attribute]) -> Option<Guid> {
+    let guid = attribute_named(attributes, GUID_ATTRIBUTE)?;
     let mut words = guid.arguments.iter().map(|(_, value)| value);
     let mut next = || match words.next() {
         Some(Literal::Integer(value)) => Some(*value),

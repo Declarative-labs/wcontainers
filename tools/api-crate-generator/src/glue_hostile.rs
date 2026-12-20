@@ -4299,7 +4299,7 @@ mod write_failure_tests {
     fn a_test_file_that_cannot_be_written_fails_the_writer() {
         let apis = crate::api::by_name("direct3d-11").expect("the set");
         let out = std::env::temp_dir().join(format!("gac-hostile-write-{}", std::process::id()));
-        let crate_folder = out.join("crates").join("direct3d-11");
+        let crate_folder = out.join(crate::tree::CRATES_FOLDER).join("direct3d-11");
         let tests = crate_folder.join("implementation").join("hostile").join("tests");
         std::fs::create_dir_all(tests.join("planned.rs")).expect("a folder in the way");
         let mut answer = Ok(String::new());

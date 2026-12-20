@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use crate::cheader::{CFunction, CParam, Header};
 use crate::gallium::{COUNTED, Entry, PLAN, Role};
 use crate::rust_types;
-use crate::tree::MANIFEST_FILE;
+use crate::tree::{CRATES_FOLDER, MANIFEST_FILE};
 
 /// The first line of every file written.
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers (p_defines.h, p_state.h, p_screen.h, p_context.h, u_transfer_helper.h; blend.h, shader_enums.h, u_formats.h and the build's u_format_gen.h for the values) and the plan in src/gallium.rs. Do not edit.\n";
@@ -680,7 +680,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     interface.push_str("}\n\n/// A rendering context of a screen.\npub trait GalliumContext: Sized {\n    /// The screen it was made on.\n    type Screen: Gallium<Context = Self>;\n\n");
     interface.push_str(&context_methods);
     interface.push_str("}\n");
-    let crate_folder = out.join("crates").join("gallium");
+    let crate_folder = out.join(CRATES_FOLDER).join("gallium");
     std::fs::create_dir_all(&crate_folder).map_err(|error| error.to_string())?;
     let glue_report = crate::gallium_glue::generate(&header, &structures.written, &values, &crate_folder)?;
     let recording_report = crate::gallium_recording::generate(&written, &crate_folder)?;

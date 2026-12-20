@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
 
 /// What a generated implementation's body may not hold: each panics when reached.
 const PANICS: [&str; 4] = ["unimplemented!(", "todo!(", "panic!(", "unreachable!("];
@@ -20,6 +20,19 @@ const RUST_FILE: &str = ".rs";
 /// The end of the name of a file of tests only.
 const TESTS_FILE: &str = "_tests.rs";
 
+/// What starts a line comment, which the check skips.
+const LINE_COMMENT: &str = "//";
+/// What ends a written table field the glue left null.
+const ABSENT_FIELD: &str = ": Absent,";
+/// What starts a written constant.
+const CONSTANT_START: &str = "pub const ";
+/// What a constant that is a function table holds after its name.
+const TABLE_TYPE: &str = "Table = &";
+/// What ends a written constant's value.
+const VALUE_END: &str = "};";
+/// What ends a table field that holds no function.
+const NONE_FIELD: &str = ": None,";
+
 /// The implementations whose bodies are checked: the glue and the recorder.
 ///
 /// The hostile implementation panics on purpose (its lies), and tests assert.
@@ -31,7 +44,7 @@ fn findings_in(name: &str, text: &str) -> Vec<String> {
     let mut in_table = false;
     for (number, line) in text.lines().enumerate() {
         let trimmed = line.trim();
-        if trimmed.starts_with("//") {
+        if trimmed.starts_with(LINE_COMMENT) {
             continue;
         }
         for panic in PANICS {
@@ -39,15 +52,15 @@ fn findings_in(name: &str, text: &str) -> Vec<String> {
                 found.push(format!("PANIC BODY {name}:{}: {trimmed}", number + 1));
             }
         }
-        if trimmed.ends_with(": Absent,") {
+        if trimmed.ends_with(ABSENT_FIELD) {
             found.push(format!("NULL ENTRY {name}:{}: {trimmed}", number + 1));
         }
         // A table's constant: every field a function, none `None`.
-        if trimmed.starts_with("pub const ") && trimmed.contains("Table = &") {
+        if trimmed.starts_with(CONSTANT_START) && trimmed.contains(TABLE_TYPE) {
             in_table = true;
-        } else if in_table && trimmed.starts_with("};") {
+        } else if in_table && trimmed.starts_with(VALUE_END) {
             in_table = false;
-        } else if in_table && trimmed.ends_with(": None,") {
+        } else if in_table && trimmed.ends_with(NONE_FIELD) {
             found.push(format!("NULL ENTRY {name}:{}: {trimmed}", number + 1));
         }
     }
@@ -75,7 +88,7 @@ fn rust_files(folder: &Path, into: &mut Vec<PathBuf>) {
 /// findings as the failure.
 pub fn check(out: &Path, failures: &[String]) -> Result<String, String> {
     let mut files = Vec::new();
-    let crates = out.join("crates");
+    let crates = out.join(CRATES_FOLDER);
     for entry in std::fs::read_dir(&crates).map_err(|error| format!("{}: {error}", crates.display()))?.flatten() {
         for implementation in CHECKED {
             rust_files(&entry.path().join(IMPLEMENTATIONS_FOLDER).join(implementation), &mut files);

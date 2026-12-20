@@ -19,7 +19,7 @@ use super::{GUID, Generator, Key, Typedef, UNKNOWN, enum_integer, integer_argume
 use crate::api::{Exception, HANDLES, HandleKind, Hold, Special, Values};
 use crate::metadata::{Attribute, Literal, Method, Record, RecordKind, attribute_named};
 use crate::rust_types;
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
 
 /// The closed list of kinds a parameter, a return or a field is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -753,7 +753,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
 /// Every Rust test file written under `out`: the harness's and every crate's `tests`.
 fn test_sources(out: &Path) -> String {
     let mut text = String::new();
-    let mut folders = vec![out.join("crates")];
+    let mut folders = vec![out.join(CRATES_FOLDER)];
     while let Some(folder) = folders.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else { continue };
         let mut paths: Vec<_> = entries.filter_map(Result::ok).map(|entry| entry.path()).collect();
@@ -772,7 +772,7 @@ fn test_sources(out: &Path) -> String {
 /// Whether every function of the API's calling glue named for `method` holds no `unsafe` (no call out), and there is
 /// one; none when no calling glue was written.
 fn never_calls_out(out: &Path, folder: &str, method: &str) -> Option<bool> {
-    let path = out.join("crates").join(folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("call.rs");
+    let path = out.join(CRATES_FOLDER).join(folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("call.rs");
     let text = std::fs::read_to_string(path).ok()?;
     let name = crate::names::snake_case(method.rsplit("::").next()?);
     let mut found = false;
@@ -968,7 +968,7 @@ mod tests {
     #[test]
     fn an_owed_test_is_found_in_a_tests_folder_or_shown_by_a_calling_form_with_no_call_out() {
         let out = std::env::temp_dir().join(format!("gac-owed-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let crates = out.join("crates");
+        let crates = out.join(crate::tree::CRATES_FOLDER);
         for folder in ["made/tests", "made/src", "api/implementation/direct"] {
             std::fs::create_dir_all(crates.join(folder)).expect("a made-up tree");
         }

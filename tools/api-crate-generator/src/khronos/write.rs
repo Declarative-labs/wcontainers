@@ -10,7 +10,7 @@ use super::registry::{Param, Registry};
 use super::sets::Set;
 use crate::names;
 use crate::rust_types;
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
 /// Where the pinned inputs live, named in every generated file's first line and in each value's link.
 pub struct Sources {
@@ -905,7 +905,7 @@ fn write_suite(set: &Set, classified: &Classified, template: &str) -> String {
 pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], out: &std::path::Path, templates: &Templates) -> Result<String, String> {
     let mut report = String::new();
     for (set, classified) in sets.iter().zip(classified) {
-        let folder = out.join("crates").join(set.folder);
+        let folder = out.join(CRATES_FOLDER).join(set.folder);
         let direct = folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
         let conformance = folder.join("conformance");
         for path in [&folder, &direct, &conformance] {

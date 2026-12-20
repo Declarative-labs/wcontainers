@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 
 use crate::cheader::{CFunction, CParam, Header};
 use crate::rust_types;
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
 /// The first line of every file written.
 const HEADER: &str = "// Written by tools/api-crate-generator from the Mesa compiler bridge's bridge.h and flat.h (crates/mesa-compiler/implementation/direct/bridge). Do not edit.\n";
@@ -1148,7 +1148,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     }
     let _ = writeln!(interface, "}}");
     let _ = writeln!(report, "MESA COMPILER: functions {}, offered {offered}, marks {marks}", header.functions.len());
-    let crate_folder = out.join("crates").join("mesa-compiler");
+    let crate_folder = out.join(CRATES_FOLDER).join("mesa-compiler");
     let direct = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     std::fs::create_dir_all(&direct).map_err(|error| error.to_string())?;
     let write = |path: std::path::PathBuf, text: &str| std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()));
@@ -1195,7 +1195,7 @@ mod made_up_bridges {
     fn written(text: &str, name: &str) -> Result<(String, String, String), String> {
         let out = std::env::temp_dir().join(format!("gac-bridge-{name}-{}-{:?}", std::process::id(), std::thread::current().id()));
         let result = generate(&[format!("{STAGES}{text}")], &out).map(|_| {
-            let crate_folder = out.join("crates").join("mesa-compiler");
+            let crate_folder = out.join(crate::tree::CRATES_FOLDER).join("mesa-compiler");
             let file = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
             (file(crate_folder.join("interface.rs")), file(crate_folder.join("constants.rs")), file(crate_folder.join("implementation").join("direct").join("implementation.rs")))
         });

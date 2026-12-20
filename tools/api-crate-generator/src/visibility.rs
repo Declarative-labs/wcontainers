@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
 
 /// Counts every identifier of `text` into `into`, comments included (a doc naming an item keeps it public).
 fn identifiers(text: &str, into: &mut BTreeMap<String, usize>) {
@@ -140,7 +140,7 @@ fn in_dead_code_impl(lines: &[&str], at: usize) -> bool {
 
 /// Narrows the direct crates of `folders` under `out` (a folder holding `crates/`); returns the report's line.
 pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
-    let crates = out.join("crates");
+    let crates = out.join(CRATES_FOLDER);
     let mut all = Vec::new();
     rust_files(&crates, &mut all);
     let mut texts: BTreeMap<PathBuf, String> = BTreeMap::new();
@@ -372,8 +372,8 @@ fn uses(_: Bottom, _: Middle, _: Top, _: Hidden) {}
     #[test]
     fn only_what_no_other_crate_reaches_is_narrowed() {
         let out = std::env::temp_dir().join(format!("gac-narrow-{}", std::process::id()));
-        let direct = out.join("crates").join("x").join("implementation").join("direct");
-        let user = out.join("crates").join("user");
+        let direct = out.join(crate::tree::CRATES_FOLDER).join("x").join(crate::tree::IMPLEMENTATIONS_FOLDER).join(crate::tree::DIRECT_FOLDER);
+        let user = out.join(crate::tree::CRATES_FOLDER).join("user");
         std::fs::create_dir_all(&direct).expect("a made-up direct crate");
         std::fs::create_dir_all(&user).expect("a made-up user crate");
         std::fs::write(direct.join("lib.rs"), DIRECT).expect("the direct crate's file");

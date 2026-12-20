@@ -13,7 +13,7 @@ use crate::mapping::Row;
 use crate::metadata::{self, Field, Interface, Literal, Method, Param, Record, RecordKind, attribute_named};
 use crate::names;
 use crate::rust_types;
-use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
+use crate::tree::{CRATES_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 #[path = "glue.rs"]
 mod glue;
@@ -1964,7 +1964,7 @@ impl<'a> Generator<'a> {
 
     fn constant_body(&self, field: &Field, api: usize, out: &mut String) {
         let name = field.name.to_ascii_uppercase();
-        if let Some(guid) = metadata_guid(&field.attributes) {
+        if let Some(guid) = metadata::guid_of(&field.attributes) {
             self.count(Row::Guid);
             let _ = writeln!(out, "pub const {name}: {} = {};", self.guid_path(api), guid_text(guid, &self.guid_path(api)));
             return;
@@ -2031,29 +2031,6 @@ enum Passed {
     In(String),
     Out(String),
     InAndOut(String, String),
-}
-
-fn metadata_guid(attributes: &[metadata::Attribute]) -> Option<metadata::Guid> {
-    let guid = attribute_named(attributes, "Guid")?;
-    let values: Vec<i128> = guid
-        .arguments
-        .iter()
-        .filter_map(|(_, value)| match value {
-            Literal::Integer(value) => Some(*value),
-            _ => None,
-        })
-        .collect();
-    let [data1, data2, data3, rest @ ..] = values.as_slice() else { return None };
-    let mut data4 = [u8::MIN; crate::metadata::GUID_TAIL_LENGTH];
-    for (byte, value) in data4.iter_mut().zip(rest) {
-        *byte = u8::try_from(*value).ok()?;
-    }
-    Some(metadata::Guid {
-        data1: u32::try_from(*data1).ok()?,
-        data2: u16::try_from(*data2).ok()?,
-        data3: u16::try_from(*data3).ok()?,
-        data4,
-    })
 }
 
 fn guid_text(guid: metadata::Guid, path: &str) -> String {
@@ -2291,7 +2268,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         "/// The header's `GUID::Data4` length, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/guiddef/ns-guiddef-guid).\npub const GUID_DATA4_LENGTH: usize = 8;\n\n",
     );
     for (api, spec) in apis.iter().enumerate() {
-        let folder = out.join("crates").join(spec.folder);
+        let folder = out.join(CRATES_FOLDER).join(spec.folder);
         std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         let mut interface = String::new();
         let mut modules = Vec::new();
@@ -2367,16 +2344,16 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
     if writes_glue {
         let writer = glue::Writer::new(&generator);
         // The plain data's shapes, which every glue reads (a value that holds nothing is written as literals).
-        glue::read_shapes(&writer, &out.join("crates"));
+        glue::read_shapes(&writer, &out.join(CRATES_FOLDER));
         for (api, spec) in apis.iter().enumerate().skip(1) {
-            let folder = out.join("crates").join(spec.folder);
+            let folder = out.join(CRATES_FOLDER).join(spec.folder);
             report.push_str(&glue::write_direct(&writer, api, &folder)?);
         }
         // The APIs with a top-level trait (all but COM), each of which has a recorder, a hostile set and a suite.
         let topped: Vec<(usize, &&Api)> = apis.iter().enumerate().filter(|(_, spec)| spec.top_trait.is_some()).collect();
         // The whole APIs' recorders, which stand for the system in the hostile tests on any machine.
         for &(api, spec) in &topped {
-            let folder = out.join("crates").join(spec.folder);
+            let folder = out.join(CRATES_FOLDER).join(spec.folder);
             report.push_str(&glue::write_recorder(&writer, api, &folder)?);
             // The served form, which an implementation of our own implements by what it serves.
             report.push_str(&glue::write_served(&writer, api, &folder)?);
@@ -2394,18 +2371,18 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         }
         // The hostile implementation set and its driver (src/glue_hostile.rs).
         for &(api, spec) in &topped {
-            report.push_str(&glue::write_hostile(&writer, api, &out.join("crates").join(spec.folder))?);
+            report.push_str(&glue::write_hostile(&writer, api, &out.join(CRATES_FOLDER).join(spec.folder))?);
         }
         // Each API's conformance suite, run by every implementation of the set (src/glue_hostile.rs).
         for &(api, spec) in &topped {
-            report.push_str(&glue::write_suite(&writer, api, &out.join("crates").join(spec.folder))?);
+            report.push_str(&glue::write_suite(&writer, api, &out.join(CRATES_FOLDER).join(spec.folder))?);
         }
         // The hostile C caller over every table and export (src/glue_c_caller.rs).
-        report.push_str(&glue::write_c_caller(&writer, &out.join("crates"))?);
+        report.push_str(&glue::write_c_caller(&writer, &out.join(CRATES_FOLDER))?);
         // Each recorder, served and hostile crate depends only on the packages its code names.
         for &(_, spec) in &topped {
             for form in ["recorder", "served", "hostile"] {
-                drop_unused_dependencies(&out.join("crates").join(spec.folder).join(IMPLEMENTATIONS_FOLDER).join(form)).map_err(|failure| format!("DEPENDENCIES: {failure}"))?;
+                drop_unused_dependencies(&out.join(CRATES_FOLDER).join(spec.folder).join(IMPLEMENTATIONS_FOLDER).join(form)).map_err(|failure| format!("DEPENDENCIES: {failure}"))?;
             }
         }
         let mut glued = writer.glued.borrow().clone();
@@ -3169,7 +3146,7 @@ mod version_tests {
         let apis = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12];
         let out = std::env::temp_dir().join(format!("gac-stray-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);
-        let hostile = out.join("crates").join("direct3d-12").join("implementation").join("hostile");
+        let hostile = out.join(crate::tree::CRATES_FOLDER).join("direct3d-12").join(crate::tree::IMPLEMENTATIONS_FOLDER).join("hostile");
         std::fs::create_dir_all(&hostile).expect("a folder");
         let stray = hostile.join("stray.rs");
         std::os::unix::fs::symlink(hostile.join("missing.rs"), &stray).expect("a link");

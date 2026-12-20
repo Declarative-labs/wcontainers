@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::tree::CRATES_FOLDER;
+
 /// The report's statement of [`Reliance::Layout`].
 const LAYOUT_STATEMENT: &str = "a table's or record's layout is the one the metadata declares";
 /// The report's statement of [`Reliance::LiveObject`].
@@ -162,8 +164,6 @@ fn reliances_of(reason: &str) -> Option<&'static [Reliance]> {
     })
 }
 
-/// The folder of the written tree that holds the crates.
-const CRATES_FOLDER: &str = "crates";
 /// The extension of a Rust file.
 const RUST_EXTENSION: &str = "rs";
 /// The lint a mark names before its reason (`#[expect(unsafe_code, reason = "...")]`).
@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn an_unmatched_reason_fails_the_check_with_each_mark_named() {
         let out = std::env::temp_dir().join(format!("gac-undo-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let folder = out.join("crates").join("made");
+        let folder = out.join(CRATES_FOLDER).join("made");
         std::fs::create_dir_all(&folder).expect("a made-up tree");
         let marks = "#[expect(unsafe_code, reason = \"IUnknown's table\")]\n#[expect(unsafe_code, reason = \"no fact\")]\n\
             #[expect(unsafe_code, dead_code)]\n#[expect(unsafe_code, reason = \"nothing either\")]\n";
