@@ -26,8 +26,9 @@ pub enum Party {
     Caller,
     /// The implementation the serving glue serves.
     Implementation,
-    /// Neither: only generated glue can implement it (an `unsafe fn` in it, which `forbid` refuses elsewhere), or the
-    /// glue implements it on its own types.
+    /// Neither: only generated glue can implement it, or the glue implements it on its own types.
+    ///
+    /// Only generated glue can implement a trait holding an `unsafe fn`, which `forbid` refuses elsewhere.
     GlueOnly,
 }
 
@@ -37,9 +38,10 @@ pub struct Trusted {
     pub party: Party,
     /// The methods of it the glue calls, as one string.
     pub called: &'static str,
-    /// What the glue holds, whatever the answers: asked once per value and operation, consistency with another method
-    /// never assumed, a panic, a re-entrant call or a call that never returns leaving no table or lent buffer in a
-    /// state a mark relies on.
+    /// What the glue holds, whatever the answers.
+    ///
+    /// Each value is asked once per operation, consistency with another method is never assumed, and a panic, a
+    /// re-entrant call or a call that never returns leaves no table or lent buffer in a state a mark relies on.
     pub held: &'static str,
     /// The key a `Model::ask` names this entry by.
     pub key: &'static str,
@@ -146,35 +148,38 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    /// The asks of `VolatileBytes` methods the models recorded (the caller's bytes and an implementation's `Mapped`),
-    /// which the written text must hold exactly.
+    /// Returns how many asks of `VolatileBytes` methods the models recorded, which the written text must hold exactly.
+    ///
+    /// They are asks of the caller's bytes and of an implementation's `Mapped`.
     pub fn volatile_bytes_asks(&self) -> usize {
         self.counts.iter().filter(|((key, _), _)| key == "caller-bytes" || key == "mapped").map(|(_, count)| count).sum()
     }
 }
 
-/// The generator's model of one function it emits: every ask of the other party, by value. It records into the
-/// ledger when it is dropped, so that no early return of the emitting code loses its asks.
+/// The generator's model of one function it emits: every ask of the other party, by value.
+///
+/// It records into the ledger when it is dropped, so that no early return of the emitting code loses its asks.
 pub struct Model<'l> {
     ledger: &'l std::cell::RefCell<Ledger>,
     function: String,
     asked: std::cell::RefCell<BTreeMap<(String, &'static str, String), usize>>,
 }
 
-/// The limit of `method` in the entry named `key`, or none when the list names neither.
+/// Returns the limit of `method` in the entry named `key`, or none when the list names neither.
 pub fn limit_of(key: &str, method: &str) -> Option<(&'static str, Limit)> {
     let trusted = OTHER_PARTY.iter().find(|trusted| trusted.key == key)?;
     trusted.asks.iter().find(|(name, _)| *name == method).or_else(|| trusted.asks.iter().find(|(name, _)| *name == "*")).map(|(_, limit)| (trusted.key, *limit))
 }
 
 impl<'l> Model<'l> {
-    /// A model of the function `function` (its place and side), recording into `ledger`.
+    /// Returns a model of the function `function` (its place and side), recording into `ledger`.
     pub fn new(ledger: &'l std::cell::RefCell<Ledger>, function: impl Into<String>) -> Model<'l> {
         Model { ledger, function: function.into(), asked: std::cell::RefCell::new(BTreeMap::new()) }
     }
 
-    /// Records one ask of `method` of the entry `key` on the value `value` (named by where it came from, never by the
-    /// emitted name), and returns `text`, the expression that makes it.
+    /// Records one ask of `method` of the entry `key` on the value `value`, and returns `text`, the asking expression.
+    ///
+    /// The value is named by where it came from, never by the emitted name.
     pub fn ask(&self, value: &str, key: &str, method: &str, text: impl Into<String>) -> String {
         match limit_of(key, method) {
             Some((key, _)) => *self.asked.borrow_mut().entry((value.to_string(), key, method.to_string())).or_default() += 1,
@@ -205,17 +210,20 @@ impl Drop for Model<'_> {
     }
 }
 
-/// The asks of the hand-written templates (fixed text, read by `template_asks_hold`): file, function, entry, method,
-/// how many.
+/// The asks of the hand-written templates: file, function, entry, method, how many.
+///
+/// The templates are fixed text, read by `template_asks_hold`.
 pub const TEMPLATE_ASKS: &[(&str, &str, &str, &str, usize)] = &[
     ("lent.rs", "fill_from", "mapped", "read", 1),
     ("lent.rs", "empty_into", "mapped", "write", 1),
 ];
 
-/// The asks of an implementation's `Hash` and `PartialEq` in COM's hand-written serving (objects.rs, fixed text, read by
-/// `identity_asks_hold`): file, function, entry, method, the text that asks it, how many times the function's text holds
-/// it. `serve` hashes the value once; `equal_of` asks `PartialEq` once per candidate it is given (each candidate is given
-/// once: the race loop gives only the objects entered after the last look).
+/// The asks of an implementation's `Hash` and `PartialEq` in COM's hand-written serving, objects.rs.
+///
+/// Each row is the file, function, entry, method, the text that asks it, and how many times the function's text holds
+/// it; the text is fixed, read by `identity_asks_hold`. `serve` hashes the value once; `equal_of` asks `PartialEq` once
+/// per candidate it is given (each candidate is given once: the race loop gives only the objects entered after the last
+/// look).
 pub const IDENTITY_ASKS: &[(&str, &str, &str, &str, &str, usize)] = &[
     ("objects.rs", "serve", "identity", "hash", ".hash(&mut hasher)", 1),
     ("objects.rs", "equal_of", "identity", "eq", "found.value() == value", 1),
@@ -232,8 +240,9 @@ struct Function {
     body: String,
 }
 
-/// Returns the position just after the bracket closing the one at `open`, in text whose string literals
-/// `without_comments` blanked (so no bracket in a string counts).
+/// Returns the position just after the bracket closing the one at `open`.
+///
+/// The text's string literals are blanked by `without_comments`, so no bracket in a string counts.
 fn closing(text: &[u8], open: usize) -> Option<usize> {
     let (opening, close) = match text.get(open)? {
         b'(' => (b'(', b')'),
@@ -276,7 +285,7 @@ fn parameters(list: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Every function of `text` that has a body.
+/// Returns every function of `text` that has a body.
 fn functions(text: &str) -> Vec<Function> {
     let flat: String = without_comments(text).split_whitespace().collect::<Vec<_>>().join(" ");
     let bytes = flat.as_bytes();
@@ -297,15 +306,17 @@ fn functions(text: &str) -> Vec<Function> {
     found
 }
 
-/// Whether `word` stands alone at `at` in `text`: no identifier character or `.` before it, none after it.
+/// Returns whether `word` stands alone at `at` in `text`: no identifier character or `.` before it, none after it.
 fn alone(text: &str, at: usize, word: &str) -> bool {
     let before = text[..at].chars().next_back();
     let after = text[at + word.len()..].chars().next();
     !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// The trait's methods called on the value named at `at`: directly (`name.len()`), on a closure's binding of it
-/// (`name.map_or(0, |bytes| bytes.len())`), or on a binding of `if let Some(bytes) = name { .. }`.
+/// Returns the trait's methods called on the value named at `at`.
+///
+/// They are called directly (`name.len()`), on a closure's binding of it (`name.map_or(0, |bytes| bytes.len())`), or on
+/// a binding of `if let Some(bytes) = name { .. }`.
 fn on_value(body: &str, at: usize, name: &str) -> Vec<&'static str> {
     let bytes = body.as_bytes();
     let after = &body[at + name.len()..];
@@ -351,7 +362,7 @@ fn on_value(body: &str, at: usize, name: &str) -> Vec<&'static str> {
     found
 }
 
-/// The trait's methods called on `binding` in `text`.
+/// Returns the trait's methods called on `binding` in `text`.
 fn calls_on(text: &str, binding: &str) -> Vec<&'static str> {
     let mut found = Vec::new();
     if binding.is_empty() {
@@ -368,8 +379,9 @@ fn calls_on(text: &str, binding: &str) -> Vec<&'static str> {
     found
 }
 
-/// The text without its line comments (`//` outside a string literal) and with every string's contents blanked, so that
-/// neither a comment's nor a string's names and brackets count.
+/// Returns the text without its line comments and with every string's contents blanked.
+///
+/// A line comment starts at `//` outside a string literal. Neither a comment's nor a string's names and brackets count.
 fn without_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {
@@ -405,9 +417,10 @@ fn without_comments(text: &str) -> String {
     out
 }
 
-/// The calls of the trait's methods per receiver in one function: on a parameter whose type names `VolatileBytes` (as
-/// `on_value` finds them), and on any expression passed to `VolatileBytes::m` or to a
-/// helper of the glue that calls one.
+/// Counts the calls of the trait's methods per receiver in one function.
+///
+/// The receivers are a parameter whose type names `VolatileBytes` (as `on_value` finds them), and any expression passed
+/// to `VolatileBytes::m` or to a helper of the glue that calls one.
 fn calls(function: &Function) -> BTreeMap<(String, &'static str), usize> {
     let mut counted: BTreeMap<(String, &'static str), usize> = BTreeMap::new();
     let body = function.body.as_str();
@@ -438,7 +451,7 @@ fn calls(function: &Function) -> BTreeMap<(String, &'static str), usize> {
     counted
 }
 
-/// The functions of `text` that ask one value the same method twice, as failure lines, and how many calls were seen.
+/// Returns the functions of `text` that ask one value the same method twice, as failure lines, and the calls seen.
 fn twice(file: &str, text: &str) -> (Vec<String>, usize) {
     let mut failures = Vec::new();
     let mut seen = 0;
@@ -469,8 +482,9 @@ fn direct_files(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// Checks every direct crate written under `out` (a folder holding `crates/`), and returns the report's section: the
-/// list, then the calls seen.
+/// Checks every direct crate written under `out`, a folder holding `crates/`.
+///
+/// It returns the report's section: the list, then the calls seen.
 pub fn check(out: &Path, ledger: Option<&Ledger>) -> Result<String, String> {
     let mut report = String::from("OTHER PARTY (safe traits the glue meets; what the marked code holds whatever they answer):\n");
     for trusted in OTHER_PARTY {
@@ -619,8 +633,10 @@ mod tests {
         assert_eq!(asked_else, 0, "objects.rs asks Clone or ne");
     }
 
-    /// `check` over a folder of one direct crate: its report names the calls seen and every template ask, and it fails
-    /// on a value asked twice, and on calls the models did not record.
+    /// Checks `check` over a folder of one direct crate.
+    ///
+    /// Its report names the calls seen and every template ask, and it fails on a value asked twice, and on calls the
+    /// models did not record.
     #[test]
     fn check_reports_what_it_saw_and_fails_on_a_second_ask() {
         let folder = std::env::temp_dir().join(format!("api-crate-generator-trust-{}", std::process::id()));
@@ -685,8 +701,9 @@ mod tests {
         assert_eq!(seen, 2);
     }
 
-    /// The bracket closing the one asked, counted past nested pairs of its kind only; none for a byte that opens
-    /// nothing, a position past the text, or a bracket never closed.
+    /// Checks that the bracket closing the one asked is counted past nested pairs of its kind only.
+    ///
+    /// There is none for a byte that opens nothing, a position past the text, or a bracket never closed.
     #[test]
     fn the_closing_bracket_is_found_past_nested_pairs() {
         // Positions: `f` 0, `(` 1, `a` 2, `,` 3, ` ` 4, `(` 5, `b` 6, `)` 7, `)` 8, ` ` 9, `x` 10.
@@ -700,8 +717,9 @@ mod tests {
         assert_eq!(closing(b"(()", 0), None);
     }
 
-    /// A parameter list splits at its top-level commas only, each part into its name (without `mut`) and type; a part
-    /// with no `:` (a receiver) is left out.
+    /// Checks that a parameter list splits at its top-level commas only, each part into its name and type.
+    ///
+    /// A name is read without `mut`; a part with no `:` (a receiver) is left out.
     #[test]
     fn a_parameter_list_splits_at_its_top_level_commas() {
         let split = parameters("&self, a: u32, mut b: Vec<(u8, u16)>, c: [u8; 2], d: Option<{ N }>");
@@ -709,8 +727,7 @@ mod tests {
         assert_eq!(split, expected.map(|(name, ty)| (name.to_string(), ty.to_string())));
     }
 
-    /// A word stands alone where neither an identifier character nor a `.` comes before it and no identifier character
-    /// comes after it.
+    /// Checks that a word stands alone where no identifier character or `.` comes before it and none comes after it.
     #[test]
     fn a_word_stands_alone_between_non_identifier_characters() {
         assert!(alone("b", 0, "b"));
@@ -723,8 +740,9 @@ mod tests {
         assert!(!alone("b_", 0, "b"));
     }
 
-    /// Every function with a body, by its name, its parameters and its body, whitespace collapsed; a declaration ending
-    /// at `;`, one at the end of the text, and a `fn ` inside a longer name are none.
+    /// Checks that every function with a body is read by its name, its parameters and its body, whitespace collapsed.
+    ///
+    /// A declaration ending at `;`, one at the end of the text, and a `fn ` inside a longer name are none.
     #[test]
     fn every_function_with_a_body_is_found_by_name_parameters_and_body() {
         let text = "fn one(a: u32) -> u32 {\n    let b = a; b\n}\nfn two(c: u8);\nimpl X { fn three(&self, d: &dyn VolatileBytes) { d.len() } }\nlet my_fn (e) = 1; defn four(f: u8) {} my_fn five(g: u8) { g } fn six(h: u8)";
@@ -737,23 +755,25 @@ mod tests {
         assert_eq!(found[1].body, "{ d.len() }");
     }
 
-    /// A method asked of a value through a combinator's closure is found by the closure's binding.
+    /// Checks that a method asked of a value through a combinator's closure is found by the closure's binding.
     #[test]
     fn a_method_asked_through_a_closures_binding_is_found() {
         let body = "{ x.map_or(0, |bytes| bytes.len()) }";
         assert_eq!(on_value(body, 2, "x"), vec!["len"]);
     }
 
-    /// A line comment is cut at its `//` and a string's contents are blanked, its quotes kept; a lone `/` and a `//` in
-    /// a string are no comment, and an escaped quote does not end its string.
+    /// Checks that a line comment is cut at its `//` and a string's contents are blanked, its quotes kept.
+    ///
+    /// A lone `/` and a `//` in a string are no comment, and an escaped quote does not end its string.
     #[test]
     fn comments_are_cut_and_string_contents_blanked() {
         assert_eq!(without_comments("a / b // c.len()\n\"//\" d"), "a / b \n\"  \" d\n");
         assert_eq!(without_comments("\"a\\\"b\" c"), "\"    \" c\n");
     }
 
-    /// `check` names, past the templates' calls, how many calls the text holds and how many the models recorded, and
-    /// which side holds more.
+    /// Checks that `check` names how many calls the text holds and how many the models recorded, and which holds more.
+    ///
+    /// The templates' calls are counted apart.
     #[test]
     fn check_says_which_side_holds_more_calls() {
         let folder = std::env::temp_dir().join(format!("api-crate-generator-trust-sides-{}", std::process::id()));
