@@ -5465,3 +5465,36 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   3 known failures, shaders 472 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known failures;
   clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings` of the 13
   track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
+
+## Run 86 (2026-12-20)
+- His main is still d7ae62e25 (fetched at the start, before each commit and at the end); nothing to merge. The 66
+  owner files equal it. No file of crates/gpu changed, so the volatile-bytes call sites listed before stand.
+- The check's P12 (more members of a view than reads pass): CAUGHT by `a_view_rows_cannot_read_is_refused`, which
+  now also has a pointer to an element loaded by nothing and one component read through the element's pointer.
+  P11, and P13 with its sibling P13b (rows of 64-bit or 16-bit words), CAUGHT by the same test.
+- Siblings of P12, every count compared for equality in the shaders crate, planted `<` and `>` (K01 to K16): CAUGHT
+  where the two counts can differ either way. New tests: two arrays of different lengths picked as a pair, a texel
+  pointer left unused or serving two operations (`each_texel_pointer_serves_one_atomic_operation`), more linked clip
+  distances than written, a narrow output widened to its format (`a_narrow_output_is_widened_to_its_formats_components`),
+  the exact refusal of a stream with no emit function, and an instruction count that does not match
+  (`the_instruction_count_must_match_the_instructions`). Equivalent, as the code makes one count never exceed the
+  other: K03, K05 (images.rs:312), K09, K12 (targets.rs:71 and 159), K13 (geometry.rs:530).
+- New unit tests: arrays.rs (equal values, constants, slot limits, texel pointers when typed, refusals at every
+  depth, a sample picked at run time switching over the elements); buffer_arrays.rs (stores through a pick, a
+  pointer passed to a function); registers.rs (pixel registers read by component, vertex rows and shared registers,
+  target rows and signed padding); evaluate.rs (evaluations at any depth, w and its slopes, four samples' coverage
+  and Direct3D's standard positions, linear, flat and array inputs, integer and built-in refusals, an invariant
+  position, interpolation per sample, a centroid input with four samples).
+- Code: evaluate.rs's `replace` rebuilds each block in one pass instead of keeping an index (no more timeouts);
+  buffer_arrays.rs drops a guard its later `retain` repeats; arrays.rs drops a slice its zip already stops.
+- cargo-mutants 27.1.0 at df101c6d1, whole files (caught, missed, unviable, timeouts): dxil/arrays.rs 114, 0, 49,
+  0; dxil/buffer_arrays.rs 26, 0, 17, 0; dxil/components.rs 35, 0, 21, 0; dxil/registers.rs 81, 0, 59, 0;
+  dxil/evaluate.rs 97, 2, 110, 0 (141 equivalent: a stand-in's value is a load the same function reads plainly;
+  1069 open: two failing evaluations); ir.rs 68, 2, 12, 2 (206 and 216 equivalent: disjoint bits); measured again:
+  lower/evaluate.rs 60, 43, 35, 0; lower/hull.rs 139, 39, 54, 0. First reached: dxil/images.rs 124, 35, 112, 0;
+  variant/targets.rs 47, 26, 45, 0.
+- Open misses: on the files counted before 420 to 323; images.rs and targets.rs, first reached, add 61: 384 in all.
+- Suites at df101c6d1 (fresh clone, --no-fail-fast): WebGL 869, GLES direct 18, recording 892, lavapipe 501 and the
+  3 known failures, shaders 497 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known failures;
+  clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings` of the 13
+  track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
