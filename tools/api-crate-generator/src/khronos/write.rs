@@ -413,7 +413,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
             Part::SliceOut { .. } => format!("{name}.as_mut_ptr()"),
             Part::SingleOut(s) => {
                 body.before.push(format!("let mut {name}: {} = Default::default();", s.c));
-                body.outs.push(if s.rust == "bool" { format!("{name} != 0") } else { name.clone() });
+                body.outs.push(if s.rust == rust_types::BOOL { format!("{name} != 0") } else { name.clone() });
                 body.facts.push(format!("{name} is one {} of ours", s.c));
                 format!("&raw mut {name}")
             }
@@ -787,7 +787,6 @@ fn sample(scalar: &Scalar, seed: &str) -> String {
     match scalar.rust {
         rust_types::BOOL => format!("{seed}.is_multiple_of(2)"),
         rust_types::F32 => format!("pick(&FLOATS, {seed})"),
-        "f64" => format!("f64::from(pick(&FLOATS, {seed}))"),
         rust_types::I64 => format!("pick(&SIZES, {seed})"),
         rust_types::U64 => format!("pick(&SIZES, {seed}).unsigned_abs()"),
         rust_types::U32 => format!("pick(&WORDS, {seed})"),
@@ -1214,6 +1213,16 @@ mod body_tests {
     /// A body of no line before or after, no value out and no fact.
     fn empty_body() -> super::Body {
         super::Body { before: Vec::new(), arguments: Vec::new(), after: Vec::new(), outs: Vec::new(), facts: Vec::new() }
+    }
+
+    /// Checks that a single bool out is handed back as its C number unequal to zero.
+    ///
+    /// A single value out of any other type is handed back as it is.
+    #[test]
+    fn a_single_bool_out_is_its_c_number_unequal_to_zero() {
+        let parts = vec![Part::SingleOut(Scalar { rust: crate::rust_types::BOOL, c: crate::rust_types::U8 }), Part::SingleOut(Scalar { rust: crate::rust_types::I32, c: crate::rust_types::I32 })];
+        let gl = super::gl_body(&OPENGL_ES, &method("glMadeUp", parts, "GLint", Return::Unit));
+        assert_eq!(gl.outs, ["p0 != 0", "p1"]);
     }
 
     /// A handle kind only a method's return names is still one of the trait's handle types.

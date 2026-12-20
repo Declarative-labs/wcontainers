@@ -762,10 +762,7 @@ impl Writer<'_, '_> {
                 let answer = match (&glued.returned, outs.as_slice()) {
                     (Some(returned), []) => format!("({},)", Self::convert_out(returned, "answer")),
                     (None, [(_, Part::ValueOut { element, .. }, _)]) => {
-                        let c = match element.as_ref() {
-                            Part::Value { c, .. } => c.clone(),
-                            _ => "u32".to_string(),
-                        };
+                        let c = super::value_c(element);
                         // The value's own bytes, as the put helpers write them (little-endian): every byte of the out.
                         format!("({c}::to_le_bytes({}),)", Self::convert_out(element, "answer"))
                     }
@@ -1059,10 +1056,7 @@ impl Writer<'_, '_> {
                         }
                     }
                     Part::ValueOut { size, element } => {
-                        let c = match element.as_ref() {
-                            Part::Value { c, .. } => c.clone(),
-                            _ => "u32".to_string(),
-                        };
+                        let c = super::value_c(element);
                         let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; {}];", super::size_text(element, *size));
                         let _ = writeln!(inner, "            put_{c}(&mut {name}_bytes, usize::MIN, {});", Self::convert_out(element, &format!("{name}_value")));
                         written.push(format!("{name}_bytes"));
@@ -2101,8 +2095,10 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
 /// the test's whole run.
 const SERIAL_LINE: &str = "    let _serial = serial();";
 
-/// The test file `text` with every test (a `#[test]` line, any attribute lines, then its `fn` line) opened by `SERIAL_LINE`,
-/// so that its tests run one at a time on any number of test threads.
+/// Returns the test file `text` with every test opened by `SERIAL_LINE`.
+///
+/// A test is a `#[test]` line, any attribute lines, then its `fn` line, each at the line's start. The guard makes the
+/// tests run one at a time on any number of test threads.
 pub(crate) fn serialized(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_test = false;
@@ -2114,6 +2110,8 @@ pub(crate) fn serialized(text: &str) -> String {
         } else if in_test && line.starts_with("fn ") && line.ends_with('{') {
             out.push_str(SERIAL_LINE);
             out.push('\n');
+            in_test = false;
+        } else if !line.starts_with("#[") {
             in_test = false;
         }
     }
@@ -2467,6 +2465,17 @@ mod not_linked_tests {
 #[cfg(test)]
 mod serialized_tests {
     use super::serialized;
+
+    /// Checks that only attribute lines may stand between a test's mark and its function.
+    ///
+    /// Each is at the line's start. A `#[test]` followed by an indented `fn` line, a comment or an indented attribute is no
+    /// test, nor is the `fn` line after it.
+    #[test]
+    fn a_test_s_lines_after_its_mark_are_attributes_then_its_function() {
+        let text = "#[test]\n    fn indented() {\n}\nfn plain() {\n}\n#[test]\n// a comment\nfn after_comment() {\n}\n#[test]\n  #[expect(unsafe_code, reason = \"r\")]\nfn after_indented_attribute() {\n}\n#[test]\n#[ignore]\n#[expect(unsafe_code, reason = \"r\")]\nfn opened() {\n}\n";
+        let expected = "#[test]\n    fn indented() {\n}\nfn plain() {\n}\n#[test]\n// a comment\nfn after_comment() {\n}\n#[test]\n  #[expect(unsafe_code, reason = \"r\")]\nfn after_indented_attribute() {\n}\n#[test]\n#[ignore]\n#[expect(unsafe_code, reason = \"r\")]\nfn opened() {\n    let _serial = serial();\n}\n";
+        assert_eq!(serialized(text), expected);
+    }
 
     /// Checks that a test is a `#[test]` line alone at the line's start, then its attributes, then its `fn` line: a
     /// commented `#[test]` and a test inside a module are not opened.

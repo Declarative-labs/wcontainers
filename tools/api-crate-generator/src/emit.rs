@@ -191,8 +191,39 @@ mod helper_tests {
 
     use windows_metadata::Type;
 
-    use super::{integer_argument, literal_text, pointee, primitive, text_argument, unused_name};
-    use crate::metadata::{Attribute, Literal};
+    use super::{enum_integer, integer_argument, literal_text, newtype_integer, pointee, primitive, text_argument, unused_name};
+    use crate::metadata::{Attribute, Field, Literal, Record, RecordKind};
+
+    /// Returns a record of `kind` named `Made` with the fields of `types` and the enum integer type `underlying`.
+    fn made(kind: RecordKind, types: &[Type], underlying: Option<Type>) -> Record {
+        Record {
+            namespace: String::new(),
+            name: "Made".to_string(),
+            kind,
+            fields: types.iter().map(|ty| Field { name: "Value".to_string(), ty: ty.clone(), constant: None, attributes: Vec::new() }).collect(),
+            nested: Vec::new(),
+            attributes: Vec::new(),
+            underlying,
+            packing: None,
+        }
+    }
+
+    /// Checks that an enum's integer type is its `value__` field's, and C's `int` where it has none.
+    #[test]
+    fn an_enum_is_its_value_field_s_integer_else_c_s_int() {
+        let enums = [Some(Type::U8), Some(Type::U32), Some(Type::I64), None].map(|underlying| enum_integer(&made(RecordKind::Enum, &[], underlying)));
+        assert_eq!(enums, [std::any::type_name::<u8>(), std::any::type_name::<u32>(), std::any::type_name::<i64>(), std::any::type_name::<i32>()]);
+    }
+
+    /// Checks that a typedef holds a pointer as `usize`, a primitive as itself, and anything else, or nothing, as `usize`.
+    #[test]
+    fn a_typedef_holds_a_pointer_as_usize_and_a_primitive_as_itself() {
+        let pointer = Type::PtrMut(Box::new(Type::Void), 1);
+        let fields: [&[Type]; 5] = [&[pointer], &[Type::U16], &[Type::I32, Type::U8], &[Type::Void], &[]];
+        let held = fields.map(|types| newtype_integer(&made(RecordKind::Typedef, types, None)));
+        let usize = std::any::type_name::<usize>();
+        assert_eq!(held, [usize, std::any::type_name::<u16>(), std::any::type_name::<i32>(), usize, usize]);
+    }
 
     /// Each primitive of the metadata is the Rust type of its size and sign, and nothing else is one.
     ///
@@ -315,6 +346,18 @@ fn newtype_inner(field: &Field) -> Option<&'static str> {
         Some(_) => Some(rust_types::USIZE),
         None => primitive(&field.ty),
     }
+}
+
+/// Returns the C integer type of the enum `record` as Rust names it.
+///
+/// It is the type of its `value__` field (ECMA-335 II.14.3), else C's `int` (C11 6.7.2.2), `i32`.
+fn enum_integer(record: &Record) -> &'static str {
+    record.underlying.as_ref().and_then(primitive).unwrap_or(rust_types::I32)
+}
+
+/// Returns the C type of the typedef `record`'s one field as Rust names it (`newtype_inner`), else `usize`.
+fn newtype_integer(record: &Record) -> &'static str {
+    record.fields.first().and_then(newtype_inner).unwrap_or(rust_types::USIZE)
 }
 
 /// The Rust name of a record nested in another: the outer record's Rust name and the member's name.
@@ -1064,7 +1107,7 @@ impl<'a> Generator<'a> {
             Type::Name(name) if name.namespace.is_empty() => {
                 let Some((outer, outer_name)) = outer else {
                     self.unmapped(Row::Unmapped, format!("{place}: nested type {} outside its record", name.name));
-                    return "u8".to_string();
+                    return rust_types::U8.to_string();
                 };
                 let generic = outer.nested.iter().find(|nested| nested.name == name.name).is_some_and(|nested| self.fields_generic(nested));
                 if outer.nested.iter().any(|nested| nested.name == name.name && nested.kind == RecordKind::Union) {
@@ -1896,7 +1939,7 @@ impl<'a> Generator<'a> {
     }
 
     fn enumeration_text(&self, record: &Record, name: &str, out: &mut String) {
-        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
+        let underlying = enum_integer(record);
         let link = documentation(&record.attributes);
         out.push_str(&doc_line("", &record.name, link.as_deref()));
         let _ = writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]");
@@ -1948,7 +1991,7 @@ impl<'a> Generator<'a> {
                 && record.kind == RecordKind::Enum
             {
                 let path = self.data_path(self.record_owner(&named_key), Module::Enumerations, &self.record_name(&named_key), api);
-                let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
+                let underlying = enum_integer(record);
                 let _ = writeln!(out, "pub const {name}: {path} = {path}({});", literal_text(value, underlying));
                 return;
             }
@@ -3780,6 +3823,26 @@ mod written_text_tests {
         }
         let present = ["foo = { path = \"y\" }", "bar = \"3\""].map(str::to_string);
         assert_eq!(with_dev_dependencies(PACKAGE, &present), PACKAGE);
+    }
+
+    /// Checks that a nested type met outside any record is listed unmapped, named by its place, and stands as a byte.
+    ///
+    /// Made up from the `direct3d-11` set: DXGI_SWAP_CHAIN_DESC's SampleDesc type, its namespace emptied (a nested type's).
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_nested_type_outside_its_record_is_listed_unmapped() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let g = Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set");
+        let mut nested = g.read.records.values().find(|r| r.name == "DXGI_SWAP_CHAIN_DESC").expect("the record").fields.iter().find(|f| f.name == "SampleDesc").expect("the field").ty.clone();
+        if let windows_metadata::Type::Name(name) = &mut nested {
+            name.namespace = String::new();
+            name.name = "Inner".to_string();
+        }
+        g.unmapped.borrow_mut().clear();
+        let written = g.value(&nested, super::At { api: 0, api_type: "Self" }, None, "A::M(p)");
+        assert_eq!((written, g.unmapped.borrow().clone()), (std::any::type_name::<u8>().to_string(), vec!["A::M(p): nested type Inner outside its record".to_string()]));
     }
 
     /// A typedef is a newtype of `usize` for a pointer field, of the field's primitive for a primitive one.

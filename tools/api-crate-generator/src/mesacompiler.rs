@@ -563,7 +563,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
 /// A mirror field's zero.
 fn zero(kind: &FieldKind) -> String {
     match kind {
-        FieldKind::Number { mirror: "f32", .. } => "0.0".to_string(),
+        FieldKind::Number { mirror: rust_types::F32, .. } => "0.0".to_string(),
         FieldKind::Number { .. } | FieldKind::Bool => "0".to_string(),
         FieldKind::Structure(name) => format!("{}Mirror::default()", type_name(name)),
         FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) => "core::ptr::null_mut()".to_string(),
@@ -616,7 +616,7 @@ fn convert_element(kind: &FieldKind) -> String {
 /// The mirror's value of an owned place (plain kinds only).
 fn back(kind: &FieldKind, place: &str) -> String {
     match kind {
-        FieldKind::Number { mirror: "usize", .. } => format!("usize::try_from({place}).unwrap_or(usize::MAX)"),
+        FieldKind::Number { mirror: rust_types::USIZE, .. } => format!("usize::try_from({place}).unwrap_or(usize::MAX)"),
         FieldKind::Number { .. } => place.to_string(),
         FieldKind::Bool => format!("u8::from({place})"),
         FieldKind::Structure(name) => format!("{}Mirror::from(&{place})", type_name(name)),
@@ -632,7 +632,7 @@ fn back(kind: &FieldKind, place: &str) -> String {
 /// The mirror's value of `element`, a `&` to one element of an owned fixed array (plain kinds only).
 fn back_element(kind: &FieldKind) -> String {
     match kind {
-        FieldKind::Number { mirror: "usize", .. } => "usize::try_from(*element).unwrap_or(usize::MAX)".to_string(),
+        FieldKind::Number { mirror: rust_types::USIZE, .. } => "usize::try_from(*element).unwrap_or(usize::MAX)".to_string(),
         FieldKind::Number { .. } => "*element".to_string(),
         FieldKind::Bool => "u8::from(*element)".to_string(),
         FieldKind::Structure(name) => format!("{}Mirror::from(element)", type_name(name)),
@@ -735,12 +735,12 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                     }
                 } else {
                     let rust = match ty {
-                        "usize" => "u64",
+                        rust_types::USIZE => rust_types::U64,
                         other => other,
                     };
                     Param {
                         signature: Some(format!("{name}: {rust}")),
-                        before: if ty == "usize" { vec![format!("let Ok({name}) = usize::try_from({name}) else {{ return Default::default(); }};")] } else { vec![] },
+                        before: if ty == rust_types::USIZE { vec![format!("let Ok({name}) = usize::try_from({name}) else {{ return Default::default(); }};")] } else { vec![] },
                         argument: if ty == rust_types::BOOL { format!("u8::from({name})") } else { name.clone() },
                         c: if ty == rust_types::BOOL { rust_types::U8.to_string() } else { ty.to_string() },
                         fact: None,
@@ -1340,6 +1340,14 @@ mod made_up_bridges {
         assert_eq!(glue(&implementation, "stage_size"), ["fn stage_size(&self, stage: u32) -> u32 {", "if stage >= 3 { return Default::default(); }", "unsafe { wc_stage_size(stage) }"]);
     }
 
+    /// Checks that a `size_t` passed alone, beside no slice, is a `u64` in the trait, checked into a `usize` before the call.
+    #[test]
+    fn a_size_beside_no_slice_is_a_u64_checked_into_a_usize() {
+        let (interface, _, implementation) = written("void wc_sized(size_t size);\n", "sized").expect("the made-up bridge is written");
+        assert!(interface.contains("    fn sized(&self, size: u64);\n"), "{interface}");
+        assert_eq!(glue(&implementation, "sized"), ["fn sized(&self, size: u64) {", "let Ok(size) = usize::try_from(size) else { return Default::default(); };", "unsafe { wc_sized(size) };"]);
+    }
+
     /// Checks the copy of the bridge's arrays, each element by its kind.
     ///
     /// A `size_t` element becomes a `u64`, a C `bool` element is true when nonzero, and a 32-bit number is copied as it
@@ -1415,5 +1423,31 @@ mod made_up_bridges {
         assert_eq!(of("wc_name"), Some(Err("wc_name: returns char with 1 pointers".to_string())));
         assert_eq!(of("wc_kind_of"), Some(Ok((" -> u32".to_string(), Some(crate::rust_types::U32.to_string())))));
         assert_eq!(of("wc_level"), Some(Ok((" -> i32".to_string(), Some(crate::rust_types::I32.to_string())))));
+    }
+}
+
+#[cfg(test)]
+mod field_kind_tests {
+    use super::{FieldKind, back, back_element, zero};
+    use crate::rust_types;
+
+    /// Checks that a `float` field's zero is a float literal, which Rust takes as an `f32`.
+    ///
+    /// The zero of any other number, or of a `bool`, is an integer literal.
+    #[test]
+    fn a_float_s_zero_is_a_float_literal() {
+        let kinds = [FieldKind::Number { mirror: rust_types::F32, owned: rust_types::F32 }, FieldKind::Number { mirror: rust_types::U32, owned: rust_types::U32 }, FieldKind::Bool];
+        assert_eq!(kinds.each_ref().map(zero), ["0.0", "0", "0"]);
+    }
+
+    /// Checks that an owned `u64` goes back into a `size_t` mirror field by a saturating conversion.
+    ///
+    /// Any other number goes back as it is, alone or as an array's element.
+    #[test]
+    fn an_owned_size_goes_back_by_a_saturating_conversion() {
+        let size = FieldKind::Number { mirror: rust_types::USIZE, owned: rust_types::U64 };
+        let word = FieldKind::Number { mirror: rust_types::U32, owned: rust_types::U32 };
+        assert_eq!([back(&size, "owned.size"), back(&word, "owned.word")], ["usize::try_from(owned.size).unwrap_or(usize::MAX)", "owned.word"]);
+        assert_eq!([back_element(&size), back_element(&word)], ["usize::try_from(*element).unwrap_or(usize::MAX)", "*element"]);
     }
 }

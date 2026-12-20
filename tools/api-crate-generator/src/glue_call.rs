@@ -710,10 +710,7 @@ impl Writer<'_, '_> {
                 }
                 Part::ValuesIn { element, count, optional, .. } => {
                     let kept = count_kept(glued, *count);
-                    let c = match element.as_ref() {
-                        Part::Value { c, .. } => c.clone(),
-                        _ => "u32".to_string(),
-                    };
+                    let c = super::value_c(element);
                     let mapped = match element.as_ref() {
                         Part::Value { form: super::ValueForm::Newtype, .. } => ".map(|value| value.0)".to_string(),
                         Part::Value { form: super::ValueForm::Same, .. } => ".copied()".to_string(),
@@ -997,10 +994,7 @@ impl Writer<'_, '_> {
                     outs.push(name.clone());
                 }
                 Part::ValueOut { size, element } => {
-                    let c = match element.as_ref() {
-                        Part::Value { c, .. } => c.clone(),
-                        _ => "u32".to_string(),
-                    };
+                    let c = super::value_c(element);
                     let _ = writeln!(body, "        let mut {name} = Aligned::<{}>::default();", super::size_argument(element, *size));
                     args.push(format!("{name}.0.as_mut_ptr()"));
                     let _ = writeln!(after, "        let {name} = {};", Self::convert_in(element, &format!("get_{c}(&{name}.0, usize::MIN)")));

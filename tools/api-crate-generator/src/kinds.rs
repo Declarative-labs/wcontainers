@@ -15,7 +15,7 @@ use std::path::Path;
 
 use windows_metadata::Type;
 
-use super::{GUID, Generator, Key, Typedef, UNKNOWN, integer_argument, key, named, pointee, primitive};
+use super::{GUID, Generator, Key, Typedef, UNKNOWN, enum_integer, integer_argument, key, named, pointee, primitive};
 use crate::api::{Exception, HANDLES, HandleKind, Hold, Special, Values};
 use crate::metadata::{Attribute, Literal, Method, Record, RecordKind, attribute_named};
 use crate::rust_types;
@@ -572,9 +572,11 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
             if let Kind::Flags(enumeration) = kind {
                 let integer = primitive(&param.ty).or_else(|| {
                     let record_key = classifier.enumerations.borrow().get(enumeration).cloned()?;
-                    g.read.records.get(&record_key)?.underlying.as_ref().and_then(primitive)
+                    g.read.records.get(&record_key).map(enum_integer)
                 });
-                if let Some(rule) = classifier.value_rule(name, integer.unwrap_or("i32"), enumeration) {
+                if let Some(integer) = integer
+                    && let Some(rule) = classifier.value_rule(name, integer, enumeration)
+                {
                     let mut text = format!("{name}: {enumeration}");
                     if rule.declared.is_some() {
                         text.push_str(" declared values only");

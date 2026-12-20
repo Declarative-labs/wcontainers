@@ -160,7 +160,7 @@ pub(crate) fn number(base: &str) -> Option<&'static str> {
         "int64_t" => rust_types::I64,
         "float" => rust_types::F32,
         "double" => rust_types::F64,
-        rust_types::BOOL => rust_types::BOOL,
+        "bool" => rust_types::BOOL,
         declared if declared.starts_with("enum ") || declared == "mesa_shader_stage" || declared == "gl_shader_stage" => rust_types::U32,
         _ => return None,
     })
@@ -807,7 +807,7 @@ mod made_up_structures {
     fn each_scalar_has_its_number() {
         let scalars = [
             "unsigned", "uint32_t", "uint", "unsigned int", "int", "int32_t", "uint8_t", "unsigned char", "int8_t", "uint16_t", "unsigned short", "int16_t", "short", "uint64_t", "uintptr_t", "size_t",
-            "int64_t", "float", "double", crate::rust_types::BOOL, "enum pipe_format", "mesa_shader_stage", "gl_shader_stage", "char", "struct pipe_box", "pipe_format",
+            "int64_t", "float", "double", "bool", "enum pipe_format", "mesa_shader_stage", "gl_shader_stage", "char", "struct pipe_box", "pipe_format",
         ];
         let found = scalars.map(number);
         let expected = [

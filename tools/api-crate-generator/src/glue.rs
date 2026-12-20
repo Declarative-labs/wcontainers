@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 
 use windows_metadata::Type;
 
-use super::{FOUNDATION, GUID, Generator, Key, ListMember, Module, Typedef, UNKNOWN, alias, key, named, nested_name, pointee, primitive, unused_name};
+use super::{FOUNDATION, GUID, Generator, Key, ListMember, Module, Typedef, UNKNOWN, alias, enum_integer, key, named, nested_name, newtype_integer, pointee, primitive, unused_name};
 use crate::api::{Exception, Shape};
 use crate::layout::Layouts;
 use crate::metadata::{Method, Param, Record, RecordKind, attribute_named};
@@ -641,7 +641,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let count = match count {
                     Some(count_name) => {
                         let index = record.fields.iter().position(|f| f.name == count_name)?;
-                        let c = primitive(&record.fields[index].ty).filter(|p| matches!(*p, "u32" | "usize" | "u64"))?;
+                        let c = primitive(&record.fields[index].ty).filter(|p| is_count_integer(p))?;
                         Some((format!("offset_of!({mirror}, {})", all_names[index]), places.get(index)?.0, c, count_name))
                     }
                     None => None,
@@ -842,7 +842,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         if !self.g.dropped_field(record, &count) {
             return Err(());
         }
-        if let Some(rust) = primitive(inner).filter(|p| *p != "bool") {
+        if let Some(rust) = primitive(inner).filter(|p| *p != rust_types::BOOL) {
             let (size, _) = primitive_or_record_size(&self.layouts, inner).ok_or(())?;
             return Ok(Some((Pointed::Values { rust, size }, Some(count))));
         }
@@ -899,10 +899,10 @@ impl<'g, 'a> Writer<'g, 'a> {
                 }
                 let record = self.g.read.records.get(&named_key)?;
                 match record.kind {
-                    RecordKind::Enum => Some(record.underlying.as_ref().and_then(primitive).unwrap_or("i32").to_string()),
+                    RecordKind::Enum => Some(enum_integer(record).to_string()),
                     RecordKind::Typedef => match self.g.typedef_form(&named_key) {
                         Typedef::Bool | Typedef::Status => Some(rust_types::I32.to_string()),
-                        Typedef::Newtype => Some(record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") }).to_string()),
+                        Typedef::Newtype => Some(newtype_integer(record).to_string()),
                         _ => None,
                     },
                     RecordKind::Struct | RecordKind::Union => Some(self.codec_of(&named_key)?.mirror),
@@ -942,7 +942,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let record = self.g.read.records.get(&named_key)?;
                 match record.kind {
                     RecordKind::Enum => {
-                        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
+                        let underlying = enum_integer(record);
                         let path = self.g.outside_data_path(self.g.record_owner(&named_key), Module::Enumerations, &self.g.record_name(&named_key));
                         Some(format!("{path}(get_{underlying}(bytes, {at}))"))
                     }
@@ -950,7 +950,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                         Typedef::Bool => Some(format!("get_i32(bytes, {at}) != 0")),
                         Typedef::Status => Some(format!("{}(get_i32(bytes, {at}))", self.g.outside_status_path())),
                         Typedef::Newtype => {
-                            let inner = record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") });
+                            let inner = newtype_integer(record);
                             Some(format!("{}(get_{inner}(bytes, {at}))", self.record_path(&named_key)))
                         }
                         _ => None,
@@ -995,14 +995,14 @@ impl<'g, 'a> Writer<'g, 'a> {
                 match record.kind {
                     // A newtype's one field (an array's element, `*item`, is a reference: its field read through it).
                     RecordKind::Enum => {
-                        let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
+                        let underlying = enum_integer(record);
                         Some(format!("put_{underlying}(bytes, {at}, {}.0);", value.trim_start_matches('*')))
                     }
                     RecordKind::Typedef => match self.g.typedef_form(&named_key) {
                         Typedef::Bool => Some(format!("put_i32(bytes, {at}, i32::from({value}));")),
                         Typedef::Status => Some(format!("put_i32(bytes, {at}, {}.0);", value.trim_start_matches('*'))),
                         Typedef::Newtype => {
-                            let inner = record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") });
+                            let inner = newtype_integer(record);
                             Some(format!("put_{inner}(bytes, {at}, {}.0);", value.trim_start_matches('*')))
                         }
                         _ => None,
@@ -1038,14 +1038,14 @@ impl<'g, 'a> Writer<'g, 'a> {
         let record = self.g.read.records.get(&named_key).ok_or_else(|| format!("{} not read", named_key.1))?;
         match record.kind {
             RecordKind::Enum => {
-                let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
+                let underlying = enum_integer(record);
                 let path = self.g.outside_data_path(self.g.record_owner(&named_key), Module::Enumerations, &self.g.record_name(&named_key));
                 Ok(Part::Value { c: underlying.to_string(), rust: path, form: ValueForm::Newtype })
             }
             RecordKind::Typedef => match self.g.typedef_form(&named_key) {
-                Typedef::Bool => Ok(Part::Value { c: "i32".to_string(), rust: "bool".to_string(), form: ValueForm::Bool }),
+                Typedef::Bool => Ok(Part::Value { c: rust_types::I32.to_string(), rust: rust_types::BOOL.to_string(), form: ValueForm::Bool }),
                 Typedef::Newtype => {
-                    let inner = record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") });
+                    let inner = newtype_integer(record);
                     Ok(Part::Value { c: inner.to_string(), rust: self.record_path(&named_key), form: ValueForm::Newtype })
                 }
                 _ => Err(format!("a {} by value", named_key.1)),
@@ -1567,20 +1567,30 @@ fn size_argument(element: &Part, size: u64) -> String {
 /// The size in bytes of the Rust primitive named `c`, as the generated code (on a 64-bit target, the metadata's)
 /// lays it out; none for any other name.
 fn primitive_size(c: &str) -> Option<u64> {
-    let size = match c {
-        rust_types::U8 | rust_types::I8 => size_of::<u8>(),
-        rust_types::U16 | rust_types::I16 => size_of::<u16>(),
-        rust_types::U32 | rust_types::I32 | rust_types::F32 => size_of::<u32>(),
-        rust_types::U64 | rust_types::I64 | rust_types::F64 => size_of::<u64>(),
-        rust_types::USIZE | rust_types::ISIZE => size_of::<usize>(),
-        _ => return None,
-    };
+    let (size, _) = rust_types::number_layout(c)?;
     u64::try_from(size).ok()
+}
+
+/// Returns whether the glues read a count field of C's type `c`, as Rust names it.
+///
+/// They read an unsigned integer of at least 32 bits: `UINT`, `UINT64` and `SIZE_T`.
+fn is_count_integer(c: &str) -> bool {
+    matches!(c, rust_types::U32 | rust_types::U64 | rust_types::USIZE)
+}
+
+/// Returns the C type of a value part as Rust names it.
+///
+/// Any other part gives `UINT`, `u32`: an element or a count is always a value.
+fn value_c(part: &Part) -> String {
+    match part {
+        Part::Value { c, .. } => c.clone(),
+        _ => rust_types::U32.to_string(),
+    }
 }
 
 /// One byte of an array of bytes.
 fn bytes_element() -> Part {
-    Part::Value { c: "u8".to_string(), rust: "u8".to_string(), form: ValueForm::Same }
+    Part::Value { c: rust_types::U8.to_string(), rust: rust_types::U8.to_string(), form: ValueForm::Same }
 }
 
 fn primitive_or_record_size(layouts: &Layouts<'_>, ty: &Type) -> Option<(u64, u64)> {
@@ -1862,6 +1872,37 @@ mod uint64_tests {
 }
 
 #[cfg(test)]
+mod value_c_tests {
+    use std::any::type_name;
+
+    use super::{Part, ValueForm, bytes_element, is_count_integer, value_c};
+    use crate::rust_types;
+
+    /// Checks that a count the glues read is an unsigned integer of at least 32 bits, and nothing else is.
+    #[test]
+    fn a_count_is_an_unsigned_integer_of_at_least_32_bits() {
+        let counts = [type_name::<u32>(), type_name::<u64>(), type_name::<usize>()];
+        let others = [type_name::<u8>(), type_name::<u16>(), type_name::<i32>(), type_name::<i64>(), type_name::<isize>(), type_name::<f32>(), type_name::<bool>()];
+        assert_eq!(counts.map(is_count_integer), [true; 3]);
+        assert_eq!(others.map(is_count_integer), [false; 7]);
+    }
+
+    /// Checks that a value part's C type is its own, and any other part's `UINT`'s, `u32`.
+    #[test]
+    fn a_value_s_c_type_is_its_own_and_any_other_part_s_a_uint() {
+        let value = Part::Value { c: type_name::<i16>().to_string(), rust: rust_types::I16.to_string(), form: ValueForm::Same };
+        assert_eq!([value_c(&value), value_c(&Part::Count)], [type_name::<i16>(), type_name::<u32>()]);
+    }
+
+    /// Checks that a byte of an array of bytes is C's and Rust's `u8`, passed as it is.
+    #[test]
+    fn a_byte_of_an_array_of_bytes_is_a_u8_passed_as_it_is() {
+        let byte = type_name::<u8>();
+        assert!(matches!(bytes_element(), Part::Value { c, rust, form: ValueForm::Same } if c == byte && rust == byte));
+    }
+}
+
+#[cfg(test)]
 mod size_tests {
     use super::{Coded, GUID_ABI, Part, ValueForm, primitive_size, size_argument, size_text};
 
@@ -2072,6 +2113,38 @@ mod by_value_tests {
 }
 
 #[cfg(test)]
+mod pointed_tests {
+    use windows_metadata::Type;
+
+    use super::by_value_tests::record;
+    use super::{Pointed, with_writer_of_no_api};
+    use crate::metadata::{Attribute, Literal, RecordKind};
+
+    /// Checks that a counted array of C99 bools is no form the glues carry, while one of words is.
+    ///
+    /// A field pointing at values its `NativeArrayInfo` counts is an array of them by the count field, unless they are C99
+    /// bools, which have no byte form.
+    ///
+    /// Made up: a record of a `u32` count and one pointer, to `u32` values or to C99 bools, which the count counts.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn an_array_of_c99_bools_is_no_form_the_glues_carry() {
+        with_writer_of_no_api(|writer| {
+            let counted = |element: Type| {
+                let mut made = record("Made", "COUNTED", RecordKind::Struct, vec![("values", Type::PtrConst(Box::new(element), 1)), ("count", Type::U32)], Vec::new());
+                made.fields[0].attributes = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountFieldName".to_string(), Literal::Text("count".to_string()))] }];
+                made
+            };
+            let words = counted(Type::U32);
+            let found = writer.pointed(&words, &words.fields[0]);
+            assert!(matches!(&found, Ok(Some((Pointed::Values { rust, size: 4 }, Some(count)))) if *rust == std::any::type_name::<u32>() && count == "count"));
+            let bools = counted(Type::Bool);
+            assert!(writer.pointed(&bools, &bools.fields[0]).is_err());
+        });
+    }
+}
+
+#[cfg(test)]
 mod made_up_tests {
     use windows_metadata::Type;
 
@@ -2094,6 +2167,22 @@ mod made_up_tests {
     /// A named field type the metadata holds, to make named types from.
     fn template(read: &crate::metadata::Namespaces) -> Type {
         read.records.values().flat_map(|r| &r.fields).map(|f| &f.ty).find(|ty| matches!(ty, Type::Name(name) if !name.namespace.is_empty())).cloned().expect("a named field type")
+    }
+
+    /// Checks that Win32's `BOOL` passes by value as C's `int`, an `i32`, and stands in the trait as a Rust `bool`.
+    ///
+    /// Made up: `BOOL` as the header declares it, a typedef of an `int`.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_win32_bool_passes_as_an_int_and_stands_as_a_bool() {
+        let made = |read: &mut crate::metadata::Namespaces| {
+            read.records.insert((FOUNDATION.to_string(), "BOOL".to_string()), record(FOUNDATION, "BOOL", RecordKind::Typedef, vec![("Value", Type::I32)], Vec::new()));
+        };
+        with_changed_writer(&[], made, |writer| {
+            let bool_type = named_type(&template(&writer.g.read), FOUNDATION, "BOOL");
+            let part = writer.value_part(&bool_type);
+            assert!(matches!(&part, Ok(Part::Value { c, rust, form: ValueForm::Bool }) if c == std::any::type_name::<i32>() && rust == std::any::type_name::<bool>()));
+        });
     }
 
     /// A structure holding a structure with a text, by value or in an array, has no byte form, and an array of a

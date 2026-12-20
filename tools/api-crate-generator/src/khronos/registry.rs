@@ -146,18 +146,23 @@ fn param_of(node: roxmltree::Node<'_, '_>) -> Param {
             _ => {}
         }
     }
+    // The declaration but its name (C11 6.7.6.1): before its first `*` the type and the pointee's qualifiers, after it each
+    // pointer's. With no `<ptype>` (`const void *pixels`, `const char *procname`), the C type is in the text.
+    let text = if seen_type { format!("{before_type} {} {after_type}", param.ptype) } else { before_type };
+    let (pointee, pointers) = text.split_once(POINTER).unwrap_or((text.as_str(), ""));
+    let pointee_words = words(pointee);
     if !seen_type {
-        // `const void *pixels`, `const char *procname`: the C type is in the text.
-        let words: Vec<&str> = before_type.split(|c: char| c.is_whitespace() || c == POINTER).filter(|w| !w.is_empty()).collect();
-        param.ptype = words.iter().rev().find(|w| **w != CONST_QUALIFIER).map(|w| w.to_string()).unwrap_or_default();
-        param.is_const = words.first() == Some(&CONST_QUALIFIER);
-        param.pointers = before_type.matches(POINTER).count();
-    } else {
-        param.is_const = before_type.trim_start().starts_with(CONST_QUALIFIER);
-        param.pointers = after_type.matches(POINTER).count();
-        param.inner_const = after_type.contains(CONST_QUALIFIER);
+        param.ptype = pointee_words.iter().rev().find(|w| **w != CONST_QUALIFIER).map(|w| w.to_string()).unwrap_or_default();
     }
+    param.is_const = pointee_words.contains(&CONST_QUALIFIER);
+    param.inner_const = words(pointers).contains(&CONST_QUALIFIER);
+    param.pointers = text.matches(POINTER).count();
     param
+}
+
+/// Returns the words of a declaration's `text`, split at spaces and stars.
+fn words(text: &str) -> Vec<&str> {
+    text.split(|c: char| c.is_whitespace() || c == POINTER).filter(|w| !w.is_empty()).collect()
 }
 
 fn requires_of(node: roxmltree::Node<'_, '_>, api: &str) -> Requires {
@@ -345,6 +350,17 @@ mod made_up_registries {
         let registry = read(text, "gles2").expect("the made-up registry reads");
         let params: Vec<(&str, bool, usize, bool)> = registry.commands["glMade"].params.iter().map(|param| (param.name.as_str(), param.is_const, param.pointers, param.inner_const)).collect();
         assert_eq!(params, [("a", false, 2, true), ("b", true, 2, false)]);
+    }
+
+    /// Checks that a `const` before the first `*` makes the pointee const and one after it a pointer.
+    ///
+    /// The `const` may stand before or after the type, with or without a `<ptype>`; a longer word holding `const` is none.
+    #[test]
+    fn a_const_before_the_first_star_is_the_pointee_s_and_after_it_a_pointer_s() {
+        let text = "<registry><commands><command><proto>void <name>glMade</name></proto><param>volatile const <ptype>GLuint</ptype> *<name>a</name></param><param><ptype>GLuint</ptype> const *<name>b</name></param><param>char const *<name>c</name></param><param>const void *const*<name>d</name></param><param>struct constants *<name>e</name></param><param>const <ptype>GLuint</ptype> <name>f</name></param></command></commands></registry>";
+        let registry = read(text, "gles2").expect("the made-up registry reads");
+        let params: Vec<(&str, &str, bool, usize, bool)> = registry.commands["glMade"].params.iter().map(|param| (param.name.as_str(), param.ptype.as_str(), param.is_const, param.pointers, param.inner_const)).collect();
+        assert_eq!(params, [("a", "GLuint", true, 1, false), ("b", "GLuint", true, 1, false), ("c", "char", true, 1, false), ("d", "void", true, 2, true), ("e", "constants", false, 1, false), ("f", "GLuint", true, 0, false)]);
     }
 
     /// Checks that versions are compared by major number, then minor number.

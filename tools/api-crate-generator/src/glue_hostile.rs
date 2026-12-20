@@ -1545,7 +1545,7 @@ impl Writer<'_, '_> {
         if bare.contains("::enumerations::") {
             return Some(format!("{reference}{bare}(r.value())"));
         }
-        if ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "bool", "f32", "f64"].contains(&bare) {
+        if rust_types::INTEGERS.contains(&bare) || rust_types::FLOATS.contains(&bare) || bare == rust_types::BOOL {
             return Some(format!("{reference}r.value::<{bare}>()"));
         }
         if bare.contains("Foreign") || bare.contains("impl ") || bare.contains("dyn ") {
@@ -2067,8 +2067,6 @@ pub(super) fn with_known(lines: String, then: &str) -> String {
     }
 }
 
-/// The Rust integer types a known value is written for as a draw of the file's source.
-const KNOWN_INTEGERS: [&str; 10] = ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];
 /// A known integer is one of `KNOWN_SPAN` values from 1: never zero, and within every integer type.
 const KNOWN_SPAN: usize = 126;
 /// What a known value's salt moves by from one field to the next.
@@ -2157,10 +2155,10 @@ impl Shapes {
     fn known_in(&self, ty: &str, salt: Option<usize>, valid: bool) -> Result<Option<String>, String> {
         let ty = ty.trim();
         // Each number is the file's next known value (`KNOWN_VALUES`): the call's own source draws them in order.
-        if KNOWN_INTEGERS.contains(&ty) {
+        if rust_types::INTEGERS.contains(&ty) {
             return Ok(Some(format!("{KNOWN_SOURCE}.draw::<{ty}>()")));
         }
-        if ["f32", "f64"].contains(&ty) {
+        if rust_types::FLOATS.contains(&ty) {
             return Ok(Some(format!("{KNOWN_SOURCE}.draw_half::<{ty}>()")));
         }
         if ty == rust_types::BOOL {
@@ -2250,12 +2248,8 @@ impl Shapes {
     /// The C size and alignment of `ty` as the Rust form names it (x86-64 and ARM64 Windows); none where not known here.
     fn layout(&self, ty: &str) -> Option<(usize, usize)> {
         let ty = ty.trim();
-        match ty {
-            "u8" | "i8" => return Some((1, 1)),
-            "u16" | "i16" => return Some((2, 2)),
-            rust_types::U32 | rust_types::I32 | rust_types::F32 => return Some((4, 4)),
-            "u64" | "i64" | "f64" | "usize" | "isize" => return Some((8, 8)),
-            _ => {}
+        if let Some(layout) = rust_types::number_layout(ty) {
+            return Some(layout);
         }
         if let Some((element, length)) = self.array_of(ty) {
             let (size, align) = self.layout(element)?;
@@ -2295,7 +2289,7 @@ impl Shapes {
             Some(value)
         };
         match ty {
-            "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => {
+            integer_type if rust_types::INTEGERS.contains(&integer_type) => {
                 let (size, _) = self.layout(ty)?;
                 return integer(size, read).map(|value| format!("{value:#x}_{ty}"));
             }
@@ -2326,10 +2320,10 @@ impl Shapes {
     /// union's none: its Rust form is no structure).
     pub(super) fn zero(&self, ty: &str) -> Option<String> {
         let ty = ty.trim();
-        if KNOWN_INTEGERS.contains(&ty) {
+        if rust_types::INTEGERS.contains(&ty) {
             return Some(format!("0_{ty}"));
         }
-        if ["f32", "f64"].contains(&ty) {
+        if rust_types::FLOATS.contains(&ty) {
             return Some(format!("0.0_{ty}"));
         }
         if ty == rust_types::BOOL {
@@ -2356,10 +2350,10 @@ impl Shapes {
     /// draws. None where it is not known here (a C union).
     pub(super) fn known_text(&self, ty: &str, drawn: &mut usize) -> Option<String> {
         let ty = ty.trim();
-        if KNOWN_INTEGERS.contains(&ty) {
+        if rust_types::INTEGERS.contains(&ty) {
             return Some(next_drawn(drawn).to_string());
         }
-        if [rust_types::F32, rust_types::F64].contains(&ty) {
+        if rust_types::FLOATS.contains(&ty) {
             return Some(format!("{}.5", next_drawn(drawn)));
         }
         if ty == rust_types::BOOL {
@@ -2404,10 +2398,10 @@ impl Shapes {
     /// not known here (a C union).
     pub(super) fn zero_text(&self, ty: &str) -> Option<String> {
         let ty = ty.trim();
-        if KNOWN_INTEGERS.contains(&ty) {
+        if rust_types::INTEGERS.contains(&ty) {
             return Some("0".to_string());
         }
-        if ["f32", "f64"].contains(&ty) {
+        if rust_types::FLOATS.contains(&ty) {
             return Some("0.0".to_string());
         }
         if ty == rust_types::BOOL {
@@ -2512,7 +2506,7 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
                 let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
                 let field = rest[name.len()..].trim_start_matches("(pub ").trim_end_matches(");");
                 // (Only a tuple structure's one field, `(pub u32);`, trims to an integer's name.)
-                if ["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"].contains(&field) {
+                if rust_types::INTEGERS.contains(&field) {
                     newtypes.insert(format!("{}::{module}::{name}", alias(spec)));
                 }
             }
@@ -3833,7 +3827,7 @@ fn refused_debug(ty: &str) -> Option<String> {
         return Some(format!("({})", parts?.join(", ")));
     }
     match ty {
-        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => Some("0".to_string()),
+        integer_type if rust_types::INTEGERS.contains(&integer_type) => Some("0".to_string()),
         _ => None,
     }
 }
