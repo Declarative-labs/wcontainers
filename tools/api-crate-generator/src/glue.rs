@@ -2013,6 +2013,20 @@ mod count_limit_tests {
         assert_eq!(count_limit(&out_bytes, 0), Some(MOST_ELEMENTS));
     }
 
+    /// Checks that a count, a part the trait drops or a value, is taken as a `usize` as it is only when C's type of it is
+    /// `SIZE_T`, a `usize`; any other is converted, and so is a count by pointer.
+    #[test]
+    fn a_count_is_a_usize_as_it_is_only_when_c_s_type_of_it_is_size_t() {
+        let (size, word) = (std::any::type_name::<usize>(), std::any::type_name::<u32>());
+        let value = |c: &str| Part::Value { c: c.to_string(), rust: c.to_string(), form: ValueForm::Same };
+        let dropped = |c: &str| Part::Count { c: c.to_string() };
+        let (kept, converted) = ("Some(n)", "usize::try_from(n).ok()");
+        let cases = [(dropped(size), kept), (dropped(word), converted), (value(size), kept), (value(word), converted), (Part::CountByPointer, converted)];
+        for (part, wanted) in cases {
+            assert_eq!(super::Writer::to_usize(&glued(vec![part], Vec::new()), 0, "n"), wanted);
+        }
+    }
+
     #[test]
     fn a_count_of_no_array_or_one_the_header_ranges_under_the_limit_has_none() {
         let none = glued(vec![count(), u32_value()], Vec::new());
