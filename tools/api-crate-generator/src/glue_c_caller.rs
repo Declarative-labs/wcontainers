@@ -164,7 +164,7 @@ impl Writer<'_, '_> {
     /// One call of a table entry or an export, as C code inside a `case`: the arguments chosen, the call through the
     /// function read from the table (or the export's address), and what it handed out kept.
     fn c_call(&self, plan: &Plan, glued: &Glued, method: &Method, place: &str, function: &str, this: Option<&str>) -> Result<(String, Vec<Pick>), String> {
-        let (parameters, returned) = self.c_signature(glued, method);
+        let (parameters, returned) = self.c_signature(glued);
         let mut types: Vec<String> = Vec::new();
         if this.is_some() {
             types.push("void *".to_string());

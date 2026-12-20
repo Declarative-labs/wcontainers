@@ -69,12 +69,11 @@ impl Writer<'_, '_> {
     }
 
     /// C's parameter list after `this`, and C's return type.
-    pub(super) fn c_signature(&self, glued: &Glued, method: &Method) -> (Vec<(String, String)>, String) {
+    pub(super) fn c_signature(&self, glued: &Glued) -> (Vec<(String, String)>, String) {
         let mut parameters = Vec::new();
-        for ((name, part), param) in glued.parts.iter().zip(&method.params) {
+        for (name, part) in &glued.parts {
             let c = match part {
-                Part::Value { c, .. } => c.clone(),
-                Part::Count { c } => c.clone(),
+                Part::Value { c, .. } | Part::Count { c } => c.clone(),
                 Part::StructIn { .. } | Part::ValuesIn { .. } | Part::InitialData { .. } | Part::Riid | Part::FixedIn { .. } | Part::TextIn { .. } | Part::Upload { .. } | Part::Descriptor { by_pointer: true, .. } | Part::Descriptors { .. } => "*const u8".to_string(),
                 // A descriptor by value: its one field, the address (a SIZE_T), as the structure crosses by value.
                 Part::Descriptor { by_pointer: false, .. } => rust_types::U64.to_string(),
@@ -110,8 +109,8 @@ impl Writer<'_, '_> {
         if is_usize { format!("Some({name})") } else { format!("usize::try_from({name}).ok()") }
     }
 
-    pub(super) fn fn_type(&self, glued: &Glued, method: &Method, this: bool) -> String {
-        let (parameters, returned) = self.c_signature(glued, method);
+    pub(super) fn fn_type(&self, glued: &Glued, this: bool) -> String {
+        let (parameters, returned) = self.c_signature(glued);
         let mut list: Vec<String> = if this { vec!["Raw".to_string()] } else { Vec::new() };
         list.extend(parameters.into_iter().map(|(_, c)| c));
         if returned == "()" {
@@ -166,7 +165,7 @@ impl Writer<'_, '_> {
 
     /// One serving entry: `this` is the bound on the object's type, or none for an export (whose module is `M`).
     fn serving_entry(&self, fn_name: &str, method: &Method, glued: &Glued, bound: Option<&str>, top: &str, place: &str) -> String {
-        let (parameters, returned) = self.c_signature(glued, method);
+        let (parameters, returned) = self.c_signature(glued);
         // Every ask of the implementation is made through the model of this entry, by value (src/trust.rs).
         let model = crate::trust::Model::new(&self.g.asked, format!("serving glue {place} ({fn_name})"));
         let api_type = if bound.is_some() { "V::Api" } else { "M" };
@@ -1532,7 +1531,7 @@ fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> String {
             }
         };
     };
-    format!("    pub {}: {},\n", slot.name, writer.fn_type(glued, slot.method, true))
+    format!("    pub {}: {},\n", slot.name, writer.fn_type(glued, true))
 }
 
 pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
@@ -1710,9 +1709,9 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
                 let name = snake(&function.name);
                 let entry = format!("export_{name}");
                 serve.push_str(&writer.serving_entry(&entry, function, &glued, None, &top, &function.name));
-                system_entries.push((function.name.clone(), name.clone(), writer.c_signature(&glued, function)));
+                system_entries.push((function.name.clone(), name.clone(), writer.c_signature(&glued)));
                 absent.push(glued.parts.iter().map(|(_, part)| may_be_absent(part)).collect::<Vec<bool>>());
-                export_fields.push((name, writer.fn_type(&glued, function, false), entry, glued));
+                export_fields.push((name, writer.fn_type(&glued, false), entry, glued));
                 writer.outcomes.borrow_mut().entry(function.name.clone()).or_default().serving.insert("glued: the export calls the implementation".to_string());
                 writer.glued.borrow_mut().push(function.name.clone());
             }
@@ -2155,7 +2154,7 @@ impl Writer<'_, '_> {
     /// calls it, as it calls the system's.
     fn mapped_refusal_entry(&self, fn_name: &str, place: &str, glued: &Glued, method: &Method) -> String {
         let mut text = String::new();
-        let (parameters, returned) = self.c_signature(glued, method);
+        let (parameters, returned) = self.c_signature(glued);
         let data = glued.parts.iter().position(|(_, part)| matches!(part, Part::MappedOut { .. }));
         let list: Vec<String> = parameters.iter().enumerate().map(|(at, (_, c))| if Some(at) == data { format!("p{at}: {c}") } else { format!("_p{at}: {c}") }).collect();
         let returns = if returned == "()" { String::new() } else { format!(" -> {returned}") };
