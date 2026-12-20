@@ -1,4 +1,5 @@
 //! The hand-written input: which part of the metadata each API crate is, and the mapping rule's exception lines.
+//!
 //! Everything else the generator writes follows MAPPING.md from the metadata alone.
 
 use crate::undo::Reliance;
@@ -31,11 +32,11 @@ pub struct Api {
     pub faces: &'static [(&'static str, &'static [&'static str])],
     /// Interfaces every object kind of the API answers through QueryInterface, beside its own faces.
     pub every_kind: &'static [&'static str],
-    /// A slice of the API: only these methods (`Interface::Method`) and exports, with the interfaces they need; empty
-    /// for the whole API. The C tables keep every entry, those left out null.
+    /// A slice of the API: only these methods (`Interface::Method`) and exports, with the interfaces they need; empty for the whole API.
+    ///
+    /// The C tables keep every entry, those left out null.
     pub only: &'static [&'static str],
-    /// The mapping rule's exception lines: each a C form the metadata alone does not describe, with the fact the
-    /// header's documentation gives.
+    /// The mapping rule's exception lines: each a C form the metadata alone does not describe, with the fact the header's documentation gives.
     pub exceptions: &'static [Exception],
     /// The rows for exact methods (src/kinds.rs): a method whose effect could undo a fact a mark relies on, or one
     /// with a parameter of a kind the system trusts and acts on, and how the calling glue treats it.
@@ -93,8 +94,7 @@ const fn not_called(method: &'static str, relies: &'static [Reliance], why: &'st
 /// Which values of an enumeration pass as plain numbers (src/kinds.rs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Values {
-    /// Every value of the integer, declared or not, is plain: the system only compares it or checks it against the
-    /// values it knows.
+    /// Every value of the integer, declared or not, is plain: the system only compares it or checks it against the values it knows.
     Any,
     /// Only the declared values pass (for a flag set, only the declared bits); the calling glue refuses any other.
     Declared,
@@ -146,8 +146,7 @@ pub enum HandleKind {
     Number,
 }
 
-/// Every typedef of one value the metadata declares that the set's methods or records name, and what it is; one no line
-/// names fails the generator.
+/// Every typedef of one value the metadata declares that the set's methods or records name, and what it is; one no line names fails the generator.
 pub const HANDLES: &[(&str, HandleKind, &str)] = &[
     ("HANDLE", HandleKind::Kernel, "an object handle the kernel looks up in this process's handle table, checking the object's type and the access granted"),
     ("HWND", HandleKind::Kernel, "a window handle win32k looks up and checks; the system only sends the window messages any program may send it"),
@@ -349,9 +348,10 @@ pub enum Exception {
     /// only reads, as the structure's documentation states. The trait's `Vec<u8>`, the length dropped (its len): the serving
     /// glue copies that many once, the calling glue passes a copy of its own and its length.
     BytesField { record: &'static str, field: &'static str, length: &'static str },
-    /// The structure `record`'s text field `field` (a `PSTR`) may be null, as the structure's documentation states, and
-    /// null says something of its own. The trait's `Option<CString>`: the serving glue reads none for null (and copies any
-    /// other text as every text is copied), the calling glue passes null for none.
+    /// The structure `record`'s text field `field` (a `PSTR`) may be null, as the structure's documentation states, and null says something of its own.
+    ///
+    /// The trait's `Option<CString>`: the serving glue reads none for null (and copies any other text as every text is
+    /// copied), the calling glue passes null for none.
     TextOrNull { record: &'static str, field: &'static str },
     /// The structure `record`'s union field `union` holds the member its field `selector` picks, as the structure's
     /// documentation states: each value in `members` with the union field it picks. The trait drops `selector` and holds
@@ -360,8 +360,7 @@ pub enum Exception {
     Selected { record: &'static str, selector: &'static str, union: &'static str, members: &'static [(i32, &'static str)] },
 }
 
-/// What the system reads from a GPU address (the line's `AddressOf`): the glues refuse an address from which it would read
-/// past the resource's width.
+/// What the system reads from a GPU address (the line's `AddressOf`): the glues refuse an address from which it would read past the resource's width.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Need {
     /// One byte at least: the address is within the resource (a root view, whose size the root signature and shader give).
@@ -595,8 +594,9 @@ use Reliance::{FreeThreaded, LentUntilEnd, LiveObject, ReturnsNormally};
 
 const BREAK: &str = "a break raises a breakpoint exception inside the call, through our frames";
 
-/// d3dcommon's rows: none. Its one callback (RegisterDestructionCallback's function pointer) is a kind the system
-/// trusts, refused by default.
+/// d3dcommon's rows: none.
+///
+/// Its one callback (RegisterDestructionCallback's function pointer) is a kind the system trusts, refused by default.
 const DIRECT3D_COMMON_PINS: &[Pin] = &[];
 
 /// DXGI's rows.
@@ -922,8 +922,7 @@ const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
     Exception::Selected { record: "D3D12_RESOURCE_BARRIER", selector: "Type", union: "Anonymous", members: &[(0, "Transition"), (1, "Aliasing"), (2, "UAV")] },
 ];
 
-/// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata
-/// links to none.
+/// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata links to none.
 const DIRECT3D_12_JUDGED: &[Judged] = &[
     Judged {
         enumerations: &[

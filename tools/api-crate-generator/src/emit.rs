@@ -798,8 +798,7 @@ impl<'a> Generator<'a> {
         self.exceptions().any(|e| matches!(e, Exception::TextOrNull { record: r, field: f } if (*r, *f) == (record, field)))
     }
 
-    /// The selected-union line of `record` (src/api.rs `Exception::Selected`): its picking field, its union field, and each
-    /// value with the member it picks.
+    /// The selected-union line of `record` (src/api.rs `Exception::Selected`): its picking field, its union field, and each value with the member it picks.
     pub(crate) fn selected(&self, record: &str) -> Option<SelectedLine> {
         self.exceptions().find_map(|e| match e {
             Exception::Selected { record: r, selector, union, members } if *r == record => Some((*selector, *union, *members)),
@@ -927,8 +926,7 @@ impl<'a> Generator<'a> {
         self.exceptions().find(|e| matches!(e, Exception::Addresses { .. }))
     }
 
-    /// What the system reads from `owner`'s GPU address `field` and the field whose zero leaves it unused, if it is one
-    /// (src/api.rs `Exception::AddressOf`).
+    /// What the system reads from `owner`'s GPU address `field` and the field whose zero leaves it unused, if it is one (src/api.rs `Exception::AddressOf`).
     fn address_of(&self, owner: &str, field: &str) -> Option<(crate::api::Need, Option<&'static str>)> {
         self.exceptions().find_map(|e| match e {
             Exception::AddressOf { owner: o, field: f, need, unused_when } if *o == owner && *f == field => Some((*need, *unused_when)),
