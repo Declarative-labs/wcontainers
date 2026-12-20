@@ -19,6 +19,7 @@ use super::{GUID, Generator, Key, Typedef, UNKNOWN, enum_integer, integer_argume
 use crate::api::{Exception, HANDLES, HandleKind, Hold, Special, Values};
 use crate::metadata::{Attribute, Literal, Method, Record, RecordKind, attribute_named};
 use crate::rust_types;
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
 
 /// The closed list of kinds a parameter, a return or a field is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -771,7 +772,7 @@ fn test_sources(out: &Path) -> String {
 /// Whether every function of the API's calling glue named for `method` holds no `unsafe` (no call out), and there is
 /// one; none when no calling glue was written.
 fn never_calls_out(out: &Path, folder: &str, method: &str) -> Option<bool> {
-    let path = out.join("crates").join(folder).join("implementation").join("direct").join("call.rs");
+    let path = out.join("crates").join(folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("call.rs");
     let text = std::fs::read_to_string(path).ok()?;
     let name = crate::names::snake_case(method.rsplit("::").next()?);
     let mut found = false;

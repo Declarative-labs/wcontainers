@@ -13,6 +13,7 @@ use crate::mapping::Row;
 use crate::metadata::{self, Field, Interface, Literal, Method, Param, Record, RecordKind, attribute_named};
 use crate::names;
 use crate::rust_types;
+use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 #[path = "glue.rs"]
 mod glue;
@@ -2343,7 +2344,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../volatile-bytes\" }}");
         }
         let _ = writeln!(manifest, "\n[lints]\nworkspace = true");
-        std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
+        std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
         if api == 0 {
             crate::runtime::write(&folder)?;
         }
@@ -2381,7 +2382,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             report.push_str(&glue::write_served(&writer, api, &folder)?);
             // Direct3D 11's recorder carries the hand-written tests of the recorders.
             if spec.folder == "direct3d-11" {
-                let tests = folder.join("implementation").join("recorder").join("tests");
+                let tests = folder.join(IMPLEMENTATIONS_FOLDER).join("recorder").join("tests");
                 std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
                 for (name, text) in RECORDER_TESTS {
                     // A file whose tests share the recorders' logs and the counts of objects alive declares the guard
@@ -2404,7 +2405,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         // Each recorder, served and hostile crate depends only on the packages its code names.
         for &(_, spec) in &topped {
             for form in ["recorder", "served", "hostile"] {
-                drop_unused_dependencies(&out.join("crates").join(spec.folder).join("implementation").join(form)).map_err(|failure| format!("DEPENDENCIES: {failure}"))?;
+                drop_unused_dependencies(&out.join("crates").join(spec.folder).join(IMPLEMENTATIONS_FOLDER).join(form)).map_err(|failure| format!("DEPENDENCIES: {failure}"))?;
             }
         }
         let mut glued = writer.glued.borrow().clone();
@@ -2542,7 +2543,7 @@ pub(crate) fn with_dev_dependencies(manifest: &str, dev: &[String]) -> String {
 /// path of a `[[test]]`; the library is every other Rust file under the folder; each takes in the files its
 /// `#[path = "..."]` lines name.
 fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
-    let manifest_path = folder.join("Cargo.toml");
+    let manifest_path = folder.join(MANIFEST_FILE);
     let manifest = std::fs::read_to_string(&manifest_path).map_err(|error| format!("{}: {error}", manifest_path.display()))?;
     let mut tests: Vec<std::path::PathBuf> = test_paths(&manifest).map(|path| folder.join(path)).collect();
     let mut library = Vec::new();

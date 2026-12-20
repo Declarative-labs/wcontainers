@@ -12,6 +12,7 @@ use super::Writer;
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
+use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 /// The stand-in for the API value in a signature written for `Serve`, replaced once the signature is written.
 const SERVED_API: &str = "SERVED_API";
@@ -302,7 +303,7 @@ pub(in crate::emit) fn write_served(writer: &Writer<'_, '_>, api: usize, crate_f
     let text = writer.served(api);
     writer.struct_values.borrow_mut().clear();
     let text = with_served_imports(writer, &text);
-    let folder = crate_folder.join("implementation").join("served");
+    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join("served");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     std::fs::write(folder.join("served.rs"), &text).map_err(|error| error.to_string())?;
     let mut manifest = format!(
@@ -319,7 +320,7 @@ pub(in crate::emit) fn write_served(writer: &Writer<'_, '_>, api: usize, crate_f
     }
     let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     manifest.push_str("\n[lints]\nworkspace = true\n");
-    std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
+    std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     Ok(format!("SERVED {}: written\n", spec.folder))
 }
 

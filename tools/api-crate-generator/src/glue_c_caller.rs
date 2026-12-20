@@ -21,6 +21,7 @@ use super::{Glued, Part, Writer, direct_alias, snake};
 use crate::emit::{HEADER, Key, package};
 use crate::metadata::Method;
 use crate::rust_types;
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 /// The glue's limit on array elements, as a number for C (src/glue.rs `MOST_ELEMENTS`).
 const MOST: u64 = super::MOST_ELEMENTS_NUMBER;
@@ -1036,7 +1037,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         .collect();
     // The C caller is the direct crate's own integration test (tests/c_caller), its C compiled by the direct crate's
     // build.rs only under the `c-caller` feature, which the suite's job turns on: the root manifest is not changed.
-    let direct = crates.join(g.apis[d3d11].folder).join("implementation").join("direct");
+    let direct = crates.join(g.apis[d3d11].folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     let folder = direct.join("tests").join("c_caller");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     std::fs::write(folder.join("caller.c"), c).map_err(|error| error.to_string())?;
@@ -1181,7 +1182,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let _ = writeln!(lib, "    let status = unsafe {{ hostile_c_limits(seed, calls, exports.as_ptr(), exports.len(), entries.as_ptr(), LIMITS.len(), results.as_mut_ptr(), recorders_asked) }};\n    (status == 0).then(|| results.chunks(3).map(|chunk| [chunk[0], chunk[1], chunk[2]]).collect())\n}}\n\n/// The tries the limit sweep makes of a call at the limit before it gives up (caller.c `LIMIT_TRIES`).\npub const LIMIT_TRIES: u64 = {LIMIT_TRIES};");
     std::fs::write(folder.join("caller.rs"), lib).map_err(|error| error.to_string())?;
     // The direct crate's manifest: the feature, cc only under it, the tests' own crates, and the two tests needing it.
-    let manifest_path = direct.join("Cargo.toml");
+    let manifest_path = direct.join(MANIFEST_FILE);
     let mut manifest = std::fs::read_to_string(&manifest_path).map_err(|error| error.to_string())?;
     let mut dev = Vec::new();
     for (api, spec) in g.apis.iter().enumerate() {

@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
+
 /// What a generated implementation's body may not hold: each panics when reached.
 const PANICS: [&str; 4] = ["unimplemented!(", "todo!(", "panic!(", "unreachable!("];
 
@@ -21,7 +23,7 @@ const TESTS_FILE: &str = "_tests.rs";
 /// The implementations whose bodies are checked: the glue and the recorder.
 ///
 /// The hostile implementation panics on purpose (its lies), and tests assert.
-const CHECKED: [&str; 2] = ["direct", "recorder"];
+const CHECKED: [&str; 2] = [DIRECT_FOLDER, "recorder"];
 
 /// Returns the findings in a file's text: each a null entry or a panicking body.
 fn findings_in(name: &str, text: &str) -> Vec<String> {
@@ -76,7 +78,7 @@ pub fn check(out: &Path, failures: &[String]) -> Result<String, String> {
     let crates = out.join("crates");
     for entry in std::fs::read_dir(&crates).map_err(|error| format!("{}: {error}", crates.display()))?.flatten() {
         for implementation in CHECKED {
-            rust_files(&entry.path().join("implementation").join(implementation), &mut files);
+            rust_files(&entry.path().join(IMPLEMENTATIONS_FOLDER).join(implementation), &mut files);
         }
     }
     files.sort();

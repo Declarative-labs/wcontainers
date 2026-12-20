@@ -69,12 +69,10 @@ pub struct Interface {
     pub attributes: Vec<Attribute>,
 }
 
-/// The bytes of a GUID's last part, `Data4`.
+/// The bytes of a GUID's last part, `Data4`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/guiddef/ns-guiddef-guid).
 pub const GUID_TAIL_LENGTH: usize = 8;
 /// What the name of every attribute class of the metadata ends with, which an attribute's name here leaves out.
 const ATTRIBUTE_SUFFIX: &str = "Attribute";
-/// The attribute giving an interface's GUID, as an attribute's name here.
-const GUID_ATTRIBUTE: &str = "Guid";
 /// The attribute class marking a structure as a C typedef.
 const NATIVE_TYPEDEF_ATTRIBUTE: &str = "NativeTypedefAttribute";
 /// The class holding a namespace's constants and functions.
@@ -144,7 +142,7 @@ fn attributes_of<'a>(row: &impl HasAttributes<'a>) -> Vec<Attribute> {
 }
 
 fn guid_of(attributes: &[Attribute]) -> Option<Guid> {
-    let guid = attribute_named(attributes, GUID_ATTRIBUTE)?;
+    let guid = attribute_named(attributes, "Guid")?;
     let mut words = guid.arguments.iter().map(|(_, value)| value);
     let mut next = || match words.next() {
         Some(Literal::Integer(value)) => Some(*value),

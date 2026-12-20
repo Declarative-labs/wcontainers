@@ -11,6 +11,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
+
 /// Counts every identifier of `text` into `into`, comments included (a doc naming an item keeps it public).
 fn identifiers(text: &str, into: &mut BTreeMap<String, usize>) {
     let mut word = String::new();
@@ -148,7 +150,7 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
     let mut narrowed = 0;
     let mut kept = 0;
     for folder in folders {
-        let direct = crates.join(folder).join("implementation").join("direct");
+        let direct = crates.join(folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
         // The crate's own files: the top of its folder only (tests, the harness and the C caller are crates of their own).
         let own: Vec<PathBuf> = texts.keys().filter(|path| path.parent() == Some(direct.as_path())).cloned().collect();
         if own.is_empty() {

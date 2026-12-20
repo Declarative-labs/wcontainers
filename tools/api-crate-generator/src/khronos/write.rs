@@ -10,6 +10,7 @@ use super::registry::{Param, Registry};
 use super::sets::Set;
 use crate::names;
 use crate::rust_types;
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
 /// Where the pinned inputs live, named in every generated file's first line and in each value's link.
 pub struct Sources {
@@ -905,7 +906,7 @@ pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], out:
     let mut report = String::new();
     for (set, classified) in sets.iter().zip(classified) {
         let folder = out.join("crates").join(set.folder);
-        let direct = folder.join("implementation").join("direct");
+        let direct = folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
         let conformance = folder.join("conformance");
         for path in [&folder, &direct, &conformance] {
             std::fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -919,12 +920,12 @@ pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], out:
             manifest.push_str("\n[dependencies]\nwcontainers-egl = { path = \"../egl\" }\n");
         }
         manifest.push_str("\n[lints]\nworkspace = true\n");
-        write(folder.join("Cargo.toml"), &manifest)?;
+        write(folder.join(MANIFEST_FILE), &manifest)?;
         // The direct crate.
         let (runtime, direct_manifest) = if set.api == "egl" { (templates.egl_direct, templates.egl_manifest) } else { (templates.gl_direct, templates.gl_manifest) };
-        write(direct.join("implementation.rs"), &format!("{}{runtime}", header(set)))?;
+        write(direct.join(SOURCE_FILE), &format!("{}{runtime}", header(set)))?;
         write(direct.join("calls.rs"), &write_calls(set, classified, registry)?)?;
-        write(direct.join("Cargo.toml"), direct_manifest)?;
+        write(direct.join(MANIFEST_FILE), direct_manifest)?;
         if set.api == "gles2" {
             let fakes = out.join("fakes").join(set.folder);
             std::fs::create_dir_all(&fakes).map_err(|e| e.to_string())?;
@@ -934,11 +935,11 @@ pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], out:
             write(tests.join("conformance.rs"), &format!("{}{}", header(set), templates.gl_direct_test))?;
             write(tests.join("kept.rs"), &format!("{}{}", header(set), templates.gl_direct_kept))?;
             write(conformance.join("suite.rs"), &write_suite(set, classified, templates.gl_suite))?;
-            write(conformance.join("Cargo.toml"), templates.gl_suite_manifest)?;
+            write(conformance.join(MANIFEST_FILE), templates.gl_suite_manifest)?;
         } else {
             std::fs::remove_dir(&conformance).map_err(|e| e.to_string())?;
         }
-        let marks: usize = [direct.join("implementation.rs"), direct.join("calls.rs")]
+        let marks: usize = [direct.join(SOURCE_FILE), direct.join("calls.rs")]
             .iter()
             .map(|p| std::fs::read_to_string(p).map(|t| t.matches("expect(unsafe_code").count()).unwrap_or(0))
             .sum();

@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 
 use crate::cheader::{CFunction, CParam, Header};
 use crate::rust_types;
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
 /// The first line of every file written.
 const HEADER: &str = "// Written by tools/api-crate-generator from the Mesa compiler bridge's bridge.h and flat.h (crates/mesa-compiler/implementation/direct/bridge). Do not edit.\n";
@@ -1148,21 +1149,21 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     let _ = writeln!(interface, "}}");
     let _ = writeln!(report, "MESA COMPILER: functions {}, offered {offered}, marks {marks}", header.functions.len());
     let crate_folder = out.join("crates").join("mesa-compiler");
-    let direct = crate_folder.join("implementation").join("direct");
+    let direct = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     std::fs::create_dir_all(&direct).map_err(|error| error.to_string())?;
     let write = |path: std::path::PathBuf, text: &str| std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()));
     write(crate_folder.join("interface.rs"), &interface)?;
     write(crate_folder.join("constants.rs"), &constants)?;
     write(
-        crate_folder.join("Cargo.toml"),
+        crate_folder.join(MANIFEST_FILE),
         "[package]\nname = \"wcontainers-mesa-compiler\"\ndescription = \"Mesa's shader compiler, as our C bridge offers it, as a safe trait.\"\nversion.workspace = true\nedition.workspace = true\nrust-version.workspace = true\nlicense.workspace = true\nrepository.workspace = true\npublish = false\n\n[lib]\npath = \"interface.rs\"\n\n[lints]\nworkspace = true\n",
     )?;
     let template = include_str!("../templates/mesa-compiler/direct.rs");
     let direct_text = format!(
         "{HEADER}{template}\n// ----- The bridge's structures as it lays them out. -----\n\n{mirrors}// ----- The bridge's functions. -----\n\n#[expect(unsafe_code, reason = \"bridge.h declares these functions; each is reached only through the method that marks its call\")]\nunsafe extern \"C\" {{\n{externs}}}\n\n{glue_types}\n{generic_glue}impl wcontainers_mesa_compiler::MesaCompiler for Bridge {{\n{type_bindings}\n    fn new() -> Bridge {{\n        Bridge::started()\n    }}\n\n{calls}}}\n"
     );
-    write(direct.join("implementation.rs"), &direct_text)?;
-    write(direct.join("Cargo.toml"), include_str!("../templates/mesa-compiler/direct.toml"))?;
+    write(direct.join(SOURCE_FILE), &direct_text)?;
+    write(direct.join(MANIFEST_FILE), include_str!("../templates/mesa-compiler/direct.toml"))?;
     Ok(report)
 }
 
@@ -1196,7 +1197,7 @@ mod made_up_bridges {
         let result = generate(&[format!("{STAGES}{text}")], &out).map(|_| {
             let crate_folder = out.join("crates").join("mesa-compiler");
             let file = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
-            (file(crate_folder.join("interface.rs")), file(crate_folder.join("constants.rs")), file(crate_folder.join("implementation").join("direct").join("implementation.rs")))
+            (file(crate_folder.join("interface.rs")), file(crate_folder.join("constants.rs")), file(crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join(SOURCE_FILE)))
         });
         let _ = std::fs::remove_dir_all(&out);
         result

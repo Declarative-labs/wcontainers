@@ -10,6 +10,7 @@ use super::{Glued, Part, Writer, direct_alias};
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
+use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 /// A method's answer as the recorder's body answers it (recorder.rs).
 ///
@@ -1435,7 +1436,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     writer.recorders_answers.borrow_mut().append(&mut writer.recorded_answers.borrow_mut());
     writer.struct_values.borrow_mut().clear();
     let mut text = with_recorder_imports(g, &text);
-    let folder = crate_folder.join("implementation").join("recorder");
+    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join("recorder");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
         text.push_str(super::hostile::write_bytes_tests(&folder, "RecordedBytes", "RecordedBytes(std::sync::Arc::new(std::sync::Mutex::new(bytes.to_vec())))")?);
@@ -1469,7 +1470,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     }
     let _ = writeln!(manifest, "\n[dev-dependencies]");
     manifest.push_str("\n[lints]\nworkspace = true\n");
-    std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
+    std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     Ok(format!("RECORDER {}: written\n", spec.folder))
 }
 

@@ -16,6 +16,7 @@ use super::{Part, Writer, direct_alias, snake};
 use crate::api::Exception;
 use crate::emit::{alias, package};
 use crate::rust_types;
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 /// A call of the conformance suite's limit drive: its label, the method's place, the lines it needs, the call, the limit's
 /// number (src/glue.rs `MOST_ELEMENTS` or `MOST_BYTES`, or a header's range, src/api.rs `CountRange`), the answer a
@@ -2528,7 +2529,7 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
                 }
             }
         }
-        let data = crates.join(spec.folder).join("implementation").join("direct").join("data.rs");
+        let data = crates.join(spec.folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("data.rs");
         let Ok(text) = std::fs::read_to_string(&data) else { continue };
         let module = format!("data_{}", spec.folder.replace('-', "_"));
         let mut size = 0;
@@ -2612,7 +2613,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     out = out.replace("#![allow(unused_variables, unused_imports, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, reason = \"generated: every method has the same shape\")]", "#![allow(unused_variables, unused_imports, dead_code, unreachable_code, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, clippy::redundant_closure_call, clippy::too_many_lines, clippy::unnecessary_lazy_evaluations, clippy::option_map_unit_fn, reason = \"generated: every method and call has the same shape\")]");
     let _ = write!(out, "\n{modules}\n{}\n\n{}\n", imports.join("\n"), lines[at..].join("\n"));
     out.push_str(HOSTILE_WHEN_TESTS);
-    let folder = crate_folder.join("implementation").join("hostile");
+    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join("hostile");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     std::fs::write(folder.join("hostile.rs"), &out).map_err(|error| error.to_string())?;
     let mut manifest = format!(
@@ -2631,7 +2632,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     }
     let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     manifest.push_str("\n[lints]\nworkspace = true\n");
-    std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
+    std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     if lies_tested(spec.folder) {
         let tests = folder.join("tests");
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
@@ -3577,7 +3578,7 @@ fn write_suite_checks(crates: &Path) -> Result<(), String> {
         std::fs::write(folder.join(file), format!("//! {}\n//!\n{template}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
     }
     let manifest = format!("[package]\nname = \"{SUITE_CHECKS_PACKAGE}\"\ndescription = \"The checks every conformance suite of a COM API makes on its own results.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"suite.rs\"\n\n[dependencies]\nwcontainers-component-object-model = {{ path = \"..\" }}\n\n[lints]\nworkspace = true\n");
-    std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())
+    std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())
 }
 
 pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
@@ -3616,7 +3617,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
         }
     }
     let _ = writeln!(manifest, "{SUITE_CHECKS_PACKAGE} = {{ path = \"../../{SUITE_CHECKS_FOLDER}\" }}\nwcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n\n[lints]\nworkspace = true");
-    std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
+    std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     // Each implementation of this set runs the suite once.
     for implementation in ["hostile", "recorder"] {
         write_runs(writer, api, crate_folder, implementation, Some(&text), &mut runs)?;
@@ -3686,8 +3687,8 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
         "hostile" => format!("{}_hostile::HostileLibrary", package(spec).replace('-', "_")),
         _ => format!("{}_recorder::Recorder", package(spec).replace('-', "_")),
     };
-    let place = crate_folder.join("implementation").join(implementation);
-    let manifest_path = place.join("Cargo.toml");
+    let place = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(implementation);
+    let manifest_path = place.join(MANIFEST_FILE);
     let Ok(mut manifest) = std::fs::read_to_string(&manifest_path) else { return Ok(()) };
     if !manifest.contains("[lib]") {
         return Ok(());
@@ -3736,7 +3737,7 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
         // The same suite through both glues: the calling glue over the serving glue's own exports of this implementation,
         // as if it were the system's library (every method's C form crossed twice).
         let direct_crate = format!("{}_direct", package(spec).replace('-', "_"));
-        let serve_text = std::fs::read_to_string(crate_folder.join("implementation").join("direct").join("serve.rs")).unwrap_or_default();
+        let serve_text = std::fs::read_to_string(crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("serve.rs")).unwrap_or_default();
         if serve_text.contains("pub fn served") {
             // The recorder's every answer through both glues is compared with the recorder's own (its answers are known
             // values, never a type's default); the hostile implementation's answers are its lies, so only checked.

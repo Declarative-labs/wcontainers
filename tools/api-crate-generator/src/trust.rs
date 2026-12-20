@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::tree::DIRECT_FOLDER;
+
 /// Who writes a trait's implementation that the glue meets.
 #[derive(Clone, Copy, Debug)]
 pub enum Party {
@@ -476,7 +478,7 @@ fn direct_files(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
             if !path.ends_with("harness") && !path.ends_with("tests") && !path.ends_with("recorder") {
                 direct_files(&path, files);
             }
-        } else if path.extension().is_some_and(|extension| extension == "rs") && path.components().any(|part| part.as_os_str() == "direct") {
+        } else if path.extension().is_some_and(|extension| extension == "rs") && path.components().any(|part| part.as_os_str() == DIRECT_FOLDER) {
             files.push(path);
         }
     }

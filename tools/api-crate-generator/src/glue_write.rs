@@ -10,6 +10,7 @@ use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
 use crate::names;
 use crate::rust_types;
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
 /// The unit of the C side's failures the glue answers with.
 const STATUS_IMPORTS: &str = "use wcontainers_component_object_model::constants::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER};";
@@ -1941,7 +1942,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     }
     let calling = writer.calling(api, &export_fields.iter().map(|(n, _, _, gl)| (n.clone(), gl)).collect::<Vec<_>>(), &functions);
     // The crate's files.
-    let folder = crate_folder.join("implementation").join("direct");
+    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let codecs = writer.codecs.replace(String::new());
     // The mirror-check build only: each mirror's offsets and size against the generator's own (MIRROR_CHECK).
@@ -2009,7 +2010,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             data.push_str(&test);
         }
     }
-    let mut files = vec![("implementation.rs", lib), ("abi.rs", abi_text), ("serve.rs", serving), ("call.rs", calling), ("data.rs", data)];
+    let mut files = vec![(SOURCE_FILE, lib), ("abi.rs", abi_text), ("serve.rs", serving), ("call.rs", calling), ("data.rs", data)];
     if has_lengths {
         files.push(("lengths.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/lengths.rs"))));
         files.push(("lengths_reference.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/lengths_reference.rs"))));
@@ -2081,7 +2082,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         std::fs::write(tests.join("main.rs"), format!("//! {HEADER}\n//!\n{}", serialized(include_str!("../templates/direct3d-12-direct/descriptors_c.rs")))).map_err(|error| format!("main.rs: {error}"))?;
     }
     manifest.push_str("\n# A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;\n# every other line is the workspace's ([workspace.lints] of the root manifest).\n[lints.rust]\nunsafe_code = \"deny\"\nunsafe_op_in_unsafe_fn = \"deny\"\n\n[lints.clippy]\ntype_complexity = \"allow\"\n");
-    std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
+    std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     let _ = writeln!(report, "DIRECT {}: {} interfaces with tables", spec.folder, interfaces.len());
     Ok(report)
 }
