@@ -324,12 +324,12 @@ fn c_type(scalar: &Scalar) -> &'static str {
 }
 
 /// The C type of a parameter in the entry point's signature.
-fn c_param_type(part: &Part, param: &Param) -> String {
+fn c_param_type(part: &Part) -> String {
     let pointee = |is_const: bool, ty: &str| format!("*{} {ty}", if is_const { "const" } else { "mut" });
     match part {
         Part::Value(s) => c_type(s).to_string(),
         Part::Handle { .. } | Part::NullOnly => "*mut c_void".to_string(),
-        Part::CountOf { .. } | Part::SizeOf { .. } => super::classify_scalar(&param.ptype).map(|s| s.c.to_string()).unwrap_or_default(),
+        Part::CountOf { scalar, .. } | Part::SizeOf { scalar, .. } => scalar.c.to_string(),
         Part::SliceIn { elem, .. } | Part::BoundedIn { elem, .. } => pointee(true, elem.c),
         Part::SliceOut { elem, .. } | Part::GuardedOut { elem, .. } | Part::SingleOut(elem) => pointee(false, elem.c),
         Part::WrittenOf => "*mut i32".to_string(),
@@ -356,7 +356,7 @@ fn c_return_type(ret: &Return) -> Option<String> {
 }
 
 fn entry_type(method: &Method) -> String {
-    let params: Vec<String> = method.parts.iter().zip(&method.command.params).map(|(part, param)| c_param_type(part, param)).collect();
+    let params: Vec<String> = method.parts.iter().map(c_param_type).collect();
     let ret = c_return_type(&method.ret).map(|r| format!(" -> {r}")).unwrap_or_default();
     format!("unsafe extern \"system\" fn({}){ret}", params.join(", "))
 }
@@ -399,9 +399,9 @@ fn gl_body(set: &Set, method: &Method) -> Body {
                 }
                 format!("{name}_address")
             }
-            Part::CountOf { slice, multiplier } => {
+            Part::CountOf { slice, multiplier, scalar } => {
                 let slice_name = param_name(&command.params[*slice]);
-                let ty = super::classify_scalar(&param.ptype).map(|s| s.c).unwrap_or("i32");
+                let ty = scalar.c;
                 body.before.push(format!(
                     "let Some({name}) = runtime::counted::<{ty}>({slice_name}.len(), {multiplier}) else {};",
                     refuse("INVALID_VALUE")
@@ -484,7 +484,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
                 body.facts.push(format!("{name} is the caller's bytes of {name}_size, or an offset into the bound unpack buffer"));
                 name.clone()
             }
-            Part::SizeOf { data } => format!("{}_size", param_name(&command.params[*data])),
+            Part::SizeOf { data, .. } => format!("{}_size", param_name(&command.params[*data])),
             Part::ArrayBufferOffset | Part::ElementBufferOffset => {
                 let binding = if matches!(part, Part::ArrayBufferOffset) { "ARRAY_BUFFER_BINDING" } else { "ELEMENT_ARRAY_BUFFER_BINDING" };
                 body.before.push(format!("let Some({name}) = self.offset_into(constants::{binding}, {name}) else {{ {REFUSED}; }};"));
@@ -555,9 +555,9 @@ fn egl_body(method: &Method) -> Body {
                 body.facts.push(format!("{name} is a {kind} of this library{}", if *optional { " or none" } else { "" }));
                 name.clone()
             }
-            Part::CountOf { slice, .. } => {
+            Part::CountOf { slice, scalar, .. } => {
                 let slice_name = param_name(&command.params[*slice]);
-                body.before.push(format!("let Some({name}) = runtime::counted::<i32>({slice_name}.len(), 1) else {};", refuse("BAD_PARAMETER")));
+                body.before.push(format!("let Some({name}) = runtime::counted::<{}>({slice_name}.len(), 1) else {};", scalar.c, refuse("BAD_PARAMETER")));
                 body.facts.push(format!("{name} is {slice_name}'s length"));
                 name.clone()
             }
@@ -1017,15 +1017,15 @@ fn c_of(rust: &str) -> String {
 /// The count parameter of the slice at `slice`, and the values per counted element.
 fn count_of(method: &Method, slice: usize) -> Option<(usize, usize)> {
     method.parts.iter().enumerate().find_map(|(at, part)| match part {
-        Part::CountOf { slice: of, multiplier } if *of == slice => Some((at, *multiplier)),
-        Part::SizeOf { data } if *data == slice => Some((at, 1)),
+        Part::CountOf { slice: of, multiplier, .. } if *of == slice => Some((at, *multiplier)),
+        Part::SizeOf { data, .. } if *data == slice => Some((at, 1)),
         _ => None,
     })
 }
 
 fn fake_method(method: &Method) -> String {
     let name = &method.command.name;
-    let types: Vec<String> = method.parts.iter().zip(&method.command.params).map(|(part, param)| c_of(&c_param_type(part, param))).collect();
+    let types: Vec<String> = method.parts.iter().map(|part| c_of(&c_param_type(part))).collect();
     let params: Vec<String> = types.iter().enumerate().map(|(at, ty)| format!("{ty} p{at}")).collect();
     let ret = c_return_type(&method.ret).map_or("void".to_string(), |r| c_of(&r));
     let mut body = String::new();
@@ -1115,7 +1115,8 @@ mod argument_tests {
     /// A count, a lengths parameter or a single value out is left out.
     #[test]
     fn a_trait_form_counts_the_receiver_and_each_kept_parameter() {
-        let parts = vec![Part::TextIn, Part::CountOf { slice: 0, multiplier: 1 }, Part::BytesIn, Part::LengthsOf { texts: 0 }, Part::CompressedUnpack, Part::WrittenOf];
+        let sizei = super::super::classify_scalar("GLsizei").expect("GLsizei is a value");
+        let parts = vec![Part::TextIn, Part::CountOf { slice: 0, multiplier: 1, scalar: sizei }, Part::BytesIn, Part::LengthsOf { texts: 0 }, Part::CompressedUnpack, Part::WrittenOf];
         let params = vec![Param::default(); parts.len()];
         let method = Method { command: Command { name: "glMadeUp".to_string(), ret: Param::default(), params }, parts, ret: Return::Unit, extensions: Vec::new(), draw: false };
         assert_eq!(super::trait_arguments(&method), 4);
@@ -1124,7 +1125,8 @@ mod argument_tests {
     /// The count of a slice is the part counting it, or the part giving its size in bytes (one value per byte).
     #[test]
     fn a_slices_count_is_the_part_that_names_it() {
-        let parts = vec![Part::CountOf { slice: 2, multiplier: 4 }, Part::SizeOf { data: 3 }, Part::BytesIn, Part::BytesIn];
+        let sizei = super::super::classify_scalar("GLsizei").expect("GLsizei is a value");
+        let parts = vec![Part::CountOf { slice: 2, multiplier: 4, scalar: sizei }, Part::SizeOf { data: 3, scalar: sizei }, Part::BytesIn, Part::BytesIn];
         let params = vec![Param::default(); parts.len()];
         let method = Method { command: Command { name: "glMadeUp".to_string(), ret: Param::default(), params }, parts, ret: Return::Unit, extensions: Vec::new(), draw: false };
         assert_eq!([2, 3, 5].map(|slice| super::count_of(&method, slice)), [Some((0, 4)), Some((1, 1)), None]);
@@ -1247,6 +1249,22 @@ mod body_tests {
         assert_eq!(gl.arguments, ["p0", wanted]);
         let egl = super::egl_body(&method("eglMadeUp", vec![value, Part::TextIn], "EGLint", Return::Unit));
         assert_eq!(egl.arguments, ["p0", wanted]);
+    }
+
+    /// Checks that a count or a size crosses in its own C type, and that both bodies count a slice in the count's type.
+    ///
+    /// Made up: a `u32` count of the slice after it, and an `i64` size, in an OpenGL ES and an EGL command.
+    #[test]
+    fn a_count_crosses_and_is_counted_in_its_own_type() {
+        let unsigned = Scalar { rust: crate::rust_types::U32, c: crate::rust_types::U32 };
+        let wide = Scalar { rust: crate::rust_types::I64, c: crate::rust_types::I64 };
+        assert_eq!(super::c_param_type(&Part::CountOf { slice: 1, multiplier: 1, scalar: unsigned }), "u32");
+        assert_eq!(super::c_param_type(&Part::SizeOf { data: 1, scalar: wide }), "i64");
+        let parts = || vec![Part::CountOf { slice: 1, multiplier: 1, scalar: unsigned }, Part::Value(Scalar { rust: crate::rust_types::I32, c: crate::rust_types::I32 })];
+        let gl = super::gl_body(&OPENGL_ES, &method("glMadeUp", parts(), "GLuint", Return::Unit));
+        assert!(gl.before.iter().any(|line| line.starts_with("let Some(p0) = runtime::counted::<u32>(p1.len(), 1) else ")), "{:?}", gl.before);
+        let egl = super::egl_body(&method("eglMadeUp", parts(), "EGLint", Return::Unit));
+        assert!(egl.before.iter().any(|line| line.starts_with("let Some(p0) = runtime::counted::<u32>(p1.len(), 1) else ")), "{:?}", egl.before);
     }
 
     /// An EGL value is passed as it is, but a bool as its C type's 0 or 1.

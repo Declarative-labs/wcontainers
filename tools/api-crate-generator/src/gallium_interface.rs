@@ -422,18 +422,24 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
         if at == 0 {
             continue;
         }
-        let param_text = match (base, param.pointers) {
-            (_, 0) if param_value(header, entry.pointer, &param.name).is_some() => format!("{name}: {}", param_value(header, entry.pointer, &param.name).unwrap_or_default()),
-            (b, 0) if header.value_type(b).is_some() => format!("{name}: {}", header.value_type(b).map(|(ty, _)| ty).unwrap_or_default()),
-            (b, 0) if number(b).is_some() => {
+        // A value: of the enumeration a line names, of a type the header gives, or a number.
+        if param.pointers == 0 {
+            if let Some(ty) = param_value(header, entry.pointer, &param.name).or_else(|| header.value_type(base).map(|(ty, _)| ty)) {
+                params.push(format!("{name}: {ty}"));
+                continue;
+            }
+            if let Some(ty) = number(base) {
                 // A count is its list's length, unless the list may be NULL (then None unbinds that many slots). The count
                 // itself, a number, is no list.
                 let list_nullable = counted_list(function, at).is_some_and(|list| nullable(entry.pointer, &list.name));
-                if (is_count(function, at) && !list_nullable) || counts_the_list_before(function, at) {
-                    continue;
+                let left_out = (is_count(function, at) && !list_nullable) || counts_the_list_before(function, at);
+                if !left_out {
+                    params.push(format!("{name}: {ty}"));
                 }
-                format!("{name}: {}", number(b).unwrap_or("u32"))
+                continue;
             }
+        }
+        let param_text = match (base, param.pointers) {
             ("void", 1) if !is_const && (entry.pointer == "context_create" || entry.pointer == "flush_frontbuffer") => {
                 format!("{name}: u64")
             }

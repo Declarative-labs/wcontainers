@@ -489,7 +489,7 @@ impl Writer<'_, '_> {
                     args.push("0".to_string());
                 }
                 Part::Value { .. } => args.push(Self::convert_out(part, name)),
-                Part::Count => {
+                Part::Count { c } => {
                     let position = glued.parts.iter().position(|(n, _)| n == name).unwrap_or(0);
                     let users: Vec<(&String, &Part)> = glued
                         .parts
@@ -497,7 +497,6 @@ impl Writer<'_, '_> {
                         .filter(|(_, p)| matches!(p, Part::ValuesIn { count, .. } | Part::ObjectsIn { count, .. } | Part::BytesOut { count, .. } | Part::Descriptors { count, .. } if *count == position))
                         .map(|(n, p)| (n, p))
                         .collect();
-                    let c = self.count_c_type(&param.ty);
                     let range = glued.ranges.iter().find(|(count, ..)| *count == position);
                     // The caller's bytes were asked their length once, above; a slice's length is the language's.
                     let length = |(user, part): &(&String, &Part)| match part {
@@ -653,7 +652,7 @@ impl Writer<'_, '_> {
                 Part::ValuesOut { element, size, by_pointer: false, count } => {
                     let count_name = &glued.parts[*count].0;
                     if limited.insert(*count) {
-                        let _ = writeln!(body, "        let Some({count_name}_most) = {}.filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};", self.to_usize(method, *count, count_name));
+                        let _ = writeln!(body, "        let Some({count_name}_most) = {}.filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};", Self::to_usize(glued, *count, count_name));
                     }
                     let _ = writeln!(body, "        let {name}_length = {};", super::times(&format!("{count_name}_most"), &super::size_text(element, *size)));
                     let _ = writeln!(body, "        let mut {name}_words = vec![u64::MIN; {name}_length.div_ceil(size_of::<u64>())];");
@@ -692,7 +691,7 @@ impl Writer<'_, '_> {
                     let adopt = if Some(&self.g.kinds[*kind].newest) == interface_key.as_ref() { "from_owned" } else { "from_owned_older" };
                     let system = self.system_path(*kind, api_type);
                     if limited.insert(*count) {
-                        let _ = writeln!(body, "        let Some({count_name}_most) = {}.filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};", self.to_usize(method, *count, count_name));
+                        let _ = writeln!(body, "        let Some({count_name}_most) = {}.filter(|count| *count <= {MOST_ELEMENTS}) else {{ {fail} }};", Self::to_usize(glued, *count, count_name));
                     }
                     let _ = writeln!(body, "        let {name}_count = {count_name}_most;");
                     let _ = writeln!(body, "        let mut {name}: Vec<Raw> = vec![null_mut(); {name}_count];");
@@ -1554,7 +1553,7 @@ mod calling_rule_tests {
     #[test]
     fn a_part_is_a_newtype_value_only_where_its_own_part_is_one() {
         let value = |form| Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form };
-        let parts = vec![("kind".to_string(), value(ValueForm::Newtype)), ("count".to_string(), value(ValueForm::Same)), ("list".to_string(), Part::Count)];
+        let parts = vec![("kind".to_string(), value(ValueForm::Newtype)), ("count".to_string(), value(ValueForm::Same)), ("list".to_string(), Part::Count { c: crate::rust_types::U32.to_string() })];
         let glued = Glued { parts, ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false };
         assert_eq!(["kind", "count", "list", "other"].map(|name| newtype_value(&glued, name)), [true, false, false, false]);
     }
@@ -1574,7 +1573,7 @@ mod calling_rule_tests {
             let objects = Part::ObjectsIn { count: 1, kinds: Vec::new(), enum_path: None, optional: false };
             for (list, what) in [(values, "values"), (objects, "objects")] {
                 let body = |kept_count: usize| {
-                    let glued = Glued { parts: vec![("list".to_string(), list.clone()), ("n".to_string(), Part::Count)], ranges: vec![(kept_count, 8, None, Some(0), Vec::new())], status: false, returned: None, not_yet: None, returns_pointer: false };
+                    let glued = Glued { parts: vec![("list".to_string(), list.clone()), ("n".to_string(), Part::Count { c: crate::rust_types::U32.to_string() })], ranges: vec![(kept_count, 8, None, Some(0), Vec::new())], status: false, returned: None, not_yet: None, returns_pointer: false };
                     writer.calling_method(&method, Some(&glued), "set", &[("list".to_string(), "Option<&[u32]>".to_string())], "()", "target", "slot", true, "A", "A::Set", None)
                 };
                 assert!(body(1).contains("list.unwrap_or_default()"), "{what}, its count kept: {}", body(1));

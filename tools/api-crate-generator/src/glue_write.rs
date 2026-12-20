@@ -74,7 +74,7 @@ impl Writer<'_, '_> {
         for ((name, part), param) in glued.parts.iter().zip(&method.params) {
             let c = match part {
                 Part::Value { c, .. } => c.clone(),
-                Part::Count => self.count_c_type(&param.ty),
+                Part::Count { c } => c.clone(),
                 Part::StructIn { .. } | Part::ValuesIn { .. } | Part::InitialData { .. } | Part::Riid | Part::FixedIn { .. } | Part::TextIn { .. } | Part::Upload { .. } | Part::Descriptor { by_pointer: true, .. } | Part::Descriptors { .. } => "*const u8".to_string(),
                 // A descriptor by value: its one field, the address (a SIZE_T), as the structure crosses by value.
                 Part::Descriptor { by_pointer: false, .. } => rust_types::U64.to_string(),
@@ -103,15 +103,11 @@ impl Writer<'_, '_> {
     }
 
     /// A count of C's type as an `Option<usize>`: no conversion of a count that is already a `usize` (SIZE_T).
-    pub(super) fn to_usize(&self, method: &Method, count: usize, name: &str) -> String {
-        if method.params.get(count).is_some_and(|param| self.count_c_type(&param.ty) == rust_types::USIZE) { format!("Some({name})") } else { format!("usize::try_from({name}).ok()") }
-    }
-
-    pub(super) fn count_c_type(&self, ty: &windows_metadata::Type) -> String {
-        match self.value_part(ty) {
-            Ok(Part::Value { c, .. }) => c,
-            _ => "u32".to_string(),
-        }
+    ///
+    /// The count is `glued`'s part at `count`, a count or a value, named `name`.
+    pub(super) fn to_usize(glued: &Glued, count: usize, name: &str) -> String {
+        let is_usize = matches!(glued.parts.get(count), Some((_, Part::Count { c } | Part::Value { c, .. })) if c == rust_types::USIZE);
+        if is_usize { format!("Some({name})") } else { format!("usize::try_from({name}).ok()") }
     }
 
     pub(super) fn fn_type(&self, glued: &Glued, method: &Method, this: bool) -> String {
@@ -230,7 +226,7 @@ impl Writer<'_, '_> {
                 let _ = writeln!(pre, "    let {name}_length: Option<usize> = if !{count_name}_read {{ None }} else if {name}.is_null() {{ Some(0) }} else {{ {count_name}_most.map(|room| {bytes}) }};");
             } else {
                 if first {
-                    let _ = writeln!(pre, "    let {count_name}_most: Option<usize> = {}.filter(|count| *count <= {MOST_ELEMENTS});", self.to_usize(method, count, count_name));
+                    let _ = writeln!(pre, "    let {count_name}_most: Option<usize> = {}.filter(|count| *count <= {MOST_ELEMENTS});", Self::to_usize(glued, count, count_name));
                 }
                 let bytes = super::times("count", &size);
                 let _ = writeln!(pre, "    let {name}_length: Option<usize> = {count_name}_most.map(|count| {bytes});");
@@ -273,7 +269,7 @@ impl Writer<'_, '_> {
         let mut limited_in: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
         let mut count_in = |inner: &mut String, name: &str, count: usize| {
             let count_name = &glued.parts[count].0;
-            let usize_of = self.to_usize(method, count, count_name);
+            let usize_of = Self::to_usize(glued, count, count_name);
             let Some(most) = super::count_limit(glued, count) else {
                 let _ = writeln!(inner, "            let {name}_count = {};", fail(&usize_of, "E_INVALIDARG"));
                 return;
@@ -296,7 +292,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            let {name} = {};", Self::convert_in(part, name));
                     args.push(name.clone());
                 }
-                Part::Count => {}
+                Part::Count { .. } => {}
                 Part::StructIn { optional, coded } => {
                     let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; size_of::<{}>()];", coded.mirror);
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
@@ -504,7 +500,7 @@ impl Writer<'_, '_> {
                 }
                 Part::BytesOut { count, optional } => {
                     let count_name = &glued.parts[*count].0;
-                    let _ = writeln!(inner, "            let {name}_length = {};", fail(&self.to_usize(method, *count, count_name), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "            let {name}_length = {};", fail(&Self::to_usize(glued, *count, count_name), "E_INVALIDARG"));
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `MemorySize` names `{}` as the byte count of `{metadata}`, which is `Out`: that many bytes, writable for the call.", method.params[*count].name);
                     if *optional {
@@ -1123,8 +1119,8 @@ impl Writer<'_, '_> {
                     _ => finals.push(value.clone()),
                 }
             }
-            let tuple = if glued.returned.is_some() {
-                let mut all = vec![Self::convert_out(glued.returned.as_ref().unwrap_or(&Part::Count), "returned")];
+            let tuple = if let Some(returned) = &glued.returned {
+                let mut all = vec![Self::convert_out(returned, "returned")];
                 all.extend(finals);
                 format!("({},)", all.join(", "))
             } else {

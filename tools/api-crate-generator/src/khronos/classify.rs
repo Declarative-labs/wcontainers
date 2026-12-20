@@ -57,8 +57,8 @@ pub enum Part {
     Value(Scalar),
     /// A handle of the glue's kind; `optional` when the caller may leave it out.
     Handle { kind: &'static str, optional: bool },
-    /// Left out of the trait: the count of the slice at `slice`, its length over `multiplier`.
-    CountOf { slice: usize, multiplier: usize },
+    /// Left out of the trait: the count of the slice at `slice`, its length over `multiplier`, a value of `scalar`.
+    CountOf { slice: usize, multiplier: usize, scalar: Scalar },
     /// Values the call reads: `count` names the parameter that tells C how many.
     SliceIn { elem: Scalar },
     /// Values the call writes, at most as many as `count` tells C.
@@ -78,8 +78,8 @@ pub enum Part {
     PixelUnpack { width: usize, height: usize, depth: Option<usize>, format: usize, type_: usize },
     PixelPack { width: usize, height: usize, format: usize, type_: usize },
     CompressedUnpack,
-    /// Left out: the size of the compressed bytes at `data`.
-    SizeOf { data: usize },
+    /// Left out: the size of the compressed bytes at `data`, a value of `scalar`.
+    SizeOf { data: usize, scalar: Scalar },
     ArrayBufferOffset,
     ElementBufferOffset,
     /// Bytes that may be absent; `size` names the size parameter, which the trait keeps.
@@ -140,6 +140,8 @@ fn form_of(set: &Set, command: &str, param: &str) -> Option<Form> {
 fn classify_param(set: &Set, command: &Command, index: usize, parts: &mut [Option<Part>]) -> Result<(), String> {
     let param: &Param = &command.params[index];
     let unmapped = || format!("UNMAPPED {}({}): {} pointers {} const {} len {:?}", command.name, param.name, param.ptype, param.pointers, param.is_const, param.len);
+    // The value type of the parameter at `at`, which counts or sizes this one.
+    let scalar_at = |at: usize| scalar(&command.params[at].ptype).ok_or_else(unmapped);
     if let Some(form) = form_of(set, &command.name, &param.name) {
         let part = match form {
             Form::GuardedOut { by, guard, refused } => {
@@ -162,7 +164,7 @@ fn classify_param(set: &Set, command: &Command, index: usize, parts: &mut [Optio
             },
             Form::CompressedUnpack => {
                 let size = position(command, param.len.as_deref().ok_or_else(unmapped)?)?;
-                parts[size] = Some(Part::SizeOf { data: index });
+                parts[size] = Some(Part::SizeOf { data: index, scalar: scalar_at(size)? });
                 Part::CompressedUnpack
             }
             Form::ArrayBufferOffset => Part::ArrayBufferOffset,
@@ -173,7 +175,7 @@ fn classify_param(set: &Set, command: &Command, index: usize, parts: &mut [Optio
             Form::HandlesOut { count, written } => {
                 let kind = handle(&param.ptype).ok_or_else(unmapped)?;
                 let (count, written) = (position(command, count)?, position(command, written)?);
-                parts[count] = Some(Part::CountOf { slice: index, multiplier: 1 });
+                parts[count] = Some(Part::CountOf { slice: index, multiplier: 1, scalar: scalar_at(count)? });
                 parts[written] = Some(Part::WrittenOf);
                 Part::HandlesOut { kind, count, written }
             }
@@ -203,7 +205,7 @@ fn classify_param(set: &Set, command: &Command, index: usize, parts: &mut [Optio
             if let Some(lengths) = lengths {
                 parts[lengths] = Some(Part::LengthsOf { texts: index });
             }
-            parts[count] = Some(Part::CountOf { slice: index, multiplier: 1 });
+            parts[count] = Some(Part::CountOf { slice: index, multiplier: 1, scalar: scalar_at(count)? });
             Part::TextsIn { lengths }
         }
         // Bytes read with a size: `const void *data` of `size`.
@@ -212,7 +214,7 @@ fn classify_param(set: &Set, command: &Command, index: usize, parts: &mut [Optio
             if multiplier != 1 {
                 return Err(unmapped());
             }
-            parts[count] = Some(Part::CountOf { slice: index, multiplier: 1 });
+            parts[count] = Some(Part::CountOf { slice: index, multiplier: 1, scalar: scalar_at(count)? });
             Part::BytesIn
         }
         (1, ptype) => {
@@ -222,7 +224,7 @@ fn classify_param(set: &Set, command: &Command, index: usize, parts: &mut [Optio
                 Part::SingleOut(elem)
             } else {
                 let (count, multiplier) = len_of(command, len).ok_or_else(unmapped)?;
-                parts[count] = Some(Part::CountOf { slice: index, multiplier });
+                parts[count] = Some(Part::CountOf { slice: index, multiplier, scalar: scalar_at(count)? });
                 if param.is_const { Part::SliceIn { elem } } else { Part::SliceOut { elem } }
             }
         }
@@ -392,7 +394,7 @@ mod made_up_registries {
             &[],
             &["glNamed"],
         );
-        assert!(matches!(counted.as_deref(), Ok([Part::CountOf { slice: 1, multiplier: 1 }, Part::SliceIn { .. }])), "{counted:?}");
+        assert!(matches!(counted.as_deref(), Ok([Part::CountOf { slice: 1, multiplier: 1, .. }, Part::SliceIn { .. }])), "{counted:?}");
     }
 
     /// Checks that texts are `const GLchar *const*`, with lengths only from a const `length` of the same count.

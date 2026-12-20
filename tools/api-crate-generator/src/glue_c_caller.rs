@@ -196,7 +196,7 @@ impl Writer<'_, '_> {
         // Each count's limit as C names it, by the count's place.
         let mut most_of_count: BTreeMap<usize, &str> = BTreeMap::new();
         for (position, (_, part)) in glued.parts.iter().enumerate() {
-            if matches!(part, Part::Count | Part::CountByPointer) || out_counts.contains(&position) {
+            if matches!(part, Part::Count { .. } | Part::CountByPointer) || out_counts.contains(&position) {
                 // Against the glue's limit on what it counts (src/glue.rs `count_limit`): bytes or elements.
                 let most = super::count_limit(glued, position);
                 let c_most = if most == Some(super::MOST_BYTES) { "MOST_BYTES" } else { "MOST" };
@@ -244,7 +244,7 @@ impl Writer<'_, '_> {
                     };
                     let _ = writeln!(text, "        {c} {a} = {value};");
                 }
-                Part::Count => {
+                Part::Count { .. } => {
                     let _ = writeln!(text, "        {c} {a} = ({c})n{position};");
                 }
                 Part::StructIn { coded, .. } if self.checked_param(place, &method.params[position].name) => {

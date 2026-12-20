@@ -1601,7 +1601,7 @@ mod known_answer_tests {
         with_writer_of_no_api(|writer| {
             let (method, glued) = made_up(vec![("first", value_out()), ("second", value_out())]);
             let _ = writer.recorded_method_text(&method, Some(&glued), "get", &[], "Result<(u32, u32), HResult>", "A::Get", 0);
-            let (method, glued) = made_up(vec![("count", Part::Count), ("list", values_out(0)), ("last", value_out())]);
+            let (method, glued) = made_up(vec![("count", Part::Count { c: crate::rust_types::U32.to_string() }), ("list", values_out(0)), ("last", value_out())]);
             let _ = writer.recorded_method_text(&method, Some(&glued), "list", &[], "Result<(Vec<u32>, u32), HResult>", "A::List", 0);
             let answers = writer.recorded_answers.borrow();
             assert_eq!(answers.get("A::Get"), Some(&Answer::Shown("Ok((1, 2))".to_string())));
@@ -1664,7 +1664,7 @@ mod known_answer_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_known_list_of_an_element_holding_a_union_fails_generation() {
         let why = "a::structures::Either is a C union, whose known bytes are folded from a salt";
-        let counts = [("A::Fixed", Part::Count), ("A::Counted", u32_value())];
+        let counts = [("A::Fixed", Part::Count { c: crate::rust_types::U32.to_string() }), ("A::Counted", u32_value())];
         for (place, count) in counts {
             with_writer_of_no_api(|writer| {
                 *writer.shapes.borrow_mut() = Shapes::of_structures(&[("a::structures::Either", &[("x", crate::rust_types::U32), ("y", crate::rust_types::F32)], true)]);

@@ -203,8 +203,8 @@ enum Part {
     /// An array of objects, each may be null, and the index of its count; of one kind, or (with `enum_path`, the trait's
     /// `<Interface>Ref`) of any of several kinds that derive the interface.
     ObjectsIn { count: usize, kinds: Vec<usize>, enum_path: Option<String>, optional: bool },
-    /// A count another parameter names, dropped from the trait.
-    Count,
+    /// A count another parameter names, dropped from the trait: C's type of it as Rust names it, `c`.
+    Count { c: String },
     ObjectOut { kinds: Vec<usize>, made: bool },
     ValueOut { size: u64, element: Box<Part> },
     StructOut { coded: Coded },
@@ -1026,6 +1026,14 @@ impl<'g, 'a> Writer<'g, 'a> {
         self.g.interface_api.contains_key(k) || *k == key(UNKNOWN.0, UNKNOWN.1)
     }
 
+    /// A count of `ty` passed by value, in C's type of it; an error for one of no value form.
+    fn count_part(&self, ty: &Type) -> Result<Part, String> {
+        match self.value_part(ty) {
+            Ok(Part::Value { c, .. }) => Ok(Part::Count { c }),
+            _ => Err("a count of no value form".to_string()),
+        }
+    }
+
     /// A value passed by value: C's type, Rust's type and how one becomes the other.
     fn value_part(&self, ty: &Type) -> Result<Part, String> {
         if let Some(p) = primitive(ty) {
@@ -1225,7 +1233,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 if pointee(&param.ty).is_some() {
                     return Err(format!("{}: a count passed by pointer of bytes or an array in", param.name));
                 }
-                Part::Count
+                self.count_part(&param.ty).map_err(|why| format!("{}: {why}", param.name))?
             } else if let Some(part) = self.exception_part(place, method, param).map_err(|why| format!("{}: {why}", param.name))? {
                 part
             } else if matches!(pointee(&param.ty), Some((Type::Void, 2, _))) && attribute_named(&param.attributes, "ComOutPtr").is_some() {
@@ -1241,7 +1249,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         // An array out counted by pointer is asked twice of the system (its count, then its elements): only when it is
         // the method's one out-parameter (each such array is an out of its own, counted by a pointer of its own).
         if parts.iter().any(|(_, part)| matches!(part, Part::CountByPointer)) {
-            let outs = parts.iter().filter(|(_, part)| !matches!(part, Part::Value { .. } | Part::Count | Part::CountByPointer | Part::StructIn { .. } | Part::ValuesIn { .. } | Part::ObjectIn { .. })).count();
+            let outs = parts.iter().filter(|(_, part)| !matches!(part, Part::Value { .. } | Part::Count { .. } | Part::CountByPointer | Part::StructIn { .. } | Part::ValuesIn { .. } | Part::ObjectIn { .. })).count();
             if outs != 1 {
                 return Err("an array out counted by pointer beside other outs".to_string());
             }
@@ -1296,7 +1304,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         if let Some(member) = self.g.descriptor_list_member(place, &param.name) {
             return Ok(Some(match member {
                 ListMember::Range => Part::RangeFlag,
-                ListMember::Count => Part::Count,
+                ListMember::Count => self.count_part(&param.ty)?,
             }));
         }
         if let Some(Exception::Upload { resource, subresource, region, row_pitch, depth_pitch, .. }) = self.g.upload_of(place, &param.name) {
@@ -1891,7 +1899,7 @@ mod value_c_tests {
     #[test]
     fn a_value_s_c_type_is_its_own_and_any_other_part_s_a_uint() {
         let value = Part::Value { c: type_name::<i16>().to_string(), rust: rust_types::I16.to_string(), form: ValueForm::Same };
-        assert_eq!([value_c(&value), value_c(&Part::Count)], [type_name::<i16>(), type_name::<u32>()]);
+        assert_eq!([value_c(&value), value_c(&Part::Riid)], [type_name::<i16>(), type_name::<u32>()]);
     }
 
     /// Checks that a byte of an array of bytes is C's and Rust's `u8`, passed as it is.
@@ -1975,6 +1983,10 @@ mod count_limit_tests {
         Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form: ValueForm::Same }
     }
 
+    fn count() -> Part {
+        Part::Count { c: crate::rust_types::U32.to_string() }
+    }
+
     fn glued(parts: Vec<Part>, ranges: Vec<super::CountRange>) -> Glued {
         let parts = parts.into_iter().enumerate().map(|(at, part)| (format!("p{at}"), part)).collect();
         Glued { parts, ranges, status: true, returned: None, not_yet: None, returns_pointer: false }
@@ -1987,13 +1999,13 @@ mod count_limit_tests {
 
     #[test]
     fn a_count_of_bytes_takes_the_byte_limit_and_any_other_the_element_limit() {
-        let bytes = glued(vec![Part::Count, values_in(0, 1)], Vec::new());
+        let bytes = glued(vec![count(), values_in(0, 1)], Vec::new());
         assert_eq!(count_limit(&bytes, 0), Some(MOST_BYTES));
-        let words = glued(vec![Part::Count, values_in(0, 4)], Vec::new());
+        let words = glued(vec![count(), values_in(0, 4)], Vec::new());
         assert_eq!(count_limit(&words, 0), Some(MOST_ELEMENTS));
-        let mixed = glued(vec![Part::Count, values_in(0, 1), values_in(0, 4)], Vec::new());
+        let mixed = glued(vec![count(), values_in(0, 1), values_in(0, 4)], Vec::new());
         assert_eq!(count_limit(&mixed, 0), Some(MOST_ELEMENTS));
-        let objects = glued(vec![Part::Count, Part::ObjectsIn { count: 0, kinds: vec![0], enum_path: None, optional: true }], Vec::new());
+        let objects = glued(vec![count(), Part::ObjectsIn { count: 0, kinds: vec![0], enum_path: None, optional: true }], Vec::new());
         assert_eq!(count_limit(&objects, 0), Some(MOST_ELEMENTS));
         let out = glued(vec![u32_value(), Part::ObjectsOut { count: 0, kind: 0 }], Vec::new());
         assert_eq!(count_limit(&out, 0), Some(MOST_ELEMENTS));
@@ -2003,14 +2015,14 @@ mod count_limit_tests {
 
     #[test]
     fn a_count_of_no_array_or_one_the_header_ranges_under_the_limit_has_none() {
-        let none = glued(vec![Part::Count, u32_value()], Vec::new());
+        let none = glued(vec![count(), u32_value()], Vec::new());
         assert_eq!(count_limit(&none, 0), None);
-        let ranged = glued(vec![Part::Count, values_in(0, 4)], vec![(0, 32, None, None, Vec::new())]);
+        let ranged = glued(vec![count(), values_in(0, 4)], vec![(0, 32, None, None, Vec::new())]);
         assert_eq!(count_limit(&ranged, 0), None);
-        let wide_range = glued(vec![Part::Count, values_in(0, 4)], vec![(0, 1 << 20, None, None, Vec::new())]);
+        let wide_range = glued(vec![count(), values_in(0, 4)], vec![(0, 1 << 20, None, None, Vec::new())]);
         assert_eq!(count_limit(&wide_range, 0), Some(MOST_ELEMENTS));
         // Another count's range says nothing of this one.
-        let other = glued(vec![Part::Count, values_in(0, 4), Part::Count, values_in(2, 4)], vec![(2, 8, None, None, Vec::new())]);
+        let other = glued(vec![count(), values_in(0, 4), count(), values_in(2, 4)], vec![(2, 8, None, None, Vec::new())]);
         assert_eq!(count_limit(&other, 0), Some(MOST_ELEMENTS));
         assert_eq!(count_limit(&other, 2), None);
     }
@@ -2219,6 +2231,31 @@ mod made_up_tests {
                 assert!(read.ends_with(&format!("(get_{number}(bytes, 0))")), "{name}: {read}");
                 assert_eq!(writer.write_value(&ty, outer, "Outer", "0", "value"), Some(format!("put_{number}(bytes, 0, value.0);")), "{name}");
             }
+        });
+    }
+
+    /// Checks that a count, by its array's `NativeArrayInfo` or by the descriptor line, is in C's type of it, and that a
+    /// count of no value form is refused.
+    ///
+    /// Made up: in the Direct3D 12 set, a method counting a `u32` array by an `i32` and by a C99 bool, and
+    /// OMSetRenderTargets's descriptor count (`NumRenderTargetDescriptors`) as an `i32` and as a C99 bool.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_count_is_in_its_own_c_type_and_one_of_no_value_form_is_refused() {
+        let apis: [&Api; 5] = [&COMPONENT_OBJECT_MODEL, &DIRECT3D_COMMON, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_11, &DIRECT3D_12];
+        with_changed_writer(&apis, |_| {}, |writer| {
+            let int = std::any::type_name::<i32>();
+            let counted = vec![Attribute { name: "NativeArrayInfo".to_string(), arguments: vec![("CountParamIndex".to_string(), Literal::Integer(0))] }];
+            let array = |count: Type| method("M", vec![param("count", count, true, false, Vec::new()), param("pIn", Type::PtrConst(Box::new(Type::U32), 1), true, false, counted.clone())]);
+            let signed = writer.glue_of(&array(Type::I32), "IMade::M").expect("glued");
+            assert!(matches!(&signed.parts[0].1, Part::Count { c } if c == int));
+            assert_eq!(writer.glue_of(&array(Type::Bool), "IMade::M").err(), Some("count: a count of no value form".to_string()));
+            let listed = |count: Type| {
+                let set = method("OMSetRenderTargets", vec![param("NumRenderTargetDescriptors", count, true, false, Vec::new())]);
+                writer.exception_part("ID3D12GraphicsCommandList::OMSetRenderTargets", &set, &set.params[0])
+            };
+            assert!(matches!(listed(Type::I32), Ok(Some(Part::Count { c })) if c == int));
+            assert_eq!(listed(Type::Bool).err(), Some("a count of no value form".to_string()));
         });
     }
 
@@ -2544,7 +2581,7 @@ mod made_up_tests {
             let glued = |params: Vec<Param>| writer.glue_of(&method("M", params), "IMade::M");
             // A count of an array in and out is no argument of the trait.
             let in_and_out = glued(vec![param("count", Type::U32, true, false, Vec::new()), param("both", Type::PtrConst(Box::new(Type::U32), 1), true, true, counted())]).expect("glued");
-            assert!(matches!(in_and_out.parts[0].1, Part::Count));
+            assert!(matches!(&in_and_out.parts[0].1, Part::Count { c } if c == std::any::type_name::<u32>()));
             // A count by pointer of a UINT64.
             let wide = glued(vec![param("pCount", Type::PtrMut(Box::new(Type::U64), 1), true, true, Vec::new()), param("pArray", Type::PtrMut(Box::new(Type::U32), 1), false, true, counted())]);
             assert_eq!(wide.err(), Some("pCount: a count by pointer that is not a UINT".to_string()));
