@@ -11,7 +11,7 @@ use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_processor_architecture::{
-    ExecutionState, PreciseInstructionSimulator, ProcessorArchitecture,
+    ExecutionState, MemoryDelta, PreciseInstructionSimulator, ProcessorArchitecture,
 };
 
 verus! {
@@ -25,8 +25,8 @@ pub trait InstructionBehaviorProbe<
     /// The before state and the after state of each case of one recording.
     type Cases: InfallibleIterator<
         Item = (
-            ExecutionState<'static, Source::Architecture>,
-            ExecutionState<'static, Source::Architecture>,
+            ExecutionState<Source::Architecture, Vec<MemoryDelta<'static, Source::Architecture>>>,
+            ExecutionState<Source::Architecture, Vec<MemoryDelta<'static, Source::Architecture>>>,
         ),
     >;
 
@@ -98,7 +98,12 @@ pub struct CoreSample<Architecture: ProcessorArchitecture, CoreMetadata> {
     pub recordings: Vec<
         Recording<
             Architecture,
-            Vec<(ExecutionState<'static, Architecture>, ExecutionState<'static, Architecture>)>,
+            Vec<
+                (
+                    ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+                    ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+                ),
+            >,
         >,
     >,
 }
@@ -113,7 +118,7 @@ pub enum ProbeError<Architecture: ProcessorArchitecture, ExecutionError> {
     },
     ExecutionFailed {
         instruction: Architecture::Instruction,
-        before: ExecutionState<'static, Architecture>,
+        before: ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
         error: ExecutionError,
     },
 }

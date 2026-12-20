@@ -4174,7 +4174,6 @@ dependencies = [
 name = "wcontainers-processor-architecture"
 version = "0.1.0"
 dependencies = [
- "rangemap",
  "serde",
  "thiserror",
  "vstd",
@@ -4200,6 +4199,15 @@ name = "wcontainers-processor-architecture-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-processor-architecture",
+]
+
+[[package]]
+name = "wcontainers-processor-architecture-memory-comparison"
+version = "0.1.0"
+dependencies = [
+ "rangemap",
+ "wcontainers-processor-architecture",
+ "wcontainers-sink",
 ]
 
 [[package]]
