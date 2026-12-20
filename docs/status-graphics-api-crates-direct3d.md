@@ -11,6 +11,29 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-19 (fourth): one const rule; Rust's number types as shared lists and helpers
+
+His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
+generator's src. Evidence: d3d/evidence/run-1264/.
+
+- The check's two sibling survivors are caught. N03: the registry reads a parameter by one rule (C11 6.7.6.1): a
+  `const` word before the first `*` makes the pointee const, one after it a pointer, with or without a `<ptype>`; 11
+  plants. N08: serialized() opens a test only when attribute lines alone stand between `#[test]` and its `fn` line; 4
+  plants. C's `bool` in gallium's numbers is C's literal again (check item 4).
+- src/rust_types.rs holds `INTEGERS`, `FLOATS` and `number_layout`, pinned to Rust's own `type_name`, `size_of` and
+  `align_of`. The hostile glue's eleven type lists and its layout use them. `enum_integer`, `newtype_integer`,
+  `is_count_integer` and `value_c` replace twelve repeated fallbacks, each tested. 71 of the 74 literal sites are gone;
+  the f64 sample arm of the Khronos suite (reached by no command) is removed. Three unreached fallbacks keep their
+  literal (gallium_interface.rs `number(b).unwrap_or`, glue_write.rs `count_c_type`, khronos/write.rs's count type).
+- Plants: 93, all caught (gacTp0 to gacTp3; one survivor at 07c83f49f, E_enum_constant_use, caught at c2f14c470 by a
+  new case). cargo-mutants over the code diff: 126 / 116 / 0 / 0 (10 unviable) (gacTmutd).
+- Summaries made one line and third person in 14 files (doc lines only).
+- Claims at c2f14c470 (fresh clones, rented ARM64): suite 342 + 1 + 7 passed, clippy 0 (gacTgen3); warnings and rustdoc
+  0 over 68 packages at 07c83f49f (gacTwarn).
+- Lint over the generator's src (linter 0661c23a): 6,866 to 6,688; magic_literal 3,888 to 3,784;
+  function_summary_not_third_person 575 to 520; summary_not_one_line 372 to 322. Over the track's paths 54,937 to
+  54,759 (gacSl3 to gacTlint2).
+
 ## Run of 2026-12-19 (third): the check's eight survivors caught; Rust's type names named once
 
 His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
