@@ -11,6 +11,32 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-20: the check's nine survivors caught; no fallback type left; the tree's names shared
+
+His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
+generator's src. Evidence: d3d/evidence/run-1266/.
+
+- The check's nine survivors are caught, each by a test where the rule decides the answer: a structure's count field of
+  each integer type (only `u32`, `u64` and `usize` count); typedefs of `u8`, `u32`, `i64` and a pointer, and
+  enumerations of `u8` and `i64`, through the mirror, the read, the write and the value part; every number type through
+  the hostile glue's known values, zeros, texts, refused answers, layouts, reads, random values and newtypes. Siblings:
+  38 more plants (each type list cut to its unsigned, signed, `f32` or `f64` part at every site), all caught. The
+  hostile glue's union reader now reads an `f64` member too (its doc said so; no written file changed).
+- The three literal fallbacks are gone. A dropped count carries C's type of it (`Part::Count { c }`), and a count of no
+  value form is refused; the Khronos count and size parts carry their value type; Gallium's value parameters are read
+  without a guarded `unwrap_or`. `c_signature` reads the glued parts alone.
+- src/tree.rs names the implementation folder, the direct folder, the source file and the manifest; 49 writing sites
+  use them. The metadata's attribute names and the GUID's tail length are named.
+- Plants: 9 + 38 + 29 + 16 + 49, all caught (one survivor, B08, caught by a new test; the Khronos registry API names
+  decide nothing for the pinned registries, so that change was taken back). cargo-mutants over the code diff:
+  75 / 68 / 0 / 0, 16 / 12 / 0 / 0 and 41 / 39 / 0 / 0; whole files (runtime, metadata, khronos/mod,
+  gallium_recording, khronos/classify) 145 / 133 / 0 / 0.
+- Claims at aa32c89f9 (fresh clones, rented ARM64): suite 354 + 1 + 7 passed, clippy 0 (gacUgen7); warnings and
+  rustdoc 0 over 68 packages (gacUwarn).
+- Lint over the generator's src (linter 0661c23a): 6,688 to 6,644; magic_literal 3,784 to 3,721;
+  literal_restates_constant 552 to 557 (the shared names show more literals that restate them); summary_unanswered 424
+  to 439 (new doc lines, no model key). Over the track's paths 54,759 to 54,715 (gacTlint2 to gacUl5).
+
 ## Run of 2026-12-19 (fourth): one const rule; Rust's number types as shared lists and helpers
 
 His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
