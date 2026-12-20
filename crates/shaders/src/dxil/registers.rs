@@ -795,6 +795,153 @@ mod tests {
         assert_eq!(f.expressions[w], Expression::Literal(Literal::F32(0.0)));
     }
 
+    /// The location and index of each `AccessIndex` of an argument among `components`, in order.
+    fn argument_components(m: &Module, components: &[Handle<Expression>]) -> Vec<(u32, u32)> {
+        let f = &m.entry_points[0].function;
+        components
+            .iter()
+            .filter_map(|&c| match f.expressions[c] {
+                Expression::AccessIndex { base, index } => {
+                    Some((argument_location(m, base)?, index))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A vertex program's output array of two rows at register 1 writes row 0 at register 1 and
+    /// row 1 at register 2; a float array at registers 3 and 4, sharing each with a float at
+    /// component 1, writes row 0 at register 3's component 0 and row 1 at register 4's.
+    #[test]
+    fn a_vertex_programs_output_rows_take_their_own_registers() {
+        let m = laid_out(
+            "struct Out { @builtin(position) p: vec4f, @location(4) t: array<vec4f, 2>,
+                 @location(12) a: array<f32, 2>, @location(13) b: f32, @location(17) c: f32 }
+             @vertex fn ENTRY() -> Out {
+                 return Out(vec4f(), array(vec4f(1.0), vec4f(2.0)), array(5.0, 6.0), 7.0, 8.0);
+             }",
+        )
+        .expect("laid out");
+        let f = &m.entry_points[0].function;
+        let outputs = outputs(&m);
+        let [(1, first), (2, second), (3, third), (4, fourth)] = outputs[..] else {
+            panic!("{outputs:?}");
+        };
+        let row = |e: Handle<Expression>| match f.expressions[e] {
+            Expression::AccessIndex { base, index } => Some((base, index)),
+            _ => None,
+        };
+        let (Some((t, 0)), Some((t_too, 1))) = (row(first), row(second)) else {
+            panic!("{:?} {:?}", f.expressions[first], f.expressions[second]);
+        };
+        assert_eq!(t, t_too);
+        let component_0 = |e: Handle<Expression>| match f.expressions[e] {
+            Expression::Compose { ref components, .. } => row(components[0]),
+            _ => None,
+        };
+        let (Some((a, 0)), Some((a_too, 1))) = (component_0(third), component_0(fourth)) else {
+            panic!("{:?} {:?}", f.expressions[third], f.expressions[fourth]);
+        };
+        assert_eq!(a, a_too);
+    }
+
+    /// A pixel program's input array of two rows at register 1 is composed of the arguments at
+    /// registers 1 and 2 in order; a float array at registers 3 and 4, sharing each with a float at
+    /// component 1, is composed of component 0 of register 3 and of register 4.
+    #[test]
+    fn a_pixel_programs_input_rows_are_read_from_their_own_registers() {
+        let m = laid_out(
+            "@fragment fn ENTRY(@location(4) v: array<vec4f, 2>, @location(12) a: array<f32, 2>,
+                 @location(13) b: f32, @location(17) c: f32) -> @location(0) vec4f {
+                 return v[0] + v[1] + vec4f(a[0] + a[1] + b + c);
+             }",
+        )
+        .expect("laid out");
+        let quad = vec(VectorSize::Quad, Scalar::F32);
+        assert_eq!(
+            inputs(&m),
+            [
+                (1, quad.clone()),
+                (2, quad.clone()),
+                (3, quad.clone()),
+                (4, quad)
+            ]
+        );
+        let f = &m.entry_points[0].function;
+        let mut whole = Vec::new();
+        let mut packed = Vec::new();
+        for (_, e) in f.expressions.iter() {
+            if let Expression::Compose { components, .. } = e {
+                let arguments: Vec<Option<u32>> = components
+                    .iter()
+                    .map(|&c| argument_location(&m, c))
+                    .collect();
+                if arguments.iter().all(Option::is_some) {
+                    whole.push(arguments);
+                }
+                let read = argument_components(&m, components);
+                if read.len() == components.len() {
+                    packed.push(read);
+                }
+            }
+        }
+        assert_eq!(whole, [[Some(1), Some(2)]]);
+        assert_eq!(packed, [[(3, 0), (4, 0)]]);
+    }
+
+    /// A pixel program's register shared by a float and a signed integer is four unsigned words
+    /// (the scalars differ), flat with no sampling as integers are, though the float asked to be
+    /// sampled; each value is its word read back as its own scalar.
+    #[test]
+    fn a_register_of_mixed_scalars_is_flat_unsigned_words() {
+        let m = laid_out(
+            "@fragment fn ENTRY(@location(0) @interpolate(perspective, sample) a: f32,
+                 @location(1) @interpolate(flat) b: i32) -> @location(0) vec4f {
+                 return vec4f(a, f32(b), 0.0, 0.0);
+             }",
+        )
+        .expect("laid out");
+        assert_eq!(inputs(&m), [(0, vec(VectorSize::Quad, Scalar::U32))]);
+        let f = &m.entry_points[0].function;
+        let [ref argument] = f.arguments[..] else {
+            panic!("{:?}", f.arguments);
+        };
+        let Some(Binding::Location {
+            interpolation,
+            sampling,
+            ..
+        }) = argument.binding
+        else {
+            panic!("{:?}", argument.binding);
+        };
+        assert_eq!(
+            (interpolation, sampling),
+            (Some(naga::Interpolation::Flat), None)
+        );
+        let mut read: Vec<(u32, ScalarKind, Option<u8>)> = f
+            .expressions
+            .iter()
+            .filter_map(|(_, e)| match *e {
+                Expression::As {
+                    expr,
+                    kind,
+                    convert,
+                } => {
+                    let [(0, component)] = argument_components(&m, &[expr])[..] else {
+                        return None;
+                    };
+                    Some((component, kind, convert))
+                }
+                _ => None,
+            })
+            .collect();
+        read.sort_unstable_by_key(|r| r.0);
+        assert_eq!(
+            read,
+            [(0, ScalarKind::Float, None), (1, ScalarKind::Sint, None)]
+        );
+    }
+
     /// A pixel program's target array of two rows at register 1 gives targets 1 and 2, each its own
     /// row; a pair of signed integers at register 3 takes four components, the last two a signed
     /// zero.

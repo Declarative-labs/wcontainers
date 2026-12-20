@@ -1697,6 +1697,377 @@ const COMPARE_EXCHANGE_RESULT: &str = "CompareExchangeResult";
 #[cfg(test)]
 mod tests {
     use super::STORAGE;
+    use crate::ConvertError;
+    use alloc::vec::Vec;
+    use naga::{
+        AddressSpace, Block, Expression, Function, GlobalVariable, Handle, ImageDimension, Literal,
+        Module, Scalar, ScalarKind, Span, Statement, Type, TypeInner,
+    };
+
+    /// A module of the WGSL `text` and its first global.
+    fn parsed(text: &str) -> (Module, Handle<GlobalVariable>) {
+        let m = naga::front::wgsl::parse_str(text).expect("parses");
+        let g = m.global_variables.iter().next().expect("a global").0;
+        (m, g)
+    }
+
+    /// A storage image at binding 0, read and written.
+    const IMAGE: &str = "@group(0) @binding(0) var image: texture_storage_2d<r32uint, read_write>;";
+
+    /// An atomic addition on a texel pointer into `g`, inside a block made by `wrap` (given the
+    /// block and a u32 literal), is found wherever it stands: in a block, either arm of an `if`, a
+    /// loop's body or its continuing, or a switch case.
+    #[test]
+    fn a_texel_atomic_in_any_nested_block_is_found() {
+        use super::found_in;
+        use naga::{SwitchCase, SwitchValue};
+        let (m, g) = parsed(IMAGE);
+        let wraps: [fn(Block, Handle<Expression>) -> Statement; 6] = [
+            |b, _| Statement::Block(b),
+            |b, c| Statement::If {
+                condition: c,
+                accept: b,
+                reject: Block::new(),
+            },
+            |b, c| Statement::If {
+                condition: c,
+                accept: Block::new(),
+                reject: b,
+            },
+            |b, _| Statement::Loop {
+                body: b,
+                continuing: Block::new(),
+                break_if: None,
+            },
+            |b, _| Statement::Loop {
+                body: Block::new(),
+                continuing: b,
+                break_if: None,
+            },
+            |b, c| Statement::Switch {
+                selector: c,
+                cases: alloc::vec![SwitchCase {
+                    value: SwitchValue::Default,
+                    body: b,
+                    fall_through: false,
+                }],
+            },
+        ];
+        for (k, wrap) in wraps.into_iter().enumerate() {
+            let mut f = Function::default();
+            let image = f
+                .expressions
+                .append(Expression::GlobalVariable(g), Span::UNDEFINED);
+            let one = f
+                .expressions
+                .append(Expression::Literal(Literal::U32(1)), Span::UNDEFINED);
+            let pointer = f.expressions.append(
+                Expression::Access {
+                    base: image,
+                    index: one,
+                },
+                Span::UNDEFINED,
+            );
+            let mut inner = Block::new();
+            inner.push(
+                Statement::Atomic {
+                    pointer,
+                    fun: naga::AtomicFunction::Add,
+                    value: one,
+                    result: None,
+                },
+                Span::UNDEFINED,
+            );
+            f.body.push(wrap(inner, one), Span::UNDEFINED);
+            assert_eq!(found_in(&m, &f).map(|found| found.len()), Ok(1), "{k}");
+        }
+    }
+
+    /// Texel atomics are looked for in every function and every entry point: with no function, the
+    /// one entry point's; with two functions, still the entry point's.
+    #[test]
+    fn texel_atomics_are_found_in_entry_points_after_any_number_of_functions() {
+        use super::texel_atomics;
+        for functions in ["", "fn a() {} fn b() {}"] {
+            let (mut m, g) = parsed(&alloc::format!(
+                "{IMAGE} {functions} @compute @workgroup_size(1) fn main() {{}}"
+            ));
+            let f = &mut m.entry_points[0].function;
+            let image = f
+                .expressions
+                .append(Expression::GlobalVariable(g), Span::UNDEFINED);
+            let one = f
+                .expressions
+                .append(Expression::Literal(Literal::U32(1)), Span::UNDEFINED);
+            let pointer = f.expressions.append(
+                Expression::Access {
+                    base: image,
+                    index: one,
+                },
+                Span::UNDEFINED,
+            );
+            f.body.push(
+                Statement::Atomic {
+                    pointer,
+                    fun: naga::AtomicFunction::Add,
+                    value: one,
+                    result: None,
+                },
+                Span::UNDEFINED,
+            );
+            let found: Vec<_> = texel_atomics(&mut m)
+                .expect("converted")
+                .iter()
+                .map(|a| (a.image, a.fun))
+                .collect();
+            assert_eq!(found, [(g, naga::AtomicFunction::Add)], "{functions}");
+        }
+    }
+
+    /// Each use of an image counts as what it is, in a nested block too: a size query as a size, a
+    /// level count, a sample, an atomic operation or passing it to a function as another use, a
+    /// store as a store. The order is (load, store, size, atomic, other) for the storage image, the
+    /// sampled one and the written one.
+    #[test]
+    fn every_use_of_an_image_is_counted_wherever_it_stands() {
+        use super::{Declared, uses};
+        let flags = |body: &str| {
+            let (m, _) = parsed(&alloc::format!(
+                "@group(0) @binding(0) var image: texture_storage_2d<r32uint, atomic>;
+                 @group(0) @binding(1) var sampled: texture_2d<f32>;
+                 @group(0) @binding(2) var written: texture_storage_2d<r32uint, write>;
+                 @group(0) @binding(3) var s: sampler;
+                 fn take(t: texture_2d<f32>) {{ _ = textureNumLevels(t); }}
+                 @compute @workgroup_size(1) fn main() {{ {body} }}"
+            ));
+            let globals: Vec<_> = m
+                .global_variables
+                .iter()
+                .filter(|(_, v)| !matches!(m.types[v.ty].inner, TypeInner::Sampler { .. }))
+                .map(|(h, v)| (h, Declared::storage_image(v.binding.expect("bound"))))
+                .collect();
+            uses(&m, &globals, &[])
+                .iter()
+                .map(|u| (u.load, u.store, u.size, u.atomic, u.other))
+                .collect::<Vec<_>>()
+        };
+        let none = (false, false, false, false, false);
+        let other = (false, false, false, false, true);
+        assert_eq!(
+            flags("_ = textureDimensions(sampled);"),
+            [none, (false, false, true, false, false), none]
+        );
+        assert_eq!(flags("_ = textureNumLevels(sampled);"), [none, other, none]);
+        assert_eq!(
+            flags("_ = textureSampleLevel(sampled, s, vec2f(), 0.0);"),
+            [none, other, none]
+        );
+        assert_eq!(flags("take(sampled);"), [none, other, none]);
+        assert_eq!(
+            flags("textureAtomicAdd(image, vec2i(), 1u);"),
+            [other, none, none]
+        );
+        assert_eq!(
+            flags("{ textureStore(written, vec2i(), vec4u()); }"),
+            [none, none, (false, true, false, false, false)]
+        );
+    }
+
+    /// A typed view's words are atomic where atomic operations use them (signed for a signed view,
+    /// else unsigned), or where elements narrower than a word are stored; never for a store of
+    /// whole words, or for narrow elements only read.
+    #[test]
+    fn a_typed_views_words_are_atomic_where_operations_or_narrow_stores_need_it() {
+        use super::{Uses, word_scalar};
+        let stored = Uses {
+            store: true,
+            ..Uses::default()
+        };
+        let atomic = Uses {
+            atomic: true,
+            ..Uses::default()
+        };
+        assert_eq!(word_scalar(stored, ScalarKind::Float, 4), None);
+        assert_eq!(word_scalar(stored, ScalarKind::Float, 2), Some(Scalar::U32));
+        assert_eq!(word_scalar(Uses::default(), ScalarKind::Float, 2), None);
+        assert_eq!(word_scalar(atomic, ScalarKind::Sint, 4), Some(Scalar::I32));
+        assert_eq!(word_scalar(atomic, ScalarKind::Float, 4), Some(Scalar::U32));
+    }
+
+    /// The texture route takes only read-only typed buffers: a written one is refused by name, and
+    /// a read-only one goes on to look for its format (which this variant lacks).
+    #[test]
+    fn the_texture_route_refuses_a_written_typed_buffer() {
+        use super::{Declared, Uses, typed_buffer};
+        use wcontainers_gpu::reflect::{TexelBufferRoute, VariantKey};
+        use wcontainers_gpu::shader::ShaderStage;
+        let (m, g) = parsed(IMAGE);
+        let variant = VariantKey {
+            texel_buffers: TexelBufferRoute::Texture,
+            ..VariantKey::default()
+        };
+        let buffer = |storage| Declared {
+            set: 0,
+            binding: 0,
+            storage,
+            buffer: true,
+        };
+        let refusal = |storage| {
+            typed_buffer(
+                &mut m.clone(),
+                &variant,
+                g,
+                &buffer(storage),
+                Uses::default(),
+                ShaderStage::Compute,
+            )
+            .map(|_| ())
+        };
+        assert_eq!(
+            refusal(true),
+            Err(ConvertError::Unsupported(
+                crate::refusal::TYPED_BUFFER_STORAGE_AS_TEXTURE
+            ))
+        );
+        assert_eq!(
+            refusal(false),
+            Err(ConvertError::Unsupported(
+                crate::refusal::TYPED_BUFFER_FORMAT
+            ))
+        );
+    }
+
+    /// A storage image's coordinate has one component in 1D, two in 2D and three in 3D.
+    #[test]
+    fn a_storage_images_coordinate_has_a_component_per_dimension() {
+        use super::components;
+        assert_eq!(
+            [ImageDimension::D1, ImageDimension::D2, ImageDimension::D3].map(components),
+            [1, 2, 3]
+        );
+    }
+
+    /// A texel's index is asked for with (x, y, layer or depth): a 1D array's layer third after a
+    /// zero, a 2D array's third, a 2D image's third a zero.
+    #[test]
+    fn a_texels_index_takes_the_layer_third() {
+        use super::texel_index;
+        use crate::build::Builder;
+        let mut m = Module::default();
+        let at = m.functions.append(Function::default(), Span::UNDEFINED);
+        // (coordinate components, with a layer) -> the arguments: the coordinate's own (`c`, or its
+        // field i as `F(i)`), the layer (`L`) or a zero (`Z`).
+        #[derive(Debug, PartialEq)]
+        enum A {
+            C,
+            F(u32),
+            L,
+            Z,
+        }
+        for (n, layer, expected) in [
+            (1, true, alloc::vec![A::C, A::Z, A::L]),
+            (1, false, alloc::vec![A::C, A::Z, A::Z]),
+            (2, true, alloc::vec![A::F(0), A::F(1), A::L]),
+            (2, false, alloc::vec![A::F(0), A::F(1), A::Z]),
+        ] {
+            let mut b = Builder::new("index");
+            let c = b.argument(0);
+            let l = b.argument(1);
+            texel_index(&mut b, at, c, n, layer.then_some(l));
+            let f = b.finish();
+            let arguments = f
+                .body
+                .iter()
+                .find_map(|s| match s {
+                    Statement::Call { arguments, .. } => Some(arguments.clone()),
+                    _ => None,
+                })
+                .expect("a call");
+            let read: Vec<A> = arguments
+                .iter()
+                .map(|&e| match f.expressions[e] {
+                    _ if e == c => A::C,
+                    _ if e == l => A::L,
+                    Expression::AccessIndex { base, index } if base == c => A::F(index),
+                    Expression::Literal(Literal::U32(0)) => A::Z,
+                    ref other => panic!("{other:?}"),
+                })
+                .collect();
+            assert_eq!(read, expected, "{n} {layer}");
+        }
+    }
+
+    /// A view's counter takes atomic operations only: a load, store, size query or other use is
+    /// refused, each alone; atomic operations make it one atomic word, read and written.
+    #[test]
+    fn a_counter_takes_atomic_operations_only() {
+        use super::{Uses, counter};
+        let (m, g) = parsed(IMAGE);
+        let refused = Err(ConvertError::Unsupported(crate::refusal::COUNTER_USE));
+        let none = Uses::default();
+        for (k, uses) in [
+            Uses { load: true, ..none },
+            Uses {
+                store: true,
+                ..none
+            },
+            Uses { size: true, ..none },
+            Uses {
+                other: true,
+                ..none
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(counter(&mut m.clone(), g, uses), refused, "{k}");
+        }
+        let mut m = m;
+        assert_eq!(
+            counter(
+                &mut m,
+                g,
+                Uses {
+                    atomic: true,
+                    ..none
+                }
+            ),
+            Ok(())
+        );
+        let v = &m.global_variables[g];
+        assert_eq!(m.types[v.ty].inner, TypeInner::Atomic(Scalar::U32));
+        assert_eq!(
+            v.space,
+            AddressSpace::Storage {
+                access: naga::StorageAccess::LOAD | naga::StorageAccess::STORE
+            }
+        );
+    }
+
+    /// A compare-exchange's predeclared result gets a declared name with the same members; any
+    /// other type is kept as it is.
+    #[test]
+    fn only_a_predeclared_result_is_spelled_by_a_declared_name() {
+        use super::{COMPARE_EXCHANGE_RESULT, spelled};
+        let mut m = Module::default();
+        let plain = m.types.insert(
+            Type {
+                name: None,
+                inner: TypeInner::Scalar(Scalar::U32),
+            },
+            Span::UNDEFINED,
+        );
+        assert_eq!(spelled(&mut m, plain), plain);
+        let result = m.generate_predeclared_type(
+            naga::PredeclaredType::AtomicCompareExchangeWeakResult(Scalar::U32),
+        );
+        let named = spelled(&mut m, result);
+        assert_eq!(
+            m.types[named].name.as_deref(),
+            Some(COMPARE_EXCHANGE_RESULT)
+        );
+        assert_eq!(m.types[named].inner, m.types[result].inner);
+    }
 
     /// The elements of an array of views take the array's own declaration, wherever it stands in
     /// the list: a typed buffer array at binding 2 listed after a storage image at binding 5 gives
@@ -1893,5 +2264,10 @@ mod tests {
         assert_eq!(found(&[1, 0], false), refused);
         assert_eq!(found(&[2], false), refused);
         assert_eq!(found(&[0], true), refused);
+        // One pointer serving two operations beside one serving none: as many pointers as
+        // operations, yet refused.
+        assert_eq!(found(&[2, 0], false), refused);
+        assert_eq!(found(&[0, 2], false), refused);
+        assert_eq!(found(&[1, 2], false), refused);
     }
 }

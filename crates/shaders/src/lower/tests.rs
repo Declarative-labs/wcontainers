@@ -615,6 +615,29 @@ fn declarations_without_a_common_form_are_refused() {
     }
 }
 
+/// Under Direct3D 12's numbering a register that two declarations cover counts once: with samplers
+/// 0 to 3, sampler 2 again and sampler 5, registers 0, 2, 3 and 5 are slots 0, 2, 3 and 4.
+#[test]
+fn a_register_two_declarations_cover_takes_one_slot() {
+    let sampler = |register: u64, count: u64| Op {
+        code: code::DCL_SAMPLER,
+        flags: 0,
+        ty: Ty::default(),
+        refs: vec![],
+        lits: vec![0, register, count],
+    };
+    let mut ir = entry_only(ir::stage::PIXEL);
+    ir.spaces = true;
+    ir.ops.extend([sampler(0, 4), sampler(2, 1), sampler(5, 1)]);
+    let plain = VariantKey::default();
+    let l = Lowering::new(&ir, &plain).expect("declarations alone");
+    let slots: Vec<_> = [0, 2, 3, 5]
+        .into_iter()
+        .map(|r| l.slot(SlotKind::Sampler, 0, r))
+        .collect();
+    assert_eq!(slots, [Ok(0), Ok(2), Ok(3), Ok(4)]);
+}
+
 /// The binary32 fields the lowering's bit tests and the variants' float code are built from (IEEE
 /// 754: a sign bit, eight exponent bits biased by 127 above 23 fraction bits), and the largest half
 /// float with its exponent bias (binary16: 65504, 15).

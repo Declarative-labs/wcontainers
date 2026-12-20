@@ -74,7 +74,7 @@ impl Ir {
     pub fn decode(data: &[u8]) -> Option<Ir> {
         let mut r = Reader { data, at: 0 };
         let count = r.vle()? as usize;
-        let mut ops = Vec::with_capacity(count);
+        let mut ops = Vec::new();
         while r.at < data.len() {
             let id = ops.len() as u64 + 1;
             let token = r.vle()?;
@@ -83,7 +83,7 @@ impl Ir {
             let code = (token & 0x3ff) as u16;
             let flags = (token >> 10) as u8;
             let first_literal = first_literal(code, operands);
-            let mut refs = Vec::with_capacity(first_literal);
+            let mut refs = Vec::new();
             for _ in 0..first_literal {
                 let delta = r.vle()?;
                 refs.push(if delta == 0 {
@@ -92,7 +92,7 @@ impl Ir {
                     u32::try_from(id.wrapping_sub(delta)).ok()?
                 });
             }
-            let mut lits = Vec::with_capacity(operands - first_literal);
+            let mut lits = Vec::new();
             for _ in first_literal..operands {
                 lits.push(r.vle()?);
             }
@@ -303,6 +303,21 @@ mod tests {
             bytes.extend(one);
             assert_eq!(Ir::decode(&bytes).is_some(), whole, "{count}");
         }
+    }
+
+    /// A count of instructions or of operands far past the bytes given is no form, and nothing is
+    /// reserved for it: such a count once reserved memory up front, which aborts the process.
+    #[test]
+    fn counts_past_the_bytes_given_are_no_form() {
+        let huge = [0xff, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00];
+        let one = [0xc2, 0x07, 0xff, 0x00, 0x04, 0x72];
+        let mut bytes = huge.to_vec();
+        bytes.extend(one);
+        assert!(Ir::decode(&bytes).is_none());
+        let mut bytes = alloc::vec![0x01, 0xc2, 0x07, 0xff];
+        bytes.extend(huge);
+        bytes.extend([0x00, 0x00]);
+        assert!(Ir::decode(&bytes).is_none());
     }
 
     /// A non-negative token in the fewest bytes of the variable-length form.

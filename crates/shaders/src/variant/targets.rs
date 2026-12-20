@@ -815,4 +815,66 @@ mod tests {
             "{parts:?}"
         );
     }
+
+    /// A single float into a target of four floats is widened too: its own scalar, four
+    /// components, of which it has one. The program needs its outputs wrapped for that, and not
+    /// for an output already of the format's four.
+    #[test]
+    fn a_single_float_is_widened_and_needs_the_wrapper() {
+        let t = TargetInShader {
+            target: 0,
+            format: Format::Rgba32Float,
+            combine: false,
+        };
+        let single = writing("f32");
+        assert_eq!(
+            retyped(&single, result_type(&single), &t),
+            Ok(Some((Scalar::F32, 4, 1)))
+        );
+        assert_eq!(needed(&single, &[t]), Ok(true));
+        assert_eq!(needed(&writing("vec4f"), &[t]), Ok(false));
+    }
+
+    /// An encoded output of two components into four takes the format's encoding of its own two
+    /// and zeros past them; 8-bit signed fields are sign-extended from their bits, shifted up by 24
+    /// and back.
+    #[test]
+    fn an_encoded_output_is_zero_past_its_own_components_and_signed_fields_extended() {
+        let mut m = Module::default();
+        let mut f = Function::default();
+        let mut body = naga::Block::new();
+        let value = f
+            .expressions
+            .append(Expression::FunctionArgument(0), naga::Span::UNDEFINED);
+        let e = encoded(
+            &mut m,
+            &mut f,
+            &mut body,
+            value,
+            (Kind::Snorm, &[8, 8, 8, 8]),
+            (Scalar::I32, 4, 2),
+        );
+        let Expression::Compose { ref components, .. } = f.expressions[e] else {
+            panic!("{:?}", f.expressions[e]);
+        };
+        let zeros: Vec<bool> = components
+            .iter()
+            .map(|&c| matches!(f.expressions[c], Expression::ZeroValue(_)))
+            .collect();
+        assert_eq!(zeros, [false, false, true, true]);
+        for &c in &components[..2] {
+            let Expression::Binary {
+                op: naga::BinaryOperator::ShiftRight,
+                right,
+                ..
+            } = f.expressions[c]
+            else {
+                panic!("{:?}", f.expressions[c]);
+            };
+            assert_eq!(
+                f.expressions[right],
+                Expression::Literal(naga::Literal::U32(24))
+            );
+        }
+    }
 }

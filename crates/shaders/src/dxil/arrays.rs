@@ -563,8 +563,6 @@ struct Pick {
     index: Handle<Expression>,
 }
 
-/// The length of an array declared without one: the rest of the root signature's range of its kind
-/// and space holding its first register. No more elements than the kind's slots hold.
 /// The length of the resource array of `size` at `register`: a constant one's own, an unbounded one's
 /// to the end of the variant's range; refused past the slots of its kind or the register space.
 pub(super) fn array_length(

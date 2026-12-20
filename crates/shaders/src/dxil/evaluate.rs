@@ -1506,6 +1506,28 @@ mod tests {
         );
     }
 
+    /// Of two evaluations that cannot be made, the first met is the error given: an evaluation of
+    /// a copy of the position, and one of a value that is no load, in either order.
+    #[test]
+    fn the_first_evaluation_that_fails_is_the_error() {
+        let position = "r = interpolate_at_centroid(v);";
+        let sum = "r = interpolate_at_centroid(v + u);";
+        let error = |body: &str| {
+            let text = program(
+                "@builtin(position) p: vec4f, @location(0) a: vec4f",
+                "v = p; u = a;",
+                body,
+            );
+            run(&text, 1).map(|_| ())
+        };
+        let unsupported = Err(ConvertError::Unsupported(crate::refusal::INTERPOLATE_AT));
+        let not_loaded = Err(malformed(NOT_LOADED));
+        assert_eq!(error(position), unsupported);
+        assert_eq!(error(sum), not_loaded);
+        assert_eq!(error(&format!("{position} {sum}")), unsupported);
+        assert_eq!(error(&format!("{sum} {position}")), not_loaded);
+    }
+
     /// A program declaring an invariant position is taken as declaring the position.
     #[test]
     fn an_invariant_position_is_the_position() {
