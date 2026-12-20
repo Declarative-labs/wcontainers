@@ -98,6 +98,12 @@ mod made_up_files {
         let missing = missing.to_str().expect("a path of text");
         assert!(read(&sets::EGL, first, &[missing]).is_err_and(|error| error.starts_with(missing)));
         assert!(read(&sets::EGL, missing, &[]).is_err_and(|error| error.starts_with(missing)));
+        // A file that is no registry fails, named, first or added.
+        let broken = folder.join("broken.xml");
+        std::fs::write(&broken, "<registry>").expect("the broken file is written");
+        let broken = broken.to_str().expect("a path of text");
+        assert!(read(&sets::EGL, broken, &[]).is_err_and(|error| error.starts_with(broken)));
+        assert!(read(&sets::EGL, first, &[broken]).is_err_and(|error| error.starts_with(broken)));
         std::fs::remove_dir_all(&folder).expect("the folder is removed");
     }
 }
