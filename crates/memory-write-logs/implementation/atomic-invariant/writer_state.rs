@@ -353,7 +353,7 @@ impl WriterState {
             !old(self)@.membership(address_space).logs.contains_key(
                 ownership@.allocation.identifier.location,
             ),
-            adds_checkpoints_beside_others(
+            adds_non_exclusive_checkpoints(
                 old(central).logs(),
                 final(central).logs(),
                 final(self)@,
@@ -406,7 +406,7 @@ impl WriterState {
             final(central).id() == old(central).id(),
             logs_have_log(final(central).logs(), final(self)@, attachment@),
             knows_sealed_log(final(self)@, old(self)@, attachment@, ended.said),
-            adds_checkpoints_beside_others(
+            adds_non_exclusive_checkpoints(
                 old(central).logs(),
                 final(central).logs(),
                 final(self)@,
@@ -423,8 +423,13 @@ impl WriterState {
         let now = member@;
         self.members.tracked_insert(address_space, member);
         let middle = choose|middle: AddressSpaceMembership| #[trigger]
-            member_is_after_checkpoint(middle, before, attachment@.ownership, address_space)
-                && member_knows_sealed_log(now, middle, allocation, ended.said);
+            member_is_after_checkpoint(
+                middle,
+                before,
+                attachment@.ownership,
+                address_space,
+                attachment@.identifier,
+            ) && member_knows_sealed_log(now, middle, allocation, ended.said);
         let checkpointed = MemoryWriterState {
             memberships: old(self)@.memberships.insert(address_space, middle),
             ..old(self)@
@@ -462,7 +467,7 @@ impl WriterState {
             final(central).id() == old(central).id(),
             is_after_checkpoint(final(self)@, old(self)@, attachment@),
             logs_have_log(final(central).logs(), final(self)@, attachment@),
-            adds_checkpoints_beside_others(
+            adds_non_exclusive_checkpoints(
                 old(central).logs(),
                 final(central).logs(),
                 final(self)@,
@@ -721,6 +726,30 @@ impl WriterState {
         member.lemma_exclusive_access_knows_the_logs(central, attachment)
     }
 
+    /// Shows that the logs have the memory writer's log in the attachment's allocation as it has it, when its latest checkpoint there was made beside others through this attachment.
+    pub(crate) proof fn lemma_log_kept_without_exclusive_access(
+        tracked &self,
+        tracked central: &AllocationRecord,
+        tracked attachment: &AttachmentToken,
+    )
+        requires
+            central.is_kept(),
+            central.id() == attachment@.ownership.allocation.identifier.location,
+            attachment@.owns_its_allocation(),
+            self@.belongs_to(attachment@.identifier.address_space),
+            self@.membership(attachment@.identifier.address_space).non_exclusive_checkpoints.get(
+                attachment@.ownership.allocation.identifier.location,
+            ) == Some(attachment@.identifier),
+        ensures
+            logs_have_log(central.logs(), self@, attachment@),
+    {
+        use_type_invariant(self);
+        let address_space = attachment@.identifier.address_space;
+        self.lemma_membership_says(attachment@);
+        let tracked member = self.members.tracked_borrow(address_space);
+        member.lemma_log_kept_without_exclusive_access(central, attachment);
+    }
+
     /// Shows that a memory writer with exclusive access to an allocation and one with an attachment of it in its address space are never both there.
     pub(crate) proof fn lemma_exclusive_access_excludes_other_writers(
         tracked &mut self,
@@ -820,7 +849,7 @@ pub(crate) proof fn lemma_counted_checkpoints_are_beside_others(
             )
         }),
     ensures
-        adds_checkpoints_beside_others(before, after, writer_state, previous, attachment),
+        adds_non_exclusive_checkpoints(before, after, writer_state, previous, attachment),
 {
     reveal(adds_counted_checkpoints);
     lemma_exclusive_access_is_member_exclusive_access(writer_state, attachment);

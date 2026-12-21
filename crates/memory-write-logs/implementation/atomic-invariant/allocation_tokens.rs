@@ -1050,6 +1050,16 @@ pub(crate) open spec fn membership_of(
                 ),
         ),
         turns: Set::empty(),
+        non_exclusive_checkpoints: Map::new(
+            witnesses.dom().filter(
+                |root: MemoryAllocationLoc|
+                    writer.has_log(witnesses.index(root).value()) && writer.beside_attachment(
+                        witnesses.index(root).value(),
+                    ) is Some,
+            ),
+            |root: MemoryAllocationLoc|
+                identifier_of(writer.beside_attachment(witnesses.index(root).value())->Some_0),
+        ),
     }
 }
 
@@ -1133,6 +1143,7 @@ impl MemberState {
         assert(state@.logs =~= expected.logs);
         assert(state@.known_sealed_logs =~= expected.known_sealed_logs);
         assert(state@.exclusive_checkpoints =~= expected.exclusive_checkpoints);
+        assert(state@.non_exclusive_checkpoints =~= expected.non_exclusive_checkpoints);
         state
     }
 
@@ -1218,6 +1229,7 @@ impl MemberState {
         assert(self@.logs =~= old(self)@.logs);
         assert(self@.known_sealed_logs =~= old(self)@.known_sealed_logs);
         assert(self@.exclusive_checkpoints =~~= old(self)@.exclusive_checkpoints);
+        assert(self@.non_exclusive_checkpoints =~~= old(self)@.non_exclusive_checkpoints);
         // What the membership given away says it knows travels with it, with the entries that name the allocations.
         let tracked known = self.writer.known_copy();
         let tracked witnesses = copy_witnesses(&self.witnesses, self.witnesses.dom());
@@ -1280,6 +1292,7 @@ impl MemberState {
                 assert(old(self).writer.known_sealed_logs(allocation) == WriterEventLogs::empty());
             }
             assert(self@.exclusive_checkpoints =~~= old(self)@.exclusive_checkpoints);
+            assert(self@.non_exclusive_checkpoints =~~= old(self)@.non_exclusive_checkpoints);
         }
     }
 
@@ -1389,6 +1402,7 @@ impl MemberState {
         self.writer.join_destroyed(attachment);
         assert(self@.logs =~= remembered@.logs);
         assert(self@.known_sealed_logs =~= remembered@.known_sealed_logs);
+        assert(self@.non_exclusive_checkpoints =~= remembered@.non_exclusive_checkpoints);
         assert(self@.exclusive_checkpoints =~= Map::<
             MemoryAllocationLoc,
             ISet<AllocationAttachment>,
@@ -1423,6 +1437,7 @@ impl MemberState {
         self.writer.join_ended(bundle);
         assert(self@.logs =~= old(self)@.logs);
         assert(self@.known_sealed_logs =~= old(self)@.known_sealed_logs);
+        assert(self@.non_exclusive_checkpoints =~= old(self)@.non_exclusive_checkpoints);
         assert(self@.exclusive_checkpoints =~= Map::<
             MemoryAllocationLoc,
             ISet<AllocationAttachment>,
@@ -1646,6 +1661,7 @@ impl MemberState {
         }
         assert(self@.logs =~= joined@.logs);
         assert(self@.exclusive_checkpoints =~~= joined@.exclusive_checkpoints);
+        assert(self@.non_exclusive_checkpoints =~~= joined@.non_exclusive_checkpoints);
         assert forall|root: MemoryAllocationLoc|
             #![trigger self@.known_sealed_logs.index(root)]
             self@.known_sealed_logs.index(root) == joined@.known_sealed_logs.index(
@@ -1769,6 +1785,7 @@ impl MemberState {
                 old(self)@,
                 attachment@.ownership,
                 attachment@.identifier.address_space,
+                attachment@.identifier,
             ),
             forall|other: MemoryWriterIdentifier|
                 other != final(self)@.identifier(ownership@.allocation.identifier.location)
@@ -1861,6 +1878,11 @@ impl MemberState {
         assert(self@.exclusive_checkpoints.remove(root) =~~= before@.exclusive_checkpoints.remove(
             root,
         ));
+        assert(self@.non_exclusive_checkpoints =~~= if exclusive {
+            before@.non_exclusive_checkpoints.remove(root)
+        } else {
+            before@.non_exclusive_checkpoints.insert(root, identifier_of(name))
+        });
         assert(self@.log(root) == self.writer.log(allocation));
         assert(self@.identifier(root) == self.writer.log_identifier(allocation));
         // The membership knows what it knew, and its latest checkpoint counts each sealed log it knows in full.
@@ -1897,6 +1919,7 @@ impl MemberState {
                 old(self)@,
                 attachment@.ownership,
                 attachment@.identifier.address_space,
+                attachment@.identifier,
             ),
             member_logs_have_log(final(central).logs(), final(self)@, old(central).id()),
             old(central).logs().contains_key(final(self)@.identifier(old(central).id()))
@@ -1959,6 +1982,11 @@ impl MemberState {
         assert(self@.exclusive_checkpoints.remove(root) =~~= before@.exclusive_checkpoints.remove(
             root,
         ));
+        assert(self@.non_exclusive_checkpoints =~~= if exclusive {
+            before@.non_exclusive_checkpoints.remove(root)
+        } else {
+            before@.non_exclusive_checkpoints.insert(root, identifier_of(live.name()))
+        });
         assert(self@.log(root) == self.writer.log(allocation));
         assert(self@.identifier(root) == self.writer.log_identifier(allocation));
         // The membership knows what it knew, and its latest checkpoint counts each sealed log it knows in full.
@@ -2030,6 +2058,7 @@ impl MemberState {
         assert(self@.identifier(root) == self.writer.log_identifier(allocation));
         assert(self@.membership_fraction == before@.membership_fraction);
         assert(self@.exclusive_checkpoints =~~= before@.exclusive_checkpoints);
+        assert(self@.non_exclusive_checkpoints =~~= before@.non_exclusive_checkpoints);
         assert(self@.known_sealed_logs.remove(root) =~= before@.known_sealed_logs.remove(root)) by {
             assert forall|other: MemoryAllocationLoc|
                 other != root implies self@.known_sealed_logs.index(other)
@@ -2140,6 +2169,7 @@ impl MemberState {
         assert(self@.logs =~= expected.logs);
         assert(self@.known_sealed_logs =~= expected.known_sealed_logs);
         assert(self@.exclusive_checkpoints =~~= expected.exclusive_checkpoints);
+        assert(self@.non_exclusive_checkpoints =~~= expected.non_exclusive_checkpoints);
         assert(self@.identifier(root) == self.writer.log_identifier(allocation));
         assert(central.logs() =~= old(central).logs().insert(
             self@.identifier(root),
@@ -2186,7 +2216,7 @@ impl MemberState {
                 position,
                 value,
             ),
-            // NOT PROVEN: a load made beside other writers gives the read's promise itself.
+            // TRUSTED (the chip): a load made without exclusive access returns a value that some logs keeping the policy allow.
             !member_has_exclusive_access(
                 old(self)@,
                 attachment@.ownership,
@@ -2295,6 +2325,7 @@ impl MemberState {
         assert(self@.logs =~= expected.logs);
         assert(self@.known_sealed_logs =~= expected.known_sealed_logs);
         assert(self@.exclusive_checkpoints =~~= expected.exclusive_checkpoints);
+        assert(self@.non_exclusive_checkpoints =~~= expected.non_exclusive_checkpoints);
         assert(self@ == expected);
         assert(logs_allow_read(
             logs,
@@ -2340,6 +2371,7 @@ impl MemberState {
                     old(self)@,
                     attachment@.ownership,
                     attachment@.identifier.address_space,
+                    attachment@.identifier,
                 ) && member_knows_sealed_log(
                     final(self)@,
                     checkpointed,
@@ -2410,6 +2442,7 @@ impl MemberState {
             old(self)@,
             attachment@.ownership,
             attachment@.identifier.address_space,
+            attachment@.identifier,
         ));
     }
 
@@ -2453,6 +2486,44 @@ impl MemberState {
         );
         assert(logs == central.logs());
         assert(self@.log(root) == self.writer.log(allocation));
+    }
+
+    /// Shows that the logs have the membership's log as it has it, when its latest checkpoint there was made beside others through this attachment.
+    pub(crate) proof fn lemma_log_kept_without_exclusive_access(
+        tracked &self,
+        tracked central: &AllocationRecord,
+        tracked attachment: &AttachmentToken,
+    )
+        requires
+            central.is_kept(),
+            central.id() == attachment@.ownership.allocation.identifier.location,
+            attachment@.owns_its_allocation(),
+            self.address_space() == attachment@.identifier.address_space,
+            self@.non_exclusive_checkpoints.get(attachment@.ownership.allocation.identifier.location)
+                == Some(attachment@.identifier),
+        ensures
+            member_logs_have_log(central.logs(), self@, central.id()),
+    {
+        use_type_invariant(self);
+        attachment.lemma_is_kept();
+        let tracked live = attachment.hold.fraction.borrow();
+        let tracked token = &attachment.ownership.token;
+        token.lemma_is_of_record(central);
+        let allocation = token.allocation();
+        let root = allocation.root;
+        assert(self@.non_exclusive_checkpoints.contains_key(root));
+        assert(self.witnesses.contains_key(root));
+        lemma_witnesses_agree(self.witnesses.tracked_borrow(root), &token.witness);
+        assert(self.writer.has_log(allocation));
+        let name = self.writer.beside_attachment(allocation)->Some_0;
+        // The attachment the record names has the identity of this one, so it is this one.
+        central.hidden.logs.lemma_beside_attachment_is_made(&self.writer, live);
+        assert(identifier_of(name) == identifier_of(live.name()));
+        assert(name.tag.identity == live.name().tag.identity);
+        assert(name == live.name());
+        central.hidden.logs.lemma_log_kept_without_exclusive_access(&self.writer, live);
+        assert(self@.log(root) == self.writer.log(allocation));
+        assert(self@.identifier(root) == self.writer.log_identifier(allocation));
     }
 
     /// Replaces the writer policy of the allocation, by a memory writer with exclusive access there with all of the attachment.

@@ -2006,6 +2006,11 @@ impl LogCore {
             old(self).exclusive is Some ==> final(self).primitive.logs@.index(
                 old(self).exclusive->Some_0,
             )@.len() > old(self).primitive.logs@.index(old(self).exclusive->Some_0)@.len(),
+            forall|other: MemoryWriterIdentifier| #[trigger]
+                old(self).primitive.logs@.contains_key(other) && old(self).exclusive != Some(other)
+                    ==> final(self).primitive.logs@.index(other) == old(
+                    self,
+                ).primitive.logs@.index(other),
             !exclusive ==> final(self).exclusive is None,
             final(self).exclusive is None || final(self).exclusive == Some(writer),
             !final(self).stale,
@@ -2174,6 +2179,15 @@ impl LogCore {
             exclusive,
             self.data.policy_epoch,
         );
+        // Only the exclusive log gained an event; the participant and the new log are new.
+        assert forall|other: MemoryWriterIdentifier| #[trigger]
+            at_first.contains_key(other) && old(self).exclusive != Some(
+                other,
+            ) implies self.primitive.logs@.index(other) == at_first.index(other) by {
+            assert(middle.contains_key(other));
+            assert(middle.index(other) == at_first.index(other));
+            assert(other != writer);
+        }
         writer
     }
 
@@ -2802,6 +2816,11 @@ impl LogCore {
                 ).primitive.logs@.contains_key(other) || final(self).participant == Some(other),
             adds_only_checkpoints_to_logs(old(self).primitive.logs@, final(self).primitive.logs@),
             adds_no_write(old(self).primitive.logs@, final(self).primitive.logs@),
+            forall|other: MemoryWriterIdentifier| #[trigger]
+                old(self).primitive.logs@.contains_key(other) && other != writer
+                    ==> final(self).primitive.logs@.index(other) == old(
+                    self,
+                ).primitive.logs@.index(other),
             final(self).primitive.logs@.index(writer)@.last() is Checkpoint,
             forall|other: MemoryWriterIdentifier| #[trigger]
                 count(final(self).primitive.logs@.index(writer).counts(), other) == if known.contains_key(
@@ -2943,6 +2962,12 @@ impl LogCore {
             writer,
             known,
         );
+        // Only the memory writer's log gained events; the participant, when it began here, is new.
+        assert forall|other: MemoryWriterIdentifier| #[trigger]
+            at_first.contains_key(other) && other != writer implies self.primitive.logs@.index(other)
+            == at_first.index(other) by {
+            assert(middle.index(other) == at_first.index(other));
+        }
     }
 
     /// Shows that no other log's first checkpoint counts an open log past its latest checkpoint, unless that checkpoint began an exclusive time.

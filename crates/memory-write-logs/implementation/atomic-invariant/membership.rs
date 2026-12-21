@@ -20,6 +20,7 @@ pub(crate) open spec fn membership_begun_with(
             |allocation: MemoryAllocationLoc| given.known_sealed_logs.index(allocation),
         ),
         exclusive_checkpoints: Map::empty(),
+        non_exclusive_checkpoints: Map::empty(),
         ..given
     }
 }
@@ -65,12 +66,13 @@ pub(crate) open spec fn member_is_checkpointed(
     )
 }
 
-/// Whether the later membership is the earlier one after its checkpoint in the allocation.
+/// Whether the later membership is the earlier one after its checkpoint in the allocation through the attachment.
 pub(crate) open spec fn member_is_after_checkpoint(
     now: AddressSpaceMembership,
     then: AddressSpaceMembership,
     ownership: AllocationOwnershipFraction,
     address_space: AddressSpaceLoc,
+    attachment: AllocationAttachment,
 ) -> bool {
     let allocation = ownership.allocation.identifier.location;
     let same_log = then.logs.contains_key(allocation) && now.identifier(allocation)
@@ -82,6 +84,11 @@ pub(crate) open spec fn member_is_after_checkpoint(
     &&& now.exclusive_checkpoints.remove(allocation) == then.exclusive_checkpoints.remove(
         allocation,
     )
+    &&& now.non_exclusive_checkpoints == if member_has_exclusive_access(now, ownership, address_space) {
+        then.non_exclusive_checkpoints.remove(allocation)
+    } else {
+        then.non_exclusive_checkpoints.insert(allocation, attachment)
+    }
     &&& now.turns == then.turns
     &&& member_is_checkpointed(now, ownership, address_space)
     &&& member_has_exclusive_access_since_checkpoint(then, ownership, address_space) ==> same_log

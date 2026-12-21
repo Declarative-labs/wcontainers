@@ -372,6 +372,15 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
         self.state.borrow().lemma_exclusive_access_knows_the_logs(&logs.central.record, &attachment.token)
     }
 
+    proof fn lemma_log_kept_without_exclusive_access(
+        tracked &self,
+        tracked logs: &MemoryWriteLogs,
+        tracked attachment: &AttachmentFractionToken,
+    ) {
+        use_type_invariant(&logs.central);
+        self.state.borrow().lemma_log_kept_without_exclusive_access(&logs.central.record, &attachment.token)
+    }
+
     proof fn lemma_exclusive_access_excludes_other_writers(
         tracked &mut self,
         tracked logs: &MemoryWriteLogs,

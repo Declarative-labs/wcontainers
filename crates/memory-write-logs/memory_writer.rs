@@ -25,6 +25,8 @@ pub ghost struct AddressSpaceMembership {
     pub exclusive_checkpoints: Map<MemoryAllocationLoc, ISet<AllocationAttachment>>,
     /// The allocations whose turn the memory writer has through this membership.
     pub turns: Set<MemoryAllocationLoc>,
+    /// The allocations whose latest checkpoint by this memory writer was made without exclusive access, each with the attachment it was made through.
+    pub non_exclusive_checkpoints: Map<MemoryAllocationLoc, AllocationAttachment>,
 }
 
 impl AddressSpaceMembership {
@@ -97,6 +99,7 @@ pub open spec fn no_membership() -> AddressSpaceMembership {
         ),
         exclusive_checkpoints: Map::empty(),
         turns: Set::empty(),
+        non_exclusive_checkpoints: Map::empty(),
     }
 }
 
@@ -246,6 +249,11 @@ pub open spec fn is_after_checkpoint(
         allocation,
     )
     &&& now.turns == then.turns
+    &&& now.non_exclusive_checkpoints == if has_exclusive_access(after, attachment) {
+        then.non_exclusive_checkpoints.remove(allocation)
+    } else {
+        then.non_exclusive_checkpoints.insert(allocation, attachment.identifier)
+    }
     &&& is_checkpointed(after, attachment)
     &&& has_exclusive_access_since_checkpoint(before, attachment) ==> same_log && events
         == then.log(allocation)@
@@ -258,8 +266,8 @@ pub open spec fn is_after_checkpoint(
         ) == now.known_sealed_logs.index(allocation).index(other)@.len()
 }
 
-/// Whether the logs gain only checkpoints and seals, each beside others not exclusive and growing counts only to known seals, the own log no other's.
-pub open spec fn adds_checkpoints_beside_others(
+/// Whether the logs gain only checkpoints and seals, and each one made without exclusive access is not exclusive and grows counts only to known seals.
+pub open spec fn adds_non_exclusive_checkpoints(
     before: WriterEventLogs,
     after: WriterEventLogs,
     writer_state: MemoryWriterState,
@@ -740,7 +748,7 @@ pub trait MemoryWriter: Sized {
             !old(self).writer_state().membership(address_space.identity()).logs.contains_key(
                 ownership.ownership().allocation.identifier.location,
             ),
-            adds_checkpoints_beside_others(
+            adds_non_exclusive_checkpoints(
                 old(logs).logs(),
                 final(logs).logs(),
                 final(self).writer_state(),
@@ -809,7 +817,7 @@ pub trait MemoryWriter: Sized {
                         &&& adds_only_checkpoints(token.membership().log(allocation)@, sealed@)
                     }
             }),
-            adds_checkpoints_beside_others(
+            adds_non_exclusive_checkpoints(
                 old(logs).logs(),
                 final(logs).logs(),
                 final(self).writer_state(),
@@ -837,7 +845,7 @@ pub trait MemoryWriter: Sized {
                 attachment.attachment(),
             ),
             logs_have_log(final(logs).logs(), final(self).writer_state(), attachment.attachment()),
-            adds_checkpoints_beside_others(
+            adds_non_exclusive_checkpoints(
                 old(logs).logs(),
                 final(logs).logs(),
                 final(self).writer_state(),
@@ -913,7 +921,6 @@ pub trait MemoryWriter: Sized {
             may_access(old(self).writer_state(), attachment.attachment()),
             is_checkpointed(old(self).writer_state(), attachment.attachment()),
             logs_have_log(old(logs).logs(), old(self).writer_state(), attachment.attachment()),
-            // TRUSTED (the chip): a load made with exclusive access, after no non-coherent write, returns a value possible for the logs as they are.
             has_exclusive_access(old(self).writer_state(), attachment.attachment())
                 && !has_non_coherent_write(
                 old(logs).logs(),
@@ -933,7 +940,6 @@ pub trait MemoryWriter: Sized {
                     value,
                 )
             }),
-            // NOT PROVEN: a load made beside other writers gives the read's promise itself.
             !has_exclusive_access(old(self).writer_state(), attachment.attachment()) ==> ({
                 let membership = old(self).writer_state().membership(
                     attachment.attachment().identifier.address_space,
@@ -1008,6 +1014,26 @@ pub trait MemoryWriter: Sized {
             has_exclusive_access_since_checkpoint(self.writer_state(), attachment.attachment()),
         ensures
             are_logs_of_exclusive_writer(logs.logs(), self.writer_state(), attachment.attachment()),
+    ;
+
+    /// Shows that the logs still have the log of a memory writer whose latest checkpoint, through this attachment, was made without exclusive access.
+    proof fn lemma_log_kept_without_exclusive_access(
+        tracked &self,
+        tracked logs: &Self::MemoryWriteLogs,
+        tracked attachment: &Self::AllocationAttachmentFractionToken,
+    )
+        requires
+            logs.allocation_location()
+                == attachment.attachment().ownership.allocation.identifier.location,
+            attachment.attachment().owns_its_allocation(),
+            self.writer_state().belongs_to(attachment.attachment().identifier.address_space),
+            self.writer_state().membership(
+                attachment.attachment().identifier.address_space,
+            ).non_exclusive_checkpoints.get(
+                attachment.attachment().ownership.allocation.identifier.location,
+            ) == Some(attachment.attachment().identifier),
+        ensures
+            logs_have_log(logs.logs(), self.writer_state(), attachment.attachment()),
     ;
 
     /// Shows that no other memory writer can access an allocation that this one has exclusive access to.
