@@ -9,6 +9,7 @@ use std::sync::Arc;
 use memmap2::{MmapOptions, MmapRaw};
 use thiserror::Error;
 use vstd::prelude::Ghost;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs::writer_policy::WriterPolicy;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
@@ -89,8 +90,10 @@ impl SharedMapping {
         // the borrowed descriptor between the checks and the mapping). NOT KEPT: under strict overcommit
         // (`vm.overcommit_memory=2`) a file's page can fail to be charged when first touched, and the access ends the
         // process with SIGBUS; a crash, not a write anywhere else.
-        let pointer = unsafe { PointerAndLength::new(map.as_mut_ptr(), map.len()) };
-        SharedMapping { bytes: PointerBytes::new(pointer), _map: Arc::new(map) }
+        // NOT KEPT: the promise names the bytes' contents when the allocation is made, which a plain build has no value
+        // for, and every party that writes a shared file must be a memory writer of the allocation.
+        let pointer = unsafe { PointerAndLength::new(map.as_mut_ptr(), map.len(), Ghost::assume_new()) };
+        SharedMapping { bytes: PointerBytes::new(pointer, &mut MemoryWriter::new()), _map: Arc::new(map) }
     }
 }
 

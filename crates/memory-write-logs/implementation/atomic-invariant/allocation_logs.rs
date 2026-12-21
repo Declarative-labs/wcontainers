@@ -1400,7 +1400,7 @@ impl AllocationLogs {
         &&& !(WriterEventLog(self.own.index(log).value().events)).is_sealed()
     }
 
-    /// Whether a log whose memory writer's latest step was made beside others, through an attachment still attached, is open and as its memory writer has it, or its memory writer ended.
+    /// Whether a log whose latest step went beside others through an attachment still attached is ended, or open as its memory writer has it.
     pub(crate) closed spec fn beside_holds(&self, log: MemoryWriterIdentifier) -> bool {
         let own = self.own.index(log).value();
         &&& own.exclusive is Some ==> own.beside is None
@@ -2490,7 +2490,7 @@ impl AllocationLogs {
         }
     }
 
-    /// Puts the memory writer's log as it is now into the memory writer's own entry of it, with what the step saw when made with exclusive access, or the attachment it was made through beside others.
+    /// Puts the memory writer's current log into its own entry, with what its step saw with exclusive access or the attachment it went through beside others.
     proof fn record_own_log(
         tracked &mut self,
         tracked writer: &mut MemoryWriter,
@@ -2748,7 +2748,9 @@ impl AllocationLogs {
         }
     }
 
-    /// Keeps the persistent entry of a log whose latest step was made beside others through an attachment still attached, beside a memory writer with exclusive access: only an ended memory writer has such a log.
+    /// Keeps the persistent entry of a log whose latest step went beside others through an attachment still attached.
+    ///
+    /// Beside a memory writer with exclusive access, only an ended memory writer has such a log.
     proof fn keep_ended_log(
         tracked &mut self,
         tracked writer: &MemoryWriter,
@@ -2819,7 +2821,7 @@ impl AllocationLogs {
         }
     }
 
-    /// Keeps the persistent entry of each of the logs whose latest step was made beside others through an attachment still attached, beside a memory writer with exclusive access.
+    /// Keeps the persistent entry of each of the logs whose latest step went beside others through an attachment still attached.
     proof fn keep_ended_logs(
         tracked &mut self,
         tracked writer: &MemoryWriter,

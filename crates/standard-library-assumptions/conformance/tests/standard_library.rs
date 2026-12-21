@@ -8,9 +8,9 @@ use std::task::Waker;
 use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate};
 use vstd::prelude::*;
 use wcontainers_standard_library_assumptions::{
-    fill_array, insert_within_capacity_vector, new_ghost_atomic_bool, new_vector, pop_vector,
-    remove_vector, swap_remove_vector, try_new_arc_ghost_atomic_bool, try_new_box, try_push_vector,
-    try_reserve_vector, try_resize_byte_vector,
+    copy_byte_slice, fill_array, insert_within_capacity_vector, new_ghost_atomic_bool, new_vector,
+    pop_vector, remove_vector, swap_remove_vector, try_new_arc_ghost_atomic_bool, try_new_box,
+    try_push_vector, try_reserve_vector, try_resize_byte_vector,
 };
 use wcontainers_standard_library_assumptions_conformance as suite;
 
@@ -218,6 +218,20 @@ fn fill_array_fills_every_element() {
 fn fill_array_check_refuses_a_stand_in_that_counts() {
     suite::check_fill_array::<ARRAY_LENGTH, _>(|value| {
         std::array::from_fn(|index| value ^ index as u64)
+    });
+}
+
+#[test]
+fn copy_byte_slice_copies_every_byte() {
+    suite::check_copy_byte_slice(copy_byte_slice);
+}
+
+#[test]
+#[should_panic(expected = "the destination is not the source")]
+fn copy_byte_slice_check_refuses_a_stand_in_that_leaves_the_last_byte() {
+    suite::check_copy_byte_slice(|destination, source| {
+        let copied = source.len().saturating_sub(1);
+        destination[..copied].copy_from_slice(&source[..copied]);
     });
 }
 

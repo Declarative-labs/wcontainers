@@ -726,7 +726,7 @@ impl WriterState {
         member.lemma_exclusive_access_knows_the_logs(central, attachment)
     }
 
-    /// Shows that the logs have the memory writer's log in the attachment's allocation as it has it, when its latest checkpoint there was made beside others through this attachment.
+    /// Shows that the logs hold the memory writer's log as it has it, when its latest checkpoint in the allocation was beside others through this attachment.
     pub(crate) proof fn lemma_log_kept_without_exclusive_access(
         tracked &self,
         tracked central: &AllocationRecord,

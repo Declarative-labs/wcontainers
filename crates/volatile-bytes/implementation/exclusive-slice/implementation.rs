@@ -471,28 +471,9 @@ fn write_logged(
     proof {
         assert(usize::MAX <= u64::MAX);
     }
-    // VERUS: vstd's specification of `copy_from_slice` does not mark it as never unwinding, so the bytes are copied one at a time.
-    let start = offset as usize;
-    let mut index = usize::MIN;
-    while index < values.len()
-        invariant
-            bytes@.len() == old(bytes)@.len(),
-            bytes@.len() <= usize::MAX,
-            start == offset,
-            start + values@.len() <= bytes@.len(),
-            index <= values@.len(),
-            forall|position: int|
-                0 <= position < bytes@.len() ==> #[trigger] bytes@[position] == if start <= position
-                    < start + index {
-                    values@[position - start]
-                } else {
-                    old(bytes)@[position]
-                },
-        decreases values@.len() - index,
-    {
-        bytes[start + index] = values[index];
-        index += 1;
-    }
+    let (_, from_offset) = bytes.split_at_mut(offset as usize);
+    let (destination, _) = from_offset.split_at_mut(values.len());
+    wcontainers_standard_library_assumptions::copy_byte_slice(destination, values);
     proof {
         assert(bytes@ =~= written(old(bytes)@, offset as int, values@));
         let tracked logs_invariant = proof.borrow_mut().logs.tracked_take();
@@ -561,34 +542,12 @@ fn copy_and_record(
         use_type_invariant(source);
         assert(usize::MAX <= u64::MAX);
     }
-    let start = offset as usize;
-    let source_start = source_offset as usize;
-    let ghost values = source.bytes@.subrange(source_start as int, source_start + length);
-    // VERUS: vstd's specification of `copy_from_slice` does not mark it as never unwinding, so the bytes are copied one at a time.
-    let mut index = usize::MIN;
-    while index < length
-        invariant
-            bytes@.len() == old(bytes)@.len(),
-            bytes@.len() <= usize::MAX,
-            source.bytes@.len() <= usize::MAX,
-            start == offset,
-            source_start == source_offset,
-            start + length <= bytes@.len(),
-            source_start + length <= source.bytes@.len(),
-            values == source.bytes@.subrange(source_start as int, source_start + length),
-            index <= length,
-            forall|position: int|
-                0 <= position < bytes@.len() ==> #[trigger] bytes@[position] == if start <= position
-                    < start + index {
-                    values[position - start]
-                } else {
-                    old(bytes)@[position]
-                },
-        decreases length - index,
-    {
-        bytes[start + index] = source.bytes[source_start + index];
-        index += 1;
-    }
+    let ghost values = source.bytes@.subrange(source_offset as int, source_offset + length);
+    let (_, source_from_offset) = source.bytes.split_at(source_offset as usize);
+    let (copied, _) = source_from_offset.split_at(length);
+    let (_, from_offset) = bytes.split_at_mut(offset as usize);
+    let (destination, _) = from_offset.split_at_mut(length);
+    wcontainers_standard_library_assumptions::copy_byte_slice(destination, copied);
     let ghost unread = memory_writer.writer_state();
     open_atomic_invariant!(source.proof.borrow().logs.tracked_borrow() => held => {
         proof {
@@ -673,26 +632,11 @@ impl VolatileBytes for ExclusiveSlice<'_> {
             use_type_invariant(self);
             assert(usize::MAX <= u64::MAX);
         }
-        let start = offset as usize;
-        let mut index = usize::MIN;
-        // VERUS: vstd's specification of `copy_from_slice` does not mark it as never unwinding, so the bytes are copied one at a time.
-        while index < into.len()
-            invariant
-                into@.len() == old(into)@.len(),
-                start == offset,
-                start + into@.len() <= self.bytes@.len(),
-                self.bytes@.len() <= usize::MAX,
-                index <= into@.len(),
-                forall|position: int|
-                    0 <= position < index ==> #[trigger] into@[position] == self.bytes@[start
-                        + position],
-            decreases into@.len() - index,
-        {
-            into[index] = self.bytes[start + index];
-            index += 1;
-        }
+        let (_, from_offset) = self.bytes.split_at(offset as usize);
+        let (bytes_read, _) = from_offset.split_at(into.len());
+        wcontainers_standard_library_assumptions::copy_byte_slice(into, bytes_read);
         proof {
-            assert(into@ =~= self.bytes@.subrange(start as int, start + into@.len()));
+            assert(into@ =~= self.bytes@.subrange(offset as int, offset + into@.len()));
         }
         open_atomic_invariant!(self.proof.borrow().logs.tracked_borrow() => held => {
             proof {

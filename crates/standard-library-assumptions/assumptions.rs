@@ -261,6 +261,20 @@ pub fn fill_array<T: Copy, const N: usize>(value: T) -> (filled: [T; N])
     core::array::from_fn(|_| value)
 }
 
+// TODO: remove once vstd describes `<[T]>::copy_from_slice` of equal lengths as never unwinding.
+// It panics only when the lengths differ: https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/slice/mod.rs#L4337-L4343 and
+// https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/slice/mod.rs#L5580-L5605
+#[verifier::external_body]
+pub fn copy_byte_slice(destination: &mut [u8], source: &[u8])
+    requires
+        old(destination)@.len() == source@.len(),
+    ensures
+        final(destination)@ == source@,
+    no_unwind
+{
+    destination.copy_from_slice(source)
+}
+
 // TODO: remove once vstd describes `Vec::try_reserve` as never unwinding.
 // It returns every failure and then holds `additional` more: https://github.com/rust-lang/rust/blob/1.100.1/library/alloc/src/raw_vec/mod.rs#L708-L725
 #[verifier::external_body]
