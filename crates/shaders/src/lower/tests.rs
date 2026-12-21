@@ -845,7 +845,8 @@ fn dot_products_stay_dot_products() {
 
 /// `f32tof16` is lowered here (dxbc-spirv's `lowerF32toF16` off): a finite value is clamped to
 /// the half's range (Direct3D rounds toward zero, so only an infinity becomes one), then packed by
-/// the back end's own `pack2x16float`, once for each of `ps_half`'s four.
+/// the back end's own `pack2x16float`, once for each of `ps_half`'s four, with no function of
+/// dxbc-spirv's between.
 #[test]
 fn f32tof16_is_clamped_to_the_halfs_range_then_packed() {
     let math = math_of_own(include_bytes!(concat!(
@@ -856,7 +857,7 @@ fn f32tof16_is_clamped_to_the_halfs_range_then_packed() {
         .iter()
         .filter(|(f, _)| *f == MathFunction::Pack2x16float)
         .count();
-    assert!(packs >= 1, "{packs}");
+    assert_eq!(packs, 4);
     let half_clamps = math
         .iter()
         .filter(|(f, args)| {
@@ -866,7 +867,7 @@ fn f32tof16_is_clamped_to_the_halfs_range_then_packed() {
                 })
         })
         .count();
-    assert!(half_clamps >= 1, "{half_clamps}");
+    assert_eq!(half_clamps, 4);
 }
 
 /// The position moved to its declared place is stored into the position's own variable, the one
@@ -1281,4 +1282,151 @@ fn domain_factors_are_read_from_their_words_and_other_built_ins_refused() {
         })
         .collect();
     assert_eq!(words, [4, 5]);
+}
+
+/// `ps_eval_exact`, a program run per sample (it reads its sample index), lowered at `samples`, with
+/// the input `EvaluateAttributeAtSample` reads (at the sample being run) declared with the modes
+/// `modes`; where `share`, its other input moved beside it into the same location: the lowering's
+/// module, and the evaluated input's location.
+fn eval_exact(samples: u8, modes: u64, share: bool) -> (Result<Module>, u32) {
+    extern crate std;
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/own/ps_eval_exact.dxbc"
+    ))
+    .expect("ps_eval_exact.dxbc");
+    let mut ir = crate::dxbc::to_ir(&bytes).expect("its IR");
+    let evaluated = ir
+        .ops
+        .iter()
+        .find(|op| op.code == code::INTERPOLATE_AT_SAMPLE)
+        .and_then(|op| op.refs.first().copied())
+        .expect("an evaluation at a sample") as usize
+        - 1;
+    assert_eq!(ir.ops[evaluated].code, code::DCL_INPUT);
+    let location = ir.ops[evaluated].lits[0];
+    ir.ops[evaluated].lits.resize(3, 0);
+    ir.ops[evaluated].lits[2] = modes;
+    if share {
+        let other = (0..ir.ops.len())
+            .find(|&i| i != evaluated && ir.ops[i].code == code::DCL_INPUT)
+            .expect("the other input");
+        ir.ops[other].lits.resize(3, 0);
+        ir.ops[other].lits[0] = location;
+        ir.ops[other].lits[1] = 2;
+        ir.ops[other].lits[2] = modes;
+    }
+    let variant = VariantKey {
+        samples,
+        ..VariantKey::default()
+    };
+    (lower(&ir, &variant).map(|(m, ..)| m), location as u32)
+}
+
+/// The interpolation and sampling of the entry point's argument at `location`.
+fn taken_at(m: &Module, location: u32) -> (Option<naga::Interpolation>, Option<naga::Sampling>) {
+    m.entry_points[0]
+        .function
+        .arguments
+        .iter()
+        .find_map(|a| match a.binding {
+            Some(naga::Binding::Location {
+                location: l,
+                interpolation,
+                sampling,
+                ..
+            }) if l == location => Some((interpolation, sampling)),
+            _ => None,
+        })
+        .expect("an argument at the location")
+}
+
+/// An input a program run per sample reads only through evaluations at the sample being run is
+/// interpolated at that sample, so that the evaluation is the hardware's value (Direct3D's
+/// `EvaluateAttributeAtSample`). A centroid input keeps its centroid: with one sample the centroid
+/// is the centre, and with four an evaluated centroid input is refused by name. An input sharing
+/// its location with another keeps its own mode, the location being interpolated once for both.
+#[test]
+fn an_input_evaluated_at_its_own_sample_is_taken_there_only_where_alone_and_moved() {
+    use naga::{Interpolation as I, Sampling as S};
+    let ok = |r: Result<Module>| r.unwrap_or_else(|e| panic!("{e}"));
+    let (m, at) = eval_exact(4, 0, false);
+    assert_eq!(
+        taken_at(&ok(m), at),
+        (Some(I::Perspective), Some(S::Sample))
+    );
+    let (m, at) = eval_exact(1, interp::CENTROID, false);
+    assert_eq!(
+        taken_at(&ok(m), at),
+        (Some(I::Perspective), Some(S::Centroid))
+    );
+    let (m, _) = eval_exact(4, interp::CENTROID, false);
+    assert_eq!(
+        m.err(),
+        Some(ConvertError::Unsupported(
+            crate::refusal::EVALUATED_CENTROID_INPUT
+        ))
+    );
+    let (m, at) = eval_exact(4, 0, true);
+    assert_eq!(
+        taken_at(&ok(m), at),
+        (Some(I::Perspective), Some(S::Center))
+    );
+}
+
+/// A moved position of fewer than four components (Direct3D allows a `float2 : SV_Position`) is
+/// stored as its own components, so that the module is valid.
+#[test]
+fn a_moved_position_of_two_components_is_stored_as_two() {
+    extern crate std;
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/own/ps_evaluate.dxbc"
+    ))
+    .expect("ps_evaluate.dxbc");
+    let mut ir = crate::dxbc::to_ir(&bytes).expect("its IR");
+    let position = ir
+        .ops
+        .iter_mut()
+        .find(|op| {
+            op.code == code::DCL_INPUT_BUILT_IN && op.lits.first() == Some(&builtin::POSITION)
+        })
+        .expect("the position input");
+    position.ty.members[0].size = 2;
+    let variant = VariantKey {
+        samples: 4,
+        ..VariantKey::default()
+    };
+    let (m, ..) = lower(&ir, &variant).unwrap_or_else(|e| panic!("{e}"));
+    let checked = naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::all(),
+    )
+    .validate(&m);
+    assert!(checked.is_ok(), "{checked:?}");
+}
+
+/// A hull program handing on no control points (`hs_tri_none`) has its control point function
+/// emptied, as it never runs; that function keeps its name, as every function of the module has one.
+#[test]
+fn an_emptied_control_point_function_keeps_its_name() {
+    let converted = crate::convert(
+        crate::Source::Dxbc(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/own/hs_tri_none.dxbc"
+        ))),
+        &VariantKey::default(),
+        None,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let m = &converted.modules[0].module;
+    let emptied = m
+        .functions
+        .iter()
+        .filter(|(_, f)| f.body.is_empty() && f.arguments.is_empty())
+        .count();
+    assert_eq!(emptied, 1);
+    for (_, f) in m.functions.iter() {
+        assert!(f.name.is_some(), "{f:?}");
+    }
 }
