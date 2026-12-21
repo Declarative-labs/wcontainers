@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-volatile-bytes-exclusive-slice"
-description = "A slice of bytes that one party has alone, as volatile bytes for a source or a sink to reach in place."
+description = "A slice of bytes that one party has with exclusive access, as volatile bytes for a source or a sink to reach in place."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,6 +19,7 @@ path = "conformance_run.rs"
 wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-volatile-bytes = { path = "../.." }
 wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
+wcontainers-standard-library-assumptions = { path = "../../../standard-library-assumptions" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]

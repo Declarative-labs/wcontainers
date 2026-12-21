@@ -8,40 +8,26 @@ pub(crate) use wcontainers_memory_write_logs::memory_allocation::*;
 
 verus! {
 
-/// Whether the longer entries are the entries with only writes and reads added after them.
+/// Whether the longer events are the events with only writes and reads added after them.
 pub(crate) open spec fn adds_only_accesses(
-    entries: Seq<WriterEvent>,
+    events: Seq<WriterEvent>,
     longer: Seq<WriterEvent>,
 ) -> bool {
-    &&& entries.len() <= longer.len()
-    &&& longer.take(entries.len() as int) == entries
+    &&& events.len() <= longer.len()
+    &&& longer.take(events.len() as int) == events
     &&& forall|index: int|
-        entries.len() <= index < longer.len() ==> #[trigger] longer[index] is Write
+        events.len() <= index < longer.len() ==> #[trigger] longer[index] is Write
             || longer[index] is Read
 }
 
-/// What is kept in the memory write logs: a writer's whole log, the start of it that a hand-over counted, or the allocation's other identities.
+/// What is kept in the memory write logs: a writer's whole log, or the allocation's other identities.
 // VERUS: the plain build keeps a proof-only type but erases the proof code that names it, so the unnamed cases are allowed.
 #[allow(dead_code, reason = "only proof code names the cases, and the plain build has none")]
 pub(crate) ghost enum KeptLog {
     /// The writer's log as it is right now.
     Whole(MemoryWriterIdentifier),
-    /// The entries of the writer's log before the index, which never change.
-    Start(MemoryWriterIdentifier, nat),
     /// The identities of what the allocation's logs themselves knows and of its assignments, which are kept once and never change.
     Identities(Loc, Loc),
-}
-
-/// Whether the log is the entries before the index of the writer's log in the logs, which has an entry there, and does not end with the close.
-pub(crate) open spec fn is_start_of_log(
-    start: WriterEventLog,
-    logs: WriterEventLogs,
-    writer: MemoryWriterIdentifier,
-    index: nat,
-) -> bool {
-    &&& logs.contains_key(writer) && index < logs.index(writer)@.len()
-    &&& start@ == logs.index(writer)@.take(index as int)
-    &&& !start.is_closed()
 }
 
 /// The logs of every writer of one allocation as this crate keeps them, with the identities kept in them.
@@ -58,7 +44,7 @@ pub(crate) tracked struct TrackedMemoryWriteLogs {
 }
 
 impl TrackedMemoryWriteLogs {
-    /// Whether the logs are consistent, each writer got its identifier here, the allocation's own entry is there, and each kept start is one.
+    /// Whether the logs are consistent, each writer got its identifier here, and the allocation's own entry is there.
     #[verifier::type_invariant]
     spec fn is_consistent(self) -> bool {
         &&& logs_are_consistent(self@)
@@ -69,13 +55,6 @@ impl TrackedMemoryWriteLogs {
             )
         &&& forall|writer: MemoryWriterIdentifier| #[trigger]
             self.writers.contains(writer) ==> writer.0 < self.next_writer
-        &&& forall|writer: MemoryWriterIdentifier, index: nat| #[trigger]
-            self.logs@.contains_key(KeptLog::Start(writer, index)) ==> is_start_of_log(
-                self.logs@.index(KeptLog::Start(writer, index)),
-                self@,
-                writer,
-                index,
-            )
         &&& forall|hand_overs: Loc, assignments: Loc| #[trigger]
             self.logs@.contains_key(KeptLog::Identities(hand_overs, assignments))
                 ==> self.identities == Some((hand_overs, assignments))
@@ -86,7 +65,7 @@ impl TrackedMemoryWriteLogs {
         self.logs.id()
     }
 
-    /// Every writer's log, open or closed, as it is right now.
+    /// Every writer's log, open or sealed, as it is right now.
     pub(crate) closed spec fn view(self) -> WriterEventLogs {
         Map::new(
             self.writers.remove(identifier_of_no_writer()),
@@ -102,11 +81,6 @@ impl TrackedMemoryWriteLogs {
     /// The identities of what the allocation's logs themselves knows and of its assignments, once they are kept in these logs.
     pub(crate) closed spec fn identities(self) -> Option<(Loc, Loc)> {
         self.identities
-    }
-
-    /// Whether the entries of the writer's log before the index are kept as a start of it.
-    pub(crate) closed spec fn has_start(self, writer: MemoryWriterIdentifier, index: nat) -> bool {
-        self.logs@.contains_key(KeptLog::Start(writer, index))
     }
 
     /// Shows that the logs are consistent and have no log for the next new writer or under the identifier that no writer has.
@@ -218,14 +192,14 @@ impl TrackedMemoryWriteLogs {
     }
 
     /// Gives the allocation a new writer, whose log starts with the hand-over that started it.
-    pub(crate) proof fn add_writer(tracked &mut self, entry: WriterEvent) -> (tracked log:
+    pub(crate) proof fn add_writer(tracked &mut self, event: WriterEvent) -> (tracked log:
         OpenWriterLog)
         requires
-            may_append(old(self)@, old(self).next_writer(), entry),
+            may_append(old(self)@, old(self).next_writer(), event),
         ensures
             log.writer() == old(self).next_writer(),
             log.is_log_in(*final(self)),
-            log.contents()@ == seq![entry],
+            log.contents()@ == seq![event],
             final(self).id() == old(self).id(),
             final(self).identities() == old(self).identities(),
             final(self)@ == old(self)@.insert(log.writer(), log.contents()),
@@ -235,9 +209,9 @@ impl TrackedMemoryWriteLogs {
         use_type_invariant(&taken);
         let tracked TrackedMemoryWriteLogs { mut logs, writers, next_writer, identities } = taken;
         let writer = MemoryWriterIdentifier(next_writer);
-        let contents = WriterEventLog(seq![entry]);
-        lemma_append_keeps_consistent(old(self)@, writer, entry);
-        assert(Seq::<WriterEvent>::empty().push(entry) =~= seq![entry]);
+        let contents = WriterEventLog(seq![event]);
+        lemma_append_keeps_consistent(old(self)@, writer, event);
+        assert(Seq::<WriterEvent>::empty().push(event) =~= seq![event]);
         let tracked log = logs.insert(KeptLog::Whole(writer), contents);
         log.lemma_view();
         let after = TrackedMemoryWriteLogs {
@@ -257,23 +231,18 @@ impl TrackedMemoryWriteLogs {
         OpenWriterLog { log }
     }
 
-    /// Returns the known logs of these logs that know no log yet, which closed logs and kept starts are added to.
+    /// Returns the known logs of these logs that know no log yet, which sealed logs are added to.
     pub(crate) proof fn no_known_logs(tracked &self) -> (tracked known: KnownLogs)
         ensures
             known.id() == self.id(),
             known@ == WriterEventLogs::empty(),
-            known.has_no_start(),
     {
-        let tracked known = KnownLogs {
-            kept: self.logs.empty().persist(),
-            closed: Set::empty(),
-            counted: Map::empty(),
-        };
+        let tracked known = KnownLogs { kept: self.logs.empty().persist(), sealed: Set::empty() };
         assert(known@ =~= WriterEventLogs::empty());
         known
     }
 
-    /// Shows that each known log is the start of that writer's log in these logs, and all of it when it is closed.
+    /// Shows that each known log is that writer's whole log in these logs.
     pub(crate) proof fn lemma_known_logs_agree(tracked &self, tracked known: &KnownLogs)
         requires
             known.id() == self.id(),
@@ -286,38 +255,34 @@ impl TrackedMemoryWriteLogs {
         assert forall|writer: MemoryWriterIdentifier| #[trigger]
             known@.contains_key(writer) implies self@.contains_key(writer) && known@.index(
             writer,
-        )@.is_prefix_of(self@.index(writer)@) && (known@.index(writer).is_closed() ==> self@.index(
+        )@.is_prefix_of(self@.index(writer)@) && (known@.index(writer).is_sealed() ==> self@.index(
             writer,
         ) == known@.index(writer)) by {
-            if known.closed.contains(writer) {
-                assert(self.logs@.contains_key(KeptLog::Whole(writer)));
-            } else {
-                assert(self.logs@.contains_key(
-                    KeptLog::Start(writer, known.counted.index(writer)),
-                ));
-            }
+            assert(self.logs@.contains_key(KeptLog::Whole(writer)));
         }
     }
 }
 
-/// What is known of the logs of one allocation: closed logs in full, and the starts of logs that a hand-over counted.
+/// What is known of the logs of one allocation: sealed logs in full.
 // VERUS: the plain build keeps the fields of a proof-only struct but erases the proof code that reads them, so the unread fields are allowed.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) tracked struct KnownLogs {
     tracked kept: GhostPersistentSubmap<KeptLog, WriterEventLog>,
-    /// The writers whose closed log is known in full.
-    ghost closed: Set<MemoryWriterIdentifier>,
-    /// The index that the known start of each writer's log goes up to.
-    ghost counted: Map<MemoryWriterIdentifier, nat>,
+    /// The writers whose sealed log is known in full.
+    ghost sealed: Set<MemoryWriterIdentifier>,
 }
 
 impl KnownLogs {
-    /// Whether the whole log of each closed writer is kept, and none of them is the identifier that no writer has.
+    /// Whether the whole log of each known writer is kept, each kept whole log is sealed, and none is of the identifier that no writer has.
     #[verifier::type_invariant]
     spec fn is_consistent(self) -> bool {
-        &&& !self.closed.contains(identifier_of_no_writer())
+        &&& !self.sealed.contains(identifier_of_no_writer())
         &&& forall|writer: MemoryWriterIdentifier| #[trigger]
-            self.closed.contains(writer) ==> self.kept@.contains_key(KeptLog::Whole(writer))
+            self.sealed.contains(writer) ==> self.kept@.contains_key(KeptLog::Whole(writer))
+        &&& forall|writer: MemoryWriterIdentifier| #[trigger]
+            self.kept@.contains_key(KeptLog::Whole(writer)) ==> self.kept@.index(
+                KeptLog::Whole(writer),
+            ).is_sealed()
     }
 
     /// The identity of the memory write logs these are logs of.
@@ -325,32 +290,21 @@ impl KnownLogs {
         self.kept.id()
     }
 
-    /// What is known of each writer's log: all of it when it is closed, else its start as the latest hand-over that gave it counted it.
+    /// What is known of each writer's log, which is all of it.
     pub(crate) closed spec fn view(self) -> WriterEventLogs {
         Map::new(
-            self.closed.union(
-                self.counted.dom().filter(
-                    |writer: MemoryWriterIdentifier|
-                        self.kept@.contains_key(KeptLog::Start(writer, self.counted.index(writer))),
-                ),
-            ),
-            |writer: MemoryWriterIdentifier|
-                if self.closed.contains(writer) {
-                    self.kept@.index(KeptLog::Whole(writer))
-                } else {
-                    self.kept@.index(KeptLog::Start(writer, self.counted.index(writer)))
-                },
+            self.sealed,
+            |writer: MemoryWriterIdentifier| self.kept@.index(KeptLog::Whole(writer)),
         )
     }
 
-    /// Whether every known log is a closed log in full.
-    pub(crate) closed spec fn has_no_start(self) -> bool {
-        forall|kept: KeptLog| #[trigger] self.kept@.contains_key(kept) ==> kept is Whole
-    }
-
-    /// Whether the writer's closed log is known in full.
-    pub(crate) closed spec fn has_whole(self, writer: MemoryWriterIdentifier) -> bool {
-        self.closed.contains(writer)
+    /// Shows that every known log is sealed.
+    pub(crate) proof fn lemma_knows_only_sealed_logs(tracked &self)
+        ensures
+            forall|writer: MemoryWriterIdentifier| #[trigger]
+                self@.contains_key(writer) ==> self@.index(writer).is_sealed(),
+    {
+        use_type_invariant(self);
     }
 
     /// Returns a second copy of the known logs.
@@ -358,100 +312,97 @@ impl KnownLogs {
         ensures
             known.id() == self.id(),
             known@ == self@,
-            known.has_no_start() == self.has_no_start(),
     {
         use_type_invariant(self);
-        KnownLogs { kept: self.kept.duplicate(), closed: self.closed, counted: self.counted }
+        KnownLogs { kept: self.kept.duplicate(), sealed: self.sealed }
     }
 
-    /// Adds a closed log, which then is known in full.
-    pub(crate) proof fn add_closed(
+    /// Adds a sealed log, which then is known in full.
+    pub(crate) proof fn add_sealed(
         tracked &mut self,
-        tracked closed: GhostPersistentPointsTo<KeptLog, WriterEventLog>,
+        tracked sealed: GhostPersistentPointsTo<KeptLog, WriterEventLog>,
     )
         requires
-            closed.id() == old(self).id(),
-            closed.key() is Whole,
-            closed.key() != KeptLog::Whole(identifier_of_no_writer()),
+            sealed.id() == old(self).id(),
+            sealed.key() is Whole,
+            sealed.key() != KeptLog::Whole(identifier_of_no_writer()),
+            sealed.value().is_sealed(),
         ensures
             final(self).id() == old(self).id(),
-            final(self)@ == old(self)@.insert(closed.key()->Whole_0, closed.value()),
-            old(self).has_no_start() ==> final(self).has_no_start(),
+            final(self)@ == old(self)@.insert(sealed.key()->Whole_0, sealed.value()),
     {
         use_type_invariant(&*self);
-        closed.lemma_view();
-        self.kept.combine_points_to(closed);
-        self.closed = self.closed.insert(closed.key()->Whole_0);
-        assert(self@ =~= old(self)@.insert(closed.key()->Whole_0, closed.value()));
+        sealed.lemma_view();
+        self.kept.combine_points_to(sealed);
+        self.sealed = self.sealed.insert(sealed.key()->Whole_0);
+        assert(self@ =~= old(self)@.insert(sealed.key()->Whole_0, sealed.value()));
     }
 
-    /// Adds the kept start of a log that is not known in full, which replaces an earlier start of it.
-    pub(crate) proof fn add_start(
-        tracked &mut self,
-        tracked start: GhostPersistentPointsTo<KeptLog, WriterEventLog>,
-    )
+    /// Returns the known logs with only the one sealed log of the writer.
+    pub(crate) proof fn only(tracked &self, writer: MemoryWriterIdentifier) -> (tracked known: Self)
         requires
-            start.id() == old(self).id(),
-            start.key() is Start,
-            !old(self).has_whole(start.key()->Start_0),
+            self@.contains_key(writer),
         ensures
-            final(self).id() == old(self).id(),
-            final(self)@ == old(self)@.insert(start.key()->Start_0, start.value()),
+            known.id() == self.id(),
+            known@ == Map::<MemoryWriterIdentifier, WriterEventLog>::empty().insert(
+                writer,
+                self@.index(writer),
+            ),
     {
-        use_type_invariant(&*self);
-        let (writer, index) = (start.key()->Start_0, start.key()->Start_1);
-        start.lemma_view();
-        self.kept.combine_points_to(start);
-        self.counted = self.counted.insert(writer, index);
-        assert(self@ =~= old(self)@.insert(writer, start.value()));
+        use_type_invariant(self);
+        let tracked known = KnownLogs { kept: self.kept.duplicate(), sealed: set![writer] };
+        assert(known@ =~= Map::<MemoryWriterIdentifier, WriterEventLog>::empty().insert(
+            writer,
+            self@.index(writer),
+        ));
+        known
     }
 
-    /// Adds every closed log of the other known logs, which know no start.
-    pub(crate) proof fn add_closed_logs(tracked &mut self, tracked other: Self)
+    /// Adds every sealed log of the other known logs.
+    pub(crate) proof fn add_sealed_logs(tracked &mut self, tracked other: Self)
         requires
             other.id() == old(self).id(),
-            other.has_no_start(),
         ensures
             final(self).id() == old(self).id(),
             final(self)@ == old(self)@.union_prefer_right(other@),
     {
         use_type_invariant(&*self);
         use_type_invariant(&other);
-        let tracked KnownLogs { kept, closed, counted: _ } = other;
+        let tracked KnownLogs { kept, sealed } = other;
         self.kept.combine(kept);
-        self.closed = self.closed.union(closed);
+        self.sealed = self.sealed.union(sealed);
         assert(self@ =~= old(self)@.union_prefer_right(other@));
     }
 }
 
-/// Shows that the latest checkpoint has no checkpoint after it, and that an added entry moves it only when the entry is one.
-pub(crate) proof fn lemma_last_checkpoint(entries: Seq<WriterEvent>, entry: WriterEvent)
+/// Shows that the latest checkpoint has no checkpoint after it, and that an added event moves it only when the event is one.
+pub(crate) proof fn lemma_last_checkpoint(events: Seq<WriterEvent>, event: WriterEvent)
     ensures
-        -1 <= last_checkpoint(entries) < entries.len(),
-        last_checkpoint(entries) >= 0 ==> entries[last_checkpoint(entries)] is Checkpoint,
+        -1 <= last_checkpoint(events) < events.len(),
+        last_checkpoint(events) >= 0 ==> events[last_checkpoint(events)] is Checkpoint,
         forall|index: int|
-            last_checkpoint(entries) < index < entries.len() ==> !(
-            #[trigger] entries[index] is Checkpoint),
-        last_checkpoint(entries.push(entry)) == if entry is Checkpoint {
-            entries.len() as int
+            last_checkpoint(events) < index < events.len() ==> !(
+            #[trigger] events[index] is Checkpoint),
+        last_checkpoint(events.push(event)) == if event is Checkpoint {
+            events.len() as int
         } else {
-            last_checkpoint(entries)
+            last_checkpoint(events)
         },
-    decreases entries.len(),
+    decreases events.len(),
 {
-    assert(entries.push(entry).drop_last() =~= entries);
-    if entries.len() > 0 {
-        lemma_last_checkpoint(entries.drop_last(), entry);
-        assert forall|index: int| last_checkpoint(entries) < index < entries.len() implies !(
-        #[trigger] entries[index] is Checkpoint) by {
-            if index < entries.len() - 1 {
-                assert(entries.drop_last()[index] == entries[index]);
+    assert(events.push(event).drop_last() =~= events);
+    if events.len() > 0 {
+        lemma_last_checkpoint(events.drop_last(), event);
+        assert forall|index: int| last_checkpoint(events) < index < events.len() implies !(
+        #[trigger] events[index] is Checkpoint) by {
+            if index < events.len() - 1 {
+                assert(events.drop_last()[index] == events[index]);
             }
         }
     }
 }
 
-/// Shows that a writer's latest checkpoint counts only entries in the logs.
+/// Shows that a writer's latest checkpoint counts only events in the logs.
 pub(crate) proof fn lemma_counts_are_bounded(logs: WriterEventLogs, writer: MemoryWriterIdentifier)
     requires
         logs_are_consistent(logs),
@@ -463,48 +414,388 @@ pub(crate) proof fn lemma_counts_are_bounded(logs: WriterEventLogs, writer: Memo
                 other,
             ) <= logs.index(other)@.len(),
 {
-    let entries = logs.index(writer)@;
-    lemma_last_checkpoint(entries, WriterEvent::Close);
+    let events = logs.index(writer)@;
+    lemma_last_checkpoint(events, WriterEvent::Seal);
     assert forall|other: MemoryWriterIdentifier| #[trigger]
         count(logs.index(writer).counts(), other) > 0 implies logs.contains_key(other) && count(
         logs.index(writer).counts(),
         other,
     ) <= logs.index(other)@.len() by {
-        assert(checkpoint_count(entries[last_checkpoint(entries)], other) > 0);
+        assert(checkpoint_count(events[last_checkpoint(events)], other) > 0);
     }
 }
 
-/// Shows that adding an entry that may be added keeps the logs consistent.
-pub(crate) proof fn lemma_append_keeps_consistent(
+/// The logs with one more event at the end of the writer's log, which begins with it when the writer has no log.
+pub(crate) open spec fn appended(
     logs: WriterEventLogs,
     writer: MemoryWriterIdentifier,
-    entry: WriterEvent,
+    event: WriterEvent,
+) -> WriterEventLogs {
+    logs.insert(
+        writer,
+        WriterEventLog(
+            if logs.contains_key(writer) {
+                logs.index(writer)@
+            } else {
+                Seq::empty()
+            }.push(event),
+        ),
+    )
+}
+
+/// Whether the writer's latest checkpoint was made with exclusive access, so that a read it makes now fixes its byte.
+pub(crate) open spec fn latest_is_exclusive(
+    logs: WriterEventLogs,
+    writer: MemoryWriterIdentifier,
+) -> bool {
+    follows_exclusive_checkpoint(logs, writer, logs.index(writer)@.len() as int)
+}
+
+/// Shows that the events before an index, at most the length, are the same with one more event at the end.
+pub(crate) proof fn lemma_take_of_push(events: Seq<WriterEvent>, event: WriterEvent, index: int)
+    requires
+        0 <= index <= events.len(),
+    ensures
+        events.push(event).take(index) == events.take(index),
+        events.take(events.len() as int) == events,
+{
+    assert(events.push(event).take(index) =~= events.take(index));
+    assert(events.take(events.len() as int) =~= events);
+}
+
+/// Shows that the latest checkpoint before an index is a checkpoint before it, when there is one.
+pub(crate) proof fn lemma_last_checkpoint_before(events: Seq<WriterEvent>, index: int)
+    requires
+        0 <= index <= events.len(),
+    ensures
+        -1 <= last_checkpoint(events.take(index)) < index,
+        last_checkpoint(events.take(index)) >= 0 ==> events[last_checkpoint(
+            events.take(index),
+        )] is Checkpoint,
+        forall|later: int|
+            last_checkpoint(events.take(index)) < later < index ==> !(
+            #[trigger] events[later] is Checkpoint),
+{
+    let taken = events.take(index);
+    lemma_last_checkpoint(taken, WriterEvent::Seal);
+    if last_checkpoint(taken) >= 0 {
+        assert(taken[last_checkpoint(taken)] == events[last_checkpoint(taken)]);
+    }
+    assert forall|later: int| last_checkpoint(taken) < later < index implies !(
+    #[trigger] events[later] is Checkpoint) by {
+        assert(taken[later] == events[later]);
+    }
+}
+
+/// Shows that one more event that may be added keeps whether a checkpoint was made with exclusive access, which only a new log may take away.
+pub(crate) proof fn lemma_append_keeps_exclusive(
+    logs: WriterEventLogs,
+    writer: MemoryWriterIdentifier,
+    event: WriterEvent,
+    other: MemoryWriterIdentifier,
+    checkpoint: int,
 )
     requires
         logs_are_consistent(logs),
-        may_append(logs, writer, entry),
+        logs.contains_key(writer) ==> !logs.index(writer).is_sealed(),
+        is_checkpoint_at(logs, other, checkpoint),
     ensures
-        logs_are_consistent(
-            logs.insert(
-                writer,
-                WriterEventLog(
-                    if logs.contains_key(writer) {
-                        logs.index(writer)@
-                    } else {
-                        Seq::empty()
-                    }.push(entry),
-                ),
+        is_checkpoint_at(appended(logs, writer, event), other, checkpoint),
+        is_exclusive_checkpoint(appended(logs, writer, event), other, checkpoint)
+            ==> is_exclusive_checkpoint(logs, other, checkpoint),
+        logs.contains_key(writer) ==> is_exclusive_checkpoint(
+            appended(logs, writer, event),
+            other,
+            checkpoint,
+        ) == is_exclusive_checkpoint(logs, other, checkpoint),
+        !logs.contains_key(writer) && checkpoint_count(event, other) > checkpoint
+            ==> is_exclusive_checkpoint(appended(logs, writer, event), other, checkpoint)
+            == is_exclusive_checkpoint(logs, other, checkpoint),
+{
+    let after = appended(logs, writer, event);
+    let before = if logs.contains_key(writer) {
+        logs.index(writer)@
+    } else {
+        Seq::<WriterEvent>::empty()
+    };
+    let counts = logs.index(other)@[checkpoint]->Checkpoint_counts;
+    assert(after.index(other)@[checkpoint] == logs.index(other)@[checkpoint]);
+    if logs.contains_key(writer) {
+        assert(is_checkpoint_at(logs, writer, 0));
+        assert(after.index(writer)@[0] == logs.index(writer)@[0]);
+    }
+    assert forall|third: MemoryWriterIdentifier|
+        logs.contains_key(third) && third != other && #[trigger] count(counts, third)
+            > 0 implies count(counts, third) <= logs.index(third)@.len() by {
+        assert(checkpoint_count(logs.index(other)@[checkpoint], third) > 0);
+    }
+    if is_exclusive_checkpoint(after, other, checkpoint) {
+        assert forall|third: MemoryWriterIdentifier| #[trigger]
+            logs.contains_key(third) && third != other implies {
+            ||| logs.index(third).is_sealed() && count(counts, third) == logs.index(third)@.len()
+            ||| count(logs.index(third)@[0]->Checkpoint_counts, other) > checkpoint
+        } by {
+            assert(after.contains_key(third));
+            if third == writer {
+                if after.index(third).is_sealed() && count(counts, third) == after.index(
+                    third,
+                )@.len() {
+                    assert(after.index(writer)@.last() == event);
+                    assert(event is Seal);
+                    assert(after.index(writer)@.len() == logs.index(writer)@.len() + 1);
+                    assert(false);
+                }
+            }
+        }
+    }
+    if logs.contains_key(writer) && is_exclusive_checkpoint(logs, other, checkpoint) {
+        assert forall|third: MemoryWriterIdentifier| #[trigger]
+            after.contains_key(third) && third != other implies {
+            ||| after.index(third).is_sealed() && count(counts, third) == after.index(third)@.len()
+            ||| count(after.index(third)@[0]->Checkpoint_counts, other) > checkpoint
+        } by {
+            assert(logs.contains_key(third));
+            if third == writer {
+                assert(!logs.index(writer).is_sealed());
+            }
+        }
+    }
+    if !logs.contains_key(writer) && checkpoint_count(event, other) > checkpoint
+        && is_exclusive_checkpoint(logs, other, checkpoint) {
+        assert forall|third: MemoryWriterIdentifier| #[trigger]
+            after.contains_key(third) && third != other implies {
+            ||| after.index(third).is_sealed() && count(counts, third) == after.index(third)@.len()
+            ||| count(after.index(third)@[0]->Checkpoint_counts, other) > checkpoint
+        } by {
+            if third == writer {
+                assert(after.index(writer)@[0] == event);
+            } else {
+                assert(logs.contains_key(third));
+            }
+        }
+    }
+}
+
+/// Shows that one more event that may be added keeps whether an earlier event was made with exclusive access, which only a new log may take away.
+pub(crate) proof fn lemma_append_keeps_following_exclusive_checkpoint(
+    logs: WriterEventLogs,
+    writer: MemoryWriterIdentifier,
+    event: WriterEvent,
+    other: MemoryWriterIdentifier,
+    index: int,
+)
+    requires
+        logs_are_consistent(logs),
+        logs.contains_key(writer) ==> !logs.index(writer).is_sealed(),
+        logs.contains_key(other),
+        0 <= index <= logs.index(other)@.len(),
+    ensures
+        follows_exclusive_checkpoint(appended(logs, writer, event), other, index)
+            ==> follows_exclusive_checkpoint(logs, other, index),
+        logs.contains_key(writer) ==> follows_exclusive_checkpoint(
+            appended(logs, writer, event),
+            other,
+            index,
+        ) == follows_exclusive_checkpoint(logs, other, index),
+        !logs.contains_key(writer) && checkpoint_count(event, other) >= index
+            ==> follows_exclusive_checkpoint(appended(logs, writer, event), other, index)
+            == follows_exclusive_checkpoint(logs, other, index),
+{
+    let after = appended(logs, writer, event);
+    let events = logs.index(other)@;
+    if other == writer {
+        lemma_take_of_push(events, event, index);
+    } else {
+        assert(after.index(other) == logs.index(other));
+    }
+    assert(after.index(other)@.take(index) == events.take(index));
+    let checkpoint = last_checkpoint(events.take(index));
+    lemma_last_checkpoint_before(events, index);
+    if checkpoint >= 0 {
+        lemma_append_keeps_exclusive(logs, writer, event, other, checkpoint);
+    }
+}
+
+/// Shows that one more event that may be added keeps whether each earlier event fixes a byte, and keeps every write.
+pub(crate) proof fn lemma_append_keeps_fixed(
+    logs: WriterEventLogs,
+    writer: MemoryWriterIdentifier,
+    event: WriterEvent,
+)
+    requires
+        logs_are_consistent(logs),
+        may_append(logs, writer, event),
+    ensures
+        forall|other: MemoryWriterIdentifier, index: int| #[trigger]
+            has_event_at(logs, other, index) ==> has_event_at(
+                appended(logs, writer, event),
+                other,
+                index,
+            ) && appended(logs, writer, event).index(other)@[index] == logs.index(other)@[index],
+        forall|other: MemoryWriterIdentifier, index: int| #[trigger]
+            has_event_at(appended(logs, writer, event), other, index) ==> has_event_at(
+                logs,
+                other,
+                index,
+            ) || (other == writer && index == if logs.contains_key(writer) {
+                logs.index(writer)@.len() as int
+            } else {
+                0
+            }),
+        forall|
+            other: MemoryWriterIdentifier,
+            index: int,
+            allocation: MemoryAllocation,
+            position: nat,
+        |
+            has_event_at(logs, other, index) && (#[trigger] fixed_value(
+                appended(logs, writer, event),
+                other,
+                index,
+                allocation,
+                position,
+            )) is Some ==> fixed_value(logs, other, index, allocation, position) == fixed_value(
+                appended(logs, writer, event),
+                other,
+                index,
+                allocation,
+                position,
             ),
-        ),
+        logs.contains_key(writer) ==> forall|
+            other: MemoryWriterIdentifier,
+            index: int,
+            allocation: MemoryAllocation,
+            position: nat,
+        |
+            has_event_at(logs, other, index) ==> #[trigger] fixed_value(
+                appended(logs, writer, event),
+                other,
+                index,
+                allocation,
+                position,
+            ) == fixed_value(logs, other, index, allocation, position),
+        forall|allocation: MemoryAllocation, position: nat, value: u8| #[trigger]
+            is_written(logs, allocation, position, value) ==> is_written(
+                appended(logs, writer, event),
+                allocation,
+                position,
+                value,
+            ),
+        !(event is Write) ==> forall|allocation: MemoryAllocation, position: nat, value: u8|
+         #[trigger]
+            is_written(appended(logs, writer, event), allocation, position, value) ==> is_written(
+                logs,
+                allocation,
+                position,
+                value,
+            ),
+{
+    let after = appended(logs, writer, event);
+    let length = if logs.contains_key(writer) {
+        logs.index(writer)@.len() as int
+    } else {
+        0
+    };
+    assert forall|other: MemoryWriterIdentifier, index: int| #[trigger]
+        has_event_at(logs, other, index) implies has_event_at(after, other, index) && after.index(
+        other,
+    )@[index] == logs.index(other)@[index] by {}
+    assert forall|other: MemoryWriterIdentifier, index: int| #[trigger]
+        has_event_at(after, other, index) implies has_event_at(logs, other, index) || (other
+        == writer && index == length) by {}
+    assert forall|
+        other: MemoryWriterIdentifier,
+        index: int,
+        allocation: MemoryAllocation,
+        position: nat,
+    |
+        has_event_at(logs, other, index) && (#[trigger] fixed_value(
+            after,
+            other,
+            index,
+            allocation,
+            position,
+        )) is Some implies fixed_value(logs, other, index, allocation, position) == fixed_value(
+        after,
+        other,
+        index,
+        allocation,
+        position,
+    ) by {
+        lemma_append_keeps_following_exclusive_checkpoint(logs, writer, event, other, index);
+    }
+    if logs.contains_key(writer) {
+        assert forall|
+            other: MemoryWriterIdentifier,
+            index: int,
+            allocation: MemoryAllocation,
+            position: nat,
+        |
+            has_event_at(logs, other, index) implies #[trigger] fixed_value(
+            after,
+            other,
+            index,
+            allocation,
+            position,
+        ) == fixed_value(logs, other, index, allocation, position) by {
+            lemma_append_keeps_following_exclusive_checkpoint(logs, writer, event, other, index);
+        }
+    }
+    assert forall|allocation: MemoryAllocation, position: nat, value: u8| #[trigger]
+        is_written(logs, allocation, position, value) implies is_written(
+        after,
+        allocation,
+        position,
+        value,
+    ) by {
+        let (other, index) = choose|other: MemoryWriterIdentifier, index: int| #[trigger]
+            has_event_at(logs, other, index) && logs.index(other)@[index] is Write && fixed_value(
+                logs,
+                other,
+                index,
+                allocation,
+                position,
+            ) == Some(value);
+        assert(has_event_at(after, other, index));
+        assert(fixed_value(after, other, index, allocation, position) == Some(value));
+    }
+    if !(event is Write) {
+        assert forall|allocation: MemoryAllocation, position: nat, value: u8| #[trigger]
+            is_written(after, allocation, position, value) implies is_written(
+            logs,
+            allocation,
+            position,
+            value,
+        ) by {
+            let (other, index) = choose|other: MemoryWriterIdentifier, index: int| #[trigger]
+                has_event_at(after, other, index) && after.index(other)@[index] is Write
+                    && fixed_value(after, other, index, allocation, position) == Some(value);
+            assert(has_event_at(logs, other, index));
+            assert(fixed_value(logs, other, index, allocation, position) == Some(value));
+        }
+    }
+}
+
+/// Shows that adding an event that may be added keeps the logs consistent.
+pub(crate) proof fn lemma_append_keeps_consistent(
+    logs: WriterEventLogs,
+    writer: MemoryWriterIdentifier,
+    event: WriterEvent,
+)
+    requires
+        logs_are_consistent(logs),
+        may_append(logs, writer, event),
+    ensures
+        logs_are_consistent(appended(logs, writer, event)),
 {
     let before = if logs.contains_key(writer) {
         logs.index(writer)@
     } else {
         Seq::<WriterEvent>::empty()
     };
-    let after = logs.insert(writer, WriterEventLog(before.push(entry)));
+    let after = appended(logs, writer, event);
     let length = before.len() as int;
-    lemma_last_checkpoint(before, entry);
+    lemma_last_checkpoint(before, event);
     let (rank, bound) = choose|rank: spec_fn(MemoryWriterIdentifier, int) -> int, bound: int|
         is_ranked(logs, rank, bound);
     let longer_rank = |other: MemoryWriterIdentifier, index: int|
@@ -518,35 +809,18 @@ pub(crate) proof fn lemma_append_keeps_consistent(
             other,
         )@.len() implies #[trigger] after.index(other)@[index] == if other == writer && index
         == length {
-        entry
+        event
     } else {
         logs.index(other)@[index]
     } by {}
     assert(is_ranked(after, longer_rank, bound + 1));
-    assert forall|alone: MemoryWriterIdentifier, other: MemoryWriterIdentifier|
-        #![trigger after.index(alone).fraction(), after.contains_key(other)]
-        after.contains_key(alone) && !after.index(alone).is_closed() && after.index(
-            alone,
-        ).fraction() == 1real && after.contains_key(other) && other != alone implies after.index(
-        other,
-    ).is_closed() && count(after.index(alone).counts(), other) == after.index(other)@.len() by {
-        if alone != writer {
-            if logs.contains_key(writer) {
-                assert(logs.index(writer).is_closed());
-            }
-        } else if entry is Checkpoint {
-            assert(before.push(entry)[length] == entry);
-        } else if !(entry is Close) {
-            assert(logs.index(writer).fraction() == 1real);
-        }
-    }
     assert forall|other: MemoryWriterIdentifier| #[trigger]
         after.contains_key(other) implies is_checkpoint_at(after, other, 0) by {
         if other != writer || logs.contains_key(writer) {
             assert(is_checkpoint_at(logs, other, 0));
             assert(after.index(other)@[0] == logs.index(other)@[0]);
         } else {
-            assert(after.index(other)@[0] == entry);
+            assert(after.index(other)@[0] == event);
         }
     }
     assert forall|
@@ -555,22 +829,49 @@ pub(crate) proof fn lemma_append_keeps_consistent(
         other: MemoryWriterIdentifier,
         checkpoint: int,
     | #[trigger]
-        is_whole_read_at(after, reader, index) && #[trigger] is_checkpoint_at(
-            after,
-            other,
-            checkpoint,
-        ) && other != reader && !after.index(other).is_closed() implies checkpoint_count(
+        has_event_at(after, reader, index) && #[trigger] is_checkpoint_at(after, other, checkpoint)
+            && other != reader && after.index(reader)@[index] is Read && count(
+            after.index(other)@[0]->Checkpoint_counts,
+            reader,
+        ) > last_checkpoint(after.index(reader)@.take(index)) implies checkpoint_count(
         after.index(other)@[checkpoint],
         reader,
     ) > index by {
-        assert(after.index(reader)@[index] is Read);
         assert(after.index(other)@[checkpoint] is Checkpoint);
         if reader == writer && index == length {
-            assert(logs.index(writer).fraction() == 1real && logs.contains_key(other));
+            // A read comes after a latest checkpoint that no other log's first checkpoint passed.
+            lemma_take_of_push(before, event, index);
+            assert(after.index(reader)@.take(index) == logs.index(writer)@);
+            assert(logs.contains_key(other) && other != writer);
+            assert(after.index(other) == logs.index(other));
+            assert(is_checkpoint_at(logs, other, 0));
+            assert(checkpoint_count(logs.index(other)@[0], writer) <= last_checkpoint(
+                logs.index(writer)@,
+            ));
         } else {
-            assert(is_whole_read_at(logs, reader, index));
-            if !(other == writer && checkpoint == length) {
+            assert(has_event_at(logs, reader, index));
+            assert(after.index(reader)@[index] == logs.index(reader)@[index]);
+            if reader == writer {
+                lemma_take_of_push(before, event, index);
+            } else {
+                assert(after.index(reader) == logs.index(reader));
+            }
+            assert(after.index(reader)@.take(index) == logs.index(reader)@.take(index));
+            if other == writer && checkpoint == length {
+                assert(after.index(writer)@[checkpoint] == event);
+                if logs.contains_key(writer) {
+                    assert(after.index(writer)@[0] == logs.index(writer)@[0]);
+                } else {
+                    assert(after.index(writer)@[0] == event);
+                }
+                assert(checkpoint_count(first_event(logs, writer, event), reader) > last_checkpoint(
+                    logs.index(reader)@.take(index),
+                ));
+            } else {
                 assert(is_checkpoint_at(logs, other, checkpoint));
+                assert(after.index(other)@[checkpoint] == logs.index(other)@[checkpoint]);
+                assert(is_checkpoint_at(logs, other, 0));
+                assert(after.index(other)@[0] == logs.index(other)@[0]);
             }
         }
     }
@@ -585,19 +886,60 @@ pub(crate) proof fn lemma_append_keeps_consistent(
             other,
             index,
         ) && (index < checkpoint_count(after.index(follower)@[checkpoint], other) || (other
-            == follower && index < checkpoint)) implies is_before_epoch(
+            == follower && index < checkpoint)) implies is_at_or_before_epoch(
         after.index(other)@[index],
-        after.index(follower)@[checkpoint]->Checkpoint_issued,
+        after.index(follower)@[checkpoint]->Checkpoint_policy_epoch,
     ) by {
         assert(after.index(follower)@[checkpoint] is Checkpoint);
         let counted = checkpoint_count(after.index(follower)@[checkpoint], other);
         if follower == writer && checkpoint == length {
-            assert(counted == checkpoint_count(entry, other));
+            assert(counted == checkpoint_count(event, other));
         } else {
             assert(is_checkpoint_at(logs, follower, checkpoint));
             assert(counted == checkpoint_count(logs.index(follower)@[checkpoint], other));
         }
         assert(has_event_at(logs, other, index));
+    }
+    // A count made before keeps its sealed log, or its exclusive run, which a new log counts in full.
+    assert forall|follower: MemoryWriterIdentifier, checkpoint: int, other: MemoryWriterIdentifier|
+        is_checkpoint_at(after, follower, checkpoint) && other != follower && #[trigger] checkpoint_count(
+            after.index(follower)@[checkpoint],
+            other,
+        ) > 0 implies {
+        let counted = checkpoint_count(after.index(follower)@[checkpoint], other);
+        ||| checkpoint > 0 && after.index(other).is_sealed() && counted == after.index(other)@.len()
+        ||| follows_exclusive_checkpoint(after, other, counted as int)
+    } by {
+        let counted = checkpoint_count(after.index(follower)@[checkpoint], other);
+        if !(follower == writer && checkpoint == length) {
+            assert(is_checkpoint_at(logs, follower, checkpoint));
+            assert(after.index(follower)@[checkpoint] == logs.index(follower)@[checkpoint]);
+            assert(checkpoint_count(logs.index(follower)@[checkpoint], other) == counted);
+            assert(logs.contains_key(other) && counted <= logs.index(other)@.len());
+            if checkpoint > 0 && logs.index(other).is_sealed() && counted == logs.index(
+                other,
+            )@.len() {
+                assert(other != writer || !logs.contains_key(writer));
+                assert(after.index(other) == logs.index(other));
+            } else {
+                assert(follows_exclusive_checkpoint(logs, other, counted as int));
+                lemma_append_keeps_following_exclusive_checkpoint(
+                    logs,
+                    writer,
+                    event,
+                    other,
+                    counted as int,
+                );
+                if !logs.contains_key(writer) {
+                    assert(checkpoint_count(event, other) >= counted);
+                }
+            }
+        } else {
+            assert(after.index(writer)@[length] == event);
+            if logs.contains_key(writer) {
+                assert(is_checkpoint_at(logs, writer, 0));
+            }
+        }
     }
 }
 
@@ -608,29 +950,28 @@ pub(crate) proof fn lemma_accesses_keep_checkpoint(log: WriterEventLog, longer: 
     ensures
         last_checkpoint(longer@) == last_checkpoint(log@),
         longer.counts() == log.counts(),
-        longer.fraction() == log.fraction(),
-        !log.is_closed() ==> !longer.is_closed(),
+        !log.is_sealed() ==> !longer.is_sealed(),
     decreases longer@.len(),
 {
-    let (entries, length) = (longer@, log@.len() as int);
-    lemma_last_checkpoint(log@, WriterEvent::Close);
-    if entries.len() == length {
-        assert(entries =~= entries.take(length));
+    let (events, length) = (longer@, log@.len() as int);
+    lemma_last_checkpoint(log@, WriterEvent::Seal);
+    if events.len() == length {
+        assert(events =~= events.take(length));
     } else {
-        let shorter = WriterEventLog(entries.drop_last());
-        assert(shorter@.take(length) =~= entries.take(length));
+        let shorter = WriterEventLog(events.drop_last());
+        assert(shorter@.take(length) =~= events.take(length));
         assert forall|index: int|
             length <= index < shorter@.len() implies #[trigger] shorter@[index] is Write
             || shorter@[index] is Read by {
-            assert(shorter@[index] == entries[index]);
+            assert(shorter@[index] == events[index]);
         }
         lemma_accesses_keep_checkpoint(log, shorter);
-        lemma_last_checkpoint(shorter@, entries.last());
-        assert(shorter@.push(entries.last()) =~= entries);
-        assert(entries[entries.len() - 1] is Write || entries[entries.len() - 1] is Read);
+        lemma_last_checkpoint(shorter@, events.last());
+        assert(shorter@.push(events.last()) =~= events);
+        assert(events[events.len() - 1] is Write || events[events.len() - 1] is Read);
         let checkpoint = last_checkpoint(log@);
         if checkpoint >= 0 {
-            assert(entries.take(length)[checkpoint] == entries[checkpoint]);
+            assert(events.take(length)[checkpoint] == events[checkpoint]);
         }
     }
 }
@@ -647,7 +988,7 @@ impl OpenWriterLog {
     #[verifier::type_invariant]
     spec fn is_consistent(self) -> bool {
         &&& self.log.key() is Whole && self.log.key() != KeptLog::Whole(identifier_of_no_writer())
-        &&& !self.log.value().is_closed()
+        &&& !self.log.value().is_sealed()
     }
 
     /// The writer whose log this is.
@@ -674,102 +1015,47 @@ impl OpenWriterLog {
         self.id() == write_logs
     }
 
-    /// Whether this log is the earlier one with the entry added, and the logs are the earlier ones with this whole log as the writer's.
+    /// Whether this log is the earlier one with the event added, and the logs are the earlier ones with this whole log as the writer's.
     pub(crate) open spec fn has_added(
         self,
         logs: TrackedMemoryWriteLogs,
         before: OpenWriterLog,
         logs_before: TrackedMemoryWriteLogs,
-        entry: WriterEvent,
+        event: WriterEvent,
     ) -> bool {
         &&& self.is_log_in(logs) && self.writer() == before.writer()
-        &&& self.contents() == WriterEventLog(before.contents()@.push(entry))
+        &&& self.contents() == WriterEventLog(before.contents()@.push(event))
         &&& logs.id() == logs_before.id() && logs.next_writer() == logs_before.next_writer()
         &&& logs.identities() == logs_before.identities()
         &&& logs@ == logs_before@.insert(self.writer(), self.contents())
     }
 
-    /// Adds an entry that may be added and is not the close to the end of the log, in the memory write logs.
+    /// Adds an event that may be added and is not the seal to the end of the log, in the memory write logs.
     pub(crate) proof fn append(
         tracked &mut self,
         tracked logs: &mut TrackedMemoryWriteLogs,
-        entry: WriterEvent,
+        event: WriterEvent,
     )
         requires
             old(self).is_log_in(*old(logs)),
-            !(entry is Close),
-            may_append(old(logs)@, old(self).writer(), entry),
+            !(event is Seal),
+            may_append(old(logs)@, old(self).writer(), event),
         ensures
-            final(self).has_added(*final(logs), *old(self), *old(logs), entry),
-            forall|writer: MemoryWriterIdentifier, index: nat|
-                final(logs).has_start(writer, index) == old(logs).has_start(writer, index),
+            final(self).has_added(*final(logs), *old(self), *old(logs), event),
     {
         self.lemma_is_the_log_of_its_writer(&*logs);
         use_type_invariant(&*logs);
         use_type_invariant(&*self);
         let writer = self.writer();
-        lemma_append_keeps_consistent(logs@, writer, entry);
-        let longer = WriterEventLog(self.log.value()@.push(entry));
-        assert(longer@.last() == entry && !longer.is_closed());
+        lemma_append_keeps_consistent(logs@, writer, event);
+        let longer = WriterEventLog(self.log.value()@.push(event));
+        assert(longer@.last() == event && !longer.is_sealed());
         let after = logs.logs@.union_prefer_right(map![KeptLog::Whole(writer) => longer]);
         assert(Map::new(
             logs.writers.remove(identifier_of_no_writer()),
             |other: MemoryWriterIdentifier| after.index(KeptLog::Whole(other)),
         ) =~= logs@.insert(writer, longer));
-        assert forall|other: MemoryWriterIdentifier, index: nat| #[trigger]
-            after.contains_key(KeptLog::Start(other, index)) implies is_start_of_log(
-            after.index(KeptLog::Start(other, index)),
-            logs@.insert(writer, longer),
-            other,
-            index,
-        ) by {
-            assert(logs.logs@.contains_key(KeptLog::Start(other, index)));
-            if other == writer {
-                assert(longer@.take(index as int) =~= self.log.value()@.take(index as int));
-            }
-        }
         self.log.update(&mut logs.logs, longer);
-    }
-
-    /// Adds a checkpoint that may be added to the end of the log, and keeps the log as it was before it as a start of the log.
-    pub(crate) proof fn append_keeping_start(
-        tracked &mut self,
-        tracked logs: &mut TrackedMemoryWriteLogs,
-        entry: WriterEvent,
-    ) -> (tracked start: GhostPersistentPointsTo<KeptLog, WriterEventLog>)
-        requires
-            old(self).is_log_in(*old(logs)),
-            entry is Checkpoint,
-            may_append(old(logs)@, old(self).writer(), entry),
-        ensures
-            final(self).has_added(*final(logs), *old(self), *old(logs), entry),
-            start.id() == old(logs).id(),
-            start@ == (
-                KeptLog::Start(old(self).writer(), old(self).contents()@.len()),
-                old(self).contents(),
-            ),
-    {
-        self.lemma_is_the_log_of_its_writer(&*logs);
-        use_type_invariant(&*logs);
-        use_type_invariant(&*self);
-        let (writer, before) = (self.writer(), self.log.value());
-        let index = before@.len();
-        let kept = KeptLog::Start(writer, index);
-        assert(!logs.has_start(writer, index));
-        self.append(logs, entry);
-        use_type_invariant(&*logs);
-        let longer = self.log.value();
-        assert(longer@.take(index as int) =~= before@);
-        assert(Map::new(
-            logs.writers.remove(identifier_of_no_writer()),
-            |other: MemoryWriterIdentifier|
-                logs.logs@.insert(kept, before).index(KeptLog::Whole(other)),
-        ) =~= logs@);
-        let tracked start = logs.logs.insert(kept, before);
-        start.lemma_view();
-        let tracked start = start.persist();
-        start.lemma_view();
-        start
     }
 
     /// Records the given write into the appropriately memory writer scoped log.
@@ -787,84 +1073,58 @@ impl OpenWriterLog {
         self.append(logs, WriterEvent::Write(write));
     }
 
-    /// Records the writer's read of the value, with its fraction then, after a non-coherent write or not.
+    /// Records the writer's read of the value, which may come only after a latest checkpoint that no other log passed.
     pub(crate) proof fn observe_read(
         tracked &mut self,
         tracked logs: &mut TrackedMemoryWriteLogs,
         read: ByteValue,
-        after_non_coherent_write: bool,
     )
         requires
             old(self).is_log_in(*old(logs)),
+            latest_is_unpassed(old(logs)@, old(self).writer()),
         ensures
-            final(self).has_added(
-                *final(logs),
-                *old(self),
-                *old(logs),
-                WriterEvent::Read {
-                    byte: read,
-                    fraction: old(self).contents().fraction(),
-                    after_non_coherent_write,
-                },
-            ),
+            final(self).has_added(*final(logs), *old(self), *old(logs), WriterEvent::Read(read)),
     {
         self.lemma_is_the_log_of_its_writer(&*logs);
-        let entry = WriterEvent::Read {
-            byte: read,
-            fraction: self.contents().fraction(),
-            after_non_coherent_write,
-        };
-        self.append(logs, entry);
+        self.append(logs, WriterEvent::Read(read));
     }
 
-    /// Records that the writer was closed, after which its log, a closed log of the memory write logs, never changes again.
-    pub(crate) proof fn observe_close(
+    /// Seals the writer's log, which as a sealed log of the memory write logs never changes again.
+    pub(crate) proof fn observe_seal(
         tracked self,
         tracked logs: &mut TrackedMemoryWriteLogs,
-    ) -> (tracked closed: GhostPersistentPointsTo<KeptLog, WriterEventLog>)
+    ) -> (tracked sealed: GhostPersistentPointsTo<KeptLog, WriterEventLog>)
         requires
             self.is_log_in(*old(logs)),
         ensures
-            closed.id() == old(logs).id(),
-            closed@ == (
+            sealed.id() == old(logs).id(),
+            sealed@ == (
                 KeptLog::Whole(self.writer()),
-                WriterEventLog(self.contents()@.push(WriterEvent::Close)),
+                WriterEventLog(self.contents()@.push(WriterEvent::Seal)),
             ),
             self.writer() != identifier_of_no_writer(),
             final(logs).id() == old(logs).id(),
             final(logs).next_writer() == old(logs).next_writer(),
             final(logs).identities() == old(logs).identities(),
-            final(logs)@ == old(logs)@.insert(self.writer(), closed@.1),
+            final(logs)@ == old(logs)@.insert(self.writer(), sealed@.1),
     {
         self.lemma_is_the_log_of_its_writer(&*logs);
-        let (writer, entries) = (self.writer(), self.contents()@);
-        lemma_last_checkpoint(entries, WriterEvent::Close);
-        lemma_append_keeps_consistent(logs@, writer, WriterEvent::Close);
-        let closed = WriterEventLog(entries.push(WriterEvent::Close));
+        let (writer, events) = (self.writer(), self.contents()@);
+        lemma_last_checkpoint(events, WriterEvent::Seal);
+        lemma_append_keeps_consistent(logs@, writer, WriterEvent::Seal);
+        let sealed = WriterEventLog(events.push(WriterEvent::Seal));
         use_type_invariant(&*logs);
         use_type_invariant(&self);
         let tracked OpenWriterLog { mut log } = self;
-        let after = logs.logs@.union_prefer_right(map![KeptLog::Whole(writer) => closed]);
+        let after = logs.logs@.union_prefer_right(map![KeptLog::Whole(writer) => sealed]);
         assert(Map::new(
             logs.writers.remove(identifier_of_no_writer()),
             |other: MemoryWriterIdentifier| after.index(KeptLog::Whole(other)),
-        ) =~= logs@.insert(writer, closed));
-        assert forall|other: MemoryWriterIdentifier, index: nat| #[trigger]
-            after.contains_key(KeptLog::Start(other, index)) implies is_start_of_log(
-            after.index(KeptLog::Start(other, index)),
-            logs@.insert(writer, closed),
-            other,
-            index,
-        ) by {
-            assert(logs.logs@.contains_key(KeptLog::Start(other, index)));
-            if other == writer {
-                assert(closed@.take(index as int) =~= entries.take(index as int));
-            }
-        }
-        log.update(&mut logs.logs, closed);
-        let tracked closed = log.persist();
-        closed.lemma_view();
-        closed
+        ) =~= logs@.insert(writer, sealed));
+        log.update(&mut logs.logs, sealed);
+        let tracked sealed = log.persist();
+        sealed.lemma_view();
+        sealed
     }
 
     /// Shows that the logs have exactly this log for the writer, which is open, and are consistent.
@@ -877,7 +1137,7 @@ impl OpenWriterLog {
         ensures
             logs@.contains_key(self.writer()),
             logs@.index(self.writer()) == self.contents(),
-            !self.contents().is_closed(),
+            !self.contents().is_sealed(),
             self.writer() != identifier_of_no_writer(),
             logs_are_consistent(logs@),
     {
@@ -900,21 +1160,6 @@ impl OpenWriterLog {
         use_type_invariant(other);
         self.log.disjoint(&other.log);
     }
-
-    /// Shows that the known logs do not know this log, which is open, as a closed log in full.
-    pub(crate) proof fn lemma_is_not_known_closed(tracked &mut self, tracked known: &KnownLogs)
-        requires
-            old(self).id() == known.id(),
-        ensures
-            final(self).id() == old(self).id(),
-            final(self).contents() == old(self).contents(),
-            final(self).writer() == old(self).writer(),
-            !known.has_whole(final(self).writer()),
-    {
-        use_type_invariant(&*self);
-        use_type_invariant(known);
-        self.log.disjoint_persistent_submap(&known.kept);
-    }
 }
 
 /// The identifier that no writer's log has.
@@ -922,56 +1167,105 @@ pub(crate) open spec fn identifier_of_no_writer() -> MemoryWriterIdentifier {
     MemoryWriterIdentifier(0)
 }
 
-/// How many entries each log has.
+/// How many events each log has.
 pub(crate) open spec fn lengths(logs: WriterEventLogs) -> WriterEventCounts {
     logs.map_values(|log: WriterEventLog| log@.len())
 }
 
-/// Whether the checkpoint counts every whole-fraction read of another writer, and has a number that no epoch in the logs has reached.
+/// Whether the count of the other log's events is all of it sealed, or ends where that log's latest checkpoint had exclusive access.
+pub(crate) open spec fn is_handed_count(
+    logs: WriterEventLogs,
+    other: MemoryWriterIdentifier,
+    counted: nat,
+) -> bool {
+    ||| logs.index(other).is_sealed() && counted == logs.index(other)@.len()
+    ||| follows_exclusive_checkpoint(logs, other, counted as int)
+}
+
+/// The first checkpoint of the writer's log once the event is added: the event itself when it begins the log.
+pub(crate) open spec fn first_event(
+    logs: WriterEventLogs,
+    writer: MemoryWriterIdentifier,
+    event: WriterEvent,
+) -> WriterEvent {
+    if logs.contains_key(writer) {
+        logs.index(writer)@[0]
+    } else {
+        event
+    }
+}
+
+/// Whether the checkpoint may be appended: it counts the reads it must, no later epoch, and of other logs only what the counting rule allows.
 pub(crate) open spec fn checkpoint_may_follow(
     logs: WriterEventLogs,
     writer: MemoryWriterIdentifier,
-    entry: WriterEvent,
+    event: WriterEvent,
 ) -> bool {
     &&& forall|reader: MemoryWriterIdentifier, index: int| #[trigger]
-        is_whole_read_at(logs, reader, index) && reader != writer ==> checkpoint_count(
-            entry,
-            reader,
-        ) > index
+        has_event_at(logs, reader, index) && reader != writer && logs.index(reader)@[index] is Read
+            && checkpoint_count(first_event(logs, writer, event), reader) > last_checkpoint(
+            logs.index(reader)@.take(index),
+        ) ==> checkpoint_count(event, reader) > index
     &&& forall|other: MemoryWriterIdentifier, index: int| #[trigger]
-        has_event_at(logs, other, index) ==> is_before_epoch(
+        has_event_at(logs, other, index) ==> is_at_or_before_epoch(
             logs.index(other)@[index],
-            entry->Checkpoint_issued,
+            event->Checkpoint_policy_epoch,
+        )
+    &&& forall|other: MemoryWriterIdentifier| #[trigger]
+        checkpoint_count(event, other) > 0 && other != writer ==> is_handed_count(
+            appended(logs, writer, event),
+            other,
+            checkpoint_count(event, other),
+        ) && (logs.contains_key(writer) || follows_exclusive_checkpoint(
+            appended(logs, writer, event),
+            other,
+            checkpoint_count(event, other) as int,
+        ))
+    &&& !logs.contains_key(writer) ==> forall|
+        follower: MemoryWriterIdentifier,
+        checkpoint: int,
+        other: MemoryWriterIdentifier,
+    |
+        is_checkpoint_at(logs, follower, checkpoint) && other != follower && #[trigger] checkpoint_count(
+            logs.index(follower)@[checkpoint],
+            other,
+        ) > 0 && follows_exclusive_checkpoint(
+            logs,
+            other,
+            checkpoint_count(logs.index(follower)@[checkpoint], other) as int,
+        ) ==> checkpoint_count(event, other) >= checkpoint_count(
+            logs.index(follower)@[checkpoint],
+            other,
         )
 }
 
-/// Whether the entry may end the writer's open log, or begin a new writer's log while no open writer has the whole fraction.
+/// Whether no other log's first checkpoint counts the writer's log past its latest checkpoint, so that the writer may read after it.
+pub(crate) open spec fn latest_is_unpassed(
+    logs: WriterEventLogs,
+    writer: MemoryWriterIdentifier,
+) -> bool {
+    forall|other: MemoryWriterIdentifier| #[trigger]
+        logs.contains_key(other) && other != writer ==> checkpoint_count(
+            logs.index(other)@[0],
+            writer,
+        ) <= last_checkpoint(logs.index(writer)@)
+}
+
+/// Whether the event may end the writer's open log or begin a new log, and a read comes after a latest checkpoint no other log passed.
 pub(crate) open spec fn may_append(
     logs: WriterEventLogs,
     writer: MemoryWriterIdentifier,
-    entry: WriterEvent,
+    event: WriterEvent,
 ) -> bool {
-    &&& entry is Checkpoint ==> checkpoint_may_follow(logs, writer, entry)
-    &&& entry is Read ==> logs.contains_key(writer) && entry->Read_fraction == logs.index(
-        writer,
-    ).fraction()
-    &&& logs.contains_key(writer) ==> !logs.index(writer).is_closed()
-    &&& !logs.contains_key(writer) ==> entry is Checkpoint && forall|other: MemoryWriterIdentifier|
-     #[trigger]
-        logs.contains_key(other) && !logs.index(other).is_closed() ==> logs.index(other).fraction()
-            != 1real
+    &&& event is Checkpoint ==> checkpoint_may_follow(logs, writer, event)
+    &&& event is Read ==> logs.contains_key(writer) && latest_is_unpassed(logs, writer)
+    &&& logs.contains_key(writer) ==> !logs.index(writer).is_sealed()
+    &&& !logs.contains_key(writer) ==> event is Checkpoint
     &&& forall|other: MemoryWriterIdentifier| #[trigger]
-        checkpoint_count(entry, other) > 0 ==> logs.contains_key(other) && checkpoint_count(
-            entry,
+        checkpoint_count(event, other) > 0 ==> logs.contains_key(other) && checkpoint_count(
+            event,
             other,
         ) <= logs.index(other)@.len()
-    &&& entry is Checkpoint && entry->Checkpoint_fraction == 1real ==> forall|
-        other: MemoryWriterIdentifier,
-    | #[trigger]
-        logs.contains_key(other) && other != writer ==> logs.index(other).is_closed() && count(
-            entry->Checkpoint_counts,
-            other,
-        ) == logs.index(other)@.len()
 }
 
 /// Whether logs that the allocation reaches, where another open writer's log may be longer than at the load, allow the read.
@@ -980,11 +1274,12 @@ pub(crate) open spec fn read_was_possible(
     reader: MemoryWriterIdentifier,
     reader_log: WriterEventLog,
     known: WriterEventLogs,
-    byte: ByteUnderPolicy,
+    allocation: MemoryAllocation,
+    position: nat,
     value: u8,
 ) -> bool {
     exists|logs: WriterEventLogs| #[trigger]
-        logs_allow_read(logs, policy, reader, reader_log, known, byte, value)
+        logs_allow_read(logs, policy, reader, reader_log, known, allocation, position, value)
 }
 
 } // verus!

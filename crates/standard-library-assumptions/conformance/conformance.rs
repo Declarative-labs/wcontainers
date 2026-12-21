@@ -347,6 +347,18 @@ where
     }
 }
 
+/// Checks that copying between byte slices of equal length leaves the destination equal to the source.
+pub fn check_copy_byte_slice(copy: impl Fn(&mut [u8], &[u8])) {
+    for length in 0..=LONGEST_SLICE {
+        for value in STORED_BYTES {
+            let source: Vec<u8> = (0..length).map(|position| value ^ position as u8).collect();
+            let mut destination: Vec<u8> = source.iter().map(|byte| !byte).collect();
+            copy(&mut destination, &source);
+            assert_eq!(destination, source, "the destination is not the source");
+        }
+    }
+}
+
 /// Checks that reserving leaves the elements and, when it succeeds, holds the additional places; counts successes and failures.
 pub fn check_try_reserve(
     try_reserve: impl Fn(&mut Vec<u64>, usize) -> Result<(), TryReserveError>,

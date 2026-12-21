@@ -5072,6 +5072,7 @@ dependencies = [
  "vstd",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
+ "wcontainers-standard-library-assumptions",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-conformance",
 ]
@@ -5084,6 +5085,7 @@ dependencies = [
  "vstd",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
+ "wcontainers-standard-library-assumptions",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-conformance",
 ]

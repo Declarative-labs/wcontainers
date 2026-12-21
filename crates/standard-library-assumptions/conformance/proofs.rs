@@ -129,6 +129,17 @@ fn from_fn_of_a_copy_never_panics_and_fills() {
 }
 
 #[kani::proof]
+#[kani::unwind(5)]
+fn copy_from_slice_of_equal_lengths_never_panics_and_copies() {
+    let source: [u8; BOUND] = kani::any();
+    let mut destination: [u8; BOUND] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= BOUND);
+    destination[..length].copy_from_slice(&source[..length]);
+    assert!(same(&destination[..length], &source[..length]));
+}
+
+#[kani::proof]
 #[kani::unwind(10)]
 fn try_reserve_never_panics_and_holds_the_places() {
     let mut vector = any_vector(0);

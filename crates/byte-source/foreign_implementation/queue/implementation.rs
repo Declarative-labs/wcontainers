@@ -82,10 +82,11 @@ mod tests {
         let bytes = b"queued bytes";
         let mut queue = VecDeque::from(*bytes);
         let mut buffer = [u8::MIN; size_of::<u64>()];
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             queue.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
                 u64::MIN,
             ),
             Ok(size_of::<u64>() as u64)
@@ -104,10 +105,11 @@ mod tests {
         queue.extend(&bytes[..moved]);
         let held: Vec<u8> = queue.iter().copied().collect();
         let mut buffer = [u8::MIN; b"queued bytes".len()];
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             queue.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
                 u64::MIN,
             ),
             Ok(bytes.len() as u64)
@@ -120,10 +122,11 @@ mod tests {
     fn an_empty_queue_is_empty_until_its_holder_pushes_into_volatile_bytes() {
         let mut queue = VecDeque::new();
         let mut buffer = [u8::MIN; size_of::<u64>()];
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             queue.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
                 u64::MIN,
             ),
             Err(BoundedSourceError::Empty)
@@ -131,8 +134,8 @@ mod tests {
         queue.push_back(u8::MAX);
         assert_eq!(
             queue.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
                 u64::MIN,
             ),
             Ok(size_of::<u8>() as u64)

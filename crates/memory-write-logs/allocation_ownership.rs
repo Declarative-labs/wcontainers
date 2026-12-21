@@ -1,4 +1,3 @@
-use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
 use vstd::resource::Loc;
 
@@ -146,18 +145,13 @@ pub trait AllocationOwnershipFractionToken: Sized {
     ;
 
     /// Shows that two fractions of ownership that add to more than 1 are of two allocations.
-    proof fn lemma_fractions_of_two_allocations(
-        tracked &mut self,
-        tracked credit: OpenInvariantCredit,
-        tracked other: &Self,
-    )
+    proof fn lemma_fractions_of_two_allocations(tracked &mut self, tracked other: &Self)
         requires
             old(self).ownership().ownership_fraction + other.ownership().ownership_fraction > 1real,
         ensures
             final(self).ownership() == old(self).ownership(),
             old(self).ownership().allocation.identifier.location
                 != other.ownership().allocation.identifier.location,
-        opens_invariants [allocation_write_logs_namespace()]
     ;
 }
 

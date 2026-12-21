@@ -6,7 +6,7 @@ use crate::memory_allocation::*;
 
 verus! {
 
-/// Shows that a rank puts an entry before every entry it happened before.
+/// Shows that a rank puts an event before every event it happened before.
 proof fn lemma_happens_before_ranks(
     logs: WriterEventLogs,
     rank: spec_fn(MemoryWriterIdentifier, int) -> int,
@@ -34,31 +34,36 @@ proof fn lemma_happens_before_ranks(
     }
 }
 
-/// Shows that when the reader follows a fixing entry that every other fixing entry happened before, only its value is possible.
+/// Shows that when the reader follows a fixing event that every other fixing event happened before, only its value is possible.
 pub(crate) proof fn lemma_only_possible_value(
     logs: WriterEventLogs,
     followed: WriterEventCounts,
-    byte: ByteUnderPolicy,
+    allocation: MemoryAllocation,
+    position: nat,
     writer: MemoryWriterIdentifier,
     index: int,
 )
     requires
         logs_are_consistent(logs),
-        fixes_byte(logs, byte, writer, index),
+        fixes_byte(logs, allocation, position, writer, index),
         index < count(followed, writer),
         forall|other: MemoryWriterIdentifier, other_index: int| #[trigger]
-            fixes_byte(logs, byte, other, other_index) && (other != writer || other_index != index)
-                ==> happens_before(logs, other, other_index, writer, index),
+            fixes_byte(logs, allocation, position, other, other_index) && (other != writer
+                || other_index != index) ==> happens_before(
+                logs,
+                other,
+                other_index,
+                writer,
+                index,
+            ),
     ensures
         forall|value: u8|
-            is_possible_value(logs, followed, byte, value) <==> Some(value) == fixed_value(
-                logs.index(writer)@[index],
-                byte,
-            ),
+            is_possible_value(logs, followed, allocation, position, value) <==> Some(value)
+                == fixed_value(logs, writer, index, allocation, position),
 {
-    if is_replaced(logs, followed, byte, writer, index) {
+    if is_replaced(logs, followed, allocation, position, writer, index) {
         let (other, later) = choose|other: MemoryWriterIdentifier, later: int| #[trigger]
-            fixes_byte(logs, byte, other, later) && happens_before(
+            fixes_byte(logs, allocation, position, other, later) && happens_before(
                 logs,
                 writer,
                 index,
@@ -73,67 +78,141 @@ pub(crate) proof fn lemma_only_possible_value(
         }
     }
     assert forall|other: MemoryWriterIdentifier, other_index: int| #[trigger]
-        fixes_byte(logs, byte, other, other_index) && (other != writer || other_index
-            != index) implies is_replaced(logs, followed, byte, other, other_index) by {}
+        fixes_byte(logs, allocation, position, other, other_index) && (other != writer
+            || other_index != index) implies is_replaced(
+        logs,
+        followed,
+        allocation,
+        position,
+        other,
+        other_index,
+    ) by {}
 }
 
-/// Shows that an open reader with the whole fraction reads exactly its last entry fixing the byte, when no checkpoint came after it.
-pub(crate) proof fn lemma_alone_reads_its_last_value(
+/// Shows that a reader whose latest checkpoint counts every other log sealed reads exactly its last event fixing the byte after it.
+pub(crate) proof fn lemma_exclusive_access_reads_its_last_value(
     logs: WriterEventLogs,
     reader: MemoryWriterIdentifier,
-    byte: ByteUnderPolicy,
+    allocation: MemoryAllocation,
+    position: nat,
     index: int,
 )
     requires
         logs_are_consistent(logs),
         logs.contains_key(reader),
-        !logs.index(reader).is_closed(),
-        logs.index(reader).fraction() == 1real,
-        fixes_byte(logs, byte, reader, index),
+        forall|other: MemoryWriterIdentifier| #[trigger]
+            logs.contains_key(other) && other != reader ==> logs.index(other).is_sealed() && count(
+                logs.index(reader).counts(),
+                other,
+            ) == logs.index(other)@.len(),
+        last_checkpoint(logs.index(reader)@) < index < logs.index(reader)@.len(),
+        accessed_value(logs.index(reader)@[index], allocation, position) is Some,
         forall|later: int|
-            index < later < logs.index(reader)@.len() ==> !(#[trigger] logs.index(
-                reader,
-            )@[later] is Checkpoint) && fixed_value(logs.index(reader)@[later], byte) is None,
+            index < later < logs.index(reader)@.len() ==> accessed_value(
+                #[trigger] logs.index(reader)@[later],
+                allocation,
+                position,
+            ) is None,
     ensures
+        fixes_byte(logs, allocation, position, reader, index),
+        fixed_value(logs, reader, index, allocation, position) == accessed_value(
+            logs.index(reader)@[index],
+            allocation,
+            position,
+        ),
         forall|value: u8|
-            is_possible_value(logs, followed(logs.index(reader), reader), byte, value) <==> Some(
+            is_possible_value(
+                logs,
+                followed(logs.index(reader), reader),
+                allocation,
+                position,
                 value,
-            ) == fixed_value(logs.index(reader)@[index], byte),
+            ) <==> Some(value) == accessed_value(logs.index(reader)@[index], allocation, position),
 {
-    let entries = logs.index(reader)@;
-    lemma_last_checkpoint(entries, WriterEvent::Close);
-    let checkpoint = last_checkpoint(entries);
-    assert(checkpoint < index);
-    assert forall|other: MemoryWriterIdentifier, other_index: int| #[trigger]
-        fixes_byte(logs, byte, other, other_index) && (other != reader || other_index
-            != index) implies happens_before(logs, other, other_index, reader, index) by {
-        if other != reader {
-            assert(checkpoint_count(entries[checkpoint], other) == logs.index(other)@.len());
+    let events = logs.index(reader)@;
+    lemma_last_checkpoint(events, WriterEvent::Seal);
+    let checkpoint = last_checkpoint(events);
+    assert(checkpoint >= 0) by {
+        assert(is_checkpoint_at(logs, reader, 0));
+    }
+    assert(last_checkpoint(events.take(index)) == checkpoint) by {
+        lemma_last_checkpoint_before(events, index);
+        lemma_last_checkpoint_before(events, events.len() as int);
+        lemma_take_of_push(events, WriterEvent::Seal, events.len() as int);
+        let before = last_checkpoint(events.take(index));
+        if before < checkpoint {
+            assert(events[checkpoint] is Checkpoint);
+        } else if before > checkpoint {
+            assert(events[before] is Checkpoint);
         }
     }
-    lemma_only_possible_value(logs, followed(logs.index(reader), reader), byte, reader, index);
+    assert(is_exclusive_checkpoint(logs, reader, checkpoint));
+    assert(follows_exclusive_checkpoint(logs, reader, index));
+    assert forall|later: int| index < later < events.len() implies !(#[trigger] fixes_byte(
+        logs,
+        allocation,
+        position,
+        reader,
+        later,
+    )) by {
+        assert(accessed_value(events[later], allocation, position) is None);
+    }
+    assert forall|other: MemoryWriterIdentifier, other_index: int| #[trigger]
+        fixes_byte(logs, allocation, position, other, other_index) && (other != reader
+            || other_index != index) implies happens_before(
+        logs,
+        other,
+        other_index,
+        reader,
+        index,
+    ) by {
+        if other != reader {
+            assert(checkpoint_count(events[checkpoint], other) == logs.index(other)@.len());
+        } else if other_index > index {
+            assert(!fixes_byte(logs, allocation, position, reader, other_index));
+        }
+    }
+    lemma_only_possible_value(
+        logs,
+        followed(logs.index(reader), reader),
+        allocation,
+        position,
+        reader,
+        index,
+    );
 }
 
 /// Shows that a possible value of a byte is one it had when its policy began, or the value of a write to it, when each read that fixes it is justified.
 pub(crate) proof fn lemma_possible_value_is_first_or_written(
     logs: WriterEventLogs,
     followed: WriterEventCounts,
-    byte: ByteUnderPolicy,
+    allocation: MemoryAllocation,
+    position: nat,
     value: u8,
 )
     requires
-        reads_are_justified(logs, byte),
-        is_possible_value(logs, followed, byte, value),
+        reads_are_justified(logs, allocation, position),
+        is_possible_value(logs, followed, allocation, position, value),
     ensures
-        byte.values.contains(value) || is_written(logs, byte, value),
+        allocation.policy_starting_values.index(position).contains(value) || is_written(
+            logs,
+            allocation,
+            position,
+            value,
+        ),
 {
-    if !byte.values.contains(value) {
+    if !allocation.policy_starting_values.index(position).contains(value) {
         let (writer, index) = choose|writer: MemoryWriterIdentifier, index: int| #[trigger]
-            fixes_byte(logs, byte, writer, index) && fixed_value(logs.index(writer)@[index], byte)
-                == Some(value);
+            fixes_byte(logs, allocation, position, writer, index) && fixed_value(
+                logs,
+                writer,
+                index,
+                allocation,
+                position,
+            ) == Some(value);
         assert(has_event_at(logs, writer, index));
         if logs.index(writer)@[index] is Read {
-            assert(fixes_byte(logs, byte, writer, index));
+            assert(fixes_byte(logs, allocation, position, writer, index));
         }
     }
 }

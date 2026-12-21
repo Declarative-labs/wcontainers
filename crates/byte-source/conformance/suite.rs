@@ -30,9 +30,10 @@ pub fn reads_nothing_into_an_empty_buffer<T: ByteSource>(mut subject: T) {
 
 pub fn reads_at_most_the_volatile_buffer<T: ByteSource>(mut subject: T) {
     let mut buffer = [u8::MIN; BUFFER_LENGTH];
+    let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
     if let Ok(count) = subject.read_volatile(
-        &mut ExclusiveSlice::new(&mut buffer[..]),
-        &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+        &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+        &mut memory_writer,
         u64::MIN,
     ) {
         assert!(
@@ -44,9 +45,10 @@ pub fn reads_at_most_the_volatile_buffer<T: ByteSource>(mut subject: T) {
 }
 
 pub fn reads_nothing_into_an_empty_volatile_buffer<T: ByteSource>(mut subject: T) {
+    let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
     if let Ok(count) = subject.read_volatile(
-        &mut ExclusiveSlice::new(&mut [][..]),
-        &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+        &mut ExclusiveSlice::new(&mut [][..], &mut memory_writer),
+        &mut memory_writer,
         u64::MIN,
     ) {
         assert_eq!(count, u64::MIN);

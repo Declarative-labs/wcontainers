@@ -105,10 +105,11 @@ mod tests {
         let bytes = b"appended bytes";
         let mut vector = bytes.to_vec();
         let mut appended = *bytes;
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             vector.write_volatile(
-                &ExclusiveSlice::new(&mut appended[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+                &ExclusiveSlice::new(&mut appended[..], &mut memory_writer),
+                &mut memory_writer
             ),
             Ok(bytes.len())
         );
