@@ -11,6 +11,29 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-21: the check's ANGLE survivor caught; command words, field values and failure lines named
+
+His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); all 47 interface.rs files of his are byte-identical to it. The run
+changed only the generator's src and tests. Evidence: d3d/evidence/run-1270/.
+
+- The check's 30 plants at 091a741a6 (ck70plants): 29 caught; C04 (EGL given ANGLE's file) survived. The pairing of
+  each set with its files is now `files_of`, tested: EGL reads egl.xml alone, OpenGL ES gl.xml with ANGLE's added.
+  A generation whose sets fail to classify fails with every set's failures, EGL's first, one to a line (tested).
+- complete.rs reads a written field's value (`field_value`): a null entry is a field whose value is `Absent`, or `None`
+  inside a table. `None` is named once (src/rust_types.rs `NONE_TEXT`, Debug of none checked). Failures are joined by
+  `FINDING_SEPARATOR`.
+- main.rs names each command word; tests/commands.rs runs `c-header`, `gallium-layouts` and `generate` with a name of
+  no set (tests/written.rs runs the others). Shape's kind is its name and its suffix that name in snake case.
+- Plants: 39 of this run's, all caught at e4fd3fc85 (gacWp2); P17 to P23 caught again at 08eaa4f9f (gacWp3).
+  cargo-mutants over the run's diff at 08eaa4f9f: 52 / 46 / 0 / 0 (6 unviable). The check's own diff at 091a741a6:
+  42 / 40 / 0 / 0 (2 unviable).
+- Whole files glue, glue_hostile, glue_write, glue_call, emit and khronos/write at 9929254ca: shard 1 of 4 is now
+  complete, 621 / 586 / 0 / 0 (35 unviable); all four shards 2,484 tested, 2,334 caught, 0 missed, 0 timeouts.
+- Claims (fresh clones, rented ARM64): suite 361 + 3 + 1 + 7 passed, clippy 0 at 08eaa4f9f (gacWgen4); warnings and
+  rustdoc 0 over 68 packages at c416527b2 (gacWwarn).
+- Lint over the generator's src (linter 5a5146ba, 091a741a6 to 08eaa4f9f): 6,599 to 6,584; magic_literal 3,692 to
+  3,671 (complete, khronos/mod, api and main each to 0); literal_restates_constant 555 (api.rs keeps 8).
+
 ## Run of 2026-12-20 (second): each Khronos count in its own type; each set read for its API
 
 His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
