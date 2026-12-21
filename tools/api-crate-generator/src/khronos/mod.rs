@@ -76,7 +76,7 @@ mod made_up_files {
         let empty = folder.join("empty.xml");
         std::fs::write(&empty, "<registry></registry>").expect("the empty file is written");
         let empty = empty.to_str().expect("a path of text");
-        let failures = |set: &sets::Set| classify::classify(&read(set, empty, &[]).expect("the empty file reads"), set).expect_err("an empty registry has none of the set's commands");
+        let failures = |set: &sets::Set| classify::classify(&read(set, empty, &[]).expect("the empty file reads"), set).map(|_| ()).expect_err("an empty registry has none of the set's commands");
         let (egl, gl) = (failures(&sets::EGL), failures(&sets::OPENGL_ES));
         assert!(egl.starts_with("eglBindAPI: not in the registry") && gl.starts_with("glActiveTexture: not in the registry"), "{egl}\n{gl}");
         let answer = generate(empty, empty, empty, &folder.join("out"));
