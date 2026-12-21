@@ -11,6 +11,36 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## Run of 2026-12-20 (second): each Khronos count in its own type; each set read for its API
+
+His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
+generator's src. Evidence: d3d/evidence/run-1268/.
+
+- The check's four survivors (B11, B12, B13 and B15: a fixed GLsizei count at the compressed size, the handles count,
+  the texts count and a slice's count) are caught by a test of made-up registry commands whose counts and sizes are
+  GLuint or GLsizeiptr: each part carries the counting parameter's own type. Siblings: the value a form or an array
+  takes (guarded, bounded, single, slice elements, plain values), the handles' kind, the multiplier and the slice's
+  direction; S03 and S06 were caught only by the new tests. B14 and B16 caught too.
+- The Khronos front end reads each set's files for the set's own API (EGL from egl.xml; OpenGL ES from gl.xml with
+  ANGLE's file added); no API name is written there. A made-up registry test shows a require block of one API counts
+  only for that API (an extension's for the API read, a feature's for its own); a made-up files test shows each set's
+  read and that a missing or broken file fails named.
+- One name per fact: the written tree's crates folder (src/tree.rs, 16 writing sites; undo.rs's copy removed), the GUID
+  attribute (one GUID reader: emit's copy removed), the shapes the completeness check looks for, and the line comment
+  start (shared with the C header reader). Each generation set says whether it writes glue. Eleven doc summaries of
+  api.rs and emit.rs now hold their first sentence alone.
+- Plants: 26 + 27 + 9 + 2, all caught (M07 first survived; a broken-file case caught it); the 15 classify plants
+  caught again at 38b437147. cargo-mutants over the code diff: 42 / 40 / 0 / 0 and 3 / 3 / 0 / 0.
+- Whole files glue, glue_hostile, glue_write, glue_call, emit and khronos/write at 9929254ca, in 4 shards of 621:
+  shards 0, 2 and 3 complete, 1,863 tested, 1,748 caught, 0 missed, 0 timeouts, 115 unviable. Shard 1 is not
+  complete: its first run was cut at about 590 of 621 (my clean-up removed its folder while it ran), its rerun at
+  about 370 when the rented machine went down; neither had a missed mutant.
+- Claims (fresh clones, rented ARM64): suite 358 + 1 + 7 passed, clippy 0 at 1ceea7119 (gacVgen6); warnings and
+  rustdoc 0 over 68 packages at c900bc327 (gacVwarn; no crate under crates/ changed since).
+- Lint over the generator's src (linter 5a5146ba at 9929254ca and 1ceea7119): 6,644 to 6,604; magic_literal 3,721 to
+  3,692; literal_restates_constant 557 to 555; summary_not_one_line 322 to 311; summary_too_long 255 to 252;
+  summary_unanswered 439 to 448 (new doc lines, no model key).
+
 ## Run of 2026-12-20: the check's nine survivors caught; no fallback type left; the tree's names shared
 
 His main is still d7ae62e25 (HEAD..FETCH_HEAD 0); every file of his is byte-identical to it. The run changed only the
