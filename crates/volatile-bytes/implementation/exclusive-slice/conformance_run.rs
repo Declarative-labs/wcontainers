@@ -1,0 +1,1 @@
+wcontainers_volatile_bytes_conformance::tests!(wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(&mut [u8::MIN; u16::MAX as usize][..]); VolatileBytesMut: yes; SharedVolatileBytesMut: no);

@@ -13,6 +13,7 @@ mod foreign_implementation {
 
 use thiserror::Error;
 use vstd::prelude::*;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_volatile_bytes::VolatileBytesMut;
 
 verus! {
@@ -53,10 +54,20 @@ pub trait ByteSource {
     ;
 
     /// Reads bytes into the volatile buffer from the offset on, once, and returns the number of bytes read.
-    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> (read:
-        Result<u64, Self::Error>)
+    fn read_volatile<Bytes: VolatileBytesMut>(
+        &mut self,
+        into: &mut Bytes,
+        memory_writer: &mut Bytes::MemoryWriter,
+        into_offset: u64,
+    ) -> (read: Result<u64, Self::Error>)
         requires
             into_offset <= old(into).spec_view_target().length,
+            wcontainers_memory_write_logs::may_write_any(
+                old(memory_writer).writer_state(),
+                old(into).spec_view_target(),
+                into_offset,
+                old(into).spec_view_target().length - into_offset,
+            ),
         ensures
             read matches Ok(count) ==> into_offset + count <= old(into).spec_view_target().length,
             final(into).spec_view_target() == old(into).spec_view_target(),
@@ -75,8 +86,9 @@ pub trait ByteSource {
                         &&& final(self).will_produce() == Some(expected.skip(count as int))
                     }
                     &&& old(self).will_produce() is None ==> final(self).will_produce() is None
-                    &&& final(into).write_log_sequence() == old(into).write_log_sequence()
-                        + #[trigger] wcontainers_volatile_bytes::writes_to(
+                    &&& #[trigger] wcontainers_memory_write_logs::writes_are_logged(
+                        final(memory_writer).writer_state(),
+                        old(memory_writer).writer_state(),
                         old(into).spec_view_target(),
                         into_offset,
                         bytes,
@@ -85,7 +97,7 @@ pub trait ByteSource {
             old(self).will_produce() matches Some(expected) && expected.len() > 0 ==> read is Ok,
             old(self).will_produce() matches Some(expected) && expected.len() == 0 ==> read is Err,
             read matches Err(error) ==> old(self).is_applicable(error),
-            read is Err ==> final(into).write_log_sequence() == old(into).write_log_sequence(),
+            read is Err ==> final(memory_writer).writer_state() == old(memory_writer).writer_state(),
             read is Err ==> final(self).will_produce() == old(self).will_produce(),
         no_unwind
     ;

@@ -5,9 +5,12 @@ extern crate alloc;
 use alloc::vec::{self, Vec};
 
 use itertools::{Itertools, MultiProduct};
-use wcontainers_processor_architecture::{ExecutionState, ProcessorArchitecture};
+use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, ProcessorArchitecture};
 
-#[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
+#[allow(
+    reviewable::trait_not_verified,
+    reason = "the contract is not written yet"
+)]
 pub trait InstructionInputDomain<Architecture: ProcessorArchitecture>: Sized {
     /// The type of one input of an instruction, which does not depend on the types of its other inputs.
     type OperandType: Copy + Eq;
@@ -34,7 +37,7 @@ pub trait InstructionInputDomain<Architecture: ProcessorArchitecture>: Sized {
         &self,
         instruction: Architecture::Instruction,
         operands: &[Self::OperandValue],
-    ) -> ExecutionState<'static, Architecture>;
+    ) -> ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>;
 
     /// Returns the state of every combination of the critical values of the instruction's operands.
     fn generate_critical_states(
@@ -72,7 +75,7 @@ where
     Domain: InstructionInputDomain<Architecture>,
     Architecture: ProcessorArchitecture,
 {
-    type Item = ExecutionState<'static, Architecture>;
+    type Item = ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let operands = self.combinations.next()?;

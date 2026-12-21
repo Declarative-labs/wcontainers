@@ -1,5 +1,8 @@
 use vstd::prelude::*;
 use wcontainers_chain::Chain;
+use wcontainers_memory_write_logs::memory_allocation::{WriterEvent, ByteValue, WriterEventLog};
+use wcontainers_memory_write_logs::memory_writer::{MemoryWriter, MemoryWriterState};
+use wcontainers_memory_write_logs::MemoryViewTarget;
 use wcontainers_volatile_bytes::VolatileBytesMut;
 
 use crate::{BoundedSourceError, ByteSource};
@@ -167,23 +170,52 @@ impl<
         }
     }
 
-    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> (read:
-        Result<u64, BoundedSourceError<Failure>>) {
+    fn read_volatile<Bytes: VolatileBytesMut>(
+        &mut self,
+        into: &mut Bytes,
+        memory_writer: &mut Bytes::MemoryWriter,
+        into_offset: u64,
+    ) -> (read: Result<u64, BoundedSourceError<Failure>>) {
         let ghost target = into.spec_view_target();
-        let ghost log = into.write_log_sequence();
+        let ghost before = memory_writer.writer_state();
         let ghost first_expected = self.0.will_produce();
         let ghost second_expected = self.1.will_produce();
         let room = into.len() - into_offset;
-        let first = match self.0.read_volatile(into, into_offset) {
+        let first = match self.0.read_volatile(into, memory_writer, into_offset) {
             Ok(count) => count,
             Err(BoundedSourceError::Closed) => {
-                let read_second = self.1.read_volatile(into, into_offset);
+                let ghost closed = memory_writer.writer_state();
+                let read_second = self.1.read_volatile(into, memory_writer, into_offset);
                 proof {
                     if let (Some(head), Some(tail)) = (first_expected, second_expected) {
                         assert(head + tail =~= tail);
                         if let Ok(second) = read_second {
                             assert(head + tail.skip(second as int) =~= tail.skip(second as int));
                         }
+                    }
+                    if let Ok(second) = read_second {
+                        let tail_bytes = choose|bytes: Seq<u8>|
+                            {
+                                &&& bytes.len() == second
+                                &&& #[trigger] wcontainers_memory_write_logs::writes_are_logged(
+                                    memory_writer.writer_state(),
+                                    closed,
+                                    target,
+                                    into_offset,
+                                    bytes,
+                                )
+                                &&& second_expected matches Some(expected) ==> forall|index: int|
+                                    0 <= index < second ==> (#[trigger] expected[index]).contains(
+                                        bytes[index],
+                                    )
+                            };
+                        assert(wcontainers_memory_write_logs::writes_are_logged(
+                            memory_writer.writer_state(),
+                            before,
+                            target,
+                            into_offset,
+                            tail_bytes,
+                        ));
                     }
                 }
                 return read_second;
@@ -195,8 +227,13 @@ impl<
         let ghost head_bytes: Seq<u8> = choose|bytes: Seq<u8>|
             {
                 &&& bytes.len() == first
-                &&& into.write_log_sequence() == log
-                    + #[trigger] wcontainers_volatile_bytes::writes_to(target, into_offset, bytes)
+                &&& #[trigger] wcontainers_memory_write_logs::writes_are_logged(
+                    memory_writer.writer_state(),
+                    before,
+                    target,
+                    into_offset,
+                    bytes,
+                )
                 &&& first_expected matches Some(expected) ==> forall|index: int|
                     0 <= index < first ==> (#[trigger] expected[index]).contains(bytes[index])
             };
@@ -219,38 +256,79 @@ impl<
             return Ok(first);
         }
         let second_offset = into_offset + first;
+        let ghost middle = memory_writer.writer_state();
         proof {
             if let Some(expected) = first_expected {
                 assert(expected.skip(first as int).len() == 0);
             }
+            Bytes::MemoryWriter::lemma_may_write_any_after_writes(
+                before,
+                middle,
+                target,
+                into_offset,
+                head_bytes,
+                target.length - into_offset,
+            );
         }
-        match self.0.read_volatile(into, second_offset) {
+        match self.0.read_volatile(into, memory_writer, second_offset) {
             Err(BoundedSourceError::Closed) => {},
             Err(_) => {
+                proof {
+                    assert(wcontainers_memory_write_logs::writes_are_logged(
+                        memory_writer.writer_state(),
+                        before,
+                        target,
+                        into_offset,
+                        head_bytes,
+                    ));
+                }
                 return Ok(first);
             },
             Ok(more) => {
                 let ghost more_bytes: Seq<u8> = choose|bytes: Seq<u8>|
                     {
                         &&& bytes.len() == more
-                        &&& into.write_log_sequence() == log
-                            + wcontainers_volatile_bytes::writes_to(target, into_offset, head_bytes)
-                            + #[trigger] wcontainers_volatile_bytes::writes_to(
+                        &&& #[trigger] wcontainers_memory_write_logs::writes_are_logged(
+                            memory_writer.writer_state(),
+                            middle,
                             target,
                             second_offset,
                             bytes,
                         )
                     };
                 proof {
-                    let bytes = head_bytes + more_bytes;
-                    assert(wcontainers_volatile_bytes::writes_to(target, into_offset, head_bytes)
-                        + wcontainers_volatile_bytes::writes_to(target, second_offset, more_bytes)
-                        =~= wcontainers_volatile_bytes::writes_to(target, into_offset, bytes));
+                    lemma_two_runs_of_writes(
+                        before,
+                        middle,
+                        memory_writer.writer_state(),
+                        target,
+                        into_offset,
+                        head_bytes,
+                        more_bytes,
+                    );
                 }
                 return Ok(first + more);
             },
         }
-        let read_second = self.1.read_volatile(into, second_offset);
+        let ghost closed = memory_writer.writer_state();
+        proof {
+            assert(wcontainers_memory_write_logs::writes_are_logged(
+                closed,
+                before,
+                target,
+                into_offset,
+                head_bytes,
+            ));
+            Bytes::MemoryWriter::lemma_may_write_any_after_writes(
+                before,
+                closed,
+                target,
+                into_offset,
+                head_bytes,
+                target.length - into_offset,
+            );
+        }
+        let read_second = self.1.read_volatile(into, memory_writer, second_offset);
         proof {
             if let Some(expected) = second_expected {
                 assert(expected.skip(0) =~= expected);
@@ -261,9 +339,9 @@ impl<
                 let ghost tail_bytes: Seq<u8> = choose|bytes: Seq<u8>|
                     {
                         &&& bytes.len() == second
-                        &&& into.write_log_sequence() == log
-                            + wcontainers_volatile_bytes::writes_to(target, into_offset, head_bytes)
-                            + #[trigger] wcontainers_volatile_bytes::writes_to(
+                        &&& #[trigger] wcontainers_memory_write_logs::writes_are_logged(
+                            memory_writer.writer_state(),
+                            closed,
                             target,
                             second_offset,
                             bytes,
@@ -275,9 +353,15 @@ impl<
                     };
                 proof {
                     let bytes = head_bytes + tail_bytes;
-                    assert(wcontainers_volatile_bytes::writes_to(target, into_offset, head_bytes)
-                        + wcontainers_volatile_bytes::writes_to(target, second_offset, tail_bytes)
-                        =~= wcontainers_volatile_bytes::writes_to(target, into_offset, bytes));
+                    lemma_two_runs_of_writes(
+                        before,
+                        closed,
+                        memory_writer.writer_state(),
+                        target,
+                        into_offset,
+                        head_bytes,
+                        tail_bytes,
+                    );
                     if let (Some(head), Some(tail)) = (first_expected, second_expected) {
                         let whole = head + tail;
                         assert(first == head.len());
@@ -299,12 +383,8 @@ impl<
             Err(error) => {
                 if first == u64::MIN {
                     proof {
-                        assert(wcontainers_volatile_bytes::writes_to(
-                            target,
-                            into_offset,
-                            head_bytes,
-                        ) =~= Seq::empty());
-                        assert(into.write_log_sequence() =~= log);
+                        assert(head_bytes.len() == 0);
+                        assert(memory_writer.writer_state() == before);
                     }
                     return Err(error);
                 }
@@ -319,10 +399,83 @@ impl<
                         }
                         assert(head.skip(first as int) + tail =~= whole.skip(first as int));
                     }
+                    assert(wcontainers_memory_write_logs::writes_are_logged(
+                        memory_writer.writer_state(),
+                        before,
+                        target,
+                        into_offset,
+                        head_bytes,
+                    ));
                 }
                 Ok(first)
             },
         }
+    }
+}
+
+/// Shows that a run of writes and the run right after it are logged as one run.
+proof fn lemma_two_runs_of_writes(
+    before: MemoryWriterState,
+    middle: MemoryWriterState,
+    after: MemoryWriterState,
+    target: MemoryViewTarget,
+    offset: u64,
+    first: Seq<u8>,
+    second: Seq<u8>,
+)
+    requires
+        offset + first.len() <= u64::MAX,
+        wcontainers_memory_write_logs::writes_are_logged(middle, before, target, offset, first),
+        wcontainers_memory_write_logs::writes_are_logged(
+            after,
+            middle,
+            target,
+            (offset + first.len()) as u64,
+            second,
+        ),
+    ensures
+        wcontainers_memory_write_logs::writes_are_logged(
+            after,
+            before,
+            target,
+            offset,
+            first + second,
+        ),
+    decreases second.len(),
+{
+    use wcontainers_memory_write_logs::memory_writer::{is_after_checkpoint, with_event};
+    use wcontainers_memory_write_logs::{writes_are_logged, writes_to};
+    let from = (offset + first.len()) as u64;
+    let all = first + second;
+    if second.len() == 0 {
+        assert(all =~= first);
+    } else {
+        let (earlier, checkpointed) = choose|earlier: MemoryWriterState, checkpointed: MemoryWriterState|
+            #![trigger is_after_checkpoint(checkpointed, earlier, target.attachment)]
+            writes_are_logged(earlier, middle, target, from, second.drop_last())
+                && is_after_checkpoint(checkpointed, earlier, target.attachment) && after
+                == with_event(
+                checkpointed,
+                target.attachment,
+                WriterEvent::Write(writes_to(checkpointed, target, from, second).last()),
+            );
+        lemma_two_runs_of_writes(
+            before,
+            middle,
+            earlier,
+            target,
+            offset,
+            first,
+            second.drop_last(),
+        );
+        assert(all.drop_last() =~= first + second.drop_last());
+        assert(writes_to(checkpointed, target, offset, all).last() == writes_to(
+            checkpointed,
+            target,
+            from,
+            second,
+        ).last());
+        assert(is_after_checkpoint(checkpointed, earlier, target.attachment));
     }
 }
 
@@ -331,7 +484,9 @@ impl<
 mod tests {
     use alloc::collections::VecDeque;
     use alloc::vec::Vec;
-    use core::cell::RefCell;
+    use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+    use wcontainers_volatile_bytes::VolatileBytes;
+    use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
     use core::convert::Infallible;
 
@@ -373,16 +528,22 @@ impl ByteSource for Repeated {
         Ok(count)
     }
 
-    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> Result<
-        u64,
-        BoundedSourceError<Infallible>,
-    > {
+    fn read_volatile<Bytes: VolatileBytesMut>(
+        &mut self,
+        into: &mut Bytes,
+        memory_writer: &mut Bytes::MemoryWriter,
+        into_offset: u64,
+    ) -> Result<u64, BoundedSourceError<Infallible>> {
         if self.left == usize::MIN {
             return Err(BoundedSourceError::Closed);
         }
         let room = usize::try_from(into.len() - into_offset).unwrap_or(usize::MAX);
         let count = self.left.min(room);
-        into.write_at(into_offset, &Vec::from_iter(core::iter::repeat_n(self.value, count)));
+        into.write_at(
+            memory_writer,
+            into_offset,
+            &Vec::from_iter(core::iter::repeat_n(self.value, count)),
+        );
         self.left -= count;
         Ok(count as u64)
     }
@@ -413,22 +574,23 @@ impl ByteSource for FailsFirst {
         self.bytes.read(into)
     }
 
-    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> Result<
-        u64,
-        BoundedSourceError<Infallible>,
-    > {
+    fn read_volatile<Bytes: VolatileBytesMut>(
+        &mut self,
+        into: &mut Bytes,
+        memory_writer: &mut Bytes::MemoryWriter,
+        into_offset: u64,
+    ) -> Result<u64, BoundedSourceError<Infallible>> {
         if !self.failed {
             self.failed = true;
             return Err(BoundedSourceError::Empty);
         }
-        self.bytes.read_volatile(into, into_offset)
+        self.bytes.read_volatile(into, memory_writer, into_offset)
     }
 }
 
 } // verus!
-
     /// One way to read a source once into a buffer of `room` bytes, returning what the read returned and the bytes it wrote.
-    #[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug)]
     enum ReadForm {
         Plain,
         Volatile { offset: u64 },
@@ -458,15 +620,16 @@ impl ByteSource for FailsFirst {
             ReadForm::Volatile { offset } => {
                 let start = offset as usize;
                 let mut buffer = Vec::from_iter(core::iter::repeat_n(UNWRITTEN, start + room));
-                let count =
-                    source.read_volatile(&mut RefCell::new(&mut buffer[..]), offset)? as usize;
+                let count = source.read_volatile(
+                    &mut ExclusiveSlice::new(&mut buffer[..]),
+                    &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+                    offset,
+                )? as usize;
                 assert!(count <= room);
                 assert!(buffer[..start].iter().all(|&byte| byte == UNWRITTEN));
-                assert!(
-                    buffer[start + count..]
-                        .iter()
-                        .all(|&byte| byte == UNWRITTEN)
-                );
+                assert!(buffer[start + count..]
+                    .iter()
+                    .all(|&byte| byte == UNWRITTEN));
                 Ok(buffer[start..start + count].to_vec())
             }
         }

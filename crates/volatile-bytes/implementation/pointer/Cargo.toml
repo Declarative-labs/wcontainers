@@ -12,7 +12,12 @@ publish = false
 path = "implementation.rs"
 
 [dependencies]
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-volatile-bytes = { path = "../.." }
+# The proof-only wrapper that a writer policy is handed over in.
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+# The proof types of the memory write logs, which the bytes name as their memory writer.
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
 # The C library's memmove, which every copy calls.
 libc = { version = "0.2.191", default-features = false }
 

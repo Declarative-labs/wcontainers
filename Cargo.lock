@@ -3366,6 +3366,7 @@ dependencies = [
 name = "wcontainers-behavior-source"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "vstd",
  "wcontainers-processor-architecture",
  "wcontainers-sink",
@@ -3390,10 +3391,12 @@ name = "wcontainers-byte-sink"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-memory-write-logs",
  "wcontainers-sink",
  "wcontainers-slice",
  "wcontainers-standard-library-assumptions",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
@@ -3401,7 +3404,10 @@ name = "wcontainers-byte-sink-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-byte-sink",
+ "wcontainers-memory-write-logs",
  "wcontainers-slice",
+ "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
@@ -3411,7 +3417,9 @@ dependencies = [
  "thiserror",
  "vstd",
  "wcontainers-chain",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
@@ -3420,6 +3428,9 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-byte-source",
  "wcontainers-chain",
+ "wcontainers-memory-write-logs",
+ "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
@@ -4288,6 +4299,7 @@ dependencies = [
 name = "wcontainers-instruction-behavior-probe"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "vstd",
  "wcontainers-behavior-source",
  "wcontainers-distinguishing-state-generator",
@@ -4481,6 +4493,23 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-capability-table",
+]
+
+[[package]]
+name = "wcontainers-memory-write-logs"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-machine-owned",
+]
+
+[[package]]
+name = "wcontainers-memory-write-logs-atomic-invariant"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-machine-owned",
+ "wcontainers-memory-write-logs",
 ]
 
 [[package]]
@@ -4719,7 +4748,7 @@ dependencies = [
 name = "wcontainers-processor-architecture"
 version = "0.1.0"
 dependencies = [
- "rangemap",
+ "serde",
  "thiserror",
  "vstd",
  "wcontainers-memory-shard",
@@ -4744,6 +4773,15 @@ name = "wcontainers-processor-architecture-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-processor-architecture",
+]
+
+[[package]]
+name = "wcontainers-processor-architecture-memory-comparison"
+version = "0.1.0"
+dependencies = [
+ "rangemap",
+ "wcontainers-processor-architecture",
+ "wcontainers-sink",
 ]
 
 [[package]]
@@ -4895,6 +4933,7 @@ dependencies = [
 name = "wcontainers-standard-library-assumptions"
 version = "0.1.0"
 dependencies = [
+ "serde_core",
  "vstd",
 ]
 
@@ -5005,16 +5044,29 @@ name = "wcontainers-volatile-bytes"
 version = "0.1.0"
 dependencies = [
  "vstd",
- "wcontainers-machine-owned",
+ "wcontainers-memory-write-logs",
 ]
 
 [[package]]
 name = "wcontainers-volatile-bytes-conformance"
 version = "0.1.0"
 dependencies = [
+ "vstd",
  "wcontainers-byte-sink",
  "wcontainers-byte-source",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
+]
+
+[[package]]
+name = "wcontainers-volatile-bytes-exclusive-slice"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
+ "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-conformance",
 ]
 
 [[package]]
@@ -5022,6 +5074,9 @@ name = "wcontainers-volatile-bytes-pointer"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "vstd",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-conformance",
 ]
@@ -5034,6 +5089,9 @@ dependencies = [
  "memmap2",
  "rustix",
  "thiserror",
+ "vstd",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-conformance",
  "wcontainers-volatile-bytes-pointer",

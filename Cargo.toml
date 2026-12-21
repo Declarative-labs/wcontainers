@@ -43,8 +43,69 @@ type_complexity = "allow"
 [profile.dev]
 opt-level = 1
 
+# Nobody steps through third-party code, so it gets no debug information.
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
+
+# What only proc macros and build scripts use runs during a build and never in a test, so it stays unoptimized.
+# Cargo lets "*" win over its build-override setting, so each such package is named: all that `cargo build --unit-graph` lists.
+[profile.dev.package]
+arm-targets.opt-level = 0
+async-trait.opt-level = 0
+autocfg.opt-level = 0
+bindgen.opt-level = 0
+bytemuck_derive.opt-level = 0
+cc.opt-level = 0
+cexpr.opt-level = 0
+cfg_aliases.opt-level = 0
+clang-sys.opt-level = 0
+clap_derive.opt-level = 0
+convert_case.opt-level = 0
+cranelift-assembler-x64-meta.opt-level = 0
+cranelift-codegen-meta.opt-level = 0
+cranelift-isle.opt-level = 0
+cranelift-srcgen.opt-level = 0
+diffy.opt-level = 0
+document-features.opt-level = 0
+dynasm.opt-level = 0
+find-msvc-tools.opt-level = 0
+gl_generator.opt-level = 0
+glob.opt-level = 0
+heck.opt-level = 0
+jobserver.opt-level = 0
+khronos_api.opt-level = 0
+litrs.opt-level = 0
+minimal-lexical.opt-level = 0
+nom.opt-level = 0
+paste.opt-level = 0
+pkg-config.opt-level = 0
+prettyplease.opt-level = 0
+proc-macro-error-attr3.opt-level = 0
+proc-macro-error3.opt-level = 0
+proc-macro2.opt-level = 0
+pulley-macros.opt-level = 0
+quote.opt-level = 0
+regex.opt-level = 0
+rustversion.opt-level = 0
+serde_derive.opt-level = 0
+shlex.opt-level = 0
+strum_macros.opt-level = 0
+syn.opt-level = 0
+synstructure.opt-level = 0
+thiserror-impl.opt-level = 0
+version_check.opt-level = 0
+verus_builtin_macros.opt-level = 0
+verus_prettyplease.opt-level = 0
+verus_state_machines_macros.opt-level = 0
+verus_syn.opt-level = 0
+wasm-bindgen-macro.opt-level = 0
+wasm-bindgen-macro-support.opt-level = 0
+wasmtime-internal-versioned-export-macros.opt-level = 0
+windows-implement.opt-level = 0
+windows-interface.opt-level = 0
+xml-rs.opt-level = 0
+zerocopy-derive.opt-level = 0
 
 # The two crates that pass every size a guest gives on to Metal stop on an overflow the lints do not see (a shift, an
 # iterator's `sum`, `next_multiple_of`) in every profile, rather than wrap in a release build.
