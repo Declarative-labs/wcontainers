@@ -369,7 +369,7 @@ pub const COMPONENT_OBJECT_MODEL: Api = Api {
     summary: "The identifiers and status codes of COM, and the Win32 plain data the COM graphics APIs pass.",
     namespaces: &[],
     referenced_namespaces: &[
-        "Windows.Win32.Foundation",
+        crate::emit::FOUNDATION,
         "Windows.Win32.Graphics.Gdi",
         "Windows.Win32.Security",
         "Windows.Win32.System.Com",
@@ -1091,7 +1091,7 @@ pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("ID3D12GraphicsCommandList::SetComputeRootShaderResourceView", "BufferLocation", Uint64::GpuAddress),
     ("ID3D12GraphicsCommandList::SetGraphicsRootUnorderedAccessView", "BufferLocation", Uint64::GpuAddress),
     ("ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView", "BufferLocation", Uint64::GpuAddress),
-    ("ID3D12Resource::GetGPUVirtualAddress", "return", Uint64::GpuAddress),
+    ("ID3D12Resource::GetGPUVirtualAddress", crate::cheader::RETURN, Uint64::GpuAddress),
     ("D3D12_VERTEX_BUFFER_VIEW", "BufferLocation", Uint64::GpuAddress),
     ("D3D12_INDEX_BUFFER_VIEW", "BufferLocation", Uint64::GpuAddress),
     ("D3D12_STREAM_OUTPUT_BUFFER_VIEW", "BufferLocation", Uint64::GpuAddress),
@@ -1108,7 +1108,7 @@ pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("D3D12_BUFFER_SRV", "FirstElement", Uint64::Number),
     ("D3D12_BUFFER_UAV", "FirstElement", Uint64::Number),
     ("D3D12_BUFFER_UAV", "CounterOffsetInBytes", Uint64::Number),
-    ("ID3D12Fence::GetCompletedValue", "return", Uint64::Number),
+    ("ID3D12Fence::GetCompletedValue", crate::cheader::RETURN, Uint64::Number),
     ("ID3D12Fence::SetEventOnCompletion", "Value", Uint64::Number),
     ("ID3D12Fence::Signal", "Value", Uint64::Number),
     ("ID3D12CommandQueue::Signal", "Value", Uint64::Number),
@@ -1143,7 +1143,7 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     // D3D11CreateDevice's arguments as its page allows them, so that a library makes its device and immediate context and
     // the suite drives them: no adapter and the hardware driver, no software module, BGRA support (a flag every level
     // takes), 11_0 asked, and the SDK version the header names.
-    ("D3D11CreateDevice", "adapter", "None"),
+    ("D3D11CreateDevice", "adapter", crate::rust_types::NONE_TEXT),
     ("D3D11CreateDevice", "driver_type", "direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE"),
     ("D3D11CreateDevice", "software", "component_object_model::structures::Hmodule::default()"),
     ("D3D11CreateDevice", "flags", "direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT"),
@@ -1172,13 +1172,13 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     // description views the resource's whole first level), made and driven alike: with no texture yet, no call (each
     // closure's own nothing).
     ("ID3D11Device::CreateRenderTargetView", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
-    ("ID3D11Device::CreateRenderTargetView", "desc", "None"),
+    ("ID3D11Device::CreateRenderTargetView", "desc", crate::rust_types::NONE_TEXT),
     // A depth stencil view of the whole first level of a texture of its own the device makes in the same call: 5 x 3
     // texels of D24_UNORM_S8_UINT, one level, two slices, of default usage, bound for depth stencil (0x40) alone
     // (CreateDepthStencilView's page: no description views the resource's whole first level; each number its own).
     // With no texture made, no call (each closure's own nothing).
     ("ID3D11Device::CreateDepthStencilView", "resource", "match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
-    ("ID3D11Device::CreateDepthStencilView", "desc", "None"),
+    ("ID3D11Device::CreateDepthStencilView", "desc", crate::rust_types::NONE_TEXT),
     // The 2D texture's second subresource (its second slice), so that a subresource passed as 0 is seen, and the box of
     // its texel (1, 0) (one row, one slice): one texel of R8G8B8A8_UNORM, 4 bytes, uploaded.
     ("ID3D11DeviceContext::UpdateSubresource", "dst_resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
@@ -1235,12 +1235,12 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
 /// node mask 1, a value other than zero, so that a glue zeroing it is seen.
 pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
 
-/// The arguments after the device of the GPU address line's making method (CreateCommittedResource) with which the
-/// conformance suite and the hostile driver make the buffer whose addresses they pass: an upload heap (D3D12_HEAP_TYPE_UPLOAD,
-/// 2) of node 1, no heap flags, a buffer (D3D12_RESOURCE_DIMENSION_BUFFER) of `SUITE_BUFFER_WIDTH` bytes laid out by rows
-/// (D3D12_TEXTURE_LAYOUT_ROW_MAJOR, as d3d12.h requires of a buffer), one sample, readable (D3D12_RESOURCE_STATE_GENERIC_READ,
-/// an upload heap's state), and no clear value (a buffer has none).
-pub const SUITE_BUFFER: &str = "&direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_UPLOAD, cpu_page_property: direct3d_12::enumerations::CpuPageProperty(0), memory_pool_preference: direct3d_12::enumerations::MemoryPool(0), creation_node_mask: 1_u32, visible_node_mask: 1_u32 }, direct3d_12::enumerations::HeapFlags(0), &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 0_u64, width: 256_u64, height: 1_u32, depth_or_array_size: 1_u16, mip_levels: 1_u16, format: directx_graphics_infrastructure::enumerations::Format(0), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::ResourceFlags(0) }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_GENERIC_READ, None";
+/// The arguments between the device and the clear value of the GPU address line's making method
+/// (CreateCommittedResource) with which the conformance suite and the hostile driver make the buffer whose addresses
+/// they pass: an upload heap (D3D12_HEAP_TYPE_UPLOAD, 2) of node 1, no heap flags, a buffer
+/// (D3D12_RESOURCE_DIMENSION_BUFFER) of `SUITE_BUFFER_WIDTH` bytes laid out by rows (D3D12_TEXTURE_LAYOUT_ROW_MAJOR, as
+/// d3d12.h requires of a buffer), one sample, readable (D3D12_RESOURCE_STATE_GENERIC_READ, an upload heap's state).
+pub const SUITE_BUFFER: &str = "&direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_UPLOAD, cpu_page_property: direct3d_12::enumerations::CpuPageProperty(0), memory_pool_preference: direct3d_12::enumerations::MemoryPool(0), creation_node_mask: 1_u32, visible_node_mask: 1_u32 }, direct3d_12::enumerations::HeapFlags(0), &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 0_u64, width: 256_u64, height: 1_u32, depth_or_array_size: 1_u16, mip_levels: 1_u16, format: directx_graphics_infrastructure::enumerations::Format(0), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::ResourceFlags(0) }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_GENERIC_READ";
 
 /// The width of the buffer `SUITE_BUFFER` makes.
 pub const SUITE_BUFFER_WIDTH: u64 = 256;

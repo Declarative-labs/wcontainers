@@ -948,7 +948,7 @@ impl Writer<'_, '_> {
     }
 
     /// The lines of a `make_all` that make the buffer whose GPU addresses the suite and the driver pass: by the line's
-    /// making method on the device held, with src/api.rs `SUITE_BUFFER`.
+    /// making method on the device held, with src/api.rs `SUITE_BUFFER` and no clear value (a buffer has none).
     fn address_buffers_made(&self, api: usize) -> String {
         let Some((device_kind, resource_kind)) = self.address_kinds(api) else { return String::new() };
         let Some(Exception::Addresses { made_by, .. }) = self.g.addresses_line() else { return String::new() };
@@ -958,9 +958,10 @@ impl Writer<'_, '_> {
         let iid = self.iid(&self.g.kinds[resource_kind].newest);
         let made = format!("{}::UnknownObject::{}(buffer)", alias(self.g.apis[api]), self.g.kinds[resource_kind].name);
         format!(
-            "    // The GPU address line's buffer (src/api.rs `SUITE_BUFFER`).\n    if o.b0.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {}, &{iid}).ok());\n        o.b0 = match made {{ Some({made}) => Some(buffer), _ => None }};\n    }}\n",
+            "    // The GPU address line's buffer (src/api.rs `SUITE_BUFFER`).\n    if o.b0.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {}, {}, &{iid}).ok());\n        o.b0 = match made {{ Some({made}) => Some(buffer), _ => None }};\n    }}\n",
             self.trait_path(&device_key),
-            crate::api::SUITE_BUFFER
+            crate::api::SUITE_BUFFER,
+            rust_types::NONE_TEXT
         )
     }
 
