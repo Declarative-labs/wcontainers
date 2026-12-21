@@ -8,6 +8,10 @@
 //! `WEBGPU_SEED` picks the blocks and `WEBGPU_CASES` how many textures of seeded blocks each test
 //! makes per format (default 1).
 
+use wcontainers_gpu::HeldBytes;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 use wcontainers_graphics_test::scene;
 
 #[allow(dead_code)]
@@ -609,11 +613,11 @@ fn held_blocks_read_back_as_written() {
             .map(|i| (i as u32 * 13 + 5) as u8)
             .collect();
         let want = blocks.clone();
-        let guest = std::cell::RefCell::new(blocks.as_mut_slice());
+        let guest = ExclusiveSlice::new(blocks.as_mut_slice());
         b.write_texture_from(
             &region(&t, 0),
             blocks_extent(0),
-            &guest,
+            HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() },
             blocks_extent(0).width / 4 * FORMAT_FACTS[format as usize].block.2,
             blocks_extent(0).height / 4,
             WriteMode::Ordered,

@@ -9,6 +9,8 @@ use wcontainers_shader_converters::{
     SLOT_REASON_LENGTH, SUCCEEDED, ShaderConverters, StandaloneShaderConverters,
 };
 use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 #[cfg(test)]
@@ -112,7 +114,7 @@ fn given(at: usize, length: usize) -> Vec<u8> {
     let config = unsafe { PointerAndLength::new(at, length) };
     // The copy is as long as the bytes, so the read asks for no byte past their end.
     let mut copied = vec![0; length];
-    PointerBytes::new(config).read(&mut copied);
+    PointerBytes::new(config).read(&mut MemoryWriter::new(), &mut copied);
     #[expect(
         unsafe_code,
         reason = "the call that frees a buffer the converters allocated"

@@ -3,6 +3,8 @@
 //! stated tolerance where they do not, and ends by checking the device is still working. A back end
 //! runs them all with [`crate::tests!`].
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_gpu::{
     caps::*, draw::*, error::*, format::*, occlusion::*, passes::*, reflect::*, resource::*,
     shader::*, slow::*, state::*, *,
@@ -6933,17 +6935,23 @@ impl Drifting {
 /// promise; one asked past the end changes nothing and is counted, so a caller that breaks the
 /// interface's requirement fails its test.
 impl wcontainers_volatile_bytes::VolatileBytes for Drifting {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.bytes.try_borrow().map_or(0, |held| held.len() as u64)
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let mut bytes = [0; LENGTH];
-        self.read_at(offset, &mut bytes);
+        self.read_at(memory_writer, offset, &mut bytes);
         bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let Some(range) = self.inside(offset, into.len()) else {
             return self.broke();
         };
@@ -6957,11 +6965,16 @@ impl wcontainers_volatile_bytes::VolatileBytes for Drifting {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytesMut for Drifting {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        self.write_at(offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        self.write_at(memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let Some(range) = self.inside(offset, bytes.len()) else {
             return self.broke();
         };
@@ -6972,15 +6985,22 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for Drifting {
     }
 
     /// Reads the source, which drifts it, then writes what was read, which drifts this first.
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) {
         use wcontainers_volatile_bytes::VolatileBytes;
         // Both ends checked first, so the copy is no longer than bytes already held.
         if self.inside(offset, length).is_none() || source.inside(source_offset, length).is_none() {
             return self.broke();
         }
         let mut bytes = vec![0; length];
-        source.read_at(source_offset, &mut bytes);
-        self.write_at(offset, &bytes);
+        source.read_at(memory_writer, source_offset, &mut bytes);
+        self.write_at(memory_writer, offset, &bytes);
     }
 }
 
@@ -6997,7 +7017,7 @@ pub fn buffer_writes_from_changing_bytes_land_as_held<B: Gpu>(mut b: B) {
         .collect();
     let guest = Drifting::new(first.clone());
     let dst = buffer(&mut b, N, BufferUsage::COPY_DST | BufferUsage::COPY_SRC);
-    b.write_buffer_from(&dst, 0, &guest, WriteMode::Ordered);
+    b.write_buffer_from(&dst, 0, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, WriteMode::Ordered);
     assert!(
         guest.drifts.get() > 0,
         "the bytes were read during the call"
@@ -7027,7 +7047,7 @@ pub fn texture_writes_from_changing_bytes_land_as_held<B: Gpu>(mut b: B) {
     b.write_texture_from(
         &region(&t, 0, 0, 0, 0),
         extent(N, N, 1),
-        &guest,
+        HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() },
         N * 4,
         N,
         WriteMode::Ordered,
@@ -7106,7 +7126,7 @@ pub fn texture_writes_land_in_the_level_and_layer_they_name<B: Gpu>(mut b: B) {
         b.write_texture_from(
             &region(&t, 1, 0, 0, 0),
             extent(2, 2, 1),
-            &guest,
+            HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() },
             2 * texel,
             2,
             WriteMode::Ordered,
@@ -7713,7 +7733,7 @@ pub fn read_backs_finish_into_changing_bytes<B: Gpu>(mut b: B) {
         b.submit();
         b.wait_read(&rb);
         let mut guest = Drifting::new(vec![0; size as usize]);
-        b.finish_read_into(rb, &mut guest);
+        b.finish_read_into(rb, HeldBytesMut { bytes: &mut guest, memory_writer: &mut MemoryWriter::new() });
         guest.kept_inside();
         let range = offset as usize..(offset + size) as usize;
         assert_eq!(
@@ -7739,7 +7759,7 @@ pub fn buffer_writes_from_changing_bytes_land_in_order<B: Gpu>(mut b: B) {
     for (offset, len, seed) in [(3u64, 13usize, 40u8), (16, 32, 80)] {
         let first = pattern(len, seed);
         let guest = Drifting::new(first.clone());
-        b.write_buffer_from(&buf, offset, &guest, WriteMode::Ordered);
+        b.write_buffer_from(&buf, offset, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, WriteMode::Ordered);
         let got = read_buffer(&mut b, &buf, 0, N);
         let written = offset as usize..offset as usize + len;
         guest.held(&first, &got[written.clone()]);
@@ -7753,7 +7773,7 @@ pub fn buffer_writes_from_changing_bytes_land_in_order<B: Gpu>(mut b: B) {
     b.copy_buffer(&buf, 0, &copy, 0, N);
     let first = pattern(N as usize, 120);
     let guest = Drifting::new(first.clone());
-    b.write_buffer_from(&buf, 0, &guest, WriteMode::Ordered);
+    b.write_buffer_from(&buf, 0, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, WriteMode::Ordered);
     assert_eq!(
         read_buffer(&mut b, &copy, 0, N),
         expected,
@@ -7803,7 +7823,7 @@ pub fn texture_read_backs_finish_into_changing_bytes<B: Gpu>(mut b: B) {
         b.submit();
         b.wait_read(&rb);
         let mut guest = Drifting::new(vec![0; data.len()]);
-        b.finish_read_into(rb, &mut guest);
+        b.finish_read_into(rb, HeldBytesMut { bytes: &mut guest, memory_writer: &mut MemoryWriter::new() });
         // Each write of a run may find the bytes changed since the last; a byte written earlier
         // changes with them.
         let got = guest.bytes.borrow().clone();
@@ -19157,7 +19177,8 @@ macro_rules! tests {
 
 #[cfg(test)]
 mod drifting {
-    use super::Drifting;
+    use super::{Drifting, MemoryWriter};
+    use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
     use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
     /// A copy moves the bytes asked for from the source's offset to this view's; the source drifts
@@ -19166,12 +19187,12 @@ mod drifting {
     fn a_copy_moves_the_bytes_asked_for_and_drifts_each_once() {
         let source = Drifting::new((1..=8).collect());
         let mut into = Drifting::new(vec![0; 4]);
-        into.copy_from(1, &source, 6, 2);
+        into.copy_from(&mut MemoryWriter::new(), 1, &source, 6, 2);
         assert_eq!(*into.bytes.borrow(), [1, 7, 8, 1]);
         assert_eq!(*source.bytes.borrow(), (2..=9).collect::<Vec<u8>>());
-        into.copy_from(1, &source, 1, 2);
+        into.copy_from(&mut MemoryWriter::new(), 1, &source, 1, 2);
         assert_eq!(*into.bytes.borrow(), [2, 3, 4, 2]);
-        into.copy_from(0, &source, 4, 4);
+        into.copy_from(&mut MemoryWriter::new(), 0, &source, 4, 4);
         assert_eq!(*into.bytes.borrow(), [7, 8, 9, 10]);
         assert_eq!(source.len(), 8);
     }
@@ -19181,9 +19202,9 @@ mod drifting {
     #[test]
     fn array_reads_and_writes_move_the_bytes_asked_for() {
         let mut held = Drifting::new(vec![10, 20, 30, 40]);
-        assert_eq!(held.read_array_at::<2>(1), [20, 30]);
+        assert_eq!(held.read_array_at::<2>(&mut MemoryWriter::new(), 1), [20, 30]);
         assert_eq!(*held.bytes.borrow(), [11, 21, 31, 41]);
-        held.write_array_at(2, [7, 8]);
+        held.write_array_at(&mut MemoryWriter::new(), 2, [7, 8]);
         assert_eq!(*held.bytes.borrow(), [12, 22, 7, 8]);
     }
 
@@ -19193,29 +19214,29 @@ mod drifting {
     fn a_read_write_or_copy_past_the_end_changes_nothing_and_is_counted() {
         let held = Drifting::new(vec![1, 2, 3, 4]);
         let mut into = [7; 2];
-        held.read_at(3, &mut into);
+        held.read_at(&mut MemoryWriter::new(), 3, &mut into);
         assert_eq!(into, [7, 7], "a read of bytes 3 and 4 of 4");
-        held.read_at(u64::MAX, &mut into);
+        held.read_at(&mut MemoryWriter::new(), u64::MAX, &mut into);
         assert_eq!(held.broken.get(), 2);
         assert_eq!(held.drifts.get(), 0);
         assert_eq!(*held.bytes.borrow(), [1, 2, 3, 4]);
         let mut held = Drifting::new(vec![0; 4]);
-        held.write_at(5, &[]);
-        held.write_at(3, &[9, 9]);
+        held.write_at(&mut MemoryWriter::new(), 5, &[]);
+        held.write_at(&mut MemoryWriter::new(), 3, &[9, 9]);
         assert_eq!(
             held.broken.get(),
             2,
             "a write at 5 of 4, and of bytes 3 and 4"
         );
         assert_eq!(*held.bytes.borrow(), [0; 4]);
-        held.write_at(4, &[]);
-        held.write_at(2, &[9, 9]);
+        held.write_at(&mut MemoryWriter::new(), 4, &[]);
+        held.write_at(&mut MemoryWriter::new(), 2, &[9, 9]);
         assert_eq!(held.broken.get(), 2);
         assert_eq!(*held.bytes.borrow(), [2, 2, 9, 9]);
         let source = Drifting::new(vec![5; 4]);
-        held.copy_from(0, &source, 3, 2);
-        held.copy_from(3, &source, 0, 2);
-        held.copy_from(0, &source, 0, usize::MAX);
+        held.copy_from(&mut MemoryWriter::new(), 0, &source, 3, 2);
+        held.copy_from(&mut MemoryWriter::new(), 3, &source, 0, 2);
+        held.copy_from(&mut MemoryWriter::new(), 0, &source, 0, usize::MAX);
         assert_eq!(
             held.broken.get(),
             5,

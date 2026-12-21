@@ -4,7 +4,10 @@
 //! its own hold on the object, so it still runs at the next submit and the device stays working.
 #![cfg(not(target_arch = "wasm32"))]
 
-use std::cell::RefCell;
+use wcontainers_gpu::HeldBytes;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 use wcontainers_gpu::{
     Gpu, Object, StandaloneGpu,
@@ -69,9 +72,9 @@ fn a_texture_written_ahead_and_destroyed_before_the_submit_leaves_the_device_wor
     let (gone, kept) = (texture(&mut b), texture(&mut b));
     let mut bytes: Vec<u8> = (0..64u8).map(|i| i.wrapping_mul(37) ^ 0x5a).collect();
     let expected = bytes.clone();
-    let guest = RefCell::new(bytes.as_mut_slice());
-    b.write_texture_from(&whole(&gone), EXTENT, &guest, 16, 4, WriteMode::Ordered);
-    b.write_texture_from(&whole(&kept), EXTENT, &guest, 16, 4, WriteMode::Ordered);
+    let guest = ExclusiveSlice::new(bytes.as_mut_slice());
+    b.write_texture_from(&whole(&gone), EXTENT, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, 16, 4, WriteMode::Ordered);
+    b.write_texture_from(&whole(&kept), EXTENT, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, 16, 4, WriteMode::Ordered);
     b.destroy(Object::Texture(gone));
     let fence = b.submit();
     b.wait_fence(&fence);

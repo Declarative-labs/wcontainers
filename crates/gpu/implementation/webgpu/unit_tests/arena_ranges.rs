@@ -25,7 +25,10 @@
 
 use super::{draw, scene};
 
-use core::cell::RefCell;
+use wcontainers_gpu::HeldBytes;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 use wcontainers_gpu::{
     Gpu, caps::FormatUse, draw::ColorAttachment, draw::LoadOp, draw::PassDesc, draw::StoreOp,
     error::DeviceStatus, error::GpuError, error::LossReason, format::FORMAT_COUNT, format::Format,
@@ -506,8 +509,8 @@ fn call(
         }
         Path::WriteFrom(n) => {
             let mut bytes = vec![NEW; n as usize];
-            let guest = RefCell::new(bytes.as_mut_slice());
-            b.write_buffer_from(middle, offset, &guest, WriteMode::Ordered);
+            let guest = ExclusiveSlice::new(bytes.as_mut_slice());
+            b.write_buffer_from(middle, offset, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, WriteMode::Ordered);
             Ok(Landed::Middle(with(offset, &vec![NEW; n as usize])))
         }
         Path::ReadBack(n) => {
@@ -591,11 +594,11 @@ fn call(
                 let mut bytes = held(3, len);
                 let at = region(&t, f.stencil);
                 if from {
-                    let guest = RefCell::new(bytes.as_mut_slice());
+                    let guest = ExclusiveSlice::new(bytes.as_mut_slice());
                     b.write_texture_from(
                         &at,
                         extent,
-                        &guest,
+                        HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() },
                         pitch,
                         rows_per_layer,
                         WriteMode::Ordered,

@@ -6,7 +6,10 @@
 //! lets a process reset it.
 #![cfg(target_os = "linux")]
 
-use std::cell::RefCell;
+use wcontainers_gpu::{HeldBytes, HeldBytesMut};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 use wcontainers_gpu::{
     Gpu, StandaloneGpu,
@@ -82,7 +85,8 @@ fn guest_bytes_reach_staging_memory_with_no_host_copy_of_the_whole() {
         .expect("create_buffer");
     let owned = pattern();
     let mut held = pattern();
-    let mut guest = RefCell::new(held.as_mut_slice());
+    let mut guest = ExclusiveSlice::new(held.as_mut_slice());
+    let mut memory_writer = MemoryWriter::new();
     let settle = |b: &mut WebGpu| {
         let fence = b.submit();
         b.wait_fence(&fence);
@@ -90,11 +94,11 @@ fn guest_bytes_reach_staging_memory_with_no_host_copy_of_the_whole() {
     // Each route once first, so what it keeps from call to call is not counted.
     b.write_buffer(&target, 0, &owned, WriteMode::Ordered);
     settle(&mut b);
-    b.write_buffer_from(&target, 0, &guest, WriteMode::Ordered);
+    b.write_buffer_from(&target, 0, HeldBytes { bytes: &guest, memory_writer: &mut memory_writer }, WriteMode::Ordered);
     settle(&mut b);
     let reference = peak_rise(|| b.write_buffer(&target, 0, &owned, WriteMode::Ordered));
     settle(&mut b);
-    let from = peak_rise(|| b.write_buffer_from(&target, 0, &guest, WriteMode::Ordered));
+    let from = peak_rise(|| b.write_buffer_from(&target, 0, HeldBytes { bytes: &guest, memory_writer: &mut memory_writer }, WriteMode::Ordered));
     settle(&mut b);
     assert!(
         from <= reference + SLACK_KIB,
@@ -117,18 +121,18 @@ fn guest_bytes_reach_staging_memory_with_no_host_copy_of_the_whole() {
     let rb = read_back(&mut b);
     b.finish_read(rb, &mut plain);
     let rb = read_back(&mut b);
-    b.finish_read_into(rb, &mut guest);
+    b.finish_read_into(rb, HeldBytesMut { bytes: &mut guest, memory_writer: &mut memory_writer });
     let rb = read_back(&mut b);
     let reference = peak_rise(|| b.finish_read(rb, &mut plain));
     let rb = read_back(&mut b);
-    let into = peak_rise(|| b.finish_read_into(rb, &mut guest));
+    let into = peak_rise(|| b.finish_read_into(rb, HeldBytesMut { bytes: &mut guest, memory_writer: &mut memory_writer }));
     assert!(
         into <= reference + SLACK_KIB,
         "finish_read_into raised the peak by {into} KiB, finish_read by {reference}"
     );
     assert_eq!(plain, owned, "finish_read gives back what was written");
     assert_eq!(
-        &**guest.get_mut(),
+        held.as_slice(),
         owned.as_slice(),
         "finish_read_into gives back what was written"
     );
@@ -170,7 +174,8 @@ fn guest_texels_reach_staging_memory_with_no_host_copy_of_the_whole() {
     };
     let owned = pattern();
     let mut held: Vec<u8> = pattern().into_iter().map(|v| v ^ 0xff).collect();
-    let guest = RefCell::new(held.as_mut_slice());
+    let guest = ExclusiveSlice::new(held.as_mut_slice());
+    let mut memory_writer = MemoryWriter::new();
     let settle = |b: &mut WebGpu| {
         let fence = b.submit();
         b.wait_fence(&fence);
@@ -192,7 +197,7 @@ fn guest_texels_reach_staging_memory_with_no_host_copy_of_the_whole() {
     // Each route once first, so what it keeps from call to call is not counted.
     b.write_texture(&region, extent, &owned, pitch, rows, WriteMode::Ordered);
     settle(&mut b);
-    b.write_texture_from(&region, extent, &guest, pitch, rows, WriteMode::Ordered);
+    b.write_texture_from(&region, extent, HeldBytes { bytes: &guest, memory_writer: &mut memory_writer }, pitch, rows, WriteMode::Ordered);
     settle(&mut b);
     let reference =
         peak_rise(|| b.write_texture(&region, extent, &owned, pitch, rows, WriteMode::Ordered));
@@ -202,7 +207,7 @@ fn guest_texels_reach_staging_memory_with_no_host_copy_of_the_whole() {
         "write_texture lands what it was given"
     );
     let from = peak_rise(|| {
-        b.write_texture_from(&region, extent, &guest, pitch, rows, WriteMode::Ordered)
+        b.write_texture_from(&region, extent, HeldBytes { bytes: &guest, memory_writer: &mut memory_writer }, pitch, rows, WriteMode::Ordered)
     });
     settle(&mut b);
     assert!(
@@ -210,7 +215,7 @@ fn guest_texels_reach_staging_memory_with_no_host_copy_of_the_whole() {
         "write_texture_from raised the peak by {from} KiB, write_texture by {reference}"
     );
     assert!(
-        read(&mut b).as_slice() == &**guest.borrow(),
+        read(&mut b) == held,
         "write_texture_from lands what the guest held"
     );
 }

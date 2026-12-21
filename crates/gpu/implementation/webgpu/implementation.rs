@@ -48,7 +48,7 @@ use std::sync::{Arc, Mutex};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS, Object, StandaloneGpu, caps::Caps, caps::Features, caps::FormatCaps,
+    Gpu, HeldBytes, HeldBytesMut, MAX_BINDING_SETS, Object, StandaloneGpu, caps::Caps, caps::Features, caps::FormatCaps,
     caps::FormatUse, caps::Limits, draw::PassDesc, error::DeviceStatus, error::GpuError,
     error::LossReason, format::FORMAT_COUNT, format::FORMAT_FACTS, format::Format,
     format::FormatKind, helpers::Helpers, resource::BindingEntry, resource::BindingLayoutKey,
@@ -2056,10 +2056,10 @@ impl Gpu for WebGpu {
         &mut self,
         buffer: &Buffer,
         offset: u64,
-        data: &impl VolatileBytes,
+        data: HeldBytes<'_, impl VolatileBytes>,
         mode: WriteMode,
     ) {
-        self.counters.buffer_bytes += data.len();
+        self.counters.buffer_bytes += data.bytes.len();
         write_buffer_from_impl(self, buffer, offset, data, mode);
     }
 
@@ -2080,12 +2080,12 @@ impl Gpu for WebGpu {
         &mut self,
         region: &TextureRegion<'_, Self>,
         extent: Extent,
-        data: &impl VolatileBytes,
+        data: HeldBytes<'_, impl VolatileBytes>,
         row_pitch: u32,
         rows_per_layer: u32,
         mode: WriteMode,
     ) {
-        self.counters.texture_bytes += data.len();
+        self.counters.texture_bytes += data.bytes.len();
         write_texture_from_impl(self, region, extent, data, row_pitch, rows_per_layer, mode);
     }
 
@@ -2313,7 +2313,7 @@ impl Gpu for WebGpu {
         finish_read_impl(self, readback, dst);
     }
 
-    fn finish_read_into(&mut self, readback: Readback, dst: &mut impl VolatileBytesMut) {
+    fn finish_read_into(&mut self, readback: Readback, dst: HeldBytesMut<'_, impl VolatileBytesMut>) {
         finish_read_into_impl(self, readback, dst);
     }
 

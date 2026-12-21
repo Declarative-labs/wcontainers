@@ -8,7 +8,10 @@
 
 use super::{draw, scene};
 
-use core::cell::RefCell;
+use wcontainers_gpu::HeldBytesMut;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 use wcontainers_gpu::{
     Gpu, draw::DrawCall, draw::DrawRange, draw::IndexBinding, draw::VertexBinding,
     error::DeviceStatus, error::LossReason, format::Format, resource::BufferDesc,
@@ -355,8 +358,8 @@ fn buffer_read_backs_finish_into_fewer_bytes_than_they_hold() {
             b.wait_read(&rb);
             let mut got = vec![0xcc; len];
             if into {
-                let mut guest = RefCell::new(got.as_mut_slice());
-                b.finish_read_into(rb, &mut guest);
+                let mut guest = ExclusiveSlice::new(got.as_mut_slice());
+                b.finish_read_into(rb, HeldBytesMut { bytes: &mut guest, memory_writer: &mut MemoryWriter::new() });
             } else {
                 b.finish_read(rb, &mut got);
             }
@@ -391,8 +394,8 @@ fn texture_read_backs_finish_into_fewer_bytes_than_they_hold() {
         b.wait_read(&rb);
         let mut got = vec![0; 6];
         if into {
-            let mut guest = RefCell::new(got.as_mut_slice());
-            b.finish_read_into(rb, &mut guest);
+            let mut guest = ExclusiveSlice::new(got.as_mut_slice());
+            b.finish_read_into(rb, HeldBytesMut { bytes: &mut guest, memory_writer: &mut MemoryWriter::new() });
         } else {
             b.finish_read(rb, &mut got);
         }
