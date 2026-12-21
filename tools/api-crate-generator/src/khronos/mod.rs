@@ -39,8 +39,8 @@ fn read(set: &sets::Set, path: &str, more: &[&str]) -> Result<registry::Registry
 /// Returns each set with its registry files: the one read whole, then the ones added.
 ///
 /// EGL reads egl.xml alone; OpenGL ES reads gl.xml and adds ANGLE's file, whose extensions are OpenGL ES's.
-fn files_of<'a>(gl: &'a str, egl: &'a str, angle: &'a str) -> [(&'static sets::Set, &'a str, Vec<&'a str>); 2] {
-    [(&sets::EGL, egl, Vec::new()), (&sets::OPENGL_ES, gl, vec![angle])]
+fn files_of<'a>(gl: &'a str, egl: &'a str, angle: &'a str) -> Vec<(&'static sets::Set, &'a str, Vec<&'a str>)> {
+    vec![(&sets::EGL, egl, Vec::new()), (&sets::OPENGL_ES, gl, vec![angle])]
 }
 
 /// Writes the OpenGL ES and EGL crates into `out/crates`, and returns the report.
