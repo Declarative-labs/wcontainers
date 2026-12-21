@@ -20,10 +20,11 @@ pub trait VolatileBytes {
     /// Which memory the bytes are a view of.
     spec fn spec_view_target(&self) -> MemoryViewTarget;
 
-    /// Shows that the attachment the bytes are reached through has the coherence that the type of the bytes says.
+    /// Shows that the attachment the bytes are reached through owns its allocation and has the coherence that the type of the bytes says.
     proof fn lemma_attachment_has_coherence_of_bytes(tracked &self)
         ensures
             self.spec_view_target().attachment.identifier.coherence == Self::coherence(),
+            self.spec_view_target().attachment.owns_its_allocation(),
     ;
 
     fn len(&self) -> (length: u64)
@@ -57,7 +58,6 @@ pub trait VolatileBytes {
                 offset,
                 bytes@,
             ),
-            ever_holds(self.spec_view_target(), offset, bytes@),
         no_unwind
     ;
 
@@ -75,7 +75,6 @@ pub trait VolatileBytes {
                 offset,
                 final(into)@,
             ),
-            ever_holds(self.spec_view_target(), offset, final(into)@),
         no_unwind
     ;
 
@@ -93,7 +92,6 @@ pub trait VolatileBytes {
                 0,
                 final(into)@,
             ),
-            ever_holds(self.spec_view_target(), 0, final(into)@),
         no_unwind
     {
         self.read_at(memory_writer, u64::MIN, into)
@@ -125,7 +123,6 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                 offset,
                 bytes@,
             ),
-            ever_holds(old(self).spec_view_target(), offset, bytes@),
         no_unwind
     ;
 
@@ -148,7 +145,6 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                 offset,
                 bytes@,
             ),
-            ever_holds(old(self).spec_view_target(), offset, bytes@),
         no_unwind
     ;
 
@@ -166,7 +162,6 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                 0,
                 bytes@,
             ),
-            ever_holds(old(self).spec_view_target(), 0, bytes@),
         no_unwind
     {
         self.write_at(memory_writer, u64::MIN, bytes)
@@ -193,11 +188,11 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
             may_access(old(memory_writer).writer_state(), source.spec_view_target().attachment),
         ensures
             final(self).spec_view_target() == old(self).spec_view_target(),
-            exists|bytes: Seq<u8>, read: MemoryWriterState|
+            exists|bytes: Seq<u8>, read: Self::MemoryWriter|
                 {
                     &&& bytes.len() == length
                     &&& #[trigger] reads_are_logged(
-                        read,
+                        read.writer_state(),
                         old(memory_writer).writer_state(),
                         source.spec_view_target(),
                         source_offset,
@@ -205,13 +200,11 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
                     )
                     &&& writes_are_logged(
                         final(memory_writer).writer_state(),
-                        read,
+                        read.writer_state(),
                         old(self).spec_view_target(),
                         offset,
                         bytes,
                     )
-                    &&& ever_holds(source.spec_view_target(), source_offset, bytes)
-                    &&& ever_holds(old(self).spec_view_target(), offset, bytes)
                 },
         no_unwind
     ;
@@ -312,6 +305,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
         tracked &mut self,
         tracked copy: &mut Self,
         tracked credit: vstd::invariant::OpenInvariantCredit,
+        tracked memory_writer: &Self::MemoryWriter,
         tracked address_space: &<Self::MemoryWriter as MemoryWriter>::AddressSpaceEvidence,
         ownership_fraction: real,
     )
@@ -322,6 +316,10 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             0real < ownership_fraction < old(
                 copy,
             ).spec_view_target().attachment.ownership.ownership_fraction,
+            old(
+                self,
+            ).spec_view_target().attachment.ownership.allocation.policy.access_ordering is Serial
+                ==> memory_writer.writer_state().has_all_membership(address_space.identity()),
         ensures
             final(self).spec_view_target() == (MemoryViewTarget {
                 attachment: AllocationAttachmentFraction {

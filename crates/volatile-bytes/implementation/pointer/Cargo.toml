@@ -14,19 +14,26 @@ path = "implementation.rs"
 [dependencies]
 wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-volatile-bytes = { path = "../.." }
-# The proof-only wrapper that a writer policy is handed over in.
+# The proof-only wrappers, invariants and ghost maps that the views keep their allocation's logs in.
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 # The proof types of the memory write logs, which the bytes name as their memory writer.
 wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
+# The array a read by value starts from.
+wcontainers-standard-library-assumptions = { path = "../../../standard-library-assumptions" }
 # The C library's memmove, which every copy calls.
 libc = { version = "0.2.191", default-features = false }
 
 [dev-dependencies]
 wcontainers-volatile-bytes-conformance = { path = "../../conformance" }
 
-# A low-level primitive: it denies unsafe code, so that each of its 5 uses is marked (README.md).
+[package.metadata.verus]
+verify = true
+
+# A low-level primitive: it denies unsafe code, so that each of its 2 uses is marked (README.md).
 [lints.rust]
 warnings = { level = "deny", priority = -1 }
+# A build without Verus drops specifications, so it calls what only they use unused.
+unused_imports = "allow"
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
-unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kani)"] }
+unexpected_cfgs = { level = "deny", check-cfg = ["cfg(verus_keep_ghost)"] }

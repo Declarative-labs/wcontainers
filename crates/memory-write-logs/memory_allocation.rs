@@ -227,17 +227,6 @@ pub open spec fn follows_exclusive_checkpoint(
     checkpoint >= 0 && is_exclusive_checkpoint(logs, writer, checkpoint)
 }
 
-/// Whether the event at the index of the writer's log is a read made with exclusive access, which fixes its byte.
-pub open spec fn is_exclusive_read_at(
-    logs: WriterEventLogs,
-    writer: MemoryWriterIdentifier,
-    index: int,
-) -> bool {
-    &&& has_event_at(logs, writer, index)
-    &&& logs.index(writer)@[index] is Read
-    &&& follows_exclusive_checkpoint(logs, writer, index)
-}
-
 /// Whether the event is no write or read under a writer policy whose epoch is later than the number.
 pub open spec fn is_at_or_before_epoch(event: WriterEvent, epoch: nat) -> bool {
     match event {
@@ -247,19 +236,19 @@ pub open spec fn is_at_or_before_epoch(event: WriterEvent, epoch: nat) -> bool {
     }
 }
 
-/// Whether every checkpoint of an open writer counts each read that another writer made with exclusive access.
-pub open spec fn open_writers_count_exclusive_reads(logs: WriterEventLogs) -> bool {
+/// Whether each checkpoint of a log that began after a checkpoint of another log counts every read that follows that checkpoint.
+pub open spec fn later_logs_count_reads(logs: WriterEventLogs) -> bool {
     forall|
         reader: MemoryWriterIdentifier,
         index: int,
         writer: MemoryWriterIdentifier,
         checkpoint: int,
     | #[trigger]
-        is_exclusive_read_at(logs, reader, index) && #[trigger] is_checkpoint_at(
-            logs,
-            writer,
-            checkpoint,
-        ) && writer != reader && !logs.index(writer).is_sealed() ==> checkpoint_count(
+        has_event_at(logs, reader, index) && #[trigger] is_checkpoint_at(logs, writer, checkpoint)
+            && writer != reader && logs.index(reader)@[index] is Read && count(
+            logs.index(writer)@[0]->Checkpoint_counts,
+            reader,
+        ) > last_checkpoint(logs.index(reader)@.take(index)) ==> checkpoint_count(
             logs.index(writer)@[checkpoint],
             reader,
         ) > index
@@ -281,12 +270,26 @@ pub open spec fn checkpoints_follow_epochs(logs: WriterEventLogs) -> bool {
         )
 }
 
+/// Whether each checkpoint counts of another log events through that log's latest exclusive run, or all of it sealed when not its log's first.
+pub open spec fn checkpoints_count_sealed_logs_or_exclusive_runs(logs: WriterEventLogs) -> bool {
+    forall|writer: MemoryWriterIdentifier, checkpoint: int, other: MemoryWriterIdentifier|
+        is_checkpoint_at(logs, writer, checkpoint) && other != writer
+            && #[trigger] checkpoint_count(logs.index(writer)@[checkpoint], other) > 0 ==> {
+            let counted = checkpoint_count(logs.index(writer)@[checkpoint], other);
+            ||| checkpoint > 0 && logs.index(other).is_sealed() && counted == logs.index(
+                other,
+            )@.len()
+            ||| follows_exclusive_checkpoint(logs, other, counted as int)
+        }
+}
+
 /// Whether every log begins with a checkpoint, checkpoints count only events in the logs, and a rank orders all the events.
 pub open spec fn logs_are_consistent(logs: WriterEventLogs) -> bool {
     &&& forall|writer: MemoryWriterIdentifier| #[trigger]
         logs.contains_key(writer) ==> is_checkpoint_at(logs, writer, 0)
-    &&& open_writers_count_exclusive_reads(logs)
+    &&& later_logs_count_reads(logs)
     &&& checkpoints_follow_epochs(logs)
+    &&& checkpoints_count_sealed_logs_or_exclusive_runs(logs)
     &&& forall|writer: MemoryWriterIdentifier, index: int, other: MemoryWriterIdentifier|
         logs.contains_key(writer) && 0 <= index < logs.index(writer)@.len()
             && #[trigger] checkpoint_count(logs.index(writer)@[index], other) > 0
@@ -294,26 +297,6 @@ pub open spec fn logs_are_consistent(logs: WriterEventLogs) -> bool {
             <= logs.index(other)@.len()
     &&& exists|rank: spec_fn(MemoryWriterIdentifier, int) -> int, bound: int| #[trigger]
         is_ranked(logs, rank, bound)
-}
-
-/// Whether the byte at the position in the allocation ever holds the value, which only bytes that read or wrote it there can claim.
-pub open spec fn allocation_ever_holds(
-    allocation: MemoryAllocationIdentifier,
-    position: int,
-    value: u8,
-) -> bool {
-    exists|writes: Seq<ByteValue>| #[trigger] allocation_read(allocation, position, value, writes)
-}
-
-/// Whether the byte had the value when the reader's writes to it were exactly these, which only its reads and writes can claim.
-// VERUS: no spec function without a body in strict mode, so this one has the body `true`, which no code outside this file can see.
-pub closed spec fn allocation_read(
-    allocation: MemoryAllocationIdentifier,
-    position: int,
-    value: u8,
-    writes: Seq<ByteValue>,
-) -> bool {
-    true
 }
 
 /// Whether a write event of the logs fixes the byte to the value.
@@ -542,6 +525,23 @@ pub open spec fn adds_only_checkpoints(events: Seq<WriterEvent>, longer: Seq<Wri
     &&& forall|index: int|
         events.len() <= index < longer.len() ==> #[trigger] longer[index] is Checkpoint
             || longer[index] is Seal
+}
+
+/// Whether the later logs have every log of the earlier ones with only checkpoints and a seal added, and new logs with only those.
+pub open spec fn adds_only_checkpoints_to_logs(
+    before: WriterEventLogs,
+    after: WriterEventLogs,
+) -> bool {
+    &&& forall|writer: MemoryWriterIdentifier| #[trigger]
+        before.contains_key(writer) ==> after.contains_key(writer) && adds_only_checkpoints(
+            before.index(writer)@,
+            after.index(writer)@,
+        )
+    &&& forall|writer: MemoryWriterIdentifier| #[trigger]
+        after.contains_key(writer) && !before.contains_key(writer) ==> adds_only_checkpoints(
+            Seq::empty(),
+            after.index(writer)@,
+        )
 }
 
 /// A representation of a single byte value that was written or read at some point in time.

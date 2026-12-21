@@ -109,10 +109,11 @@ mod tests {
         let end = room.len() as u64;
         let mut slice = Slice(&mut room[..], u64::MIN..end);
         let mut written = *bytes;
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.write_volatile(
-                &ExclusiveSlice::new(&mut written[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+                &ExclusiveSlice::new(&mut written[..], &mut memory_writer),
+                &mut memory_writer
             ),
             Ok(bytes.len())
         );
@@ -129,10 +130,11 @@ mod tests {
         let end = start + size_of::<u64>() as u64;
         let mut slice = Slice(&mut room[..], start..end);
         let mut written = *bytes;
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.write_volatile(
-                &ExclusiveSlice::new(&mut written[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+                &ExclusiveSlice::new(&mut written[..], &mut memory_writer),
+                &mut memory_writer
             ),
             Ok(size_of::<u64>())
         );
@@ -151,10 +153,11 @@ mod tests {
         let end = room.len() as u64;
         let mut slice = Slice(&mut room[..], end..end);
         let mut written = *b"written";
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.write_volatile(
-                &ExclusiveSlice::new(&mut written[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+                &ExclusiveSlice::new(&mut written[..], &mut memory_writer),
+                &mut memory_writer
             ),
             Err(BoundedSinkError::Closed)
         );
@@ -166,10 +169,11 @@ mod tests {
         let end = room.len() as u64 + size_of::<u8>() as u64;
         let mut slice = Slice(&mut room[..], u64::MIN..end);
         let mut written = *b"written";
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.write_volatile(
-                &ExclusiveSlice::new(&mut written[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+                &ExclusiveSlice::new(&mut written[..], &mut memory_writer),
+                &mut memory_writer
             ),
             Err(BoundedSinkError::Closed)
         );

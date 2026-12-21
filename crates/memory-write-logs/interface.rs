@@ -29,12 +29,17 @@ pub ghost struct MemoryViewTarget {
     pub length: u64,
 }
 
-/// Whether the memory writer belongs to the address space of the bytes' attachment, so that it is a writer of their allocation.
+/// Whether the memory writer belongs to the address space of the bytes' attachment, and has the turn there when their allocation is `Serial`.
 pub open spec fn may_access(
     writer_state: MemoryWriterState,
     attachment: AllocationAttachmentFraction,
 ) -> bool {
-    writer_state.belongs_to(attachment.identifier.address_space)
+    let address_space = attachment.identifier.address_space;
+    &&& writer_state.belongs_to(address_space)
+    &&& attachment.ownership.allocation.policy.access_ordering is Serial ==> writer_state.has_turn(
+        address_space,
+        attachment.ownership.allocation.identifier.location,
+    )
 }
 
 /// Whether the memory writer may access the bytes, and the policy allows each of its writes of the values from the offset on.
@@ -78,16 +83,6 @@ pub open spec fn is_never_written_holding(
         (target.attachment.ownership.allocation.policy.allows)(write)
             ==> write.attachment.coherence is Coherent && !(start <= write.position < start
             + values.len())
-}
-
-/// Whether each value was, at one moment, in its own byte of the target from the offset on.
-pub open spec fn ever_holds(target: MemoryViewTarget, offset: u64, bytes: Seq<u8>) -> bool {
-    forall|index: int|
-        0 <= index < bytes.len() ==> allocation_ever_holds(
-            target.attachment.ownership.allocation.identifier,
-            target.start as int + offset + index,
-            #[trigger] bytes[index],
-        )
 }
 
 /// Whether each read of the values came after a checkpoint and was logged as `read_is_logged` says, or nothing changed when the bytes are non-coherent.

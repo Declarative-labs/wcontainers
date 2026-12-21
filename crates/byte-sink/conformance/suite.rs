@@ -29,9 +29,10 @@ pub fn writes_nothing_from_no_bytes<T: ByteSink>(mut subject: T) {
 
 pub fn writes_at_most_the_volatile_bytes_given<T: ByteSink>(mut subject: T) {
     let mut bytes = BYTES;
+    let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
     if let Ok(count) = subject.write_volatile(
-        &ExclusiveSlice::new(&mut bytes[..]),
-        &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+        &ExclusiveSlice::new(&mut bytes[..], &mut memory_writer),
+        &mut memory_writer,
     ) {
         assert!(
             count <= BYTES.len(),
@@ -42,9 +43,10 @@ pub fn writes_at_most_the_volatile_bytes_given<T: ByteSink>(mut subject: T) {
 }
 
 pub fn writes_nothing_from_no_volatile_bytes<T: ByteSink>(mut subject: T) {
+    let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
     if let Ok(count) = subject.write_volatile(
-        &ExclusiveSlice::new(&mut [][..]),
-        &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+        &ExclusiveSlice::new(&mut [][..], &mut memory_writer),
+        &mut memory_writer,
     ) {
         assert_eq!(count, usize::MIN);
     }

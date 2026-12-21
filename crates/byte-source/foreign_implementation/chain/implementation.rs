@@ -620,9 +620,10 @@ impl ByteSource for FailsFirst {
             ReadForm::Volatile { offset } => {
                 let start = offset as usize;
                 let mut buffer = Vec::from_iter(core::iter::repeat_n(UNWRITTEN, start + room));
+                let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
                 let count = source.read_volatile(
-                    &mut ExclusiveSlice::new(&mut buffer[..]),
-                    &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+                    &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                    &mut memory_writer,
                     offset,
                 )? as usize;
                 assert!(count <= room);

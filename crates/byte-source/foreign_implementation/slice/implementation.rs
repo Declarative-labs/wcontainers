@@ -119,10 +119,11 @@ mod tests {
         let bytes = b"a slice to read";
         let mut slice: &[u8] = bytes;
         let mut buffer = [u8::MIN; size_of::<u64>()];
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
                 u64::MIN,
             ),
             Ok(size_of::<u64>() as u64)
@@ -136,10 +137,11 @@ mod tests {
         let bytes = b"short";
         let mut slice: &[u8] = bytes;
         let mut buffer = [u8::MIN; size_of::<u64>()];
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
                 u64::MIN,
             ),
             Ok(bytes.len() as u64)
@@ -153,10 +155,11 @@ mod tests {
     fn an_empty_slice_is_closed_into_volatile_bytes() {
         let mut slice: &[u8] = &[];
         let mut buffer = [u8::MIN; size_of::<u64>()];
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
             slice.read_volatile(
-                &mut ExclusiveSlice::new(&mut buffer[..]),
-                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
                 u64::MIN,
             ),
             Err(BoundedSourceError::Closed)
