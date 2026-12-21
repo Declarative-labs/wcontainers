@@ -23,7 +23,7 @@ broadcast use {vstd::set::group_set_lemmas, crate::shares::group_shares};
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) ghost struct AllocationLogsIdentifier {
     /// The allocation's identity, where the one entry that names the other four locations is.
-    pub(crate) root: Loc,
+    pub(crate) root: MemoryAllocationLoc,
     /// Where the fractions of the allocation's ownership are.
     pub(crate) ownership: Loc,
     /// Where the allocation's attachments are.
@@ -32,15 +32,17 @@ pub(crate) ghost struct AllocationLogsIdentifier {
     pub(crate) logs: Loc,
     /// Where the kept write-log primitive of the allocation is.
     pub(crate) kept: Loc,
+    /// Where the allocation's one turn is.
+    pub(crate) turn: Loc,
 }
 
-/// The name of a memory writer among the tasks of its address space; the tag is the identity of the memory writer's own logs.
+/// The name of a memory writer among the members of its address space; the tag is the identity of the memory writer's own logs.
 #[allow(dead_code, reason = "only proof code names the type, and the plain build has none")]
 pub(crate) type WriterName = Name<Loc>;
 
-/// A fraction of the tasks of one address space.
+/// A fraction of the membership of one address space.
 #[allow(dead_code, reason = "only proof code names the type, and the plain build has none")]
-pub(crate) type TaskShares = Shares<Loc, ()>;
+pub(crate) type MembershipShares = Shares<Loc, ()>;
 
 /// What an attachment is: the address space it is in, the coherence of its bytes, and the allocation it attaches.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
@@ -48,6 +50,8 @@ pub(crate) ghost struct AttachmentFacts {
     pub(crate) address_space: Loc,
     pub(crate) coherence: Coherence,
     pub(crate) allocation: AllocationLogsIdentifier,
+    /// The identifier of the allocation it attaches, as the interface names it.
+    pub(crate) identifier: MemoryAllocationIdentifier,
     /// How many attachments of the allocation were made before this one.
     pub(crate) serial: nat,
     /// Where the fractions of the attachment are.
@@ -64,13 +68,13 @@ pub(crate) type AttachmentName = Name<AttachmentFacts>;
 #[allow(dead_code, reason = "only proof code names the type, and the plain build has none")]
 pub(crate) type OwnershipShares = Shares<AttachmentFacts, PolicyData>;
 
-/// What a memory writer's last step in an allocation saw, when it made that step alone.
+/// What a memory writer's last step in an allocation saw, when it made that step with exclusive access.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
-pub(crate) ghost struct AloneStep {
+pub(crate) ghost struct ExclusiveStep {
     /// The identifiers of the logs that existed when the step was made.
     pub(crate) logs: Set<MemoryWriterIdentifier>,
     /// The names of the attachments that had ended by the step.
-    pub(crate) ended_attachments: Set<AttachmentName>,
+    pub(crate) destroyed_attachments_seen: Set<AttachmentName>,
     /// How many logs had begun.
     pub(crate) begun: nat,
 }
@@ -79,16 +83,16 @@ pub(crate) ghost struct AloneStep {
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) ghost struct OwnLog {
     pub(crate) identifier: MemoryWriterIdentifier,
-    pub(crate) entries: Seq<WriterEvent>,
-    pub(crate) alone: Option<AloneStep>,
+    pub(crate) events: Seq<WriterEvent>,
+    pub(crate) exclusive: Option<ExclusiveStep>,
 }
 
 /// A fraction of one allocation's ownership, which says who can still reach the memory and all of which freeing the allocation needs.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) tracked struct OwnershipShare {
     pub(crate) tracked share: Resource<OwnershipShares>,
-    /// The attachments made with this fraction that were detached, each with the evidence of its detach.
-    pub(crate) tracked ended: Map<AttachmentName, EndedAttachment>,
+    /// The attachments made with this fraction that were destroyed, each with the evidence that it was destroyed.
+    pub(crate) tracked ended: Map<AttachmentName, DestroyedAttachment>,
 }
 
 impl OwnershipShare {
@@ -99,7 +103,7 @@ impl OwnershipShare {
 
     /// How much of the ownership this is; all fractions add to 1.
     pub(crate) closed spec fn fraction(&self) -> real {
-        self.share.value()->fraction * 2real
+        self.share.value()->fraction
     }
 
     /// The attachments that were made with this fraction, ended ones too.
@@ -112,7 +116,7 @@ impl OwnershipShare {
         self.share.value()->data->Some_0
     }
 
-    /// The attachments made with this fraction that were detached.
+    /// The attachments made with this fraction that were destroyed.
     pub(crate) open spec fn ended(&self) -> Set<AttachmentName> {
         self.ended.dom()
     }
@@ -166,16 +170,18 @@ impl OwnershipShare {
         let tracked mut held = Resource::create_unit(self.share.loc());
         vstd::modes::tracked_swap(&mut self.share, &mut held);
         let given = Shares::Value {
-            fraction: fraction / 2real,
+            fraction: fraction,
             names: Set::empty(),
             known: Set::empty(),
             data: before->data,
+            anchor: false,
         };
         let kept = Shares::Value {
-            fraction: before->fraction - fraction / 2real,
+            fraction: before->fraction - fraction,
             names: before->names,
             known: before->known,
             data: before->data,
+            anchor: before->anchor,
         };
         held.validate();
         assert(kept.is_sound());
@@ -191,8 +197,8 @@ impl OwnershipShare {
         other
     }
 
-    /// Puts the evidence of an attachment's detach into this fraction.
-    pub(crate) proof fn add_ended(tracked &mut self, tracked ended: EndedAttachment)
+    /// Puts the evidence that an attachment was destroyed into this fraction.
+    pub(crate) proof fn add_destroyed(tracked &mut self, tracked ended: DestroyedAttachment)
         requires
             old(self).is_kept(),
             ended.is_kept(),
@@ -207,6 +213,19 @@ impl OwnershipShare {
         let name = ended.name();
         self.ended.tracked_insert(name, ended);
         assert(self.ended() =~= old(self).ended().insert(name));
+    }
+
+    /// Shows that two fractions of one allocation's ownership add to at most all of it.
+    pub(crate) proof fn lemma_fractions_are_bounded(tracked &mut self, tracked other: &Self)
+        requires
+            old(self).is_kept(),
+            other.is_kept(),
+            old(self).id() == other.id(),
+        ensures
+            *final(self) == *old(self),
+            old(self).fraction() + other.fraction() <= 1real,
+    {
+        self.share.validate_2(&other.share);
     }
 
     /// Shows that two fractions of one allocation's ownership agree on its writer policy.
@@ -248,7 +267,7 @@ impl OwnershipShare {
     }
 }
 
-/// One attachment of an allocation to an address space from the attach to the detach, which every access through the attachment's bytes has.
+/// One attachment of an allocation to an address space from the attach until it is destroyed, which every access through the attachment's bytes has.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) tracked struct Attachment {
     pub(crate) tracked live: GhostPointsTo<AttachmentName, bool>,
@@ -259,7 +278,7 @@ impl Attachment {
         self.live.key()
     }
 
-    /// The address space the attachment is in: every task that belongs to it is a writer of the allocation.
+    /// The address space the attachment is in: every memory writer that belongs to it is a writer of the allocation.
     pub(crate) open spec fn address_space(&self) -> Loc {
         self.name().tag.address_space
     }
@@ -281,13 +300,13 @@ impl Attachment {
     }
 }
 
-/// An attachment that was detached, after each core's invalidate: the evidence that no store through it is still to land.
+/// An attachment that was destroyed, after each core's invalidate: the evidence that no store through it is still to land.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
-pub(crate) tracked struct EndedAttachment {
+pub(crate) tracked struct DestroyedAttachment {
     pub(crate) tracked ended: GhostPointsTo<AttachmentName, bool>,
 }
 
-impl EndedAttachment {
+impl DestroyedAttachment {
     pub(crate) closed spec fn name(&self) -> AttachmentName {
         self.ended.key()
     }
@@ -323,10 +342,10 @@ pub(crate) closed spec fn evidence_is_of_logs(
         }
 }
 
-/// Memory writers of one address space that ended, with their fraction of its tasks and their own logs as they left them.
+/// Memory writers of one address space that ended, with their fraction of its membership and their own logs as they left them.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) tracked struct EndedMemoryWriters {
-    pub(crate) tracked piece: Resource<TaskShares>,
+    pub(crate) tracked piece: Resource<MembershipShares>,
     pub(crate) tracked ended: Map<WriterName, GhostMapAuth<AllocationLogsIdentifier, OwnLog>>,
     pub(crate) tracked ended_present: Map<
         WriterName,
@@ -340,7 +359,7 @@ impl EndedMemoryWriters {
         self.piece.loc()
     }
 
-    /// The fraction of the address space's tasks that these memory writers were.
+    /// The fraction of the address space's membership that these memory writers held.
     pub(crate) closed spec fn fraction(&self) -> real {
         self.piece.value()->fraction
     }
@@ -371,30 +390,31 @@ impl EndedMemoryWriters {
         }
     }
 
-    /// Makes all the tasks of a new address space, none of which is a memory writer yet.
-    pub(crate) proof fn of_new_address_space() -> (tracked tasks: Self)
+    /// Makes all the membership of a new address space, which no memory writer holds yet.
+    pub(crate) proof fn of_new_address_space() -> (tracked made: Self)
         ensures
-            tasks.is_kept(),
-            tasks.fraction() == 1real,
+            made.is_kept(),
+            made.fraction() == 1real,
     {
-        let value = TaskShares::Value {
+        let value = MembershipShares::Value {
             fraction: 1real,
             names: Set::empty(),
             known: Set::empty(),
             data: None,
+            anchor: false,
         };
         let tracked piece = Resource::alloc(value);
-        let tracked tasks = EndedMemoryWriters {
+        let tracked made = EndedMemoryWriters {
             piece,
             ended: Map::tracked_empty(),
             ended_present: Map::tracked_empty(),
         };
-        assert(tasks.ended_present.dom() =~= tasks.ended.dom());
-        assert(tasks.piece.value()->names =~= tasks.ended.dom().union(Set::<WriterName>::empty()));
-        tasks
+        assert(made.ended_present.dom() =~= made.ended.dom());
+        assert(made.piece.value()->names =~= made.ended.dom().union(Set::<WriterName>::empty()));
+        made
     }
 
-    /// Shows that the fraction of the address space's tasks that these memory writers were is positive.
+    /// Shows that the fraction of the address space's membership that these memory writers held is positive.
     pub(crate) proof fn lemma_fraction_is_positive(tracked &self)
         requires
             self.is_kept(),
@@ -462,7 +482,7 @@ pub(crate) tracked struct MemoryWriter {
         GhostPointsTo<MemoryWriterIdentifier, Loc>,
     >,
     pub(crate) tracked bundles: Map<Loc, EndedMemoryWriters>,
-    pub(crate) tracked detached: Map<AttachmentName, EndedAttachment>,
+    pub(crate) tracked destroyed_attachments: Map<AttachmentName, DestroyedAttachment>,
     pub(crate) tracked known: Map<AllocationLogsIdentifier, KnownLogs>,
     pub(crate) ghost checkpointed: Set<AllocationLogsIdentifier>,
 }
@@ -477,8 +497,8 @@ impl MemoryWriter {
         Name { number: self.number, tag: self.own.id() }
     }
 
-    /// The fraction of the tasks of an address space that this memory writer is, with those that ended into it.
-    pub(crate) closed spec fn tasks_fraction(&self, address_space: Loc) -> real {
+    /// The fraction of an address space's membership that this memory writer holds, with those that ended into it.
+    pub(crate) closed spec fn membership_fraction(&self, address_space: Loc) -> real {
         if self.bundles.contains_key(address_space) {
             self.bundles.index(address_space).piece.value()->fraction
         } else {
@@ -486,9 +506,9 @@ impl MemoryWriter {
         }
     }
 
-    /// Whether the memory writer has joined the ended attachment: the acquire after its detach.
-    pub(crate) closed spec fn has_joined_detached(&self, attachment: AttachmentName) -> bool {
-        self.detached.contains_key(attachment)
+    /// Whether the memory writer has joined the ended attachment: the acquire after it was destroyed.
+    pub(crate) closed spec fn has_joined_destroyed(&self, attachment: AttachmentName) -> bool {
+        self.destroyed_attachments.contains_key(attachment)
     }
 
     /// Whether the memory writer has a log of its own in the allocation.
@@ -506,10 +526,10 @@ impl MemoryWriter {
 
     /// The memory writer's own log in the allocation, as it was at its last step there.
     pub(crate) closed spec fn log(&self, allocation: AllocationLogsIdentifier) -> WriterEventLog {
-        WriterEventLog(self.own@.index(allocation).entries)
+        WriterEventLog(self.own@.index(allocation).events)
     }
 
-    /// Whether the memory writer's last step in the allocation was made alone, and no memory writer or attachment ended into it since.
+    /// Whether the memory writer's last step in the allocation was made with exclusive access, and no memory writer or attachment ended into it since.
     pub(crate) closed spec fn is_checkpointed_in(
         &self,
         allocation: AllocationLogsIdentifier,
@@ -517,15 +537,16 @@ impl MemoryWriter {
         self.checkpointed.contains(allocation)
     }
 
-    /// The attachments that had ended when the memory writer's last step in the allocation was made alone.
-    pub(crate) open spec fn alone_ended(&self, allocation: AllocationLogsIdentifier) -> Set<
-        AttachmentName,
-    > {
-        self.own@.index(allocation).alone->Some_0.ended_attachments
+    /// The attachments that had been destroyed when the memory writer's latest checkpoint in the allocation had exclusive access.
+    pub(crate) open spec fn destroyed_at_exclusive_checkpoint(
+        &self,
+        allocation: AllocationLogsIdentifier,
+    ) -> Set<AttachmentName> {
+        self.own@.index(allocation).exclusive->Some_0.destroyed_attachments_seen
     }
 
-    /// The closed logs of the allocation that the memory writer knows in full.
-    pub(crate) closed spec fn known_logs(
+    /// The sealed logs of the allocation that the memory writer knows in full.
+    pub(crate) closed spec fn known_sealed_logs(
         &self,
         allocation: AllocationLogsIdentifier,
     ) -> WriterEventLogs {
@@ -536,29 +557,48 @@ impl MemoryWriter {
         }
     }
 
-    /// Whether what a step made alone saw still covers everything that ended into the memory writer.
+    /// Shows that every log of the allocation that the memory writer knows is sealed.
+    pub(crate) proof fn lemma_knows_only_sealed_logs(
+        tracked &self,
+        allocation: AllocationLogsIdentifier,
+    )
+        ensures
+            forall|writer: MemoryWriterIdentifier| #[trigger]
+                self.known_sealed_logs(allocation).contains_key(writer) ==> self.known_sealed_logs(
+                    allocation,
+                ).index(writer).is_sealed(),
+    {
+        if self.known.contains_key(allocation) {
+            self.known.tracked_borrow(allocation).lemma_knows_only_sealed_logs();
+        }
+    }
+
+    /// Whether what a step made with exclusive access saw still covers everything that ended into the memory writer.
     pub(crate) closed spec fn is_checkpointed_with(
         &self,
         allocation: AllocationLogsIdentifier,
     ) -> bool {
         &&& self.own@.contains_key(allocation)
-        &&& self.own@.index(allocation).alone is Some
-        &&& (WriterEventLog(self.own@.index(allocation).entries)).fraction() == 1real
+        &&& self.own@.index(allocation).exclusive is Some
         &&& forall|address_space: Loc, name: WriterName|
             #![trigger self.bundles.index(address_space).ended.index(name)]
             self.bundles.contains_key(address_space) && self.bundles.index(
                 address_space,
             ).ended.contains_key(name) && self.bundles.index(address_space).ended.index(
                 name,
-            )@.contains_key(allocation) ==> self.own@.index(allocation).alone->Some_0.logs.contains(
+            )@.contains_key(allocation) ==> self.own@.index(
+                allocation,
+            ).exclusive->Some_0.logs.contains(
                 self.bundles.index(address_space).ended.index(name)@.index(allocation).identifier,
             )
         &&& forall|attachment: AttachmentName| #[trigger]
-            self.detached.contains_key(attachment) && attachment.tag.allocation == allocation
-                ==> self.own@.index(allocation).alone->Some_0.ended_attachments.contains(attachment)
+            self.destroyed_attachments.contains_key(attachment) && attachment.tag.allocation
+                == allocation ==> self.own@.index(
+                allocation,
+            ).exclusive->Some_0.destroyed_attachments_seen.contains(attachment)
     }
 
-    /// The memory writers beside the ended ones that a fraction of the address space's tasks is of: this one, in its own address space.
+    /// The memory writers beside the ended ones that a fraction of the address space's membership is of: this one, in its own address space.
     pub(crate) closed spec fn beside(&self, address_space: Loc) -> Set<WriterName> {
         if address_space == self.home {
             Set::empty().insert(self.name())
@@ -585,8 +625,9 @@ impl MemoryWriter {
                 &&& self.present.index(allocation).value() == self.own.id()
             }
         &&& forall|attachment: AttachmentName| #[trigger]
-            self.detached.contains_key(attachment) ==> self.detached.index(attachment).is_kept()
-                && self.detached.index(attachment).name() == attachment
+            self.destroyed_attachments.contains_key(attachment)
+                ==> self.destroyed_attachments.index(attachment).is_kept()
+                && self.destroyed_attachments.index(attachment).name() == attachment
         &&& forall|allocation: AllocationLogsIdentifier| #[trigger]
             self.known.contains_key(allocation) ==> self.known.index(allocation).id()
                 == allocation.kept
@@ -594,11 +635,11 @@ impl MemoryWriter {
             self.checkpointed.contains(allocation) ==> self.is_checkpointed_with(allocation)
     }
 
-    /// Begins a memory writer of the tasks' address space with their fractions of tasks and the detaches they joined, naming no allocation.
+    /// Begins a memory writer of the ended ones' address space with their fractions and the destroyed attachments they joined, naming no allocation.
     pub(crate) proof fn begin(
         tracked home: EndedMemoryWriters,
         tracked others: Map<Loc, EndedMemoryWriters>,
-        tracked detached: Map<AttachmentName, EndedAttachment>,
+        tracked destroyed_attachments: Map<AttachmentName, DestroyedAttachment>,
     ) -> (tracked writer: Self)
         requires
             home.is_kept(),
@@ -607,15 +648,15 @@ impl MemoryWriter {
                 others.contains_key(address_space) ==> others.index(address_space).is_kept()
                     && others.index(address_space).address_space() == address_space,
             forall|name: AttachmentName| #[trigger]
-                detached.contains_key(name) ==> detached.index(name).is_kept() && detached.index(
+                destroyed_attachments.contains_key(name) ==> destroyed_attachments.index(
                     name,
-                ).name() == name,
+                ).is_kept() && destroyed_attachments.index(name).name() == name,
         ensures
             writer.is_kept(),
             writer.address_space() == home.address_space(),
-            writer.tasks_fraction(home.address_space()) == home.fraction(),
+            writer.membership_fraction(home.address_space()) == home.fraction(),
             forall|address_space: Loc|
-                address_space != home.address_space() ==> #[trigger] writer.tasks_fraction(
+                address_space != home.address_space() ==> #[trigger] writer.membership_fraction(
                     address_space,
                 ) == if others.contains_key(address_space) {
                     others.index(address_space).fraction()
@@ -624,11 +665,13 @@ impl MemoryWriter {
                 },
             forall|allocation: AllocationLogsIdentifier| !#[trigger] writer.has_log(allocation),
             forall|attachment: AttachmentName| #[trigger]
-                writer.has_joined_detached(attachment) == detached.contains_key(attachment),
+                writer.has_joined_destroyed(attachment) == destroyed_attachments.contains_key(
+                    attachment,
+                ),
             forall|allocation: AllocationLogsIdentifier|
                 !#[trigger] writer.is_checkpointed_in(allocation),
             forall|allocation: AllocationLogsIdentifier| #[trigger]
-                writer.known_logs(allocation) == WriterEventLogs::empty(),
+                writer.known_sealed_logs(allocation) == WriterEventLogs::empty(),
     {
         let address_space = home.piece.loc();
         let tracked (own, _) = GhostMapAuth::<AllocationLogsIdentifier, OwnLog>::new(Map::empty());
@@ -640,11 +683,12 @@ impl MemoryWriter {
         let number = choose|number: nat|
             {
                 &&& !before->names.contains(Name { number, tag: own.id() })
-                &&& after == TaskShares::Value {
+                &&& after == MembershipShares::Value {
                     fraction: before->fraction,
                     names: before->names.insert(Name { number, tag: own.id() }),
                     known: before->known,
                     data: before->data,
+                    anchor: before->anchor,
                 }
             };
         let name = Name { number, tag: own.id() };
@@ -657,7 +701,7 @@ impl MemoryWriter {
             own,
             present: Map::tracked_empty(),
             bundles,
-            detached,
+            destroyed_attachments,
             known: Map::tracked_empty(),
             checkpointed: Set::empty(),
         };
@@ -676,41 +720,41 @@ impl MemoryWriter {
         writer
     }
 
-    /// Splits off half of this memory writer's fraction of its address space's tasks for a task that starts there, naming no allocation.
-    pub(crate) proof fn split_tasks(tracked &mut self) -> (tracked tasks: EndedMemoryWriters)
+    /// Splits off half of this memory writer's fraction of its address space's membership for one that starts there, naming no allocation.
+    pub(crate) proof fn split_membership(tracked &mut self) -> (tracked split_off:
+        EndedMemoryWriters)
         requires
             old(self).is_kept(),
         ensures
             final(self).is_kept(),
-            tasks.is_kept(),
-            tasks.address_space() == old(self).address_space(),
+            split_off.is_kept(),
+            split_off.address_space() == old(self).address_space(),
             final(self).address_space() == old(self).address_space(),
-            final(self).tasks_fraction(old(self).address_space()) + tasks.fraction() == old(
-                self,
-            ).tasks_fraction(old(self).address_space()),
-            tasks.fraction() > 0real,
-            final(self).tasks_fraction(old(self).address_space()) > 0real,
+            final(self).membership_fraction(old(self).address_space()) + split_off.fraction()
+                == old(self).membership_fraction(old(self).address_space()),
+            split_off.fraction() > 0real,
+            final(self).membership_fraction(old(self).address_space()) > 0real,
             forall|other: Loc|
-                other != old(self).address_space() ==> #[trigger] final(self).tasks_fraction(other)
-                    == old(self).tasks_fraction(other),
+                other != old(self).address_space() ==> #[trigger] final(self).membership_fraction(
+                    other,
+                ) == old(self).membership_fraction(other),
             forall|allocation: AllocationLogsIdentifier|
                 #![trigger final(self).has_log(allocation)]
                 #![trigger final(self).log(allocation)]
                 #![trigger final(self).log_identifier(allocation)]
                 #![trigger final(self).is_checkpointed_in(allocation)]
-                #![trigger final(self).known_logs(allocation)]
+                #![trigger final(self).known_sealed_logs(allocation)]
                 final(self).has_log(allocation) == old(self).has_log(allocation) && final(self).log(
                     allocation,
                 ) == old(self).log(allocation) && final(self).log_identifier(allocation) == old(
                     self,
                 ).log_identifier(allocation) && final(self).is_checkpointed_in(allocation) == old(
                     self,
-                ).is_checkpointed_in(allocation) && final(self).known_logs(allocation) == old(
-                    self,
-                ).known_logs(allocation),
+                ).is_checkpointed_in(allocation) && final(self).known_sealed_logs(allocation)
+                    == old(self).known_sealed_logs(allocation),
             final(self).own == old(self).own,
             forall|attachment: AttachmentName| #[trigger]
-                final(self).has_joined_detached(attachment) == old(self).has_joined_detached(
+                final(self).has_joined_destroyed(attachment) == old(self).has_joined_destroyed(
                     attachment,
                 ),
     {
@@ -720,17 +764,19 @@ impl MemoryWriter {
         let tracked mut held = Resource::create_unit(home);
         vstd::modes::tracked_swap(&mut bundle.piece, &mut held);
         let half = before->fraction / 2real;
-        let kept = TaskShares::Value {
+        let kept = MembershipShares::Value {
             fraction: half,
             names: before->names,
             known: before->known,
             data: before->data,
+            anchor: before->anchor,
         };
-        let given = TaskShares::Value {
+        let given = MembershipShares::Value {
             fraction: before->fraction - half,
             names: Set::empty(),
             known: Set::empty(),
             data: before->data,
+            anchor: false,
         };
         held.validate();
         assert(kept.is_sound());
@@ -738,17 +784,19 @@ impl MemoryWriter {
         assert(kept->names.disjoint(given->names));
         assert(kept->names.union(given->names) =~= before->names);
         assert(kept->known.union(given->known) =~= before->known);
-        assert(before == TaskShares::op(kept, given));
+        assert(before == MembershipShares::op(kept, given));
         let tracked (kept_piece, given_piece) = held.split(kept, given);
         bundle.piece = kept_piece;
         self.bundles.tracked_insert(home, bundle);
-        let tracked tasks = EndedMemoryWriters {
+        let tracked split_off = EndedMemoryWriters {
             piece: given_piece,
             ended: Map::tracked_empty(),
             ended_present: Map::tracked_empty(),
         };
-        assert(tasks.ended_present.dom() =~= tasks.ended.dom());
-        assert(tasks.piece.value()->names =~= tasks.ended.dom().union(Set::<WriterName>::empty()));
+        assert(split_off.ended_present.dom() =~= split_off.ended.dom());
+        assert(split_off.piece.value()->names =~= split_off.ended.dom().union(
+            Set::<WriterName>::empty(),
+        ));
         assert(self.bundles.dom() =~= old(self).bundles.dom());
         assert forall|address_space: Loc| #[trigger]
             self.bundles.contains_key(address_space) implies self.bundles.index(
@@ -774,7 +822,7 @@ impl MemoryWriter {
                     other,
                 )@.contains_key(allocation) implies self.own@.index(
                 allocation,
-            ).alone->Some_0.logs.contains(
+            ).exclusive->Some_0.logs.contains(
                 self.bundles.index(address_space).ended.index(other)@.index(allocation).identifier,
             ) by {
                 assert(old(self).bundles.contains_key(address_space));
@@ -786,27 +834,32 @@ impl MemoryWriter {
                 ));
             }
         }
-        tasks
+        split_off
     }
 
-    /// Ends the memory writer with its task in hand and returns the release of a hand-over: the memory writers that ended with it or into it.
+    /// Ends the memory writer's membership and returns the release of a hand-over: the memory writers that ended with it or into it.
     pub(crate) proof fn into_ended(tracked self) -> (tracked ended: (
         EndedMemoryWriters,
         Map<Loc, EndedMemoryWriters>,
-        Map<AttachmentName, EndedAttachment>,
+        Map<AttachmentName, DestroyedAttachment>,
+        Map<AllocationLogsIdentifier, KnownLogs>,
     ))
         requires
             self.is_kept(),
         ensures
+            forall|allocation: AllocationLogsIdentifier| #[trigger]
+                ended.3.contains_key(allocation) ==> ended.3.index(allocation).id() == allocation.kept,
+            forall|allocation: AllocationLogsIdentifier| #[trigger]
+                known_view(ended.3, allocation) == self.known_sealed_logs(allocation),
             forall|allocation: AllocationLogsIdentifier| #[trigger]
                 self.has_log(allocation) ==> ended.0.log_in(self.name(), allocation) is Some
                     && ended.0.log_in(self.name(), allocation)->Some_0.identifier
                     == self.log_identifier(allocation) && ended.0.log_in(
                     self.name(),
                     allocation,
-                )->Some_0.entries == self.log(allocation)@,
+                )->Some_0.events == self.log(allocation)@,
             forall|name: AttachmentName| #[trigger]
-                ended.2.contains_key(name) == self.has_joined_detached(name),
+                ended.2.contains_key(name) == self.has_joined_destroyed(name),
             forall|name: AttachmentName| #[trigger]
                 ended.2.contains_key(name) ==> ended.2.index(name).is_kept() && ended.2.index(
                     name,
@@ -814,20 +867,20 @@ impl MemoryWriter {
             forall|address_space: Loc|
                 address_space != self.address_space() ==> #[trigger] ended.1.contains_key(
                     address_space,
-                ) || self.tasks_fraction(address_space) == 0real,
+                ) || self.membership_fraction(address_space) == 0real,
             !ended.1.contains_key(self.address_space()),
             ended.0.is_kept(),
             ended.0.address_space() == self.address_space(),
-            ended.0.fraction() == self.tasks_fraction(self.address_space()),
+            ended.0.fraction() == self.membership_fraction(self.address_space()),
             forall|address_space: Loc| #[trigger]
                 ended.1.contains_key(address_space) ==> ended.1.index(address_space).is_kept()
                     && ended.1.index(address_space).address_space() == address_space
-                    && ended.1.index(address_space).fraction() == self.tasks_fraction(
+                    && ended.1.index(address_space).fraction() == self.membership_fraction(
                     address_space,
                 ),
             forall|address_space: Loc|
-                address_space != self.address_space() && self.tasks_fraction(address_space) > 0real
-                    ==> #[trigger] ended.1.contains_key(address_space),
+                address_space != self.address_space() && self.membership_fraction(address_space)
+                    > 0real ==> #[trigger] ended.1.contains_key(address_space),
     {
         // Its logs stay as they are, and nothing names an allocation.
         let name = self.name();
@@ -838,7 +891,7 @@ impl MemoryWriter {
             own,
             present,
             mut bundles,
-            detached,
+            destroyed_attachments,
             known,
             checkpointed,
         } = self;
@@ -851,17 +904,17 @@ impl MemoryWriter {
             bundles.contains_key(address_space) implies bundles.index(address_space).is_kept()
             && bundles.index(address_space).address_space() == address_space && bundles.index(
             address_space,
-        ).fraction() == self.tasks_fraction(address_space) by {
+        ).fraction() == self.membership_fraction(address_space) by {
             assert(self.bundles.contains_key(address_space));
             assert(self.beside(address_space) =~= Set::<WriterName>::empty());
         }
         assert forall|address_space: Loc|
-            address_space != home && self.tasks_fraction(address_space)
+            address_space != home && self.membership_fraction(address_space)
                 > 0real implies #[trigger] bundles.contains_key(address_space) by {}
-        (bundle, bundles, detached)
+        (bundle, bundles, destroyed_attachments, known)
     }
 
-    /// Joins memory writers that ended, as the acquire of a hand-over, with their fraction of their address space's tasks and their logs.
+    /// Joins memory writers that ended, as the acquire of a hand-over, with their fraction of their address space's membership and their logs.
     pub(crate) proof fn join_ended(tracked &mut self, tracked ended: EndedMemoryWriters)
         requires
             old(self).is_kept(),
@@ -869,28 +922,28 @@ impl MemoryWriter {
         ensures
             final(self).is_kept(),
             final(self).address_space() == old(self).address_space(),
-            final(self).tasks_fraction(ended.address_space()) == old(self).tasks_fraction(
+            final(self).membership_fraction(ended.address_space()) == old(self).membership_fraction(
                 ended.address_space(),
             ) + ended.fraction(),
-            final(self).tasks_fraction(ended.address_space()) <= 1real,
+            final(self).membership_fraction(ended.address_space()) <= 1real,
             ended.fraction() > 0real,
             forall|other: Loc|
-                other != ended.address_space() ==> #[trigger] final(self).tasks_fraction(other)
-                    == old(self).tasks_fraction(other),
+                other != ended.address_space() ==> #[trigger] final(self).membership_fraction(other)
+                    == old(self).membership_fraction(other),
             forall|allocation: AllocationLogsIdentifier|
                 #![trigger final(self).has_log(allocation)]
                 #![trigger final(self).log(allocation)]
                 #![trigger final(self).log_identifier(allocation)]
-                #![trigger final(self).known_logs(allocation)]
+                #![trigger final(self).known_sealed_logs(allocation)]
                 final(self).has_log(allocation) == old(self).has_log(allocation) && final(self).log(
                     allocation,
                 ) == old(self).log(allocation) && final(self).log_identifier(allocation) == old(
                     self,
-                ).log_identifier(allocation) && final(self).known_logs(allocation) == old(
+                ).log_identifier(allocation) && final(self).known_sealed_logs(allocation) == old(
                     self,
-                ).known_logs(allocation),
+                ).known_sealed_logs(allocation),
             forall|attachment: AttachmentName| #[trigger]
-                final(self).has_joined_detached(attachment) == old(self).has_joined_detached(
+                final(self).has_joined_destroyed(attachment) == old(self).has_joined_destroyed(
                     attachment,
                 ),
             forall|allocation: AllocationLogsIdentifier|
@@ -919,33 +972,180 @@ impl MemoryWriter {
         }
     }
 
-    /// Shows that this memory writer's own fraction of tasks is positive and that its fraction of the tasks' address space plus theirs is at most 1.
+    /// Shows that this memory writer's own fraction is positive and that its fraction of the other's address space plus the other's is at most 1.
     pub(crate) proof fn lemma_membership_fraction_is_bounded(
         tracked &mut self,
-        tracked tasks: &EndedMemoryWriters,
+        tracked other: &EndedMemoryWriters,
     )
         requires
             old(self).is_kept(),
-            tasks.is_kept(),
+            other.is_kept(),
         ensures
             *final(self) == *old(self),
-            0real < old(self).tasks_fraction(old(self).address_space()),
-            0real < tasks.fraction(),
-            old(self).tasks_fraction(tasks.address_space()) + tasks.fraction() <= 1real,
+            0real < old(self).membership_fraction(old(self).address_space()),
+            0real < other.fraction(),
+            old(self).membership_fraction(other.address_space()) + other.fraction() <= 1real,
     {
-        let address_space = tasks.piece.loc();
+        let address_space = other.piece.loc();
         if self.bundles.contains_key(address_space) {
             let tracked mut bundle = self.bundles.tracked_remove(address_space);
-            bundle.piece.validate_2(&tasks.piece);
+            bundle.piece.validate_2(&other.piece);
             self.bundles.tracked_insert(address_space, bundle);
             assert(self.bundles =~= old(self).bundles);
         } else {
-            tasks.piece.validate();
+            other.piece.validate();
         }
     }
 
-    /// Joins the detach of an attachment, as the acquire of its hand-over after the last core's invalidate, naming no allocation.
-    pub(crate) proof fn join_detached(tracked &mut self, tracked ended: EndedAttachment)
+    /// Returns a copy of the sealed logs the memory writer knows, per allocation.
+    pub(crate) proof fn known_copy(tracked &self) -> (tracked copy: Map<
+        AllocationLogsIdentifier,
+        KnownLogs,
+    >)
+        requires
+            self.is_kept(),
+        ensures
+            forall|allocation: AllocationLogsIdentifier| #[trigger]
+                copy.contains_key(allocation) ==> copy.index(allocation).id() == allocation.kept,
+            forall|allocation: AllocationLogsIdentifier| #[trigger]
+                known_view(copy, allocation) == self.known_sealed_logs(allocation),
+    {
+        let tracked copy = copy_known(&self.known, self.known.dom());
+        assert forall|allocation: AllocationLogsIdentifier| #[trigger]
+            known_view(copy, allocation) == self.known_sealed_logs(allocation) by {}
+        copy
+    }
+
+    /// Adds the sealed logs of the known logs to those the memory writer knows, per allocation.
+    pub(crate) proof fn join_known(
+        tracked &mut self,
+        tracked known: Map<AllocationLogsIdentifier, KnownLogs>,
+    )
+        requires
+            old(self).is_kept(),
+            forall|allocation: AllocationLogsIdentifier| #[trigger]
+                known.contains_key(allocation) ==> known.index(allocation).id() == allocation.kept,
+        ensures
+            final(self).is_kept(),
+            final(self).address_space() == old(self).address_space(),
+            final(self).name() == old(self).name(),
+            forall|address_space: Loc| #[trigger]
+                final(self).membership_fraction(address_space) == old(self).membership_fraction(
+                    address_space,
+                ),
+            forall|attachment: AttachmentName| #[trigger]
+                final(self).has_joined_destroyed(attachment) == old(self).has_joined_destroyed(
+                    attachment,
+                ),
+            forall|allocation: AllocationLogsIdentifier|
+                #![trigger final(self).has_log(allocation)]
+                #![trigger final(self).log(allocation)]
+                #![trigger final(self).log_identifier(allocation)]
+                #![trigger final(self).is_checkpointed_in(allocation)]
+                #![trigger final(self).destroyed_at_exclusive_checkpoint(allocation)]
+                final(self).has_log(allocation) == old(self).has_log(allocation) && final(self).log(
+                    allocation,
+                ) == old(self).log(allocation) && final(self).log_identifier(allocation) == old(
+                    self,
+                ).log_identifier(allocation) && final(self).is_checkpointed_in(allocation) == old(
+                    self,
+                ).is_checkpointed_in(allocation) && final(self).destroyed_at_exclusive_checkpoint(
+                    allocation,
+                ) == old(self).destroyed_at_exclusive_checkpoint(allocation),
+            forall|allocation: AllocationLogsIdentifier| #[trigger]
+                final(self).known_sealed_logs(allocation) == old(self).known_sealed_logs(
+                    allocation,
+                ).union_prefer_right(known_view(known, allocation)),
+            forall|allocation: AllocationLogsIdentifier| #[trigger]
+                final(self).known_sealed_logs(allocation) != WriterEventLogs::empty() ==> old(
+                    self,
+                ).known_sealed_logs(allocation) != WriterEventLogs::empty() || known_view(
+                    known,
+                    allocation,
+                ) != WriterEventLogs::empty(),
+        decreases known.dom().len(),
+    {
+        if known.dom().len() == 0 {
+            known.dom().lemma_len0_is_empty();
+            assert forall|allocation: AllocationLogsIdentifier| #[trigger]
+                self.known_sealed_logs(allocation) == old(self).known_sealed_logs(
+                    allocation,
+                ).union_prefer_right(known_view(known, allocation)) by {
+                assert(!known.contains_key(allocation));
+                assert(self.known_sealed_logs(allocation) =~= self.known_sealed_logs(
+                    allocation,
+                ).union_prefer_right(WriterEventLogs::empty()));
+            }
+            assert forall|allocation: AllocationLogsIdentifier| #[trigger]
+                self.known_sealed_logs(allocation) != WriterEventLogs::empty() implies old(
+                self,
+            ).known_sealed_logs(allocation) != WriterEventLogs::empty() || known_view(
+                known,
+                allocation,
+            ) != WriterEventLogs::empty() by {}
+        } else {
+            let allocation = known.dom().choose();
+            assert(known.contains_key(allocation));
+            let tracked mut rest = known;
+            let tracked one = rest.tracked_remove(allocation);
+            if self.known.contains_key(allocation) {
+                let tracked mut mine = self.known.tracked_remove(allocation);
+                mine.add_sealed_logs(one);
+                self.known.tracked_insert(allocation, mine);
+            } else {
+                self.known.tracked_insert(allocation, one);
+                assert(one@ =~= WriterEventLogs::empty().union_prefer_right(one@));
+            }
+            let ghost middle = *self;
+            assert(forall|other: AllocationLogsIdentifier| #[trigger]
+                self.checkpointed.contains(other) ==> self.is_checkpointed_with(other)) by {
+                assert forall|other: AllocationLogsIdentifier| #[trigger]
+                    self.checkpointed.contains(other) implies self.is_checkpointed_with(other) by {
+                    assert(old(self).is_checkpointed_with(other));
+                }
+            }
+            assert(self.is_kept());
+            assert forall|other: AllocationLogsIdentifier| #[trigger]
+                rest.contains_key(other) implies rest.index(other).id() == other.kept by {
+                assert(known.contains_key(other));
+            }
+            self.join_known(rest);
+            assert forall|other: AllocationLogsIdentifier| #[trigger]
+                self.known_sealed_logs(other) != WriterEventLogs::empty() implies old(
+                self,
+            ).known_sealed_logs(other) != WriterEventLogs::empty() || known_view(known, other)
+                != WriterEventLogs::empty() by {
+                if old(self).known_sealed_logs(other) == WriterEventLogs::empty() && known_view(
+                    known,
+                    other,
+                ) == WriterEventLogs::empty() {
+                    if other == allocation {
+                        assert(one@ == WriterEventLogs::empty());
+                        assert(middle.known_sealed_logs(other) =~= WriterEventLogs::empty());
+                    } else {
+                        assert(known_view(rest, other) == known_view(known, other));
+                    }
+                }
+            }
+            assert forall|other: AllocationLogsIdentifier| #[trigger]
+                self.known_sealed_logs(other) == old(self).known_sealed_logs(
+                    other,
+                ).union_prefer_right(known_view(known, other)) by {
+                if other == allocation {
+                    assert(!rest.contains_key(other));
+                    assert(middle.known_sealed_logs(other) =~= middle.known_sealed_logs(
+                        other,
+                    ).union_prefer_right(WriterEventLogs::empty()));
+                } else {
+                    assert(known_view(rest, other) == known_view(known, other));
+                    assert(middle.known_sealed_logs(other) == old(self).known_sealed_logs(other));
+                }
+            }
+        }
+    }
+
+    /// Joins a destroyed attachment, as the acquire of its hand-over after the last core's invalidate, naming no allocation.
+    pub(crate) proof fn join_destroyed(tracked &mut self, tracked ended: DestroyedAttachment)
         requires
             old(self).is_kept(),
             ended.is_kept(),
@@ -953,38 +1153,84 @@ impl MemoryWriter {
             final(self).is_kept(),
             final(self).address_space() == old(self).address_space(),
             forall|other: Loc| #[trigger]
-                final(self).tasks_fraction(other) == old(self).tasks_fraction(other),
+                final(self).membership_fraction(other) == old(self).membership_fraction(other),
             forall|allocation: AllocationLogsIdentifier|
                 #![trigger final(self).has_log(allocation)]
                 #![trigger final(self).log(allocation)]
                 #![trigger final(self).log_identifier(allocation)]
-                #![trigger final(self).known_logs(allocation)]
+                #![trigger final(self).known_sealed_logs(allocation)]
                 final(self).has_log(allocation) == old(self).has_log(allocation) && final(self).log(
                     allocation,
                 ) == old(self).log(allocation) && final(self).log_identifier(allocation) == old(
                     self,
-                ).log_identifier(allocation) && final(self).known_logs(allocation) == old(
+                ).log_identifier(allocation) && final(self).known_sealed_logs(allocation) == old(
                     self,
-                ).known_logs(allocation),
+                ).known_sealed_logs(allocation),
             forall|attachment: AttachmentName| #[trigger]
-                final(self).has_joined_detached(attachment) == (old(self).has_joined_detached(
+                final(self).has_joined_destroyed(attachment) == (old(self).has_joined_destroyed(
                     attachment,
                 ) || attachment == ended.name()),
             forall|allocation: AllocationLogsIdentifier|
                 !#[trigger] final(self).is_checkpointed_in(allocation),
     {
-        self.detached.tracked_insert(ended.name(), ended);
+        self.destroyed_attachments.tracked_insert(ended.name(), ended);
         self.checkpointed = Set::empty();
     }
 }
 
-/// Whether this is all of the ownership and each of its attachments ended to it or is into an address space all of whose tasks the memory writer is.
-pub(crate) open spec fn is_alone_with(writer: MemoryWriter, ownership: OwnershipShare) -> bool {
-    // The tasks that ended into the memory writer count among its tasks.
+/// What the known logs say of the allocation, nothing when they do not name it.
+pub(crate) open spec fn known_view(
+    known: Map<AllocationLogsIdentifier, KnownLogs>,
+    allocation: AllocationLogsIdentifier,
+) -> WriterEventLogs {
+    if known.contains_key(allocation) {
+        known.index(allocation)@
+    } else {
+        WriterEventLogs::empty()
+    }
+}
+
+/// Returns a copy of the known logs of the given allocations.
+pub(crate) proof fn copy_known(
+    tracked known: &Map<AllocationLogsIdentifier, KnownLogs>,
+    allocations: Set<AllocationLogsIdentifier>,
+) -> (tracked copy: Map<AllocationLogsIdentifier, KnownLogs>)
+    requires
+        allocations.subset_of(known.dom()),
+    ensures
+        copy.dom() == allocations,
+        forall|allocation: AllocationLogsIdentifier| #[trigger]
+            copy.contains_key(allocation) ==> copy.index(allocation).id() == known.index(
+                allocation,
+            ).id() && copy.index(allocation)@ == known.index(allocation)@,
+    decreases allocations.len(),
+{
+    if allocations.len() == 0 {
+        allocations.lemma_len0_is_empty();
+        let tracked copy = Map::tracked_empty();
+        assert(copy.dom() =~= allocations);
+        copy
+    } else {
+        let allocation = allocations.choose();
+        let tracked mut copy = copy_known(known, allocations.remove(allocation));
+        copy.tracked_insert(allocation, known.tracked_borrow(allocation).duplicate());
+        assert(copy.dom() =~= allocations);
+        copy
+    }
+}
+
+/// Whether this is all of the ownership and each of its attachments ended or is of the address space whose whole membership the memory writer holds.
+pub(crate) open spec fn has_exclusive_access_with(
+    writer: MemoryWriter,
+    ownership: OwnershipShare,
+) -> bool {
+    // The memberships that ended into the memory writer count in its fraction.
     &&& ownership.fraction() == 1real
     &&& forall|attachment: AttachmentName| #[trigger]
         ownership.attachments().contains(attachment) ==> ownership.ended().contains(attachment)
-            || writer.tasks_fraction(attachment.tag.address_space) == 1real
+            || attachment.tag.address_space == writer.address_space() && writer.membership_fraction(
+            writer.address_space(),
+        ) == 1real
 }
 
 /// Whether each attachment that ended into the ownership is one of the allocation.
@@ -996,29 +1242,29 @@ pub(crate) open spec fn is_ended_in(
         ownership.ended().contains(name) ==> name.tag.allocation == allocation
 }
 
-/// Whether the memory writer's last step in the allocation was made alone, and saw every attachment that ended into the ownership as ended.
+/// Whether the memory writer's last step in the allocation had exclusive access and saw every attachment destroyed into the ownership.
 pub(crate) open spec fn is_undisturbed(
     writer: MemoryWriter,
     ownership: OwnershipShare,
     allocation: AllocationLogsIdentifier,
 ) -> bool {
     &&& writer.is_checkpointed_in(allocation)
-    &&& ownership.ended().subset_of(writer.alone_ended(allocation))
+    &&& ownership.ended().subset_of(writer.destroyed_at_exclusive_checkpoint(allocation))
 }
 
-/// The write logs of one allocation from its creation to its free, with the evidence of who made each log, which every core opens for one step.
+/// The write logs of one allocation from its creation to its free, with the evidence of who made each log.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) tracked struct AllocationLogs {
     pub(crate) tracked core: LogCore,
-    /// The logs whose memory writer has not found them closed yet.
+    /// The logs whose memory writer has not found them sealed yet.
     pub(crate) tracked present: GhostMapAuth<MemoryWriterIdentifier, Loc>,
     /// Each such log's entry in its memory writer's own logs.
     pub(crate) tracked own: Map<
         MemoryWriterIdentifier,
         GhostPointsTo<AllocationLogsIdentifier, OwnLog>,
     >,
-    /// The evidence that each such log's memory writer is one of the tasks of its address space.
-    pub(crate) tracked writer_evidence: Map<MemoryWriterIdentifier, Resource<TaskShares>>,
+    /// The evidence that each such log's memory writer is one of the members of its address space.
+    pub(crate) tracked writer_evidence: Map<MemoryWriterIdentifier, Resource<MembershipShares>>,
     pub(crate) ghost writer: Map<MemoryWriterIdentifier, WriterName>,
     /// The attachment each log began through.
     pub(crate) ghost begin_attachment: Map<MemoryWriterIdentifier, AttachmentName>,
@@ -1033,11 +1279,13 @@ pub(crate) tracked struct AllocationLogs {
     /// An attachment through non-coherent bytes, when one was ever made.
     pub(crate) ghost non_coherent: Option<AttachmentName>,
     /// The allocation's identity, which never changes.
-    pub(crate) ghost root: Loc,
+    pub(crate) ghost root: MemoryAllocationLoc,
     /// The first attachment ever made of the allocation, when one was made: before it, no log began.
     pub(crate) ghost first_attachment: Option<AttachmentName>,
     /// Every log of the allocation that has ended, each known in full.
-    pub(crate) tracked closed: KnownLogs,
+    pub(crate) tracked sealed: KnownLogs,
+    /// Where the allocation's one turn is, which never changes.
+    pub(crate) ghost turn: Loc,
 }
 
 impl AllocationLogs {
@@ -1049,6 +1297,7 @@ impl AllocationLogs {
             attachments: self.attachments.id(),
             logs: self.present.id(),
             kept: self.core.primitive.logs.id(),
+            turn: self.turn,
         }
     }
 
@@ -1067,11 +1316,6 @@ impl AllocationLogs {
         self.attachments@.contains_key(attachment) && self.attachments@.index(attachment)
     }
 
-    /// How many entries of each log the last step made alone came after: what a log that begins later counts.
-    pub(crate) closed spec fn counted_alone(&self) -> WriterEventCounts {
-        self.core.whole_counts
-    }
-
     /// Whether the evidence beside a log is of that log and of its memory writer.
     pub(crate) closed spec fn tokens_hold(&self, log: MemoryWriterIdentifier) -> bool {
         &&& self.own.index(log).key() == self.id()
@@ -1079,21 +1323,23 @@ impl AllocationLogs {
         &&& self.own.index(log).value().identifier == log
         &&& self.present@.index(log) == self.writer.index(log).tag
         &&& self.writer_evidence.contains_key(log)
-        &&& self.writer_evidence.index(log).value() == TaskShares::knows(self.writer.index(log))
+        &&& self.writer_evidence.index(log).value() == MembershipShares::knows(
+            self.writer.index(log),
+        )
         &&& self.writer_evidence.index(log).loc() == self.begin_attachment.index(
             log,
         ).tag.address_space
         &&& self.attachments@.contains_key(self.begin_attachment.index(log))
         &&& self.core.logs().contains_key(log)
         &&& self.begun_at.index(log) < self.begun
-        &&& adds_only_checkpoints(self.own.index(log).value().entries, self.core.logs().index(log)@)
-        &&& !(WriterEventLog(self.own.index(log).value().entries)).is_closed()
+        &&& adds_only_checkpoints(self.own.index(log).value().events, self.core.logs().index(log)@)
+        &&& !(WriterEventLog(self.own.index(log).value().events)).is_sealed()
     }
 
-    /// Whether what a memory writer's last step saw, when made alone, still says which logs began after it.
+    /// Whether what a memory writer's last step saw, when made with exclusive access, still says which logs began after it.
     pub(crate) closed spec fn record_holds(&self, log: MemoryWriterIdentifier) -> bool {
-        let seen = self.own.index(log).value().alone->Some_0;
-        self.own.index(log).value().alone is Some ==> {
+        let seen = self.own.index(log).value().exclusive->Some_0;
+        self.own.index(log).value().exclusive is Some ==> {
             &&& seen.begun <= self.begun
             &&& forall|other: MemoryWriterIdentifier| #[trigger]
                 seen.logs.contains(other) ==> self.core.logs().contains_key(other)
@@ -1101,30 +1347,41 @@ impl AllocationLogs {
                 seen.logs.contains(other) && #[trigger] self.own.dom().contains(other)
                     ==> self.begun_at.index(other) < seen.begun
             &&& forall|attachment: AttachmentName| #[trigger]
-                seen.ended_attachments.contains(attachment) ==> self.attachments@.contains_key(
+                seen.destroyed_attachments_seen.contains(attachment)
+                    ==> self.attachments@.contains_key(attachment) && !self.attachments@.index(
                     attachment,
-                ) && !self.attachments@.index(attachment)
+                )
             &&& forall|other: MemoryWriterIdentifier| #[trigger]
                 self.own.dom().contains(other) && self.begun_at.index(other) >= seen.begun
-                    ==> !seen.ended_attachments.contains(self.begin_attachment.index(other))
+                    ==> !seen.destroyed_attachments_seen.contains(
+                    self.begin_attachment.index(other),
+                )
             &&& forall|other: MemoryWriterIdentifier| #[trigger]
-                self.core.open_logs().contains(other) && other != log ==> self.begun_at.index(other)
-                    >= seen.begun
-            &&& self.core.logs().index(log)@ != self.own.index(log).value().entries ==> exists|
+                self.core.open_logs().contains(other) && other != log && self.own.dom().contains(
+                    other,
+                ) ==> self.begun_at.index(other) >= seen.begun
+            &&& self.core.logs().index(log)@ != self.own.index(log).value().events ==> exists|
                 other: MemoryWriterIdentifier,
             | #[trigger]
-                self.core.open_logs().contains(other) && other != log
+                self.core.open_logs().contains(other) && other != log && self.own.dom().contains(
+                    other,
+                )
+            &&& self.core.logs().index(log)@ == self.own.index(log).value().events ==> {
+                &&& self.core.exclusive == Some(log)
+                &&& !self.core.stale
+            }
         }
     }
 
-    /// Whether the proof values agree with each other; an implementation keeps this as the invariant's predicate.
+    /// Whether the proof values agree with each other; the record of the allocation keeps this as its type invariant.
     pub(crate) closed spec fn is_kept(&self) -> bool {
         &&& self.core.is_well_formed()
         &&& self.anchor.value() == (OwnershipShares::Value {
-            fraction: 0.5real,
+            fraction: 0real,
             names: Set::empty(),
             known: self.attachments@.dom(),
             data: Some(self.core.data),
+            anchor: true,
         })
         &&& forall|attachment: AttachmentName| #[trigger]
             self.attachments@.contains_key(attachment) ==> attachment.tag.allocation == self.id()
@@ -1132,6 +1389,10 @@ impl AllocationLogs {
         &&& self.present@.dom() == self.own.dom()
         &&& forall|log: MemoryWriterIdentifier| #[trigger]
             self.core.open_logs().contains(log) ==> self.own.dom().contains(log)
+                || self.core.participant == Some(log)
+        &&& self.core.participant is Some ==> !self.own.dom().contains(
+            self.core.participant->Some_0,
+        )
         &&& forall|log: MemoryWriterIdentifier| #[trigger]
             self.own.dom().contains(log) ==> self.tokens_hold(log) && self.record_holds(log)
         &&& match self.non_coherent {
@@ -1139,13 +1400,12 @@ impl AllocationLogs {
                 && attachment.tag.coherence is NonCoherent,
             None => has_only_coherent_writes(self.core.logs()),
         }
-        &&& self.closed.id() == self.core.primitive.logs.id()
-        &&& self.closed.has_no_start()
+        &&& self.sealed.id() == self.core.primitive.logs.id()
         &&& forall|log: MemoryWriterIdentifier| #[trigger]
-            self.closed@.contains_key(log) ==> self.closed@.index(log).is_closed()
+            self.sealed@.contains_key(log) ==> self.sealed@.index(log).is_sealed()
         &&& forall|log: MemoryWriterIdentifier| #[trigger]
             self.core.logs().contains_key(log) && !self.core.open_logs().contains(log)
-                ==> self.closed@.contains_key(log)
+                ==> self.sealed@.contains_key(log)
         &&& match self.first_attachment {
             Some(attachment) => self.attachments@.contains_key(attachment),
             None => {
@@ -1159,63 +1419,69 @@ impl AllocationLogs {
 
     /// Creates the allocation with its writer policy, with no log and no attachment, and returns all of its ownership.
     pub(crate) proof fn new(
-        root: Loc,
+        root: MemoryAllocationLoc,
         allocation: MemoryAllocationIdentifier,
-        policy: spec_fn(ByteValue) -> bool,
-        access_ordering: AccessOrdering,
+        policy: WriterPolicy,
+        turn: Loc,
     ) -> (tracked made: (Self, OwnershipShare))
         ensures
             made.0.is_kept(),
             made.0.id().root == root,
+            made.0.id().turn == turn,
             made.0.data() == made.1.data(),
             made.0.attachments_made() == Set::<AttachmentName>::empty(),
+            made.0.logs() == WriterEventLogs::empty(),
             made.1.is_kept(),
             made.1.id() == made.0.id().ownership,
             made.1.fraction() == 1real,
             made.1.attachments() == Set::<AttachmentName>::empty(),
             made.1.ended() == Set::<AttachmentName>::empty(),
-            made.1.data() == (PolicyData {
-                allocation,
+            made.1.data() == (MemoryAllocation {
+                identifier: allocation,
                 policy_epoch: 0,
-                policy: WriterPolicy {
-                    allows: policy,
-                    access_ordering,
-                    policy_starting_values: allocation.initial_values(),
-                },
+                policy,
+                policy_starting_values: allocation.initial_values(),
             }),
     {
-        let data = PolicyData {
-            allocation,
+        let data = MemoryAllocation {
+            identifier: allocation,
             policy_epoch: 0,
-            policy: WriterPolicy {
-                allows: policy,
-                access_ordering,
-                policy_starting_values: allocation.initial_values(),
-            },
+            policy,
+            policy_starting_values: allocation.initial_values(),
         };
         let tracked core = LogCore::new(data);
-        let tracked closed = core.primitive.logs.no_known_logs();
+        let tracked sealed = core.primitive.logs.no_known_logs();
         let tracked (present, _) = GhostMapAuth::<MemoryWriterIdentifier, Loc>::new(Map::empty());
         let tracked (attachments, _) = GhostMapAuth::<AttachmentName, bool>::new(Map::empty());
-        let half = OwnershipShares::Value {
-            fraction: 0.5real,
+        let kept = OwnershipShares::Value {
+            fraction: 0real,
             names: Set::empty(),
             known: Set::empty(),
             data: Some(data),
+            anchor: true,
+        };
+        let given = OwnershipShares::Value {
+            fraction: 1real,
+            names: Set::empty(),
+            known: Set::empty(),
+            data: Some(data),
+            anchor: false,
         };
         let whole = OwnershipShares::Value {
             fraction: 1real,
             names: Set::empty(),
             known: Set::empty(),
             data: Some(data),
+            anchor: true,
         };
         let tracked resource = Resource::alloc(whole);
-        assert(half.is_sound());
-        assert(half->names.disjoint(half->names));
-        assert(half->names.union(half->names) =~= whole->names);
-        assert(half->known.union(half->known) =~= whole->known);
-        assert(whole == OwnershipShares::op(half, half));
-        let tracked (anchor, share) = resource.split(half, half);
+        assert(kept.is_sound());
+        assert(given.is_sound());
+        assert(kept->names.disjoint(given->names));
+        assert(kept->names.union(given->names) =~= whole->names);
+        assert(kept->known.union(given->known) =~= whole->known);
+        assert(whole == OwnershipShares::op(kept, given));
+        let tracked (anchor, share) = resource.split(kept, given);
         let tracked logs = AllocationLogs {
             core,
             present,
@@ -1231,7 +1497,8 @@ impl AllocationLogs {
             non_coherent: None,
             root,
             first_attachment: None,
-            closed,
+            sealed,
+            turn,
         };
         assert(logs.attachments@.dom() =~= Set::<AttachmentName>::empty());
         assert(logs.present@.dom() =~= logs.own.dom());
@@ -1241,83 +1508,52 @@ impl AllocationLogs {
     }
 
     /// Shows that a fraction of the allocation's ownership agrees with the logs on the policy, and is at most all of the ownership.
-    pub(crate) proof fn lemma_ownership_agrees(
-        tracked &mut self,
-        tracked ownership: &OwnershipShare,
-    )
+    pub(crate) proof fn lemma_ownership_agrees(tracked &self, tracked ownership: &OwnershipShare)
         requires
-            old(self).is_kept(),
+            self.is_kept(),
             ownership.is_kept(),
-            ownership.id() == old(self).id().ownership,
+            ownership.id() == self.id().ownership,
         ensures
-            *final(self) == *old(self),
-            ownership.data() == final(self).data(),
+            ownership.data() == self.data(),
             ownership.fraction() <= 1real,
-            ownership.fraction() == 1real ==> final(self).attachments_made().subset_of(
+            ownership.fraction() == 1real ==> self.attachments_made().subset_of(
                 ownership.attachments(),
             ),
     {
-        self.anchor.validate_2(&ownership.share);
-        let joined = OwnershipShares::op(self.anchor.value(), ownership.share.value());
-        assert(joined.valid());
-        assert(joined->names =~= ownership.share.value()->names);
+        // The anchor and the fraction are both in one valid value, which takes its policy from each and has no names beside a whole fraction.
+        let tracked joined = self.anchor.join_shared(&ownership.share);
+        joined.validate();
+        let anchor = self.anchor.value();
+        let share = ownership.share.value();
+        let whole = joined.value();
+        let beside_anchor = choose|other: OwnershipShares|
+            OwnershipShares::op(anchor, other) == whole;
+        let beside_share = choose|other: OwnershipShares|
+            OwnershipShares::op(share, other) == whole;
+        assert(whole is Value);
+        assert(whole->data == anchor->data);
+        assert(whole->data == share->data);
+        if beside_share is Value {
+            assert(whole->fraction == share->fraction + beside_share->fraction);
+        }
         if ownership.fraction() == 1real {
-            assert(joined->fraction == 1real);
+            assert(whole->fraction == 1real);
+            if beside_share is Value {
+                assert(beside_share->fraction == 0real);
+                assert(whole->names =~= share->names);
+            }
             assert forall|attachment: AttachmentName| #[trigger]
                 self.attachments@.contains_key(attachment) implies ownership.attachments().contains(
                 attachment,
             ) by {
-                assert(joined->known.contains(attachment));
+                if beside_anchor is Value {
+                    assert(whole->known.contains(attachment));
+                }
             }
         }
     }
 
-    /// Shows that two fractions of the allocation's ownership add to at most all of it.
-    pub(crate) proof fn lemma_fractions_are_bounded(
-        tracked &mut self,
-        tracked ownership: &mut OwnershipShare,
-        tracked other: &OwnershipShare,
-    )
-        requires
-            old(self).is_kept(),
-            old(ownership).is_kept(),
-            other.is_kept(),
-            old(ownership).id() == old(self).id().ownership,
-            other.id() == old(self).id().ownership,
-        ensures
-            final(self).is_kept(),
-            final(self).id() == old(self).id(),
-            final(self).core == old(self).core,
-            final(ownership).is_kept(),
-            final(ownership).id() == old(ownership).id(),
-            final(ownership).fraction() == old(ownership).fraction(),
-            final(ownership).attachments() == old(ownership).attachments(),
-            final(ownership).ended == old(ownership).ended,
-            final(ownership).data() == old(ownership).data(),
-            old(ownership).fraction() + other.fraction() <= 1real,
-            final(self).attachments_made() == old(self).attachments_made(),
-    {
-        let tracked mut anchor = Resource::create_unit(self.anchor.loc());
-        vstd::modes::tracked_swap(&mut self.anchor, &mut anchor);
-        let tracked mut share = Resource::create_unit(ownership.share.loc());
-        vstd::modes::tracked_swap(&mut ownership.share, &mut share);
-        let kept = anchor.value();
-        let given = share.value();
-        let tracked mut whole = anchor.join(share);
-        whole.validate();
-        whole.validate_2(&other.share);
-        let tracked (anchor, share) = whole.split(kept, given);
-        self.anchor = anchor;
-        ownership.share = share;
-        assert forall|log: MemoryWriterIdentifier| #[trigger]
-            self.own.dom().contains(log) implies self.tokens_hold(log) && self.record_holds(
-            log,
-        ) by {
-            assert(old(self).tokens_hold(log) && old(self).record_holds(log));
-        }
-    }
-
-    /// Attaches the allocation to an address space, after which every task of that address space is a writer of it, with no log changed.
+    /// Attaches the allocation to an address space, after which every memory writer of that address space is a writer of it, with no log changed.
     pub(crate) proof fn attach(
         tracked &mut self,
         tracked ownership: &mut OwnershipShare,
@@ -1341,6 +1577,7 @@ impl AllocationLogs {
             attachment.coherence() == coherence,
             attachment.name().tag.fractions == fractions,
             attachment.name().tag.identity == identity,
+            attachment.name().tag.identifier == old(ownership).data().identifier,
             attachment.allocation() == old(self).id(),
             final(ownership).is_kept(),
             final(ownership).id() == old(ownership).id(),
@@ -1352,17 +1589,17 @@ impl AllocationLogs {
             final(ownership).ended == old(ownership).ended,
             !old(ownership).attachments().contains(attachment.name()),
             final(self).data() == old(self).data(),
-            final(self).counted_alone() == old(self).counted_alone(),
             final(self).core == old(self).core,
             old(self).first_attachment is None ==> final(self).attachments_made()
                 == set![attachment.name()],
     {
-        // One task attaches while others may run; the attach counts nothing, so a log that begins through it comes after the last step made alone.
+        // One memory writer attaches while others may run; the attach counts nothing, so a log that begins through it counts only exclusive runs.
         let allocation = self.id();
         let tag = AttachmentFacts {
             address_space,
             coherence,
             allocation,
+            identifier: ownership.data().identifier,
             serial: self.next_attachment,
             fractions,
             identity,
@@ -1382,6 +1619,7 @@ impl AllocationLogs {
                     names: before->names.insert(Name { number, tag }),
                     known: before->known,
                     data: before->data,
+                    anchor: before->anchor,
                 }
             };
         let name = Name { number, tag };
@@ -1421,10 +1659,11 @@ impl AllocationLogs {
             }
         }
         assert(self.anchor.value() == (OwnershipShares::Value {
-            fraction: 0.5real,
+            fraction: 0real,
             names: Set::empty(),
             known: self.attachments@.dom(),
             data: Some(self.core.data),
+            anchor: true,
         }));
         Attachment { live }
     }
@@ -1458,6 +1697,7 @@ impl AllocationLogs {
             attachment.coherence() == coherence,
             attachment.name().tag.fractions == fractions,
             attachment.name().tag.identity == identity,
+            attachment.name().tag.identifier == old(ownership).data().identifier,
             attachment.allocation() == old(self).id(),
             final(ownership).is_kept(),
             final(ownership).id() == old(ownership).id(),
@@ -1472,11 +1712,12 @@ impl AllocationLogs {
             keeps_evidence(*final(writer), *old(writer)),
             keeps_other_logs(*final(writer), *old(writer), old(self).id()),
             !old(writer).has_log(old(self).id()),
+            !old(self).logs().contains_key(final(writer).log_identifier(old(self).id())),
             has_stepped_to(
                 *final(writer),
                 *old(writer),
                 old(self).id(),
-                is_alone_with(*old(writer), *final(ownership)),
+                has_exclusive_access_with(*old(writer), *final(ownership)),
                 final(ownership).ended(),
                 final(writer).log(old(self).id())@,
             ),
@@ -1485,6 +1726,18 @@ impl AllocationLogs {
                     final(writer).log(old(self).id()).counts(),
                     other,
                 ) == 0,
+            adds_only_checkpoints_to_logs(old(self).logs(), final(self).logs()),
+            adds_counted_checkpoints(
+                old(self).logs(),
+                final(self).logs(),
+                if has_exclusive_access_with(*old(writer), *final(ownership)) {
+                    set![final(writer).log_identifier(old(self).id())]
+                } else {
+                    Set::empty()
+                },
+                final(writer).log_identifier(old(self).id()),
+                final(writer).known_sealed_logs(old(self).id()),
+            ),
     {
         let allocation = self.id();
         self.lemma_ownership_agrees(&*ownership);
@@ -1507,31 +1760,16 @@ impl AllocationLogs {
             ownership.ended().contains(name) implies name.tag.allocation == self.id() by {
             assert(old(ownership).ended().contains(name));
         }
+        assert(self.core.logs() =~= WriterEventLogs::empty());
         self.observe_checkpoint(writer, &attachment, &*ownership);
-        let log = writer.own@.index(allocation).identifier;
-        let contents = self.core.logs().index(log);
-        assert(contents == writer.log(allocation));
-        assert forall|other: MemoryWriterIdentifier| other != log implies #[trigger] count(
-            contents.counts(),
-            other,
-        ) == 0 by {
-            assert(!self.core.logs().contains_key(other));
-            let at = last_checkpoint(contents@);
-            if at >= 0 {
-                lemma_last_checkpoint_is_in(contents@);
-                assert(self.core.logs().contains_key(log) && 0 <= at < contents@.len());
-                assert(checkpoint_count(contents@[at], other) == count(contents.counts(), other));
-                if checkpoint_count(self.core.logs().index(log)@[at], other) > 0 {
-                    assert(self.core.logs().contains_key(other));
-                }
-            }
-        }
         attachment
     }
 
-    /// Detaches an attachment after each core's invalidate and returns the release of a hand-over, which whoever wants to be alone joins.
-    pub(crate) proof fn detach(tracked &mut self, tracked attachment: Attachment) -> (tracked ended:
-        EndedAttachment)
+    /// Destroys an attachment after each core's invalidate and returns the release of a hand-over, which whoever wants exclusive access joins.
+    pub(crate) proof fn destroy_attachment(
+        tracked &mut self,
+        tracked attachment: Attachment,
+    ) -> (tracked ended: DestroyedAttachment)
         requires
             old(self).is_kept(),
             attachment.is_kept(),
@@ -1541,8 +1779,8 @@ impl AllocationLogs {
             final(self).id() == old(self).id(),
             ended.is_kept(),
             ended.name() == attachment.name(),
+            final(self).logs() == old(self).logs(),
             final(self).data() == old(self).data(),
-            final(self).counted_alone() == old(self).counted_alone(),
             final(self).attachments_made() == old(self).attachments_made(),
     {
         // No write or read through the attachment is accepted from here on.
@@ -1556,24 +1794,41 @@ impl AllocationLogs {
         ) by {
             assert(old(self).tokens_hold(log) && old(self).record_holds(log));
         }
-        EndedAttachment { ended: live }
+        DestroyedAttachment { ended: live }
     }
 }
 
-/// Shows that the latest checkpoint of entries, when there is one, is an index of a checkpoint among them.
-pub(crate) proof fn lemma_last_checkpoint_is_in(entries: Seq<WriterEvent>)
+/// Shows that events that grow back to themselves in two steps of added checkpoints had nothing added in the first step.
+pub(crate) proof fn lemma_unchanged_between(
+    events: Seq<WriterEvent>,
+    longer: Seq<WriterEvent>,
+    longest: Seq<WriterEvent>,
+)
+    requires
+        adds_only_checkpoints(events, longer),
+        events.len() <= longer.len() <= longest.len(),
+        longest.take(longer.len() as int) == longer,
+        longest == events,
     ensures
-        last_checkpoint(entries) >= 0 ==> last_checkpoint(entries) < entries.len()
-            && entries[last_checkpoint(entries)] is Checkpoint,
-        last_checkpoint(entries) >= -1,
-    decreases entries.len(),
+        longer == events,
 {
-    if entries.len() > 0 && !(entries.last() is Checkpoint) {
-        lemma_last_checkpoint_is_in(entries.drop_last());
+    assert(longer =~= events);
+}
+
+/// Shows that the latest checkpoint of events, when there is one, is an index of a checkpoint among them.
+pub(crate) proof fn lemma_last_checkpoint_is_in(events: Seq<WriterEvent>)
+    ensures
+        last_checkpoint(events) >= 0 ==> last_checkpoint(events) < events.len()
+            && events[last_checkpoint(events)] is Checkpoint,
+        last_checkpoint(events) >= -1,
+    decreases events.len(),
+{
+    if events.len() > 0 && !(events.last() is Checkpoint) {
+        lemma_last_checkpoint_is_in(events.drop_last());
     }
 }
 
-/// Whether every log of the earlier logs is in the later ones and no shorter, with only checkpoints and a close added to each but one.
+/// Whether every log of the earlier logs is in the later ones and no shorter, with only checkpoints and a seal added to each but one.
 pub(crate) open spec fn others_add_only_checkpoints(
     before: WriterEventLogs,
     after: WriterEventLogs,
@@ -1588,7 +1843,7 @@ pub(crate) open spec fn others_add_only_checkpoints(
 }
 
 impl AllocationLogs {
-    /// Whether these are the earlier logs after a step that changed only the current log and added only checkpoints and closes to other logs.
+    /// Whether these are the earlier logs after a step that changed only the current log and added only checkpoints and seals to other logs.
     pub(crate) closed spec fn is_step_of(
         &self,
         before: Self,
@@ -1613,8 +1868,16 @@ impl AllocationLogs {
         &&& others_add_only_checkpoints(before.core.logs(), self.core.logs(), current)
         &&& forall|log: MemoryWriterIdentifier| #[trigger]
             self.core.open_logs().contains(log) ==> log == current
-                || before.core.open_logs().contains(log)
+                || before.core.open_logs().contains(log) || self.core.participant == Some(log)
         &&& self.core.open_logs().contains(current)
+        &&& self.own.dom().contains(current)
+        &&& before.core.participant != Some(current)
+        &&& forall|log: MemoryWriterIdentifier| #[trigger]
+            self.own.dom().contains(log) ==> self.core.participant != Some(log)
+        &&& before.core.exclusive is Some && before.core.exclusive != Some(current)
+            ==> self.core.logs().index(before.core.exclusive->Some_0)@ != before.core.logs().index(
+            before.core.exclusive->Some_0,
+        )@
         &&& before.core.open_logs().contains(current) || {
             &&& !before.core.logs().contains_key(current)
             &&& self.begun_at.index(current) == before.begun
@@ -1653,12 +1916,12 @@ impl AllocationLogs {
             assert(before.tokens_hold(log) && before.record_holds(log));
             assert(before.core.logs().contains_key(log));
             lemma_adds_only_checkpoints_twice(
-                self.own.index(log).value().entries,
+                self.own.index(log).value().events,
                 before.core.logs().index(log)@,
                 self.core.logs().index(log)@,
             );
-            if self.own.index(log).value().alone is Some {
-                let seen = self.own.index(log).value().alone->Some_0;
+            if self.own.index(log).value().exclusive is Some {
+                let seen = self.own.index(log).value().exclusive->Some_0;
                 assert forall|other: MemoryWriterIdentifier| #[trigger]
                     seen.logs.contains(other) implies self.core.logs().contains_key(other) by {
                     assert(before.core.logs().contains_key(other));
@@ -1677,11 +1940,13 @@ impl AllocationLogs {
                 }
                 assert forall|other: MemoryWriterIdentifier| #[trigger]
                     self.own.dom().contains(other) && self.begun_at.index(other)
-                        >= seen.begun implies !seen.ended_attachments.contains(
+                        >= seen.begun implies !seen.destroyed_attachments_seen.contains(
                     self.begin_attachment.index(other),
                 ) by {
                     if other == current && !before.core.open_logs().contains(current) {
-                        if seen.ended_attachments.contains(self.begin_attachment.index(other)) {
+                        if seen.destroyed_attachments_seen.contains(
+                            self.begin_attachment.index(other),
+                        ) {
                             assert(!before.attachments@.index(self.begin_attachment.index(other)));
                         }
                     } else {
@@ -1692,15 +1957,32 @@ impl AllocationLogs {
                     }
                 }
                 assert forall|other: MemoryWriterIdentifier| #[trigger]
-                    self.core.open_logs().contains(other) && other
-                        != log implies self.begun_at.index(other) >= seen.begun by {
+                    self.core.open_logs().contains(other) && other != log
+                        && self.own.dom().contains(other) implies self.begun_at.index(other)
+                    >= seen.begun by {
                     if other == current && !before.core.open_logs().contains(current) {
-                    } else {
-                        assert(before.core.open_logs().contains(other));
+                    } else if other == current {
                         assert(before.own.dom().contains(other));
+                    } else {
+                        assert(before.own.dom().contains(other));
+                        if !before.core.open_logs().contains(other) {
+                            assert(self.core.participant == Some(other));
+                        }
                     }
                 }
-                assert(self.core.open_logs().contains(current) && current != log);
+                assert(self.core.open_logs().contains(current) && current != log
+                    && self.own.dom().contains(current));
+                // A log that is as its memory writer has it was so before, when it was the exclusive log and nothing else was open.
+                if self.core.logs().index(log)@ == self.own.index(log).value().events {
+                    lemma_unchanged_between(
+                        self.own.index(log).value().events,
+                        before.core.logs().index(log)@,
+                        self.core.logs().index(log)@,
+                    );
+                    assert(before.core.exclusive == Some(log));
+                    assert(before.core.open_logs() == set![log]);
+                    assert(false);
+                }
             }
         }
     }
@@ -1730,7 +2012,7 @@ impl AllocationLogs {
     }
 
     /// Shows that every attachment a checkpointed memory writer saw ended in the allocation is one that was made of it.
-    pub(crate) proof fn lemma_alone_saw_attachments_made(
+    pub(crate) proof fn lemma_exclusive_step_saw_attachments_made(
         tracked &self,
         tracked writer: &MemoryWriter,
     )
@@ -1739,14 +2021,14 @@ impl AllocationLogs {
             writer.is_kept(),
             writer.is_checkpointed_in(self.id()),
         ensures
-            writer.alone_ended(self.id()).subset_of(self.attachments_made()),
+            writer.destroyed_at_exclusive_checkpoint(self.id()).subset_of(self.attachments_made()),
     {
         assert(writer.is_checkpointed_with(self.id()));
         self.lemma_own_log(writer);
     }
 
     /// The memory writer finds that its log was ended by another, with no step of its own, and lets go of it.
-    pub(crate) proof fn drop_closed_log(tracked &mut self, tracked writer: &mut MemoryWriter)
+    pub(crate) proof fn drop_sealed_log(tracked &mut self, tracked writer: &mut MemoryWriter)
         requires
             old(self).is_kept(),
             old(writer).is_kept(),
@@ -1761,22 +2043,23 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
+            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
-            final(self).closed == old(self).closed,
+            final(self).sealed == old(self).sealed,
             final(writer).own@ == old(writer).own@.remove(old(self).id()),
             final(writer).own.id() == old(writer).own.id(),
             final(writer).number == old(writer).number,
             final(writer).home == old(writer).home,
             final(writer).bundles == old(writer).bundles,
-            final(writer).detached == old(writer).detached,
+            final(writer).destroyed_attachments == old(writer).destroyed_attachments,
             final(writer).known == old(writer).known,
             final(writer).checkpointed == old(writer).checkpointed.remove(old(self).id()),
     {
         let allocation = self.id();
         let log = writer.own@.index(allocation).identifier;
         self.lemma_own_log(writer);
-        let tracked entry = self.own.tracked_remove(log);
-        writer.own.delete_points_to(entry);
+        let tracked own_point = self.own.tracked_remove(log);
+        writer.own.delete_points_to(own_point);
         let tracked present = writer.present.tracked_remove(allocation);
         self.present.delete_points_to(present);
         writer.checkpointed = writer.checkpointed.remove(allocation);
@@ -1788,8 +2071,8 @@ impl AllocationLogs {
         ) by {
             assert(old(self).own.dom().contains(other));
             assert(old(self).tokens_hold(other) && old(self).record_holds(other));
-            if self.own.index(other).value().alone is Some {
-                let seen = self.own.index(other).value().alone->Some_0;
+            if self.own.index(other).value().exclusive is Some {
+                let seen = self.own.index(other).value().exclusive->Some_0;
                 assert forall|more: MemoryWriterIdentifier|
                     seen.logs.contains(more) && #[trigger] self.own.dom().contains(
                         more,
@@ -1798,7 +2081,7 @@ impl AllocationLogs {
                 }
                 assert forall|more: MemoryWriterIdentifier| #[trigger]
                     self.own.dom().contains(more) && self.begun_at.index(more)
-                        >= seen.begun implies !seen.ended_attachments.contains(
+                        >= seen.begun implies !seen.destroyed_attachments_seen.contains(
                     self.begin_attachment.index(more),
                 ) by {
                     assert(old(self).own.dom().contains(more));
@@ -1816,6 +2099,7 @@ impl AllocationLogs {
         tracked &mut self,
         tracked writer: &mut MemoryWriter,
         tracked attachment: &Attachment,
+        exclusive: bool,
     )
         requires
             old(self).is_kept(),
@@ -1829,13 +2113,13 @@ impl AllocationLogs {
             final(writer).is_kept(),
             final(self).id() == old(self).id(),
             final(self).core.data == old(self).core.data,
-            final(self).core.whole_counts == old(self).core.whole_counts,
             final(self).attachments == old(self).attachments,
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
+            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
-            final(self).closed == old(self).closed,
+            final(self).sealed == old(self).sealed,
             adds_only_checkpoints_to_logs(old(self).core.logs(), final(self).core.logs()),
             adds_no_write(old(self).core.logs(), final(self).core.logs()),
             final(writer).own@.contains_key(old(self).id()),
@@ -1849,70 +2133,70 @@ impl AllocationLogs {
             forall|other: MemoryWriterIdentifier| #[trigger]
                 final(self).core.logs().contains_key(other) ==> other == final(writer).own@.index(
                     old(self).id(),
-                ).identifier || old(self).core.logs().contains_key(other),
+                ).identifier || old(self).core.logs().contains_key(other)
+                    || !final(self).own.dom().contains(other),
             final(self).core.open_logs().contains(
                 final(writer).own@.index(old(self).id()).identifier,
             ),
             final(self).core.logs().index(final(writer).own@.index(old(self).id()).identifier)@
-                == final(writer).own@.index(old(self).id()).entries,
-            final(writer).own@.index(old(self).id()).entries.len() == 1,
-            final(writer).own@.index(old(self).id()).entries[0] is Checkpoint,
-            final(writer).own@.index(old(self).id()).entries[0] == begin_of_log(
-                old(self).core.whole_counts,
-                old(self).core.data.policy_epoch,
+                == final(writer).own@.index(old(self).id()).events,
+            final(writer).own@.index(old(self).id()).events.len() > 0,
+            adds_only_checkpoints(Seq::empty(), final(writer).own@.index(old(self).id()).events),
+            final(writer).own@.index(old(self).id()).exclusive is None,
+            !exclusive ==> final(self).core.exclusive is None,
+            final(self).core.exclusive is None || final(self).core.exclusive == Some(
+                final(writer).own@.index(old(self).id()).identifier,
             ),
-            (WriterEventLog(final(writer).own@.index(old(self).id()).entries)).fraction()
-                == 0.5real,
-            final(writer).own@.index(old(self).id()).alone is None,
-            forall|other: MemoryWriterIdentifier| #[trigger]
-                final(self).core.open_logs().contains(other) ==> final(self).core.logs().index(
+            !final(self).core.stale,
+            old(self).core.logs() == WriterEventLogs::empty() && exclusive
+                ==> final(self).core.exclusive == Some(
+                final(writer).own@.index(old(self).id()).identifier,
+            ),
+            old(self).core.logs() == WriterEventLogs::empty() ==> forall|
+                other: MemoryWriterIdentifier,
+            |
+                #![trigger count(WriterEventLog(final(writer).own@.index(old(self).id()).events).counts(), other)]
+                other != final(writer).own@.index(old(self).id()).identifier ==> count(
+                    WriterEventLog(final(writer).own@.index(old(self).id()).events).counts(),
                     other,
-                ).fraction() != 1real,
+                ) == 0,
             final(writer).own.id() == old(writer).own.id(),
             final(writer).number == old(writer).number,
             final(writer).home == old(writer).home,
             final(writer).bundles == old(writer).bundles,
-            final(writer).detached == old(writer).detached,
+            final(writer).destroyed_attachments == old(writer).destroyed_attachments,
             final(writer).known == old(writer).known,
             final(writer).checkpointed == old(writer).checkpointed,
+            adds_counted_checkpoints(
+                old(self).core.logs(),
+                final(self).core.logs(),
+                if exclusive {
+                    set![final(writer).own@.index(old(self).id()).identifier]
+                } else {
+                    Set::empty()
+                },
+                final(writer).own@.index(old(self).id()).identifier,
+                Map::empty(),
+            ),
     {
-        // Its first checkpoint counts what the last step made alone and the attacher came after; a log that was alone gets the checkpoint that ends that time.
+        // Its first checkpoint counts what the last step made with exclusive access and the attacher came after; a log that had exclusive access gets the checkpoint that ends that time.
         let allocation = self.id();
         let name = attachment.name();
         attachment.live.agree(&self.attachments);
         assert(self.attachments@.contains_key(name));
         let ghost at_first = self.core.logs();
-        if exists|other: MemoryWriterIdentifier|
-            self.core.open.dom().contains(other) && self.core.primitive.logs@.index(
-                other,
-            ).fraction() == 1real {
-            let other = choose|other: MemoryWriterIdentifier|
-                self.core.open.dom().contains(other) && self.core.primitive.logs@.index(
-                    other,
-                ).fraction() == 1real;
-            self.core.end_alone(other);
-        } else {
-            assert forall|other: MemoryWriterIdentifier| #[trigger]
-                at_first.contains_key(other) implies adds_only_checkpoints(
-                at_first.index(other)@,
-                at_first.index(other)@,
-            ) by {
-                assert(at_first.index(other)@.take(at_first.index(other)@.len() as int)
-                    =~= at_first.index(other)@);
-            }
-        }
-        let ghost middle = self.core.logs();
-        // The first checkpoint counts what the latest step made alone came after, and nothing that an attacher followed.
-        let counts = self.core.whole_counts;
-        let log = self.core.begin_log(counts);
-        lemma_adds_only_checkpoints_to_logs_twice(at_first, middle, self.core.logs());
+        let log = self.core.begin_own(exclusive);
         let first = OwnLog {
             identifier: log,
-            entries: seq![begin_of_log(counts, self.core.data.policy_epoch)],
-            alone: None,
+            events: self.core.logs().index(log)@,
+            exclusive: None,
         };
-        let tracked entry = writer.own.insert(allocation, first);
-        self.own.tracked_insert(log, entry);
+        if old(self).core.exclusive is Some {
+            let other = old(self).core.exclusive->Some_0;
+            assert(old(self).core.open_logs().contains(other));
+        }
+        let tracked own_point = writer.own.insert(allocation, first);
+        self.own.tracked_insert(log, own_point);
         assert(!self.present@.contains_key(log)) by {
             if self.present@.contains_key(log) {
                 assert(old(self).own.dom().contains(log));
@@ -1921,7 +2205,7 @@ impl AllocationLogs {
         }
         let tracked present = self.present.insert(log, writer.own.id());
         writer.present.tracked_insert(allocation, present);
-        // The evidence that the log's memory writer is one of the tasks of the attachment's address space.
+        // The evidence that the log's memory writer is one of the members of the attachment's address space.
         let home = writer.home;
         assert(writer.bundles.contains_key(home));
         let tracked bundle = writer.bundles.tracked_borrow(home);
@@ -1930,7 +2214,9 @@ impl AllocationLogs {
             assert(writer.beside(home).contains(writer.name()));
         }
         lemma_evidence_keeps_every_other_holder(bundle.piece.value(), writer.name());
-        let tracked evidence = bundle.piece.duplicate_previous(TaskShares::knows(writer.name()));
+        let tracked evidence = bundle.piece.duplicate_previous(
+            MembershipShares::knows(writer.name()),
+        );
         self.writer_evidence.tracked_insert(log, evidence);
         self.writer = self.writer.insert(log, writer.name());
         self.begin_attachment = self.begin_attachment.insert(log, name);
@@ -1939,20 +2225,59 @@ impl AllocationLogs {
 
         assert(self.present@.dom() =~= self.own.dom());
         assert(writer.present.dom() =~= writer.own@.dom());
-        assert(self.core.logs().index(log)@.take(1) =~= first.entries);
-        lemma_last_checkpoint(Seq::<WriterEvent>::empty(), first.entries[0]);
-        assert(Seq::<WriterEvent>::empty().push(first.entries[0]) =~= first.entries);
+        assert(first.events.take(first.events.len() as int) =~= first.events);
+        assert(first.events.last() is Checkpoint);
         assert(others_add_only_checkpoints(old(self).core.logs(), self.core.logs(), log));
+        if self.non_coherent is None {
+            assert forall|other: MemoryWriterIdentifier, index: int| #[trigger]
+                has_event_at(self.core.logs(), other, index) && self.core.logs().index(
+                    other,
+                )@[index] is Write implies self.core.logs().index(
+                other,
+            )@[index]->Write_0.attachment.coherence is Coherent by {
+                assert(has_event_at(old(self).core.logs(), other, index));
+            }
+        }
+        assert forall|other: MemoryWriterIdentifier| #[trigger]
+            self.core.logs().contains_key(other) && !self.core.open_logs().contains(
+                other,
+            ) implies self.sealed@.contains_key(other) by {
+            assert(old(self).core.logs().contains_key(other));
+            assert(!old(self).core.open_logs().contains(other));
+        }
+        assert(self.core.participant is Some ==> !self.own.dom().contains(
+            self.core.participant->Some_0,
+        )) by {
+            if self.core.participant is Some {
+                let participant = self.core.participant->Some_0;
+                if old(self).core.participant != Some(participant) {
+                    assert(!old(self).core.logs().contains_key(participant));
+                    if old(self).own.dom().contains(participant) {
+                        assert(old(self).tokens_hold(participant));
+                    }
+                }
+                assert(participant != log);
+            }
+        }
         assert(self.is_step_of(*old(self), log)) by {
             assert forall|other: MemoryWriterIdentifier| #[trigger]
                 old(self).own.dom().contains(other) implies other != log by {
                 assert(old(self).tokens_hold(other));
             }
+            if old(self).core.exclusive is Some {
+                let other = old(self).core.exclusive->Some_0;
+                assert(old(self).core.open_logs().contains(other));
+                assert(old(self).core.logs().contains_key(other));
+                assert(self.core.logs().index(other)@.len() > old(self).core.logs().index(
+                    other,
+                )@.len());
+            }
         }
         self.lemma_step_keeps_others(*old(self), log);
         assert forall|other: MemoryWriterIdentifier| #[trigger]
-            self.core.open_logs().contains(other) implies self.own.dom().contains(other) by {
-            if other != log {
+            self.core.open_logs().contains(other) implies self.own.dom().contains(other)
+            || self.core.participant == Some(other) by {
+            if other != log && self.core.participant != Some(other) {
                 assert(old(self).core.open_logs().contains(other));
             }
         }
@@ -1971,35 +2296,39 @@ impl AllocationLogs {
 }
 
 impl AllocationLogs {
-    /// Shows that nobody added to the log of a memory writer whose last step was made alone, when it is alone now and nothing ended into it since.
+    /// Shows that nobody added to the log of a memory writer that had exclusive access at its last step and has it now, with nothing ended into it since.
     pub(crate) proof fn lemma_undisturbed(
-        tracked &mut self,
+        tracked &self,
         tracked writer: &MemoryWriter,
         tracked ownership: &OwnershipShare,
     )
         requires
-            old(self).is_kept(),
+            self.is_kept(),
             writer.is_kept(),
             ownership.is_kept(),
-            ownership.id() == old(self).id().ownership,
-            is_undisturbed(*writer, *ownership, old(self).id()),
-            is_alone_with(*writer, *ownership),
+            ownership.id() == self.id().ownership,
+            is_undisturbed(*writer, *ownership, self.id()),
+            has_exclusive_access_with(*writer, *ownership),
         ensures
-            *final(self) == *old(self),
-            final(self).core.logs().index(writer.own@.index(old(self).id()).identifier)@
-                == writer.own@.index(old(self).id()).entries,
-            final(self).core.open_logs().contains(writer.own@.index(old(self).id()).identifier),
+            self.core.logs().index(writer.own@.index(self.id()).identifier)@ == writer.own@.index(
+                self.id(),
+            ).events,
+            self.core.open_logs().contains(writer.own@.index(self.id()).identifier),
+            self.core.exclusive == Some(writer.own@.index(self.id()).identifier),
+            !self.core.stale,
     {
-        // Whoever began a log after that step did so through an attachment that had not ended, in an address space whose tasks the writer is not all of.
+        // Whoever began a log after that step did so through an attachment that had not ended, of an address space whose membership the writer does not hold all of.
         let allocation = self.id();
         let log = writer.own@.index(allocation).identifier;
         assert(writer.is_checkpointed_with(allocation));
         self.lemma_own_log(writer);
         self.lemma_ownership_agrees(ownership);
-        let seen = writer.own@.index(allocation).alone->Some_0;
-        if self.core.logs().index(log)@ != writer.own@.index(allocation).entries {
+        let seen = writer.own@.index(allocation).exclusive->Some_0;
+        if self.core.logs().index(log)@ != writer.own@.index(allocation).events {
             let other = choose|other: MemoryWriterIdentifier| #[trigger]
-                self.core.open_logs().contains(other) && other != log;
+                self.core.open_logs().contains(other) && other != log && self.own.dom().contains(
+                    other,
+                );
             assert(self.own.dom().contains(other));
             assert(self.tokens_hold(other));
             assert(self.begun_at.index(other) >= seen.begun);
@@ -2009,10 +2338,10 @@ impl AllocationLogs {
             assert(self.attachments_made().contains(begin));
             assert(ownership.attachments().contains(begin));
             if ownership.ended().contains(begin) {
-                assert(seen.ended_attachments.contains(begin));
+                assert(seen.destroyed_attachments_seen.contains(begin));
                 assert(false);
             } else {
-                assert(writer.tasks_fraction(address_space) == 1real);
+                assert(writer.membership_fraction(address_space) == 1real);
                 assert(writer.bundles.contains_key(address_space));
                 let tracked bundle = writer.bundles.tracked_borrow(address_space);
                 let tracked evidence = self.writer_evidence.tracked_borrow(other);
@@ -2034,16 +2363,16 @@ impl AllocationLogs {
             }
         }
         if !self.core.open_logs().contains(log) {
-            assert(self.core.logs().index(log).is_closed());
+            assert(self.core.logs().index(log).is_sealed());
             assert(false);
         }
     }
 
-    /// Puts the memory writer's log as it is now into the memory writer's own entry of it, with what the step saw when made alone.
+    /// Puts the memory writer's log as it is now into the memory writer's own entry of it, with what the step saw when made with exclusive access.
     proof fn record_own_log(
         tracked &mut self,
         tracked writer: &mut MemoryWriter,
-        alone: Option<AloneStep>,
+        exclusive: Option<ExclusiveStep>,
     )
         requires
             old(writer).own@.contains_key(old(self).id()),
@@ -2067,8 +2396,9 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
+            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
-            final(self).closed == old(self).closed,
+            final(self).sealed == old(self).sealed,
             final(self).own.dom() == old(self).own.dom(),
             forall|other: MemoryWriterIdentifier|
                 other != old(writer).own@.index(old(self).id()).identifier
@@ -2085,10 +2415,10 @@ impl AllocationLogs {
                 old(self).id(),
                 OwnLog {
                     identifier: old(writer).own@.index(old(self).id()).identifier,
-                    entries: old(self).core.logs().index(
+                    events: old(self).core.logs().index(
                         old(writer).own@.index(old(self).id()).identifier,
                     )@,
-                    alone,
+                    exclusive,
                 },
             ),
             final(writer).own.id() == old(writer).own.id(),
@@ -2096,21 +2426,21 @@ impl AllocationLogs {
             final(writer).home == old(writer).home,
             final(writer).present == old(writer).present,
             final(writer).bundles == old(writer).bundles,
-            final(writer).detached == old(writer).detached,
+            final(writer).destroyed_attachments == old(writer).destroyed_attachments,
             final(writer).known == old(writer).known,
             final(writer).checkpointed == old(writer).checkpointed,
     {
         let allocation = self.id();
         let log = writer.own@.index(allocation).identifier;
-        let value = OwnLog { identifier: log, entries: self.core.logs().index(log)@, alone };
-        let tracked mut entry = self.own.tracked_remove(log);
-        entry.update(&mut writer.own, value);
-        self.own.tracked_insert(log, entry);
+        let value = OwnLog { identifier: log, events: self.core.logs().index(log)@, exclusive };
+        let tracked mut own_point = self.own.tracked_remove(log);
+        own_point.update(&mut writer.own, value);
+        self.own.tracked_insert(log, own_point);
         assert(self.own.dom() =~= old(self).own.dom());
         assert(writer.own@ =~= old(writer).own@.insert(allocation, value));
     }
 
-    /// The memory writer's step is made beside other writers: its log has less than the whole write access from here on.
+    /// The memory writer's step is made beside other writers: when its log was the exclusive log, that time ends here.
     pub(crate) proof fn observe_checkpoint_beside(
         tracked &mut self,
         tracked writer: &mut MemoryWriter,
@@ -2125,75 +2455,102 @@ impl AllocationLogs {
             final(writer).is_kept(),
             final(self).id() == old(self).id(),
             final(self).core.data == old(self).core.data,
-            final(self).core.whole_counts == old(self).core.whole_counts,
             final(self).attachments == old(self).attachments,
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
+            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
-            final(self).closed == old(self).closed,
+            final(self).sealed == old(self).sealed,
             adds_only_checkpoints_to_logs(old(self).core.logs(), final(self).core.logs()),
             adds_no_write(old(self).core.logs(), final(self).core.logs()),
-            final(self).core.logs().dom() == old(self).core.logs().dom(),
+            forall|other: MemoryWriterIdentifier| #[trigger]
+                final(self).core.logs().contains_key(other) ==> old(self).core.logs().contains_key(
+                    other,
+                ) || final(self).core.participant == Some(other),
             final(writer).own@ == old(writer).own@.insert(
                 old(self).id(),
                 OwnLog {
                     identifier: old(writer).own@.index(old(self).id()).identifier,
-                    entries: final(self).core.logs().index(
+                    events: final(self).core.logs().index(
                         old(writer).own@.index(old(self).id()).identifier,
                     )@,
-                    alone: None,
+                    exclusive: None,
                 },
             ),
             adds_only_checkpoints(
-                old(writer).own@.index(old(self).id()).entries,
-                final(writer).own@.index(old(self).id()).entries,
+                old(writer).own@.index(old(self).id()).events,
+                final(writer).own@.index(old(self).id()).events,
             ),
             final(self).core.open_logs().contains(
                 old(writer).own@.index(old(self).id()).identifier,
             ),
-            final(self).core.logs().index(
-                old(writer).own@.index(old(self).id()).identifier,
-            ).fraction() != 1real,
+            final(self).core.exclusive is None,
+            forall|other: MemoryWriterIdentifier| #[trigger]
+                count(
+                    WriterEventLog(final(writer).own@.index(old(self).id()).events).counts(),
+                    other,
+                ) == if old(writer).known_sealed_logs(old(self).id()).contains_key(other) {
+                    old(writer).known_sealed_logs(old(self).id()).index(other)@.len()
+                } else {
+                    count(
+                        old(self).core.logs().index(
+                            old(writer).own@.index(old(self).id()).identifier,
+                        ).counts(),
+                        other,
+                    )
+                },
             final(writer).own.id() == old(writer).own.id(),
             final(writer).number == old(writer).number,
             final(writer).home == old(writer).home,
             final(writer).bundles == old(writer).bundles,
-            final(writer).detached == old(writer).detached,
+            final(writer).destroyed_attachments == old(writer).destroyed_attachments,
             final(writer).known == old(writer).known,
             final(writer).checkpointed == old(writer).checkpointed.remove(old(self).id()),
+            adds_counted_checkpoints(
+                old(self).core.logs(),
+                final(self).core.logs(),
+                Set::empty(),
+                old(writer).own@.index(old(self).id()).identifier,
+                old(writer).known_sealed_logs(old(self).id()),
+            ),
     {
         let allocation = self.id();
         let log = writer.own@.index(allocation).identifier;
         self.lemma_own_log(writer);
         let ghost at_first = self.core.logs();
-        if self.core.logs().index(log).fraction() == 1real {
-            self.core.end_alone(log);
-        } else {
-            assert forall|other: MemoryWriterIdentifier| #[trigger]
-                at_first.contains_key(other) implies adds_only_checkpoints(
-                at_first.index(other)@,
-                at_first.index(other)@,
-            ) by {
-                assert(at_first.index(other)@.take(at_first.index(other)@.len() as int)
-                    =~= at_first.index(other)@);
+        if self.core.exclusive is Some {
+            assert(self.core.exclusive == Some(log)) by {
+                assert(self.core.open_logs() == set![self.core.exclusive->Some_0]);
             }
         }
+        // Beside others the checkpoint counts what the latest did, and every sealed log the memory writer knows in full.
+        let known = writer.known_sealed_logs(allocation);
+        if writer.known.contains_key(allocation) {
+            self.core.primitive.logs.lemma_known_logs_agree(writer.known.tracked_borrow(allocation));
+        }
+        writer.lemma_knows_only_sealed_logs(allocation);
+        self.core.checkpoint_beside(log, known);
         let ghost middle = *self;
         self.record_own_log(writer, None);
         writer.checkpointed = writer.checkpointed.remove(allocation);
-        let entries = self.core.logs().index(log)@;
+        let events = self.core.logs().index(log)@;
         assert(old(self).tokens_hold(log));
         lemma_adds_only_checkpoints_twice(
-            old(writer).own@.index(allocation).entries,
+            old(writer).own@.index(allocation).events,
             at_first.index(log)@,
-            entries,
+            events,
         );
-        assert(entries.take(entries.len() as int) =~= entries);
-        assert(self.core.logs().dom() =~= old(self).core.logs().dom()) by {
-            assert forall|other: MemoryWriterIdentifier|
-                self.core.logs().contains_key(other) implies at_first.contains_key(other) by {
-                if self.core.logs().index(log).fraction() != at_first.index(log).fraction() {
+        assert(events.take(events.len() as int) =~= events);
+        assert(self.core.participant is Some ==> !self.own.dom().contains(
+            self.core.participant->Some_0,
+        )) by {
+            if self.core.participant is Some && old(self).core.participant
+                != self.core.participant {
+                let participant = self.core.participant->Some_0;
+                assert(!at_first.contains_key(participant));
+                if self.own.dom().contains(participant) {
+                    assert(old(self).tokens_hold(participant));
                 }
             }
         }
@@ -2206,8 +2563,11 @@ impl AllocationLogs {
             other,
         ) by {}
         assert forall|other: MemoryWriterIdentifier| #[trigger]
-            self.core.open_logs().contains(other) implies self.own.dom().contains(other) by {
-            assert(old(self).core.open_logs().contains(other));
+            self.core.open_logs().contains(other) implies self.own.dom().contains(other)
+            || self.core.participant == Some(other) by {
+            if self.core.participant != Some(other) {
+                assert(old(self).core.open_logs().contains(other));
+            }
         }
         assert(writer.present.dom() =~= writer.own@.dom());
         assert forall|other: AllocationLogsIdentifier| #[trigger]
@@ -2216,8 +2576,8 @@ impl AllocationLogs {
         }
     }
 
-    /// Observes a checkpoint made alone, which ends every other log and gives the memory writer's own log the whole write access.
-    pub(crate) proof fn observe_checkpoint_alone(
+    /// Observes a checkpoint made with exclusive access, which ends every other log and gives the memory writer's own log the whole write access.
+    pub(crate) proof fn observe_exclusive_checkpoint(
         tracked &mut self,
         tracked writer: &mut MemoryWriter,
         tracked ownership: &OwnershipShare,
@@ -2228,7 +2588,7 @@ impl AllocationLogs {
             ownership.is_kept(),
             ownership.id() == old(self).id().ownership,
             is_ended_in(*ownership, old(self).id()),
-            is_alone_with(*old(writer), *ownership),
+            has_exclusive_access_with(*old(writer), *ownership),
             old(writer).own@.contains_key(old(self).id()),
             old(self).core.open_logs().contains(old(writer).own@.index(old(self).id()).identifier),
         ensures
@@ -2236,15 +2596,23 @@ impl AllocationLogs {
             final(writer).is_kept(),
             final(self).id() == old(self).id(),
             final(self).core.data == old(self).core.data,
-            final(self).core.whole_counts == old(self).core.whole_counts,
             final(self).attachments == old(self).attachments,
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
+            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
             adds_only_checkpoints_to_logs(old(self).core.logs(), final(self).core.logs()),
             adds_no_write(old(self).core.logs(), final(self).core.logs()),
-            final(self).core.logs().dom() == old(self).core.logs().dom(),
+            forall|other: MemoryWriterIdentifier| #[trigger]
+                final(self).core.logs().contains_key(other) ==> old(self).core.logs().contains_key(
+                    other,
+                ) || !final(self).own.dom().contains(other),
+            old(self).core.exclusive == Some(old(writer).own@.index(old(self).id()).identifier)
+                && !old(self).core.stale ==> final(self).core.logs() == old(self).core.logs()
+                && final(writer).own@.index(old(self).id()).events == old(self).core.logs().index(
+                old(writer).own@.index(old(self).id()).identifier,
+            )@,
             final(writer).own@.contains_key(old(self).id()),
             final(writer).own@ == old(writer).own@.insert(
                 old(self).id(),
@@ -2253,40 +2621,43 @@ impl AllocationLogs {
             final(writer).own@.index(old(self).id()).identifier == old(writer).own@.index(
                 old(self).id(),
             ).identifier,
-            final(writer).own@.index(old(self).id()).entries == final(self).core.logs().index(
+            final(writer).own@.index(old(self).id()).events == final(self).core.logs().index(
                 old(writer).own@.index(old(self).id()).identifier,
             )@,
-            final(writer).own@.index(old(self).id()).alone is Some,
+            final(writer).own@.index(old(self).id()).exclusive is Some,
             adds_only_checkpoints(
-                old(writer).own@.index(old(self).id()).entries,
-                final(writer).own@.index(old(self).id()).entries,
+                old(writer).own@.index(old(self).id()).events,
+                final(writer).own@.index(old(self).id()).events,
             ),
             is_undisturbed(*old(writer), *ownership, old(self).id()) ==> final(writer).own@ == old(
                 writer,
             ).own@ && final(writer).known == old(writer).known,
-            ownership.ended().subset_of(final(writer).alone_ended(old(self).id())),
+            ownership.ended().subset_of(
+                final(writer).destroyed_at_exclusive_checkpoint(old(self).id()),
+            ),
             final(self).core.open_logs() == set![old(writer).own@.index(old(self).id()).identifier],
-            final(self).core.logs().index(
-                old(writer).own@.index(old(self).id()).identifier,
-            ).fraction() == 1real,
+            final(self).core.exclusive == Some(old(writer).own@.index(old(self).id()).identifier),
+            !final(self).core.stale,
             final(writer).own.id() == old(writer).own.id(),
             final(writer).number == old(writer).number,
             final(writer).home == old(writer).home,
             final(writer).bundles == old(writer).bundles,
-            final(writer).detached == old(writer).detached,
+            final(writer).destroyed_attachments == old(writer).destroyed_attachments,
             final(writer).checkpointed == old(writer).checkpointed.insert(old(self).id()),
-            forall|other: AllocationLogsIdentifier|
-                other != old(self).id() ==> #[trigger] final(writer).known_logs(other) == old(
-                    writer,
-                ).known_logs(other),
-            forall|other: MemoryWriterIdentifier| #[trigger]
-                old(writer).known_logs(old(self).id()).contains_key(other)
-                    ==> final(writer).known_logs(old(self).id()).contains_key(other),
+            final(writer).known == old(writer).known,
+            adds_counted_checkpoints(
+                old(self).core.logs(),
+                final(self).core.logs(),
+                set![old(writer).own@.index(old(self).id()).identifier],
+                old(writer).own@.index(old(self).id()).identifier,
+                Map::empty(),
+            ),
     {
-        // When its last step was made alone and nothing ended into it since, nothing changes.
+        // When its last step was made with exclusive access and nothing ended into it since, nothing changes.
         let allocation = self.id();
         let log = writer.own@.index(allocation).identifier;
         let ghost at_first = self.core.logs();
+        lemma_counted_checkpoints_none(at_first, at_first, set![log], log, Map::empty());
         assert forall|other: MemoryWriterIdentifier| #[trigger]
             at_first.contains_key(other) implies adds_only_checkpoints(
             at_first.index(other)@,
@@ -2300,78 +2671,102 @@ impl AllocationLogs {
         if is_undisturbed(*writer, *ownership, allocation) {
             self.lemma_undisturbed(writer, ownership);
             assert(writer.is_checkpointed_with(allocation));
-            let entries = writer.own@.index(allocation).entries;
-            assert(entries.take(entries.len() as int) =~= entries);
+            let events = writer.own@.index(allocation).events;
+            assert(events.take(events.len() as int) =~= events);
             assert(writer.own@ =~= writer.own@.insert(allocation, writer.own@.index(allocation)));
             assert(writer.checkpointed =~= writer.checkpointed.insert(allocation));
-            assert(self.core.open_logs() =~= set![log]) by {
-                assert forall|other: MemoryWriterIdentifier|
-                    self.core.open_logs().contains(other) implies other == log by {
-                    if other != log {
-                        assert(self.own.dom().contains(other));
-                        assert(self.tokens_hold(other));
-                        assert(self.core.logs().contains_key(other) && !self.core.logs().index(
-                            other,
-                        ).is_closed());
-                    }
-                }
-            }
+            assert(self.core.open_logs() == set![log]);
         } else {
-            if self.core.logs().index(log).fraction() != 1real {
-                let tracked mut known = if writer.known.contains_key(allocation) {
-                    writer.known.tracked_remove(allocation)
+            if !(self.core.exclusive == Some(log) && !self.core.stale) {
+                // A stale exclusive log loses exclusive access as of its latest checkpoint before every other log is sealed.
+                self.core.primitive.logs.lemma_is_consistent();
+                let ghost participant = if self.core.exclusive is Some {
+                    Some(self.core.primitive.logs.next_writer())
                 } else {
-                    self.core.primitive.logs.no_known_logs()
+                    None
                 };
-                let ghost known_before = known@;
-                self.core.end_other_logs(log, &mut known, &mut self.closed);
-                writer.known.tracked_insert(allocation, known);
-                let ghost middle = self.core.logs();
-                self.core.begin_alone(log);
-                lemma_adds_only_checkpoints_to_logs_twice(at_first, middle, self.core.logs());
-            } else {
-                assert(self.core.open_logs() =~= set![log]) by {
-                    assert forall|other: MemoryWriterIdentifier|
-                        self.core.open_logs().contains(other) implies other == log by {
-                        if other != log {
-                            assert(self.own.dom().contains(other));
-                            assert(old(self).tokens_hold(other));
-                            assert(self.core.logs().contains_key(other) && !self.core.logs().index(
-                                other,
-                            ).is_closed());
-                        }
+                let first = begin_of_log(
+                    first_participant_counts(at_first, self.core.exclusive, self.core.stale),
+                    self.core.data.policy_epoch,
+                );
+                if self.core.exclusive is Some {
+                    assert(self.core.open_logs() == set![self.core.exclusive->Some_0]);
+                    self.core.begin_participant();
+                    assert(self.core.logs() == appended(
+                        at_first,
+                        participant->Some_0,
+                        first,
+                    )) by {
+                        assert(seq![first] =~= Seq::<WriterEvent>::empty().push(first));
                     }
                 }
+                let ghost begun = self.core.logs();
+                self.core.primitive.logs.lemma_is_consistent();
+                assert(self.core.participant != Some(log)) by {
+                    if self.core.participant == Some(log) {
+                        assert(at_first.contains_key(log));
+                    }
+                }
+                // The memory writer learns no sealed log here: knowledge comes only from an ended membership's token.
+                let tracked mut unused = self.core.primitive.logs.no_known_logs();
+                self.core.seal_other_logs(log, &mut unused, &mut self.sealed);
+                let ghost middle = self.core.logs();
+                self.core.primitive.logs.lemma_is_consistent();
+                let event = after_every_event(middle, self.core.data.policy_epoch);
+                self.core.begin_exclusive(log);
+                lemma_adds_only_checkpoints_to_logs_twice(begun, middle, self.core.logs());
+                lemma_adds_only_checkpoints_to_logs_twice(at_first, begun, self.core.logs());
+                assert(self.core.logs() == appended(middle, log, event));
+                assert(self.core.open_logs().contains(log));
+                lemma_exclusive_checkpoint_counted(
+                    at_first,
+                    begun,
+                    middle,
+                    self.core.logs(),
+                    log,
+                    participant,
+                    first,
+                    event,
+                );
+            } else {
+                assert(self.core.open_logs() == set![log]);
             }
-            let seen = AloneStep {
+            let seen = ExclusiveStep {
                 logs: self.core.logs().dom(),
-                ended_attachments: self.attachments@.dom().filter(
+                destroyed_attachments_seen: self.attachments@.dom().filter(
                     |attachment: AttachmentName| !self.attachments@.index(attachment),
                 ),
                 begun: self.begun,
             };
             // Every attachment that ended into the ownership in hand ended before this step, so the step saw it.
             if exists|attachment: AttachmentName|
-                ownership.ended().contains(attachment) && !seen.ended_attachments.contains(
+                ownership.ended().contains(attachment) && !seen.destroyed_attachments_seen.contains(
                     attachment,
                 ) {
                 let attachment = choose|attachment: AttachmentName|
-                    ownership.ended().contains(attachment) && !seen.ended_attachments.contains(
-                        attachment,
-                    );
+                    ownership.ended().contains(attachment)
+                        && !seen.destroyed_attachments_seen.contains(attachment);
                 ownership.ended.tracked_borrow(attachment).ended.agree(&self.attachments);
                 assert(false);
             }
             self.record_own_log(writer, Some(seen));
             writer.checkpointed = writer.checkpointed.insert(allocation);
-            let entries = self.core.logs().index(log)@;
+            let events = self.core.logs().index(log)@;
             lemma_adds_only_checkpoints_twice(
-                old(writer).own@.index(allocation).entries,
+                old(writer).own@.index(allocation).events,
                 at_first.index(log)@,
-                entries,
+                events,
             );
-            assert(entries.take(entries.len() as int) =~= entries);
-            assert(self.core.logs().dom() =~= old(self).core.logs().dom());
+            assert(events.take(events.len() as int) =~= events);
+            assert forall|other: MemoryWriterIdentifier| #[trigger]
+                self.core.logs().contains_key(other) implies old(self).core.logs().contains_key(
+                other,
+            ) || !self.own.dom().contains(other) by {
+                if self.own.dom().contains(other) {
+                    assert(old(self).own.dom().contains(other));
+                    assert(old(self).tokens_hold(other));
+                }
+            }
             assert(self.is_step_of(*old(self), log));
             self.lemma_step_keeps_others(*old(self), log);
             assert(self.tokens_hold(log));
@@ -2386,7 +2781,7 @@ impl AllocationLogs {
                 }
                 assert forall|other: MemoryWriterIdentifier| #[trigger]
                     self.own.dom().contains(other) && self.begun_at.index(other)
-                        >= seen.begun implies !seen.ended_attachments.contains(
+                        >= seen.begun implies !seen.destroyed_attachments_seen.contains(
                     self.begin_attachment.index(other),
                 ) by {
                     if other != log {
@@ -2434,12 +2829,15 @@ impl AllocationLogs {
                 assert(false);
             }
             if exists|attachment: AttachmentName|
-                writer.detached.contains_key(attachment) && attachment.tag.allocation == allocation
-                    && !seen.ended_attachments.contains(attachment) {
+                writer.destroyed_attachments.contains_key(attachment) && attachment.tag.allocation
+                    == allocation && !seen.destroyed_attachments_seen.contains(attachment) {
                 let attachment = choose|attachment: AttachmentName|
-                    writer.detached.contains_key(attachment) && attachment.tag.allocation
-                        == allocation && !seen.ended_attachments.contains(attachment);
-                writer.detached.tracked_borrow(attachment).ended.agree(&self.attachments);
+                    writer.destroyed_attachments.contains_key(attachment)
+                        && attachment.tag.allocation == allocation
+                        && !seen.destroyed_attachments_seen.contains(attachment);
+                writer.destroyed_attachments.tracked_borrow(attachment).ended.agree(
+                    &self.attachments,
+                );
                 assert(false);
             }
             assert(writer.is_checkpointed_with(allocation));
@@ -2456,9 +2854,10 @@ impl AllocationLogs {
 /// The identifier of the attachment with the name.
 pub(crate) open spec fn identifier_of(name: AttachmentName) -> AllocationAttachment {
     AllocationAttachment {
-        address_space: name.tag.address_space,
+        allocation: name.tag.identifier,
+        address_space: AddressSpaceLoc(name.tag.address_space),
         coherence: name.tag.coherence,
-        identity: name.tag.identity,
+        identity: AttachmentLoc(name.tag.identity),
     }
 }
 
@@ -2466,12 +2865,11 @@ pub(crate) open spec fn identifier_of(name: AttachmentName) -> AllocationAttachm
 pub(crate) open spec fn write_through(
     data: PolicyData,
     attachment: AttachmentName,
-    memory_writer: Loc,
+    memory_writer: MemoryWriterLoc,
     position: nat,
     value: u8,
 ) -> ByteValue {
     ByteValue {
-        allocation: data.allocation,
         policy_epoch: data.policy_epoch,
         position,
         value,
@@ -2480,30 +2878,13 @@ pub(crate) open spec fn write_through(
     }
 }
 
-/// The read of the value from the byte by the memory writer through the attachment, as a log entry names it.
-pub(crate) open spec fn read_of(
-    byte: ByteUnderPolicy,
-    value: u8,
-    attachment: AttachmentName,
-    memory_writer: Loc,
-) -> ByteValue {
-    ByteValue {
-        allocation: byte.allocation,
-        policy_epoch: byte.policy_epoch,
-        position: byte.position,
-        value,
-        attachment: identifier_of(attachment),
-        memory_writer,
-    }
-}
-
-/// Whether the later memory writer has the tasks, the ended memory writers and the ended attachments of the earlier one.
+/// Whether the later memory writer has the membership fractions, the ended memory writers and the ended attachments of the earlier one.
 pub(crate) open spec fn keeps_evidence(after: MemoryWriter, before: MemoryWriter) -> bool {
     &&& after.address_space() == before.address_space()
     &&& forall|address_space: Loc| #[trigger]
-        after.tasks_fraction(address_space) == before.tasks_fraction(address_space)
+        after.membership_fraction(address_space) == before.membership_fraction(address_space)
     &&& forall|attachment: AttachmentName| #[trigger]
-        after.has_joined_detached(attachment) == before.has_joined_detached(attachment)
+        after.has_joined_destroyed(attachment) == before.has_joined_destroyed(attachment)
 }
 
 /// Whether the later memory writer has, in every other allocation, the log and the knowledge of the earlier one.
@@ -2517,50 +2898,52 @@ pub(crate) open spec fn keeps_other_logs(
         #![trigger after.log(other)]
         #![trigger after.log_identifier(other)]
         #![trigger after.is_checkpointed_in(other)]
-        #![trigger after.known_logs(other)]
-        #![trigger after.alone_ended(other)]
+        #![trigger after.known_sealed_logs(other)]
+        #![trigger after.destroyed_at_exclusive_checkpoint(other)]
         other != allocation ==> after.has_log(other) == before.has_log(other) && after.log(other)
             == before.log(other) && after.log_identifier(other) == before.log_identifier(other)
             && after.is_checkpointed_in(other) == before.is_checkpointed_in(other)
-            && after.known_logs(other) == before.known_logs(other) && after.alone_ended(other)
-            == before.alone_ended(other)
+            && after.known_sealed_logs(other) == before.known_sealed_logs(other)
+            && after.destroyed_at_exclusive_checkpoint(other)
+            == before.destroyed_at_exclusive_checkpoint(other)
 }
 
-/// Whether the later memory writer's log in the allocation is the earlier one after one step, with any checkpoints before the step's own entry.
+/// Whether the later memory writer's log in the allocation is the earlier one after one step, with any checkpoints before the step's own event.
 pub(crate) open spec fn has_stepped_to(
     after: MemoryWriter,
     before: MemoryWriter,
     allocation: AllocationLogsIdentifier,
-    alone: bool,
+    exclusive: bool,
     ended: Set<AttachmentName>,
-    entries: Seq<WriterEvent>,
+    events: Seq<WriterEvent>,
 ) -> bool {
-    // The log begins if there was none, and no checkpoint comes when the writer was alone, is alone, and nothing ended into it between.
+    // The log begins if there was none, and no checkpoint comes when the writer had exclusive access, has it, and nothing ended into it between.
     let same_log = before.has_log(allocation) && after.log_identifier(allocation)
         == before.log_identifier(allocation);
     &&& after.has_log(allocation)
-    &&& after.is_checkpointed_in(allocation) == alone
-    &&& alone ==> ended.subset_of(after.alone_ended(allocation))
-    &&& (WriterEventLog(entries)).fraction() == 1real <==> alone
-    &&& !(WriterEventLog(entries)).is_closed()
-    &&& before.is_checkpointed_in(allocation) && alone && ended.subset_of(
-        before.alone_ended(allocation),
-    ) ==> same_log && entries == before.log(allocation)@ && after.known_logs(allocation)
-        == before.known_logs(allocation)
-    &&& same_log ==> adds_only_checkpoints(before.log(allocation)@, entries)
-    &&& !same_log ==> adds_only_checkpoints(Seq::empty(), entries)
+    &&& after.is_checkpointed_in(allocation) == exclusive
+    &&& exclusive ==> ended.subset_of(after.destroyed_at_exclusive_checkpoint(allocation))
+    &&& !(WriterEventLog(events)).is_sealed()
+    &&& before.is_checkpointed_in(allocation) && exclusive && ended.subset_of(
+        before.destroyed_at_exclusive_checkpoint(allocation),
+    ) ==> same_log && events == before.log(allocation)@
+    &&& same_log ==> adds_only_checkpoints(before.log(allocation)@, events)
+    &&& !same_log ==> adds_only_checkpoints(Seq::empty(), events)
+    &&& after.known_sealed_logs(allocation) == before.known_sealed_logs(allocation)
     &&& forall|other: MemoryWriterIdentifier| #[trigger]
-        before.known_logs(allocation).contains_key(other) ==> after.known_logs(
-            allocation,
-        ).contains_key(other)
+        after.known_sealed_logs(allocation).contains_key(other) ==> count(
+            WriterEventLog(events).counts(),
+            other,
+        ) == after.known_sealed_logs(allocation).index(other)@.len()
 }
 
-/// Shows that a memory writer whose own entry of its log in one allocation got one more entry is otherwise as it was.
-proof fn lemma_recorded_entry(
+/// Shows that a memory writer whose own entry of its log in one allocation got one more event is otherwise as it was.
+proof fn lemma_recorded_event(
     after: MemoryWriter,
     before: MemoryWriter,
     allocation: AllocationLogsIdentifier,
-    entry: WriterEvent,
+    event: WriterEvent,
+    keep_exclusive: bool,
 )
     requires
         before.own@.contains_key(allocation),
@@ -2568,13 +2951,17 @@ proof fn lemma_recorded_entry(
             allocation,
             OwnLog {
                 identifier: before.own@.index(allocation).identifier,
-                entries: before.own@.index(allocation).entries.push(entry),
-                alone: before.own@.index(allocation).alone,
+                events: before.own@.index(allocation).events.push(event),
+                exclusive: if keep_exclusive {
+                    before.own@.index(allocation).exclusive
+                } else {
+                    None
+                },
             },
         ),
         after.home == before.home,
         after.bundles == before.bundles,
-        after.detached == before.detached,
+        after.destroyed_attachments == before.destroyed_attachments,
         after.known == before.known,
         after.checkpointed == before.checkpointed,
     ensures
@@ -2582,22 +2969,251 @@ proof fn lemma_recorded_entry(
         keeps_other_logs(after, before, allocation),
         after.has_log(allocation),
         after.log_identifier(allocation) == before.log_identifier(allocation),
-        after.log(allocation)@ == before.log(allocation)@.push(entry),
+        after.log(allocation)@ == before.log(allocation)@.push(event),
         after.is_checkpointed_in(allocation) == before.is_checkpointed_in(allocation),
-        after.known_logs(allocation) == before.known_logs(allocation),
-        after.alone_ended(allocation) == before.alone_ended(allocation),
+        after.known_sealed_logs(allocation) == before.known_sealed_logs(allocation),
+        keep_exclusive ==> after.destroyed_at_exclusive_checkpoint(allocation)
+            == before.destroyed_at_exclusive_checkpoint(allocation),
 {
     assert forall|other: AllocationLogsIdentifier| other != allocation implies after.has_log(other)
         == before.has_log(other) && after.log(other) == before.log(other) && after.log_identifier(
         other,
     ) == before.log_identifier(other) && after.is_checkpointed_in(other)
-        == before.is_checkpointed_in(other) && after.known_logs(other) == before.known_logs(
-        other,
-    ) by {}
+        == before.is_checkpointed_in(other) && after.known_sealed_logs(other)
+        == before.known_sealed_logs(other) by {}
 }
 
 impl AllocationLogs {
-    /// The first half of an access step: the memory writer's log begins if it has none, and is alone or beside others as the evidence in hand says.
+    /// The first half of an access step for a memory writer whose log, when it has one, is open.
+    proof fn observe_checkpoint_open(
+        tracked &mut self,
+        tracked writer: &mut MemoryWriter,
+        tracked attachment: &Attachment,
+        tracked ownership: &OwnershipShare,
+    )
+        requires
+            old(self).is_kept(),
+            old(writer).is_kept(),
+            attachment.is_kept(),
+            ownership.is_kept(),
+            attachment.allocation() == old(self).id(),
+            ownership.id() == old(self).id().ownership,
+            is_ended_in(*ownership, old(self).id()),
+            old(writer).address_space() == attachment.address_space(),
+            old(writer).own@.contains_key(old(self).id()) ==> old(self).core.open_logs().contains(
+                old(writer).own@.index(old(self).id()).identifier,
+            ),
+        ensures
+            !old(writer).own@.contains_key(old(self).id()) ==> !old(self).core.logs().contains_key(
+                final(writer).own@.index(old(self).id()).identifier,
+            ),
+            old(writer).own@.contains_key(old(self).id()) ==> final(writer).own@.index(
+                old(self).id(),
+            ).identifier == old(writer).own@.index(old(self).id()).identifier,
+            old(self).core.logs() == WriterEventLogs::empty() ==> forall|
+                other: MemoryWriterIdentifier,
+            |
+                other != final(writer).log_identifier(old(self).id()) ==> #[trigger] count(
+                    final(writer).log(old(self).id()).counts(),
+                    other,
+                ) == 0,
+            final(self).is_kept(),
+            final(writer).is_kept(),
+            final(self).id() == old(self).id(),
+            final(self).core.data == old(self).core.data,
+            final(self).attachments == old(self).attachments,
+            final(self).anchor == old(self).anchor,
+            final(self).non_coherent == old(self).non_coherent,
+            final(self).root == old(self).root,
+            final(self).turn == old(self).turn,
+            final(self).first_attachment == old(self).first_attachment,
+            final(self).data() == old(self).data(),
+            final(self).attachments_made() == old(self).attachments_made(),
+            final(self).has_log_of(*final(writer)),
+            has_stepped_to(
+                *final(writer),
+                *old(writer),
+                old(self).id(),
+                has_exclusive_access_with(*old(writer), *ownership),
+                ownership.ended(),
+                final(writer).log(old(self).id())@,
+            ),
+            adds_no_write(old(self).core.logs(), final(self).core.logs()),
+            adds_only_checkpoints_to_logs(old(self).core.logs(), final(self).core.logs()),
+            keeps_evidence(*final(writer), *old(writer)),
+            keeps_other_logs(*final(writer), *old(writer), old(self).id()),
+            has_stepped_to(
+                *final(writer),
+                *old(writer),
+                old(self).id(),
+                has_exclusive_access_with(*old(writer), *ownership),
+                ownership.ended(),
+                final(writer).own@.index(old(self).id()).events,
+            ),
+            final(writer).own@.contains_key(old(self).id()),
+            final(self).core.open_logs().contains(
+                final(writer).own@.index(old(self).id()).identifier,
+            ),
+            final(self).own.dom().contains(final(writer).own@.index(old(self).id()).identifier),
+            final(self).own.index(final(writer).own@.index(old(self).id()).identifier).value()
+                == final(writer).own@.index(old(self).id()),
+            final(self).own.index(final(writer).own@.index(old(self).id()).identifier).id()
+                == final(writer).own.id(),
+            final(self).core.logs().index(final(writer).own@.index(old(self).id()).identifier)@
+                == final(writer).own@.index(old(self).id()).events,
+            adds_counted_checkpoints(
+                old(self).core.logs(),
+                final(self).core.logs(),
+                if has_exclusive_access_with(*old(writer), *ownership) {
+                    set![final(writer).own@.index(old(self).id()).identifier]
+                } else {
+                    Set::empty()
+                },
+                final(writer).own@.index(old(self).id()).identifier,
+                final(writer).known_sealed_logs(old(self).id()),
+            ),
+    {
+        let allocation = self.id();
+        let exclusive = has_exclusive_access_with(*writer, *ownership);
+        // What the memory writer knows is in the logs, so it knows nothing of an allocation with no log.
+        if writer.known.contains_key(allocation) {
+            self.core.primitive.logs.lemma_known_logs_agree(writer.known.tracked_borrow(allocation));
+        }
+        if exclusive && is_undisturbed(*writer, *ownership, allocation) {
+            self.lemma_undisturbed(writer, ownership);
+        }
+        if writer.own@.contains_key(allocation) {
+            self.lemma_own_log(writer);
+        }
+        if !writer.own@.contains_key(allocation) {
+            self.begin_own_log(writer, attachment, exclusive);
+        }
+        let ghost begun = *writer;
+        let ghost begun_logs = self.core.logs();
+        if old(writer).own@.contains_key(allocation) {
+            lemma_adds_nothing(begun_logs);
+        }
+        assert(has_exclusive_access_with(*writer, *ownership) == exclusive);
+        let ghost begun_log = writer.own@.index(allocation).identifier;
+        let ghost exempt = if exclusive {
+            set![begun_log]
+        } else {
+            Set::<MemoryWriterIdentifier>::empty()
+        };
+        if old(writer).own@.contains_key(allocation) {
+            lemma_counted_checkpoints_none(
+                begun_logs,
+                begun_logs,
+                exempt,
+                begun_log,
+                Map::empty(),
+            );
+        }
+        let known = writer.known_sealed_logs(allocation);
+        self.core.primitive.logs.lemma_is_consistent();
+        if exclusive {
+            self.observe_exclusive_checkpoint(writer, ownership);
+        } else {
+            self.observe_checkpoint_beside(writer);
+        }
+        lemma_counted_checkpoints_after_begin(
+            old(self).core.logs(),
+            begun_logs,
+            self.core.logs(),
+            exempt,
+            if exclusive {
+                exempt
+            } else {
+                Set::empty()
+            },
+            begun_log,
+            known,
+            if exclusive {
+                Map::empty()
+            } else {
+                known
+            },
+        );
+        lemma_adds_only_checkpoints_to_logs_twice(
+            old(self).core.logs(),
+            begun_logs,
+            self.core.logs(),
+        );
+        self.lemma_own_log(writer);
+        let events = writer.own@.index(allocation).events;
+        let log = writer.own@.index(allocation).identifier;
+        assert(self.tokens_hold(log));
+        assert(self.core.logs().index(log) == WriterEventLog(events));
+        lemma_last_checkpoint(events, WriterEvent::Seal);
+        let same_log = old(writer).own@.contains_key(allocation) && log == old(writer).own@.index(
+            allocation,
+        ).identifier;
+        if old(writer).own@.contains_key(allocation) {
+            // The memory writer had a log, and it was open: the log is the same one.
+            assert(begun.own@ == old(writer).own@);
+            assert(same_log);
+            assert(adds_only_checkpoints(old(writer).own@.index(allocation).events, events));
+            if old(writer).checkpointed.contains(allocation) && exclusive
+                && ownership.ended().subset_of(
+                old(writer).destroyed_at_exclusive_checkpoint(allocation),
+            ) {
+                assert(begun.checkpointed.contains(allocation));
+                assert(is_undisturbed(begun, *ownership, allocation));
+                assert(events == old(writer).own@.index(allocation).events);
+            }
+        } else {
+            // The log began in this step: it has only checkpoints.
+            assert(!same_log);
+            let first = begun.own@.index(allocation).events;
+            assert(adds_only_checkpoints(Seq::<WriterEvent>::empty(), first)) by {
+                assert(first.take(0) =~= Seq::<WriterEvent>::empty());
+            }
+            lemma_adds_only_checkpoints_twice(Seq::<WriterEvent>::empty(), first, events);
+            if old(self).core.logs() == WriterEventLogs::empty() {
+                assert(old(writer).known_sealed_logs(allocation) =~= WriterEventLogs::empty());
+                if exclusive {
+                    assert(events == first);
+                }
+                assert(begun_logs.index(log)@ == first);
+            }
+        }
+        assert(writer.is_checkpointed_in(allocation) == exclusive);
+        // The memory writer's knowledge is as it was, and its latest checkpoint counts each sealed log it knows in full.
+        let known = writer.known_sealed_logs(allocation);
+        assert(begun.known_sealed_logs(allocation) == old(writer).known_sealed_logs(allocation));
+        assert(known == old(writer).known_sealed_logs(allocation));
+        if exclusive {
+            if writer.known.contains_key(allocation) {
+                self.core.primitive.logs.lemma_known_logs_agree(
+                    writer.known.tracked_borrow(allocation),
+                );
+            }
+            writer.lemma_knows_only_sealed_logs(allocation);
+            assert(!self.core.logs().index(log).is_sealed());
+            assert forall|other: MemoryWriterIdentifier| #[trigger]
+                known.contains_key(other) implies count(WriterEventLog(events).counts(), other)
+                == known.index(other)@.len() by {
+                assert(self.core.logs().contains_key(other));
+                assert(self.core.logs().index(other) == known.index(other));
+                assert(other != log);
+            }
+        }
+        assert(keeps_other_logs(*writer, *old(writer), allocation)) by {
+            assert forall|other: AllocationLogsIdentifier|
+                other != allocation implies writer.has_log(other) == old(writer).has_log(other)
+                && writer.log(other) == old(writer).log(other) && writer.log_identifier(other)
+                == old(writer).log_identifier(other) && writer.is_checkpointed_in(other) == old(
+                writer,
+            ).is_checkpointed_in(other) && writer.known_sealed_logs(other) == old(
+                writer,
+            ).known_sealed_logs(other) by {
+                assert(begun.own@.contains_key(other) == old(writer).own@.contains_key(other));
+                assert(begun.known_sealed_logs(other) == old(writer).known_sealed_logs(other));
+            }
+        }
+    }
+
+    /// The first half of an access step: the memory writer's log begins if it has none, with exclusive access or beside others as its evidence says.
     pub(crate) proof fn observe_checkpoint(
         tracked &mut self,
         tracked writer: &mut MemoryWriter,
@@ -2622,40 +3238,53 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
+            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
-            final(self).core.whole_counts == old(self).core.whole_counts,
             final(self).data() == old(self).data(),
             final(self).attachments_made() == old(self).attachments_made(),
+            old(self).core.logs() == WriterEventLogs::empty() ==> forall|
+                other: MemoryWriterIdentifier,
+            |
+                other != final(writer).log_identifier(old(self).id()) ==> #[trigger] count(
+                    final(writer).log(old(self).id()).counts(),
+                    other,
+                ) == 0,
             final(self).has_log_of(*final(writer)),
-            forall|other: MemoryWriterIdentifier| #[trigger]
-                final(self).core.logs().contains_key(other) ==> other == final(writer).own@.index(
-                    old(self).id(),
-                ).identifier || old(self).core.logs().contains_key(other),
             has_stepped_to(
                 *final(writer),
                 *old(writer),
                 old(self).id(),
-                is_alone_with(*old(writer), *ownership),
+                has_exclusive_access_with(*old(writer), *ownership),
                 ownership.ended(),
                 final(writer).log(old(self).id())@,
             ),
-            !(old(writer).own@.contains_key(old(self).id()) && final(writer).own@.index(
+            old(self).core.logs().contains_key(final(writer).log_identifier(old(self).id()))
+                ==> old(writer).has_log(old(self).id()) && old(writer).log_identifier(
                 old(self).id(),
-            ).identifier == old(writer).own@.index(old(self).id()).identifier)
-                ==> final(writer).own@.index(old(self).id()).entries[0] == begin_of_log(
-                old(self).core.whole_counts,
-                old(self).core.data.policy_epoch,
-            ),
+            ) == final(writer).log_identifier(old(self).id()),
             adds_no_write(old(self).core.logs(), final(self).core.logs()),
+            adds_only_checkpoints_to_logs(old(self).core.logs(), final(self).core.logs()),
+            adds_counted_checkpoints(
+                old(self).core.logs(),
+                final(self).core.logs(),
+                if has_exclusive_access_with(*old(writer), *ownership) {
+                    set![final(writer).log_identifier(old(self).id())]
+                } else {
+                    Set::empty()
+                },
+                final(writer).log_identifier(old(self).id()),
+                final(writer).known_sealed_logs(old(self).id()),
+            ),
+            logs_extend(final(self).core.logs(), final(writer).known_sealed_logs(old(self).id())),
             keeps_evidence(*final(writer), *old(writer)),
             keeps_other_logs(*final(writer), *old(writer), old(self).id()),
             has_stepped_to(
                 *final(writer),
                 *old(writer),
                 old(self).id(),
-                is_alone_with(*old(writer), *ownership),
+                has_exclusive_access_with(*old(writer), *ownership),
                 ownership.ended(),
-                final(writer).own@.index(old(self).id()).entries,
+                final(writer).own@.index(old(self).id()).events,
             ),
             final(writer).own@.contains_key(old(self).id()),
             final(self).core.open_logs().contains(
@@ -2667,109 +3296,89 @@ impl AllocationLogs {
             final(self).own.index(final(writer).own@.index(old(self).id()).identifier).id()
                 == final(writer).own.id(),
             final(self).core.logs().index(final(writer).own@.index(old(self).id()).identifier)@
-                == final(writer).own@.index(old(self).id()).entries,
+                == final(writer).own@.index(old(self).id()).events,
     {
         let allocation = self.id();
-        let alone = is_alone_with(*writer, *ownership);
-        if alone && is_undisturbed(*writer, *ownership, allocation) {
+        let exclusive = has_exclusive_access_with(*writer, *ownership);
+        if exclusive && is_undisturbed(*writer, *ownership, allocation) {
             self.lemma_undisturbed(writer, ownership);
         }
         if writer.own@.contains_key(allocation) {
             self.lemma_own_log(writer);
+            assert(self.core.logs().contains_key(writer.own@.index(allocation).identifier));
             if !self.core.open_logs().contains(writer.own@.index(allocation).identifier) {
-                self.drop_closed_log(writer);
+                self.drop_sealed_log(writer);
             }
         }
         let ghost dropped = *writer;
         let ghost dropped_logs = self.core.logs();
-        if !writer.own@.contains_key(allocation) {
-            self.begin_own_log(writer, attachment);
+        assert(dropped_logs == old(self).core.logs());
+        self.observe_checkpoint_open(writer, attachment, ownership);
+        if writer.known.contains_key(allocation) {
+            self.core.primitive.logs.lemma_known_logs_agree(
+                writer.known.tracked_borrow(allocation),
+            );
         }
-        let ghost begun = *writer;
-        let ghost begun_logs = self.core.logs();
-        assert(is_alone_with(*writer, *ownership) == alone);
-        if alone {
-            self.observe_checkpoint_alone(writer, ownership);
-        } else {
-            self.observe_checkpoint_beside(writer);
-        }
-        assert forall|other: MemoryWriterIdentifier| #[trigger]
-            self.core.logs().contains_key(other) implies other == writer.own@.index(
-            allocation,
-        ).identifier || old(self).core.logs().contains_key(other) by {
-            assert(begun_logs.dom().contains(other));
-            assert(begun_logs.contains_key(other));
-        }
-        self.lemma_own_log(writer);
-        let entries = writer.own@.index(allocation).entries;
         let log = writer.own@.index(allocation).identifier;
-        assert(self.tokens_hold(log));
-        assert(self.core.logs().index(log) == WriterEventLog(entries));
-        lemma_last_checkpoint(entries, WriterEvent::Close);
-        let same_log = old(writer).own@.contains_key(allocation) && log == old(writer).own@.index(
-            allocation,
-        ).identifier;
         if dropped.own@.contains_key(allocation) {
-            // The memory writer had a log, and it was open: the log is the same one.
-            assert(dropped.own@ == old(writer).own@);
-            assert(begun.own@ == dropped.own@);
-            assert(same_log);
-            assert(adds_only_checkpoints(old(writer).own@.index(allocation).entries, entries));
-            if old(writer).checkpointed.contains(allocation) && alone
-                && ownership.ended().subset_of(old(writer).alone_ended(allocation)) {
-                assert(begun.checkpointed.contains(allocation));
-                assert(is_undisturbed(begun, *ownership, allocation));
-                assert(entries == old(writer).own@.index(allocation).entries);
-            }
+            assert(dropped == *old(writer));
         } else {
-            // The log began in this step: it has only checkpoints, and no log before had its identifier.
+            // The log began in this step, and no log before had its identifier.
             assert(!dropped_logs.contains_key(log));
             if old(writer).own@.contains_key(allocation) {
                 assert(old(self).own.dom().contains(old(writer).own@.index(allocation).identifier));
                 assert(old(self).tokens_hold(old(writer).own@.index(allocation).identifier));
-                assert(dropped_logs == old(self).core.logs());
+                assert(!(old(writer).checkpointed.contains(allocation) && exclusive
+                    && ownership.ended().subset_of(
+                    old(writer).destroyed_at_exclusive_checkpoint(allocation),
+                )));
             }
-            assert(!same_log);
-            assert(!(old(writer).checkpointed.contains(allocation) && alone
-                && ownership.ended().subset_of(old(writer).alone_ended(allocation))));
-            let first = begun.own@.index(allocation).entries;
-            assert(adds_only_checkpoints(Seq::<WriterEvent>::empty(), first)) by {
-                assert(first.take(0) =~= Seq::<WriterEvent>::empty());
+            assert(keeps_evidence(*writer, *old(writer)));
+            assert(keeps_other_logs(*writer, *old(writer), allocation)) by {
+                assert forall|other: AllocationLogsIdentifier|
+                    other != allocation implies writer.has_log(other) == old(writer).has_log(other)
+                    && writer.log(other) == old(writer).log(other) && writer.log_identifier(other)
+                    == old(writer).log_identifier(other) && writer.is_checkpointed_in(other) == old(
+                    writer,
+                ).is_checkpointed_in(other) && writer.known_sealed_logs(other) == old(
+                    writer,
+                ).known_sealed_logs(other) && writer.destroyed_at_exclusive_checkpoint(other)
+                    == old(writer).destroyed_at_exclusive_checkpoint(other) by {
+                    assert(dropped.own@.contains_key(other) == old(writer).own@.contains_key(
+                        other,
+                    ));
+                    assert(dropped.known_sealed_logs(other) == old(writer).known_sealed_logs(
+                        other,
+                    ));
+                }
             }
-            lemma_adds_only_checkpoints_twice(Seq::<WriterEvent>::empty(), first, entries);
-            assert(entries[0] == entries.take(first.len() as int)[0]);
-        }
-        assert(writer.is_checkpointed_in(allocation) == alone);
-        assert forall|other: MemoryWriterIdentifier| #[trigger]
-            old(writer).known_logs(allocation).contains_key(other) implies writer.known_logs(
-            allocation,
-        ).contains_key(other) by {
-            assert(begun.known_logs(allocation) == old(writer).known_logs(allocation));
-        }
-        assert(keeps_other_logs(*writer, *old(writer), allocation)) by {
-            assert forall|other: AllocationLogsIdentifier|
-                other != allocation implies writer.has_log(other) == old(writer).has_log(other)
-                && writer.log(other) == old(writer).log(other) && writer.log_identifier(other)
-                == old(writer).log_identifier(other) && writer.is_checkpointed_in(other) == old(
-                writer,
-            ).is_checkpointed_in(other) && writer.known_logs(other) == old(writer).known_logs(
-                other,
-            ) by {
-                assert(begun.own@.contains_key(other) == old(writer).own@.contains_key(other));
-                assert(begun.known_logs(other) == old(writer).known_logs(other));
+            assert forall|other: MemoryWriterIdentifier| #[trigger]
+                old(writer).known_sealed_logs(allocation).contains_key(
+                    other,
+                ) implies writer.known_sealed_logs(allocation).contains_key(other) by {
+                assert(dropped.known_sealed_logs(allocation) == old(writer).known_sealed_logs(
+                    allocation,
+                ));
             }
         }
     }
 
-    /// The second half of an access step: the entry that the step added to the memory writer's log is put into the memory writer's own entry of it.
+    /// The second half of an access step: the event that the step added to the memory writer's log is put into the memory writer's own entry of it.
     proof fn record_access(
         tracked &mut self,
         tracked writer: &mut MemoryWriter,
         before: Self,
-        entry: WriterEvent,
+        event: WriterEvent,
+        keep_exclusive: bool,
     )
         requires
             before.is_kept(),
+            !keep_exclusive ==> !old(writer).checkpointed.contains(before.id()),
+            keep_exclusive && old(writer).own@.index(before.id()).exclusive is Some ==> old(
+                self,
+            ).core.exclusive == Some(old(writer).own@.index(before.id()).identifier) && !old(
+                self,
+            ).core.stale,
             old(writer).is_kept(),
             old(writer).own@.contains_key(before.id()),
             before.own.dom().contains(old(writer).own@.index(before.id()).identifier),
@@ -2781,16 +3390,17 @@ impl AllocationLogs {
             ).own.id(),
             before.core.logs().index(old(writer).own@.index(before.id()).identifier)@ == old(
                 writer,
-            ).own@.index(before.id()).entries,
+            ).own@.index(before.id()).events,
             before.core.open_logs().contains(old(writer).own@.index(before.id()).identifier),
-            entry is Write || entry is Read,
+            event is Write || event is Read,
             old(self).core.is_well_formed(),
-            old(self).core.logs() == with_event(
+            old(self).core.logs() == with_logged_event(
                 before.core.logs(),
                 old(writer).own@.index(before.id()).identifier,
-                entry,
+                event,
             ),
             old(self).core.open_logs() == before.core.open_logs(),
+            old(self).core.participant == before.core.participant,
             old(self).core.data == before.core.data,
             old(self).core.primitive.logs.id() == before.core.primitive.logs.id(),
             old(self).present == before.present,
@@ -2804,8 +3414,9 @@ impl AllocationLogs {
             old(self).next_attachment == before.next_attachment,
             old(self).anchor == before.anchor,
             old(self).root == before.root,
+            old(self).turn == before.turn,
             old(self).first_attachment == before.first_attachment,
-            old(self).closed == before.closed,
+            old(self).sealed == before.sealed,
             match old(self).non_coherent {
                 Some(attachment) => old(self).attachments@.contains_key(attachment)
                     && attachment.tag.coherence is NonCoherent,
@@ -2820,35 +3431,44 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
+            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
-            final(self).closed == old(self).closed,
+            final(self).sealed == old(self).sealed,
             final(writer).own@ == old(writer).own@.insert(
                 before.id(),
                 OwnLog {
                     identifier: old(writer).own@.index(before.id()).identifier,
-                    entries: old(writer).own@.index(before.id()).entries.push(entry),
-                    alone: old(writer).own@.index(before.id()).alone,
+                    events: old(writer).own@.index(before.id()).events.push(event),
+                    exclusive: if keep_exclusive {
+                        old(writer).own@.index(before.id()).exclusive
+                    } else {
+                        None
+                    },
                 },
             ),
             final(writer).own.id() == old(writer).own.id(),
             final(writer).number == old(writer).number,
             final(writer).home == old(writer).home,
             final(writer).bundles == old(writer).bundles,
-            final(writer).detached == old(writer).detached,
+            final(writer).destroyed_attachments == old(writer).destroyed_attachments,
             final(writer).known == old(writer).known,
             final(writer).checkpointed == old(writer).checkpointed,
     {
         let allocation = before.id();
         let log = writer.own@.index(allocation).identifier;
-        let alone = writer.own@.index(allocation).alone;
-        let entries = writer.own@.index(allocation).entries;
+        let exclusive = if keep_exclusive {
+            writer.own@.index(allocation).exclusive
+        } else {
+            None
+        };
+        let events = writer.own@.index(allocation).events;
         assert(before.tokens_hold(log) && before.record_holds(log));
         assert(self.id() == before.id());
-        self.record_own_log(writer, alone);
-        let longer = entries.push(entry);
+        self.record_own_log(writer, exclusive);
+        let longer = events.push(event);
         assert(self.core.logs().index(log)@ == longer);
         assert(longer.take(longer.len() as int) =~= longer);
-        lemma_last_checkpoint(entries, entry);
+        lemma_last_checkpoint(events, event);
         assert(others_add_only_checkpoints(before.core.logs(), self.core.logs(), log)) by {
             assert forall|other: MemoryWriterIdentifier| #[trigger]
                 before.core.logs().contains_key(other) implies self.core.logs().contains_key(other)
@@ -2876,7 +3496,7 @@ impl AllocationLogs {
         }
     }
 
-    /// Every writer's log in the allocation, open or closed, as it is right now.
+    /// Every writer's log in the allocation, open or sealed, as it is right now.
     pub(crate) open spec fn logs(&self) -> WriterEventLogs {
         self.core.logs()
     }
@@ -2886,7 +3506,7 @@ impl AllocationLogs {
         &&& writer.has_log(self.id())
         &&& self.logs().contains_key(writer.log_identifier(self.id()))
         &&& self.logs().index(writer.log_identifier(self.id())) == writer.log(self.id())
-        &&& !writer.log(self.id()).is_closed()
+        &&& !writer.log(self.id()).is_sealed()
     }
 
     /// Logs a write through the attachment's bytes by a memory writer that just checkpointed, in one step with the store, and keeps the policy.
@@ -2897,7 +3517,7 @@ impl AllocationLogs {
         tracked ownership: &OwnershipShare,
         position: nat,
         value: u8,
-        memory_writer: Loc,
+        memory_writer: MemoryWriterLoc,
     )
         requires
             old(self).is_kept(),
@@ -2907,7 +3527,7 @@ impl AllocationLogs {
             attachment.allocation() == old(self).id(),
             ownership.id() == old(self).id().ownership,
             old(self).has_log_of(*old(writer)),
-            old(writer).is_checkpointed_in(old(self).id()) == is_alone_with(
+            old(writer).is_checkpointed_in(old(self).id()) == has_exclusive_access_with(
                 *old(writer),
                 *ownership,
             ),
@@ -2920,7 +3540,7 @@ impl AllocationLogs {
             final(self).id() == old(self).id(),
             final(self).data() == old(self).data(),
             final(self).attachments_made() == old(self).attachments_made(),
-            final(self).logs() == with_event(
+            final(self).logs() == with_logged_event(
                 old(self).logs(),
                 old(writer).log_identifier(old(self).id()),
                 WriterEvent::Write(
@@ -2953,34 +3573,47 @@ impl AllocationLogs {
             final(writer).is_checkpointed_in(old(self).id()) == old(writer).is_checkpointed_in(
                 old(self).id(),
             ),
-            final(writer).known_logs(old(self).id()) == old(writer).known_logs(old(self).id()),
-            final(writer).alone_ended(old(self).id()) == old(writer).alone_ended(old(self).id()),
+            final(writer).known_sealed_logs(old(self).id()) == old(writer).known_sealed_logs(
+                old(self).id(),
+            ),
+            final(writer).destroyed_at_exclusive_checkpoint(old(self).id()) == old(
+                writer,
+            ).destroyed_at_exclusive_checkpoint(old(self).id()),
     {
-        // A write made alone is one that every log that begins later comes after.
+        // The write is in the memory writer's log; a log that begins later counts it only through an exclusive run.
         let allocation = self.id();
-        let alone = is_alone_with(*writer, *ownership);
         self.lemma_ownership_agrees(ownership);
         let data = self.core.data;
         let write = write_through(data, attachment.name(), memory_writer, position, value);
         self.lemma_own_log(writer);
         let log = writer.own@.index(allocation).identifier;
-        let entries = writer.own@.index(allocation).entries;
+        let events = writer.own@.index(allocation).events;
         assert(self.tokens_hold(log));
         assert(self.core.open_logs().contains(log));
+        assert(self.core.participant != Some(log));
         attachment.live.agree(&self.attachments);
         let ghost before = *self;
-        self.core.write(log, write, alone);
+        self.core.write(log, write);
         if attachment.coherence() is NonCoherent {
             self.non_coherent = Some(attachment.name());
         } else if self.non_coherent is None {
-            lemma_with_entry(before.core.logs(), log, WriterEvent::Write(write), Map::empty(), 0);
+            assert forall|other: MemoryWriterIdentifier, index: int| #[trigger]
+                has_event_at(self.core.logs(), other, index) && self.core.logs().index(
+                    other,
+                )@[index] is Write implies self.core.logs().index(
+                other,
+            )@[index]->Write_0.attachment.coherence is Coherent by {
+                if !(other == log && index == events.len()) {
+                    assert(has_event_at(before.core.logs(), other, index));
+                }
+            }
         }
         let ghost checkpointed = *writer;
-        self.record_access(writer, before, WriterEvent::Write(write));
-        lemma_recorded_entry(*writer, checkpointed, allocation, WriterEvent::Write(write));
+        self.record_access(writer, before, WriterEvent::Write(write), true);
+        lemma_recorded_event(*writer, checkpointed, allocation, WriterEvent::Write(write), true);
     }
 
-    /// Logs a read through the attachment's coherent bytes by a memory writer that just checkpointed, in one step with the load, and returns the logs.
+    /// Logs a read through coherent bytes by a memory writer that just checkpointed, unless made with exclusive access after a non-coherent write.
     pub(crate) proof fn read_after_checkpoint(
         tracked &mut self,
         tracked writer: &mut MemoryWriter,
@@ -2988,7 +3621,7 @@ impl AllocationLogs {
         tracked ownership: &OwnershipShare,
         position: nat,
         value: u8,
-        memory_writer: Loc,
+        memory_writer: MemoryWriterLoc,
     ) -> (at: WriterEventLogs)
         requires
             old(self).is_kept(),
@@ -2999,16 +3632,12 @@ impl AllocationLogs {
             ownership.id() == old(self).id().ownership,
             attachment.coherence() is Coherent,
             old(self).has_log_of(*old(writer)),
-            old(writer).is_checkpointed_in(old(self).id()) == is_alone_with(
+            old(writer).is_checkpointed_in(old(self).id()) == has_exclusive_access_with(
                 *old(writer),
                 *ownership,
             ),
-            (old(writer).log(old(self).id()).fraction() == 1real) == is_alone_with(
-                *old(writer),
-                *ownership,
-            ),
-            // The chip statement at a load made alone, which the caller of the read step states.
-            is_alone_with(*old(writer), *ownership) && !has_non_coherent_write(
+            // The chip statement at a load made with exclusive access, which the caller of the read step states.
+            has_exclusive_access_with(*old(writer), *ownership) && !has_non_coherent_write(
                 old(self).logs(),
                 ownership.data().policy_epoch,
             ) ==> is_possible_value(
@@ -3017,16 +3646,18 @@ impl AllocationLogs {
                     old(writer).log(old(self).id()),
                     old(writer).log_identifier(old(self).id()),
                 ),
-                ownership.data().byte(position),
+                ownership.data(),
+                position,
                 value,
             ),
             // The promise of a load made beside other writers, which no proof here gives.
-            !is_alone_with(*old(writer), *ownership) ==> read_was_possible(
+            !has_exclusive_access_with(*old(writer), *ownership) ==> read_was_possible(
                 ownership.data().policy.allows,
                 old(writer).log_identifier(old(self).id()),
                 old(writer).log(old(self).id()),
-                old(writer).known_logs(old(self).id()),
-                ownership.data().byte(position),
+                old(writer).known_sealed_logs(old(self).id()),
+                ownership.data(),
+                position,
                 value,
             ),
         ensures
@@ -3048,121 +3679,259 @@ impl AllocationLogs {
             final(writer).is_checkpointed_in(old(self).id()) == old(writer).is_checkpointed_in(
                 old(self).id(),
             ),
-            final(writer).known_logs(old(self).id()) == old(writer).known_logs(old(self).id()),
-            final(writer).alone_ended(old(self).id()) == old(writer).alone_ended(old(self).id()),
+            final(writer).known_sealed_logs(old(self).id()) == old(writer).known_sealed_logs(
+                old(self).id(),
+            ),
+            old(writer).is_checkpointed_in(old(self).id())
+                ==> final(writer).destroyed_at_exclusive_checkpoint(old(self).id()) == old(
+                writer,
+            ).destroyed_at_exclusive_checkpoint(old(self).id()),
             ({
                 let allocation = old(self).id();
                 let log = old(writer).log_identifier(allocation);
                 let before = old(writer).log(allocation);
-                let alone = is_alone_with(*old(writer), *ownership);
-                let byte = ownership.data().byte(position);
-                &&& final(writer).log(allocation)@ == before@.push(
-                    WriterEvent::Read {
-                        byte: read_of(byte, value, attachment.name(), memory_writer),
-                        fraction: before.fraction(),
-                        after_non_coherent_write: alone && has_non_coherent_write(
-                            at,
-                            byte.policy_epoch,
+                let exclusive = has_exclusive_access_with(*old(writer), *ownership);
+                let data = ownership.data();
+                &&& final(writer).log(allocation)@ == if exclusive && has_non_coherent_write(
+                    at,
+                    data.policy_epoch,
+                ) {
+                    before@
+                } else {
+                    before@.push(
+                        WriterEvent::Read(
+                            write_through(data, attachment.name(), memory_writer, position, value),
                         ),
-                    },
-                )
+                    )
+                }
                 &&& read_was_possible(
-                    ownership.data().policy.allows,
+                    data.policy.allows,
                     log,
                     before,
-                    old(writer).known_logs(allocation),
-                    byte,
+                    old(writer).known_sealed_logs(allocation),
+                    data,
+                    position,
                     value,
                 )
-                &&& alone ==> logs_allow_read(
+                &&& exclusive ==> logs_allow_read(
                     at,
-                    ownership.data().policy.allows,
+                    data.policy.allows,
                     log,
                     before,
-                    old(writer).known_logs(allocation),
-                    byte,
+                    old(writer).known_sealed_logs(allocation),
+                    data,
+                    position,
                     value,
                 )
-                &&& alone && ownership.has_only_coherent_attachments() ==> has_only_coherent_writes(
-                    at,
-                )
+                &&& exclusive ==> forall|other: MemoryWriterIdentifier| #[trigger]
+                    at.contains_key(other) && other != log ==> at.index(other).is_sealed() && count(
+                        before.counts(),
+                        other,
+                    ) == at.index(other)@.len()
+                &&& exclusive && ownership.has_only_coherent_attachments()
+                    ==> has_only_coherent_writes(at)
             }),
     {
-        // A reader that is alone gets the read's promise for the logs as they are.
+        // A reader with exclusive access gets the read's promise for the logs as they are.
         let allocation = self.id();
-        let alone = is_alone_with(*writer, *ownership);
+        let exclusive = has_exclusive_access_with(*writer, *ownership);
         self.lemma_ownership_agrees(ownership);
         let data = self.core.data;
-        let byte = data.byte(position);
         self.lemma_own_log(writer);
         let log = writer.own@.index(allocation).identifier;
-        let entries = writer.own@.index(allocation).entries;
+        let events = writer.own@.index(allocation).events;
         let logs = self.core.logs();
         let reader_log = logs.index(log);
-        assert(reader_log == WriterEventLog(entries));
+        assert(reader_log == WriterEventLog(events));
         assert(self.tokens_hold(log));
         assert(self.core.open_logs().contains(log));
+        assert(self.core.participant != Some(log));
         // What the reader knows of other logs is in the logs.
-        let known = writer.known_logs(allocation);
+        let known = writer.known_sealed_logs(allocation);
         if writer.known.contains_key(allocation) {
             self.core.primitive.logs.lemma_known_logs_agree(
                 writer.known.tracked_borrow(allocation),
             );
         }
         assert(logs_extend(logs, known));
-        assert(reads_are_justified(logs, byte));
         let ghost before = *self;
-        let read = read_of(byte, value, attachment.name(), memory_writer);
-        let after_non_coherent_write = alone && has_non_coherent_write(logs, byte.policy_epoch);
-        if alone {
-            assert(logs_allow_read(logs, data.policy.allows, log, reader_log, known, byte, value));
-            assert forall|other: nat|
-                (#[trigger] fixed_value(
-                    WriterEvent::Read { byte: read, fraction: 1real, after_non_coherent_write },
-                    data.byte(other),
-                )) is Some implies data.byte(other).values.contains(read.value) || is_written(
+        let read = write_through(data, attachment.name(), memory_writer, position, value);
+        let event = WriterEvent::Read(read);
+        if exclusive {
+            // The memory writer's latest checkpoint is the exclusive log's, which no stale read follows.
+            assert(writer.is_checkpointed_with(allocation));
+            assert(self.record_holds(log));
+            assert(self.core.exclusive == Some(log) && !self.core.stale);
+            assert(self.core.exempt() is None);
+            assert(reads_are_justified_but_for(logs, data, position, None));
+            assert(reads_are_justified(logs, data, position));
+            assert(logs_allow_read(
                 logs,
-                data.byte(other),
-                read.value,
-            ) by {
-                assert(other == position);
-                assert(!after_non_coherent_write);
-                if !byte.values.contains(value) {
-                    let (from, index) = choose|from: MemoryWriterIdentifier, index: int| #[trigger]
-                        fixes_byte(logs, byte, from, index) && fixed_value(
-                            logs.index(from)@[index],
-                            byte,
-                        ) == Some(value);
-                    assert(has_event_at(logs, from, index));
-                    if logs.index(from)@[index] is Read {
-                        assert(fixes_byte(logs, byte, from, index));
-                    }
-                }
-            }
-            self.core.read(log, read, after_non_coherent_write);
+                data.policy.allows,
+                log,
+                reader_log,
+                known,
+                data,
+                position,
+                value,
+            ));
             if ownership.has_only_coherent_attachments() {
                 if self.non_coherent is Some {
                     assert(self.attachments_made().contains(self.non_coherent->Some_0));
                     assert(ownership.attachments().contains(self.non_coherent->Some_0));
                 }
             }
+            if !has_non_coherent_write(logs, data.policy_epoch) {
+                assert forall|other: nat|
+                    (#[trigger] accessed_value(
+                        event,
+                        data,
+                        other,
+                    )) is Some implies data.policy_starting_values.index(other).contains(read.value)
+                    || is_written(logs, data, other, read.value) by {
+                    assert(other == position);
+                    crate::log_lemmas::lemma_possible_value_is_first_or_written(
+                        logs,
+                        followed(reader_log, log),
+                        data,
+                        position,
+                        value,
+                    );
+                }
+                self.core.read_exclusive(log, read);
+                self.record_access_of_read(writer, before, event, true);
+            } else {
+                assert(writer.own@ =~= writer.own@.insert(
+                    allocation,
+                    writer.own@.index(allocation),
+                ));
+                assert(events.take(events.len() as int) =~= events);
+                assert(self.logs() =~= before.logs().insert(log, writer.log(allocation)));
+            }
+        } else if self.core.exclusive == Some(log) {
+            // The memory writer of the exclusive log reads while it has no exclusive access: the read is stale from here on.
+            assert(!writer.checkpointed.contains(allocation));
+            self.core.read_stale(log, read);
+            self.record_access_of_read(writer, before, event, false);
         } else {
-            self.core.read(log, read, after_non_coherent_write);
+            assert(self.core.exclusive is None) by {
+                if self.core.exclusive is Some {
+                    assert(self.core.open_logs() == set![self.core.exclusive->Some_0]);
+                }
+            }
+            assert(self.core.participant is Some);
+            assert(writer.own@.index(allocation).exclusive is None) by {
+                if writer.own@.index(allocation).exclusive is Some {
+                    assert(self.record_holds(log));
+                }
+            }
+            self.core.read_beside(log, read);
+            self.record_access_of_read(writer, before, event, true);
         }
-        let entry = WriterEvent::Read {
-            byte: read,
-            fraction: reader_log.fraction(),
-            after_non_coherent_write,
-        };
-        let ghost checkpointed = *writer;
-        self.record_access(writer, before, entry);
-        lemma_recorded_entry(*writer, checkpointed, allocation, entry);
-        assert(self.logs() =~= before.logs().insert(log, writer.log(allocation)));
         logs
+    }
+
+    /// Records the read that the step added to the memory writer's log, with the evidence that the logs keep only coherent writes when they did.
+    proof fn record_access_of_read(
+        tracked &mut self,
+        tracked writer: &mut MemoryWriter,
+        before: Self,
+        event: WriterEvent,
+        keep_exclusive: bool,
+    )
+        requires
+            before.is_kept(),
+            old(writer).is_kept(),
+            before.has_log_of(*old(writer)),
+            old(writer).own@.contains_key(before.id()),
+            before.own.dom().contains(old(writer).own@.index(before.id()).identifier),
+            before.own.index(old(writer).own@.index(before.id()).identifier).value() == old(
+                writer,
+            ).own@.index(before.id()),
+            before.own.index(old(writer).own@.index(before.id()).identifier).id() == old(
+                writer,
+            ).own.id(),
+            before.core.open_logs().contains(old(writer).own@.index(before.id()).identifier),
+            event is Read,
+            !keep_exclusive ==> !old(writer).checkpointed.contains(before.id()),
+            keep_exclusive && old(writer).own@.index(before.id()).exclusive is Some ==> old(
+                self,
+            ).core.exclusive == Some(old(writer).own@.index(before.id()).identifier) && !old(
+                self,
+            ).core.stale,
+            old(self).core.is_well_formed(),
+            old(self).core.logs() == with_logged_event(
+                before.core.logs(),
+                old(writer).own@.index(before.id()).identifier,
+                event,
+            ),
+            adds_no_write(before.core.logs(), old(self).core.logs()),
+            old(self).core.open_logs() == before.core.open_logs(),
+            old(self).core.participant == before.core.participant,
+            old(self).core.data == before.core.data,
+            old(self).core.primitive.logs.id() == before.core.primitive.logs.id(),
+            old(self).present == before.present,
+            old(self).own == before.own,
+            old(self).writer_evidence == before.writer_evidence,
+            old(self).writer == before.writer,
+            old(self).begin_attachment == before.begin_attachment,
+            old(self).begun_at == before.begun_at,
+            old(self).begun == before.begun,
+            old(self).attachments == before.attachments,
+            old(self).next_attachment == before.next_attachment,
+            old(self).anchor == before.anchor,
+            old(self).non_coherent == before.non_coherent,
+            old(self).root == before.root,
+            old(self).turn == before.turn,
+            old(self).first_attachment == before.first_attachment,
+            old(self).sealed == before.sealed,
+        ensures
+            final(self).is_kept(),
+            final(writer).is_kept(),
+            final(self).id() == before.id(),
+            final(self).core == old(self).core,
+            final(self).logs() == before.logs().insert(
+                old(writer).log_identifier(before.id()),
+                final(writer).log(before.id()),
+            ),
+            final(self).attachments == before.attachments,
+            final(self).anchor == before.anchor,
+            final(self).non_coherent == before.non_coherent,
+            keeps_evidence(*final(writer), *old(writer)),
+            keeps_other_logs(*final(writer), *old(writer), before.id()),
+            final(writer).has_log(before.id()),
+            final(writer).log_identifier(before.id()) == old(writer).log_identifier(before.id()),
+            final(writer).log(before.id())@ == old(writer).log(before.id())@.push(event),
+            final(writer).is_checkpointed_in(before.id()) == old(writer).is_checkpointed_in(
+                before.id(),
+            ),
+            final(writer).known_sealed_logs(before.id()) == old(writer).known_sealed_logs(
+                before.id(),
+            ),
+            keep_exclusive ==> final(writer).destroyed_at_exclusive_checkpoint(before.id()) == old(
+                writer,
+            ).destroyed_at_exclusive_checkpoint(before.id()),
+    {
+        let allocation = before.id();
+        let log = writer.own@.index(allocation).identifier;
+        if self.non_coherent is None {
+            assert forall|other: MemoryWriterIdentifier, index: int| #[trigger]
+                has_event_at(self.core.logs(), other, index) && self.core.logs().index(
+                    other,
+                )@[index] is Write implies self.core.logs().index(
+                other,
+            )@[index]->Write_0.attachment.coherence is Coherent by {
+                assert(has_event_at(before.core.logs(), other, index));
+            }
+        }
+        let ghost checkpointed = *writer;
+        self.record_access(writer, before, event, keep_exclusive);
+        lemma_recorded_event(*writer, checkpointed, allocation, event, keep_exclusive);
+        assert(self.logs() =~= before.logs().insert(log, writer.log(allocation)));
     }
 }
 
-/// The values each byte can have for a writer alone after every entry: every value after a non-coherent write, else those possible for its log.
+/// The values each byte can have for a writer with exclusive access after every event: all after a non-coherent write, else those its log allows.
 pub(crate) open spec fn values_after(
     logs: WriterEventLogs,
     log: MemoryWriterIdentifier,
@@ -3179,7 +3948,8 @@ pub(crate) open spec fn values_after(
                         is_possible_value(
                             logs,
                             followed(logs.index(log), log),
-                            data.byte(position),
+                            data,
+                            position,
                             value,
                         ),
                 ),
@@ -3188,30 +3958,32 @@ pub(crate) open spec fn values_after(
 }
 
 impl AllocationLogs {
-    /// Shows that a writer alone since its last step made alone has its log as the logs have it, with the whole write access, and every other log ended.
-    pub(crate) proof fn lemma_alone_has_every_log(
-        tracked &mut self,
+    /// Shows that a writer with exclusive access since its last such step has its log as the logs have it, and every other log ended.
+    pub(crate) proof fn lemma_exclusive_access_has_every_log(
+        tracked &self,
         tracked writer: &MemoryWriter,
         tracked ownership: &OwnershipShare,
     ) -> (at: WriterEventLogs)
         requires
-            old(self).is_kept(),
+            self.is_kept(),
             writer.is_kept(),
             ownership.is_kept(),
-            ownership.id() == old(self).id().ownership,
-            is_alone_with(*writer, *ownership),
-            is_undisturbed(*writer, *ownership, old(self).id()),
+            ownership.id() == self.id().ownership,
+            has_exclusive_access_with(*writer, *ownership),
+            is_undisturbed(*writer, *ownership, self.id()),
         ensures
-            *final(self) == *old(self),
+            at == self.logs(),
             logs_keep_policy(at, ownership.data().policy.allows, ownership.data().policy_epoch),
-            writer.has_log(old(self).id()),
-            at.contains_key(writer.log_identifier(old(self).id())),
-            at.index(writer.log_identifier(old(self).id())) == writer.log(old(self).id()),
-            writer.log(old(self).id()).fraction() == 1real,
-            !writer.log(old(self).id()).is_closed(),
+            writer.has_log(self.id()),
+            at.contains_key(writer.log_identifier(self.id())),
+            at.index(writer.log_identifier(self.id())) == writer.log(self.id()),
+            !writer.log(self.id()).is_sealed(),
             forall|other: MemoryWriterIdentifier| #[trigger]
-                at.contains_key(other) && other != writer.log_identifier(old(self).id())
-                    ==> at.index(other).is_closed(),
+                at.contains_key(other) && other != writer.log_identifier(self.id()) ==> at.index(
+                    other,
+                ).is_sealed() && count(writer.log(self.id()).counts(), other) == at.index(
+                    other,
+                )@.len(),
             ownership.has_only_coherent_attachments() ==> has_only_coherent_writes(at),
     {
         let allocation = self.id();
@@ -3230,28 +4002,31 @@ impl AllocationLogs {
         at
     }
 
-    /// Replaces the policy with one of a new epoch, by a memory writer alone with all of the ownership and no non-coherent attachment left.
+    /// Replaces the policy with one of a new epoch, by a memory writer with exclusive access and all of the ownership and no non-coherent attachment left.
     pub(crate) proof fn replace_policy(
         tracked &mut self,
         tracked writer: &MemoryWriter,
         tracked ownership: &mut OwnershipShare,
-        policy: spec_fn(ByteValue) -> bool,
-        access_ordering: AccessOrdering,
+        policy: WriterPolicy,
     ) -> (at: WriterEventLogs)
         requires
             old(self).is_kept(),
             writer.is_kept(),
             old(ownership).is_kept(),
             old(ownership).id() == old(self).id().ownership,
-            is_alone_with(*writer, *old(ownership)),
+            has_exclusive_access_with(*writer, *old(ownership)),
             writer.is_checkpointed_in(old(self).id()),
-            old(ownership).ended().subset_of(writer.alone_ended(old(self).id())),
+            old(ownership).ended().subset_of(
+                writer.destroyed_at_exclusive_checkpoint(old(self).id()),
+            ),
             forall|attachment: AttachmentName| #[trigger]
                 old(ownership).attachments().contains(attachment)
                     && attachment.tag.coherence is NonCoherent ==> old(ownership).ended().contains(
                     attachment,
                 ),
         ensures
+            at == old(self).logs(),
+            final(self).logs() == old(self).logs(),
             final(self).is_kept(),
             final(self).id() == old(self).id(),
             final(ownership).is_kept(),
@@ -3259,18 +4034,15 @@ impl AllocationLogs {
             final(ownership).fraction() == old(ownership).fraction(),
             final(ownership).attachments() == old(ownership).attachments(),
             final(ownership).ended == old(ownership).ended,
-            final(ownership).data() == (PolicyData {
-                allocation: old(ownership).data().allocation,
+            final(ownership).data() == (MemoryAllocation {
+                identifier: old(ownership).data().identifier,
                 policy_epoch: old(ownership).data().policy_epoch + 1,
-                policy: WriterPolicy {
-                    allows: policy,
-                    access_ordering,
-                    policy_starting_values: values_after(
-                        at,
-                        writer.log_identifier(old(self).id()),
-                        old(ownership).data(),
-                    ),
-                },
+                policy,
+                policy_starting_values: values_after(
+                    at,
+                    writer.log_identifier(old(self).id()),
+                    old(ownership).data(),
+                ),
             }),
             final(self).data() == final(ownership).data(),
             logs_keep_policy(
@@ -3281,28 +4053,27 @@ impl AllocationLogs {
             writer.has_log(old(self).id()),
             at.contains_key(writer.log_identifier(old(self).id())),
             at.index(writer.log_identifier(old(self).id())) == writer.log(old(self).id()),
-            writer.log(old(self).id()).fraction() == 1real,
-            !writer.log(old(self).id()).is_closed(),
+            !writer.log(old(self).id()).is_sealed(),
             forall|other: MemoryWriterIdentifier| #[trigger]
                 at.contains_key(other) && other != writer.log_identifier(old(self).id())
-                    ==> at.index(other).is_closed(),
+                    ==> at.index(other).is_sealed() && count(
+                    writer.log(old(self).id()).counts(),
+                    other,
+                ) == at.index(other)@.len(),
             old(ownership).has_only_coherent_attachments() ==> has_only_coherent_writes(at),
             final(self).attachments_made() == old(self).attachments_made(),
     {
         // A write through non-coherent bytes under the old policy is not forgotten: after it, every byte can have every value.
         let allocation = self.id();
         let log = writer.own@.index(allocation).identifier;
-        let at = self.lemma_alone_has_every_log(writer, &*ownership);
+        let at = self.lemma_exclusive_access_has_every_log(writer, &*ownership);
         self.lemma_ownership_agrees(&*ownership);
         let before = self.core.data;
-        let data = PolicyData {
-            allocation: before.allocation,
+        let data = MemoryAllocation {
+            identifier: before.identifier,
             policy_epoch: before.policy_epoch + 1,
-            policy: WriterPolicy {
-                allows: policy,
-                access_ordering,
-                policy_starting_values: values_after(at, log, before),
-            },
+            policy,
+            policy_starting_values: values_after(at, log, before),
         };
         // All of the ownership resource is in one hand for this step: the half of the logs and the caller's half.
         let tracked mut anchor = Resource::create_unit(self.anchor.loc());
@@ -3320,19 +4091,22 @@ impl AllocationLogs {
             names: joined->names,
             known: joined->known,
             data: Some(data),
+            anchor: joined->anchor,
         };
         let tracked whole = whole.update(changed);
         let kept_after = OwnershipShares::Value {
-            fraction: 0.5real,
+            fraction: 0real,
             names: Set::empty(),
             known: kept->known,
             data: Some(data),
+            anchor: true,
         };
         let given_after = OwnershipShares::Value {
             fraction: given->fraction,
             names: given->names,
             known: given->known,
             data: Some(data),
+            anchor: given->anchor,
         };
         assert(kept_after.is_sound());
         assert(given_after.is_sound());
@@ -3360,24 +4134,24 @@ impl AllocationLogs {
         at
     }
 
-    /// Shows that a memory writer alone in the allocation and another one with an attachment of it in its own address space are never both in hand.
-    pub(crate) proof fn lemma_alone_excludes_other_writers(
-        tracked &mut self,
+    /// Shows that a memory writer with exclusive access to the allocation and one with an attachment of it in its address space are never both in hand.
+    pub(crate) proof fn lemma_exclusive_access_excludes_other_writers(
+        tracked &self,
         tracked reader: &mut MemoryWriter,
         tracked ownership: &OwnershipShare,
         tracked other: &MemoryWriter,
         tracked attachment: &Attachment,
     )
         requires
-            old(self).is_kept(),
+            self.is_kept(),
             old(reader).is_kept(),
             ownership.is_kept(),
             other.is_kept(),
             attachment.is_kept(),
-            ownership.id() == old(self).id().ownership,
-            attachment.allocation() == old(self).id(),
+            ownership.id() == self.id().ownership,
+            attachment.allocation() == self.id(),
             other.address_space() == attachment.address_space(),
-            is_alone_with(*old(reader), *ownership),
+            has_exclusive_access_with(*old(reader), *ownership),
         ensures
             false,
     {
@@ -3390,7 +4164,7 @@ impl AllocationLogs {
         if ownership.ended().contains(name) {
             ownership.ended.tracked_borrow(name).ended.agree(&self.attachments);
         } else {
-            assert(reader.tasks_fraction(address_space) == 1real);
+            assert(reader.membership_fraction(address_space) == 1real);
             assert(reader.bundles.contains_key(address_space));
             let tracked mut bundle = reader.bundles.tracked_remove(address_space);
             assert(other.bundles.contains_key(address_space));
@@ -3411,21 +4185,22 @@ impl AllocationLogs {
         self.core.logs()
     }
 
-    /// Closes the log that an ended memory writer had in the allocation, by a memory writer that just checkpointed and knows that log from then on.
+    /// Seals the log that an ended memory writer had in the allocation, by a memory writer that just checkpointed and knows that log from then on.
     pub(crate) proof fn learn_ended_log(
         tracked &mut self,
         tracked writer: &mut MemoryWriter,
-        tracked tasks: &EndedMemoryWriters,
+        tracked ended_writers: &EndedMemoryWriters,
         name: WriterName,
     )
         requires
             old(self).is_kept(),
             old(writer).is_kept(),
-            tasks.is_kept(),
-            tasks.log_in(name, old(self).id()) is Some,
+            ended_writers.is_kept(),
+            ended_writers.log_in(name, old(self).id()) is Some,
             old(self).has_log_of(*old(writer)),
         ensures
             final(self).is_kept(),
+            final(self).has_log_of(*final(writer)),
             final(writer).is_kept(),
             final(self).id() == old(self).id(),
             final(self).data() == old(self).data(),
@@ -3444,28 +4219,40 @@ impl AllocationLogs {
                     writer,
                 ).is_checkpointed_in(other),
             forall|other: AllocationLogsIdentifier| #[trigger]
-                final(writer).alone_ended(other) == old(writer).alone_ended(other),
-            forall|other: AllocationLogsIdentifier|
-                other != old(self).id() ==> #[trigger] final(writer).known_logs(other) == old(
+                final(writer).destroyed_at_exclusive_checkpoint(other) == old(
                     writer,
-                ).known_logs(other),
-            forall|other: MemoryWriterIdentifier| #[trigger]
-                old(writer).known_logs(old(self).id()).contains_key(other)
-                    ==> final(writer).known_logs(old(self).id()).contains_key(other),
+                ).destroyed_at_exclusive_checkpoint(other),
+            forall|other: AllocationLogsIdentifier|
+                other != old(self).id() ==> #[trigger] final(writer).known_sealed_logs(other)
+                    == old(writer).known_sealed_logs(other),
             ({
-                let learned = tasks.log_in(name, old(self).id())->Some_0;
-                let known = final(writer).known_logs(old(self).id());
-                &&& known.contains_key(learned.identifier)
-                &&& known.index(learned.identifier).is_closed()
-                &&& adds_only_checkpoints(learned.entries, known.index(learned.identifier)@)
+                let learned = ended_writers.log_in(name, old(self).id())->Some_0;
+                let known = final(writer).known_sealed_logs(old(self).id());
+                &&& known == old(writer).known_sealed_logs(old(self).id()).insert(
+                    learned.identifier,
+                    known.index(learned.identifier),
+                )
+                &&& old(writer).known_sealed_logs(old(self).id()).contains_key(learned.identifier)
+                    ==> known == old(writer).known_sealed_logs(old(self).id())
+                &&& known.index(learned.identifier).is_sealed()
+                &&& adds_only_checkpoints(learned.events, known.index(learned.identifier)@)
             }),
+            adds_only_checkpoints_to_logs(old(self).logs(), final(self).logs()),
+            forall|log: MemoryWriterIdentifier, index: int| #[trigger]
+                is_checkpoint_at(final(self).logs(), log, index) ==> has_event_at(
+                    old(self).logs(),
+                    log,
+                    index,
+                ),
     {
-        // The ended memory writer's own entry of the log is the evidence that its task makes no step in it again.
+        // The ended memory writer's own entry of the log is the evidence that it makes no step in it again.
         let allocation = self.id();
-        let tracked ended = tasks.ended.tracked_borrow(name);
-        assert(tasks.is_bundle_with(Set::empty()));
-        assert(tasks.ended_present.index(name).contains_key(allocation));
-        let tracked present = tasks.ended_present.tracked_borrow(name).tracked_borrow(allocation);
+        let tracked ended = ended_writers.ended.tracked_borrow(name);
+        assert(ended_writers.is_bundle_with(Set::empty()));
+        assert(ended_writers.ended_present.index(name).contains_key(allocation));
+        let tracked present = ended_writers.ended_present.tracked_borrow(name).tracked_borrow(
+            allocation,
+        );
         let log = ended@.index(allocation).identifier;
         let own_log = writer.own@.index(allocation).identifier;
         self.lemma_own_log(writer);
@@ -3481,10 +4268,22 @@ impl AllocationLogs {
         assert(log != own_log);
         assert(self.core.open_logs().contains(own_log));
         let ghost before = *self;
+        lemma_adds_nothing(before.core.logs());
         if self.core.open_logs().contains(log) {
-            let tracked closed = self.core.end_log(log);
-            self.closed.add_closed(closed.duplicate());
-            assert(self.core.logs().index(log).is_closed());
+            assert(self.core.exclusive is None) by {
+                if self.core.exclusive is Some {
+                    assert(self.core.open_logs() == set![self.core.exclusive->Some_0]);
+                }
+            }
+            assert(self.core.participant != Some(log));
+            let tracked sealed = self.core.seal_log(log);
+            assert(self.core.participant_is_kept()) by {
+                assert(self.core.open_logs().contains(own_log));
+                assert(self.core.participant == before.core.participant);
+                assert(before.core.participant is Some);
+            }
+            assert(self.core.logs().index(log).is_sealed());
+            self.sealed.add_sealed(sealed.duplicate());
             assert(self.id() == before.id());
             assert(others_add_only_checkpoints(before.core.logs(), self.core.logs(), own_log)) by {
                 assert forall|other: MemoryWriterIdentifier| #[trigger]
@@ -3507,28 +4306,46 @@ impl AllocationLogs {
                 other,
             ) by {}
             assert forall|other: MemoryWriterIdentifier| #[trigger]
-                self.core.open_logs().contains(other) implies self.own.dom().contains(other) by {
+                self.core.open_logs().contains(other) implies self.own.dom().contains(other)
+                || self.core.participant == Some(other) by {
                 assert(before.core.open_logs().contains(other));
             }
             assert forall|other: MemoryWriterIdentifier| #[trigger]
-                self.closed@.contains_key(other) implies self.closed@.index(other).is_closed() by {
+                self.sealed@.contains_key(other) implies self.sealed@.index(other).is_sealed() by {
                 if other != log {
-                    assert(before.closed@.contains_key(other));
+                    assert(before.sealed@.contains_key(other));
                 }
             }
         }
         assert(self.core.logs().contains_key(log));
-        assert(self.closed@.contains_key(log));
-        self.core.primitive.logs.lemma_known_logs_agree(&self.closed);
-        assert(self.closed@.index(log) == self.core.logs().index(log));
+        assert(self.sealed@.contains_key(log));
+        self.core.primitive.logs.lemma_known_logs_agree(&self.sealed);
+        assert(self.sealed@.index(log) == self.core.logs().index(log));
         assert(self.tokens_hold(log));
+        // The memory writer learns that log only.
+        let ghost known_before = writer.known_sealed_logs(allocation);
         let tracked mut known = if writer.known.contains_key(allocation) {
             writer.known.tracked_remove(allocation)
         } else {
             self.core.primitive.logs.no_known_logs()
         };
-        known.add_closed_logs(self.closed.duplicate());
+        assert(known@ == known_before);
+        self.core.primitive.logs.lemma_known_logs_agree(&known);
+        known.lemma_knows_only_sealed_logs();
+        known.add_sealed_logs(self.sealed.only(log));
+        assert(known@ =~= known_before.insert(log, self.sealed@.index(log)));
         writer.known.tracked_insert(allocation, known);
+        assert(writer.known_sealed_logs(allocation) == known_before.insert(log, self.sealed@.index(log)));
+        if known_before.contains_key(log) {
+            assert(known_before.index(log).is_sealed());
+            assert(known_before.insert(log, self.sealed@.index(log)) =~= known_before);
+        }
+        assert(forall|other: MemoryWriterIdentifier, index: int| #[trigger]
+            is_checkpoint_at(self.core.logs(), other, index) ==> has_event_at(
+                before.core.logs(),
+                other,
+                index,
+            ));
         assert forall|other: AllocationLogsIdentifier| #[trigger]
             writer.checkpointed.contains(other) implies writer.is_checkpointed_with(other) by {
             assert(old(writer).is_checkpointed_with(other));
@@ -3536,7 +4353,7 @@ impl AllocationLogs {
     }
 
     /// Shows that an attachment that is still attached has not ended into any memory writer.
-    pub(crate) proof fn lemma_attachment_has_not_ended(
+    pub(crate) proof fn lemma_attachment_is_not_destroyed(
         tracked &self,
         tracked attachment: &Attachment,
         tracked writer: &MemoryWriter,
@@ -3547,11 +4364,13 @@ impl AllocationLogs {
             writer.is_kept(),
             attachment.allocation() == self.id(),
         ensures
-            !writer.has_joined_detached(attachment.name()),
+            !writer.has_joined_destroyed(attachment.name()),
     {
         attachment.live.agree(&self.attachments);
-        if writer.detached.contains_key(attachment.name()) {
-            writer.detached.tracked_borrow(attachment.name()).ended.agree(&self.attachments);
+        if writer.destroyed_attachments.contains_key(attachment.name()) {
+            writer.destroyed_attachments.tracked_borrow(attachment.name()).ended.agree(
+                &self.attachments,
+            );
         }
     }
 }

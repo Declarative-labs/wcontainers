@@ -172,7 +172,6 @@ impl SharedVolatileBytesMut for SharedMapping {
         self.bytes.destroy_attachment_into(other.bytes);
     }
 
-    #[allow(reviewable::proof_only_argument, reason = "a writer policy exists only in proofs")]
     fn replace_policy(
         self,
         memory_writer: &MemoryWriter,

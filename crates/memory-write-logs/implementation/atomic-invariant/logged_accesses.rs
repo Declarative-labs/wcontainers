@@ -1,7 +1,6 @@
 // The proofs about logged reads and writes of several bytes, which are plain data: each byte is one checkpoint step and
 // one access step, and the statements about several bytes follow from the definitions.
 use vstd::prelude::*;
-use vstd::resource::Loc;
 use wcontainers_memory_write_logs::allocation_ownership::*;
 use wcontainers_memory_write_logs::memory_allocation::*;
 use wcontainers_memory_write_logs::memory_writer::*;
@@ -9,36 +8,35 @@ use wcontainers_memory_write_logs::*;
 
 verus! {
 
-/// Shows that a checkpoint and one more entry in one allocation leave the memory writer's latest values in every other allocation as they were.
-proof fn lemma_entry_keeps_latest_values_elsewhere(
+/// Shows that a checkpoint and at most one more event in one allocation leave the memory writer's latest values in every other allocation as they were.
+proof fn lemma_event_keeps_latest_values_elsewhere(
     after: MemoryWriterState,
     checkpointed: MemoryWriterState,
     middle: MemoryWriterState,
     attachment: AllocationAttachmentFraction,
-    entry: WriterEvent,
+    event: WriterEvent,
 )
     requires
         is_after_checkpoint(checkpointed, middle, attachment),
-        after == with_event(checkpointed, attachment, entry),
+        after == with_event(checkpointed, attachment, event) || after == checkpointed,
     ensures
         forall|other: AllocationAttachmentFraction, position: nat|
-            #![trigger last_value_alone(after, other, position)]
-            other.ownership.id() != attachment.ownership.id() ==> last_value_alone(
+            #![trigger last_exclusive_value(after, other, position)]
+            other.ownership.allocation.identifier.location
+                != attachment.ownership.allocation.identifier.location ==> last_exclusive_value(
                 after,
                 other,
                 position,
-            ) == last_value_alone(middle, other, position),
+            ) == last_exclusive_value(middle, other, position),
 {
     let home = attachment.identifier.address_space;
-    let allocation = attachment.ownership.id();
+    let allocation = attachment.ownership.allocation.identifier.location;
     assert forall|other: AllocationAttachmentFraction, position: nat|
-        other.ownership.id() != allocation implies #[trigger] last_value_alone(
-        after,
-        other,
-        position,
-    ) == last_value_alone(middle, other, position) by {
+        other.ownership.allocation.identifier.location
+            != allocation implies #[trigger] last_exclusive_value(after, other, position)
+        == last_exclusive_value(middle, other, position) by {
         let space = other.identifier.address_space;
-        let there = other.ownership.id();
+        let there = other.ownership.allocation.identifier.location;
         let now = after.membership(space);
         let held = checkpointed.membership(space);
         let then = middle.membership(space);
@@ -46,26 +44,29 @@ proof fn lemma_entry_keeps_latest_values_elsewhere(
         if space == home {
             assert(held.logs.remove(allocation).index(there) == held.logs.index(there));
             assert(then.logs.remove(allocation).index(there) == then.logs.index(there));
-            assert(held.alone.remove(allocation).contains_key(there) == held.alone.contains_key(
-                there,
-            ));
-            assert(then.alone.remove(allocation).contains_key(there) == then.alone.contains_key(
-                there,
-            ));
-            assert(held.alone.remove(allocation).index(there) == held.alone.index(there));
-            assert(then.alone.remove(allocation).index(there) == then.alone.index(there));
+            assert(held.exclusive_checkpoints.remove(allocation).contains_key(there)
+                == held.exclusive_checkpoints.contains_key(there));
+            assert(then.exclusive_checkpoints.remove(allocation).contains_key(there)
+                == then.exclusive_checkpoints.contains_key(there));
+            assert(held.exclusive_checkpoints.remove(allocation).index(there)
+                == held.exclusive_checkpoints.index(there));
+            assert(then.exclusive_checkpoints.remove(allocation).index(there)
+                == then.exclusive_checkpoints.index(there));
+            if after == checkpointed {
+                assert(now == held);
+            }
             assert(now.logs.index(there) == held.logs.index(there));
-            assert(now.alone == held.alone);
-            assert(now.tasks == then.tasks);
+            assert(now.exclusive_checkpoints == held.exclusive_checkpoints);
+            assert(now.membership_fraction == then.membership_fraction);
         } else {
             assert(held == then);
             assert(now == held);
         }
-        assert(is_alone(after, other) == is_alone(middle, other));
+        assert(has_exclusive_access(after, other) == has_exclusive_access(middle, other));
     }
 }
 
-/// Shows that logged writes or reads leave the memory writer's identity, memberships, fractions of tasks and joined detaches as they were.
+/// Shows that logged writes or reads leave the memory writer's identity, memberships, membership fractions and latest values elsewhere as they were.
 pub(crate) proof fn lemma_accesses_keep_evidence(
     after: MemoryWriterState,
     before: MemoryWriterState,
@@ -84,24 +85,31 @@ pub(crate) proof fn lemma_accesses_keep_evidence(
     ensures
         after.identity == before.identity,
         after.memberships.dom() == before.memberships.dom(),
-        forall|address_space: Loc|
+        forall|address_space: AddressSpaceLoc|
             #![trigger after.membership(address_space)]
-            before.belongs_to(address_space) ==> after.membership(address_space).tasks
-                == before.membership(address_space).tasks,
+            before.belongs_to(address_space) ==> after.membership(address_space).membership_fraction
+                == before.membership(address_space).membership_fraction && after.membership(
+                address_space,
+            ).turns == before.membership(address_space).turns,
         forall|other: AllocationAttachmentFraction, position: nat|
-            #![trigger last_value_alone(after, other, position)]
-            other.ownership.id() != target.attachment.ownership.id() ==> last_value_alone(
-                after,
+            #![trigger last_exclusive_value(after, other, position)]
+            other.ownership.allocation.identifier.location
+                != target.attachment.ownership.allocation.identifier.location
+                ==> last_exclusive_value(after, other, position) == last_exclusive_value(
+                before,
                 other,
                 position,
-            ) == last_value_alone(before, other, position),
+            ),
     decreases values.len(),
 {
     let ownership = target.attachment.ownership;
     let home = target.attachment.identifier.address_space;
     if values.len() > 0 {
         if writes_are_logged(after, before, target, offset, values) {
-            let (middle, checkpointed) = choose|middle: MemoryWriterState, checkpointed: MemoryWriterState|
+            let (middle, checkpointed) = choose|
+                middle: MemoryWriterState,
+                checkpointed: MemoryWriterState,
+            |
                 #![trigger is_after_checkpoint(checkpointed, middle, target.attachment)]
                 writes_are_logged(middle, before, target, offset, values.drop_last())
                     && is_after_checkpoint(checkpointed, middle, target.attachment) && after
@@ -113,20 +121,23 @@ pub(crate) proof fn lemma_accesses_keep_evidence(
             lemma_accesses_keep_evidence(middle, before, target, offset, values.drop_last());
             assert(checkpointed.memberships.dom() =~= middle.memberships.dom());
             assert(after.memberships.dom() =~= checkpointed.memberships.dom());
-            lemma_entry_keeps_latest_values_elsewhere(
+            lemma_event_keeps_latest_values_elsewhere(
                 after,
                 checkpointed,
                 middle,
                 target.attachment,
                 WriterEvent::Write(writes_to(checkpointed, target, offset, values).last()),
             );
-            assert forall|address_space: Loc|
+            assert forall|address_space: AddressSpaceLoc|
                 #![trigger after.membership(address_space)]
-                before.belongs_to(address_space) implies after.membership(address_space).tasks
-                == before.membership(address_space).tasks by {
-                assert(middle.membership(address_space).tasks == before.membership(
+                before.belongs_to(address_space) implies after.membership(
+                address_space,
+            ).membership_fraction == before.membership(address_space).membership_fraction
+                && after.membership(address_space).turns == before.membership(address_space).turns by {
+                assert(middle.membership(address_space).membership_fraction == before.membership(
                     address_space,
-                ).tasks);
+                ).membership_fraction);
+                assert(middle.membership(address_space).turns == before.membership(address_space).turns);
                 if address_space != home {
                     assert(checkpointed.membership(address_space) == middle.membership(
                         address_space,
@@ -137,7 +148,10 @@ pub(crate) proof fn lemma_accesses_keep_evidence(
                 }
             }
         } else if target.attachment.identifier.coherence is Coherent {
-            let (middle, checkpointed) = choose|middle: MemoryWriterState, checkpointed: MemoryWriterState|
+            let (middle, checkpointed) = choose|
+                middle: MemoryWriterState,
+                checkpointed: MemoryWriterState,
+            |
                 #![trigger is_after_checkpoint(checkpointed, middle, target.attachment)]
                 reads_are_logged(middle, before, target, offset, values.drop_last())
                     && is_after_checkpoint(checkpointed, middle, target.attachment)
@@ -153,44 +167,46 @@ pub(crate) proof fn lemma_accesses_keep_evidence(
             assert(after.memberships.dom() =~= checkpointed.memberships.dom());
             let at = (target.start + offset + values.len() - 1) as nat;
             let held = checkpointed.membership(home);
+            let event = WriterEvent::Read(
+                write_through(checkpointed, target.attachment, at, values.last()),
+            );
             let logs = choose|logs: WriterEventLogs| #[trigger]
                 logs_allow_read(
                     logs,
                     ownership.allocation.policy.allows,
-                    held.identifier(ownership.id()),
-                    held.log(ownership.id()),
-                    held.known.index(ownership.id()),
-                    ownership.byte(at),
+                    held.identifier(ownership.allocation.identifier.location),
+                    held.log(ownership.allocation.identifier.location),
+                    held.known_sealed_logs.index(ownership.allocation.identifier.location),
+                    ownership.allocation,
+                    at,
                     values.last(),
-                ) && after == with_event(
-                    checkpointed,
-                    target.attachment,
-                    WriterEvent::Read {
-                        byte: write_through(checkpointed, target.attachment, at, values.last()),
-                        fraction: held.log(ownership.id()).fraction(),
-                        after_non_coherent_write: is_alone(checkpointed, target.attachment)
-                            && has_non_coherent_write(logs, ownership.byte(at).policy_epoch),
-                    },
-                );
-            lemma_entry_keeps_latest_values_elsewhere(
+                ) && {
+                    &&& after == if has_exclusive_access(checkpointed, target.attachment)
+                        && has_non_coherent_write(logs, ownership.allocation.policy_epoch) {
+                        checkpointed
+                    } else {
+                        with_event(checkpointed, target.attachment, event)
+                    }
+                    &&& has_exclusive_access(checkpointed, target.attachment)
+                        ==> are_logs_of_exclusive_writer(logs, checkpointed, target.attachment)
+                };
+            lemma_event_keeps_latest_values_elsewhere(
                 after,
                 checkpointed,
                 middle,
                 target.attachment,
-                WriterEvent::Read {
-                    byte: write_through(checkpointed, target.attachment, at, values.last()),
-                    fraction: held.log(ownership.id()).fraction(),
-                    after_non_coherent_write: is_alone(checkpointed, target.attachment)
-                        && has_non_coherent_write(logs, ownership.byte(at).policy_epoch),
-                },
+                event,
             );
-            assert forall|address_space: Loc|
+            assert forall|address_space: AddressSpaceLoc|
                 #![trigger after.membership(address_space)]
-                before.belongs_to(address_space) implies after.membership(address_space).tasks
-                == before.membership(address_space).tasks by {
-                assert(middle.membership(address_space).tasks == before.membership(
+                before.belongs_to(address_space) implies after.membership(
+                address_space,
+            ).membership_fraction == before.membership(address_space).membership_fraction
+                && after.membership(address_space).turns == before.membership(address_space).turns by {
+                assert(middle.membership(address_space).membership_fraction == before.membership(
                     address_space,
-                ).tasks);
+                ).membership_fraction);
+                assert(middle.membership(address_space).turns == before.membership(address_space).turns);
                 if address_space != home {
                     assert(checkpointed.membership(address_space) == middle.membership(
                         address_space,
@@ -266,11 +282,14 @@ pub(crate) proof fn lemma_never_written_read(
 {
     if read.len() > 0 {
         let ownership = target.attachment.ownership;
-        let allocation = ownership.id();
+        let allocation = ownership.allocation.identifier.location;
         let space = target.attachment.identifier.address_space;
         let last = read.len() - 1;
         let position = (target.start + offset + last) as nat;
-        let (middle, checkpointed) = choose|middle: MemoryWriterState, checkpointed: MemoryWriterState|
+        let (middle, checkpointed) = choose|
+            middle: MemoryWriterState,
+            checkpointed: MemoryWriterState,
+        |
             #![trigger is_after_checkpoint(checkpointed, middle, target.attachment)]
             reads_are_logged(middle, before, target, offset, read.drop_last())
                 && is_after_checkpoint(checkpointed, middle, target.attachment) && read_is_logged(
@@ -281,9 +300,12 @@ pub(crate) proof fn lemma_never_written_read(
                 read.last(),
             );
         assert(is_never_written_holding(target, offset, values.drop_last())) by {
-            assert forall|index: int| 0 <= index < values.drop_last().len() implies ownership.byte(
-                (target.start + offset + index) as nat,
-            ).values =~= ISet::<u8>::empty().insert(#[trigger] values.drop_last()[index]) by {
+            assert forall|index: int|
+                0 <= index
+                    < values.drop_last().len() implies ownership.allocation.policy_starting_values.index(
+            (target.start + offset + index) as nat) =~= ISet::<u8>::empty().insert(
+                #[trigger] values.drop_last()[index],
+            ) by {
                 assert(values.drop_last()[index] == values[index]);
             }
         }
@@ -295,10 +317,9 @@ pub(crate) proof fn lemma_never_written_read(
             values.drop_last(),
             read.drop_last(),
         );
-        let byte = ownership.byte(position);
         let reader = checkpointed.membership(space).identifier(allocation);
         let log = checkpointed.membership(space).log(allocation);
-        let known = checkpointed.membership(space).known.index(allocation);
+        let known = checkpointed.membership(space).known_sealed_logs.index(allocation);
         let value = read.last();
         let logs = choose|logs: WriterEventLogs| #[trigger]
             logs_allow_read(
@@ -307,16 +328,41 @@ pub(crate) proof fn lemma_never_written_read(
                 reader,
                 log,
                 known,
-                byte,
+                ownership.allocation,
+                position,
                 value,
             );
+        // The policy allows only coherent writes, so the logs have no write through non-coherent bytes and none to the byte.
+        assert(!has_non_coherent_write(logs, ownership.allocation.policy_epoch)) by {
+            if has_non_coherent_write(logs, ownership.allocation.policy_epoch) {
+                let (writer, index) = choose|writer: MemoryWriterIdentifier, index: int| #[trigger]
+                    has_event_at(logs, writer, index) && logs.index(writer)@[index] is Write && {
+                        let write = logs.index(writer)@[index]->Write_0;
+                        write.policy_epoch == ownership.allocation.policy_epoch
+                            && write.attachment.coherence is NonCoherent
+                    };
+                assert((ownership.allocation.policy.allows)(logs.index(writer)@[index]->Write_0));
+            }
+        }
         crate::log_lemmas::lemma_possible_value_is_first_or_written(
             logs,
             followed(log, reader),
-            byte,
+            ownership.allocation,
+            position,
             value,
         );
-        assert(ownership.byte(position).values =~= ISet::<u8>::empty().insert(values[last]));
+        if is_written(logs, ownership.allocation, position, value) {
+            let (writer, index) = choose|writer: MemoryWriterIdentifier, index: int| #[trigger]
+                has_event_at(logs, writer, index) && logs.index(writer)@[index] is Write
+                    && fixed_value(logs, writer, index, ownership.allocation, position) == Some(
+                    value,
+                );
+            assert((ownership.allocation.policy.allows)(logs.index(writer)@[index]->Write_0));
+            assert(false);
+        }
+        assert(ownership.allocation.policy_starting_values.index(position) =~= ISet::<
+            u8,
+        >::empty().insert(values[last]));
         assert(value == values[last]);
         assert(read =~= values) by {
             assert forall|index: int| 0 <= index < read.len() implies read[index]
@@ -330,33 +376,45 @@ pub(crate) proof fn lemma_never_written_read(
     }
 }
 
-/// Returns the index of the latest entry fixing the byte after the entries' latest checkpoint, with no checkpoint or fixing entry after it.
-proof fn latest_fixing_entry(entries: Seq<WriterEvent>, byte: ByteUnderPolicy) -> (index: int)
+/// Returns the index of the latest write or read of the byte after the events' latest checkpoint, with no checkpoint or access of it after.
+proof fn latest_fixing_event(
+    events: Seq<WriterEvent>,
+    allocation: MemoryAllocation,
+    position: nat,
+) -> (index: int)
     requires
-        last_fixed_value(entries, byte) is Some,
+        last_fixed_value(events, allocation, position) is Some,
     ensures
-        0 <= index < entries.len(),
-        fixed_value(entries[index], byte) == last_fixed_value(entries, byte),
+        0 <= index < events.len(),
+        accessed_value(events[index], allocation, position) == last_fixed_value(
+            events,
+            allocation,
+            position,
+        ),
         forall|later: int|
-            index < later < entries.len() ==> !(#[trigger] entries[later] is Checkpoint)
-                && fixed_value(entries[later], byte) is None,
-    decreases entries.len(),
+            index < later < events.len() ==> !(#[trigger] events[later] is Checkpoint)
+                && accessed_value(events[later], allocation, position) is None,
+    decreases events.len(),
 {
-    if fixed_value(entries.last(), byte) is Some {
-        entries.len() - 1
+    if accessed_value(events.last(), allocation, position) is Some {
+        events.len() - 1
     } else {
-        let index = latest_fixing_entry(entries.drop_last(), byte);
-        assert forall|later: int| index < later < entries.len() implies !(
-        #[trigger] entries[later] is Checkpoint) && fixed_value(entries[later], byte) is None by {
-            if later < entries.len() - 1 {
-                assert(entries.drop_last()[later] == entries[later]);
+        let index = latest_fixing_event(events.drop_last(), allocation, position);
+        assert forall|later: int| index < later < events.len() implies !(
+        #[trigger] events[later] is Checkpoint) && accessed_value(
+            events[later],
+            allocation,
+            position,
+        ) is None by {
+            if later < events.len() - 1 {
+                assert(events.drop_last()[later] == events[later]);
             }
         }
         index
     }
 }
 
-/// Shows that after one more access by a memory writer alone, the value it last wrote or read is that access's value there and as before elsewhere.
+/// Shows that after one more exclusive access by a memory writer, the value it last wrote or read is that access's value there and as before elsewhere.
 proof fn lemma_last_values_after_one_more(
     after: MemoryWriterState,
     middle: MemoryWriterState,
@@ -365,91 +423,98 @@ proof fn lemma_last_values_after_one_more(
     target: MemoryViewTarget,
     offset: u64,
     values: Seq<u8>,
-    entry: WriterEvent,
+    event: WriterEvent,
 )
     requires
         values.len() > 0,
-        is_alone(middle, target.attachment),
+        has_exclusive_access(middle, target.attachment),
         is_after_checkpoint(checkpointed, middle, target.attachment),
-        after == with_event(checkpointed, target.attachment, entry),
-        !(entry is Checkpoint),
+        after == with_event(checkpointed, target.attachment, event),
+        !(event is Checkpoint),
         forall|position: nat| #[trigger]
-            fixed_value(entry, target.attachment.ownership.byte(position)) == if position == (
-            target.start + offset + values.len() - 1) as nat {
+            accessed_value(event, target.attachment.ownership.allocation, position) == if position
+                == (target.start + offset + values.len() - 1) as nat {
                 Some(values.last())
             } else {
                 None::<u8>
             },
         forall|position: nat|
-            #![trigger last_value_alone(middle, target.attachment, position)]
+            #![trigger last_exclusive_value(middle, target.attachment, position)]
             {
                 let index = position - target.start - offset;
-                &&& 0 <= index < values.len() - 1 ==> last_value_alone(
+                &&& 0 <= index < values.len() - 1 ==> last_exclusive_value(
                     middle,
                     target.attachment,
                     position,
                 ) == Some(values.drop_last()[index])
-                &&& !(0 <= index < values.len() - 1) && last_value_alone(
+                &&& !(0 <= index < values.len() - 1) && last_exclusive_value(
                     before,
                     target.attachment,
                     position,
-                ) is Some ==> last_value_alone(middle, target.attachment, position)
-                    == last_value_alone(before, target.attachment, position)
+                ) is Some ==> last_exclusive_value(middle, target.attachment, position)
+                    == last_exclusive_value(before, target.attachment, position)
             },
     ensures
-        is_alone(after, target.attachment),
+        has_exclusive_access(after, target.attachment),
         forall|position: nat|
-            #![trigger last_value_alone(after, target.attachment, position)]
+            #![trigger last_exclusive_value(after, target.attachment, position)]
             {
                 let index = position - target.start - offset;
-                &&& 0 <= index < values.len() ==> last_value_alone(
+                &&& 0 <= index < values.len() ==> last_exclusive_value(
                     after,
                     target.attachment,
                     position,
                 ) == Some(values[index])
-                &&& !(0 <= index < values.len()) && last_value_alone(
+                &&& !(0 <= index < values.len()) && last_exclusive_value(
                     before,
                     target.attachment,
                     position,
-                ) is Some ==> last_value_alone(after, target.attachment, position)
-                    == last_value_alone(before, target.attachment, position)
+                ) is Some ==> last_exclusive_value(after, target.attachment, position)
+                    == last_exclusive_value(before, target.attachment, position)
             },
 {
     let attachment = target.attachment;
     let space = attachment.identifier.address_space;
-    let allocation = attachment.ownership.id();
+    let allocation = attachment.ownership.allocation.identifier.location;
     let at = (target.start + offset + values.len() - 1) as nat;
     let then = checkpointed.membership(space);
-    let entries = then.log(allocation)@;
-    assert(is_alone(checkpointed, attachment));
-    assert(after.membership(space).log(allocation)@ == entries.push(entry));
-    assert(entries.push(entry).drop_last() =~= entries);
-    assert(after.membership(space).alone == then.alone);
+    let events = then.log(allocation)@;
+    assert(has_exclusive_access(checkpointed, attachment));
+    assert(after.membership(space).log(allocation)@ == events.push(event));
+    assert(events.push(event).drop_last() =~= events);
+    assert(after.membership(space).exclusive_checkpoints == then.exclusive_checkpoints);
     assert forall|position: nat|
-        #![trigger last_value_alone(after, attachment, position)]
+        #![trigger last_exclusive_value(after, attachment, position)]
         {
             let index = position - target.start - offset;
-            &&& 0 <= index < values.len() ==> last_value_alone(after, attachment, position) == Some(
-                values[index],
-            )
-            &&& !(0 <= index < values.len()) && last_value_alone(
+            &&& 0 <= index < values.len() ==> last_exclusive_value(after, attachment, position)
+                == Some(values[index])
+            &&& !(0 <= index < values.len()) && last_exclusive_value(
                 before,
                 attachment,
                 position,
-            ) is Some ==> last_value_alone(after, attachment, position) == last_value_alone(
+            ) is Some ==> last_exclusive_value(after, attachment, position) == last_exclusive_value(
                 before,
                 attachment,
                 position,
             )
         } by {
         let index = position - target.start - offset;
-        let byte = attachment.ownership.byte(position);
-        assert(fixed_value(entry, byte) == fixed_value(entry, attachment.ownership.byte(position)));
+        let memory = attachment.ownership.allocation;
+        assert(accessed_value(event, memory, position) == accessed_value(
+            event,
+            attachment.ownership.allocation,
+            position,
+        ));
         if position == at {
-            assert(last_fixed_value(entries.push(entry), byte) == Some(values.last()));
+            assert(last_fixed_value(events.push(event), memory, position) == Some(values.last()));
         } else {
-            assert(last_fixed_value(entries.push(entry), byte) == last_fixed_value(entries, byte));
-            if last_value_alone(middle, attachment, position) is Some {
+            assert(last_fixed_value(events.push(event), memory, position) == last_fixed_value(
+                events,
+                memory,
+                position,
+            ));
+            if last_exclusive_value(middle, attachment, position) is Some {
                 assert(then.log(allocation)@ == middle.membership(space).log(allocation)@);
             }
             if 0 <= index < values.len() - 1 {
@@ -459,8 +524,8 @@ proof fn lemma_last_values_after_one_more(
     }
 }
 
-/// Shows that a memory writer alone in an allocation with only coherent attachments reads from each byte the value it last wrote or read there.
-pub(crate) proof fn lemma_alone_reads_its_last_value(
+/// Shows that a memory writer with exclusive access to a fully coherent allocation reads from each byte the value it last wrote or read there.
+pub(crate) proof fn lemma_exclusive_access_reads_its_last_value(
     after: MemoryWriterState,
     before: MemoryWriterState,
     target: MemoryViewTarget,
@@ -468,8 +533,9 @@ pub(crate) proof fn lemma_alone_reads_its_last_value(
     values: Seq<u8>,
 )
     requires
-        is_alone(before, target.attachment),
-        target.attachment.ownership.has_only_coherent_attachments(),
+        target.attachment.owns_its_allocation(),
+        has_exclusive_access(before, target.attachment),
+        target.attachment.ownership.is_fully_coherent(),
         target.attachment.identifier.coherence is Coherent,
         writes_are_logged(after, before, target, offset, values) || reads_are_logged(
             after,
@@ -479,47 +545,50 @@ pub(crate) proof fn lemma_alone_reads_its_last_value(
             values,
         ),
     ensures
-        is_alone(after, target.attachment),
+        has_exclusive_access(after, target.attachment),
         forall|index: int|
             0 <= index < values.len() && reads_are_logged(after, before, target, offset, values)
-                && last_value_alone(
+                && last_exclusive_value(
                 before,
                 target.attachment,
                 (target.start + offset + index) as nat,
-            ) is Some ==> last_value_alone(
+            ) is Some ==> last_exclusive_value(
                 before,
                 target.attachment,
                 (target.start + offset + index) as nat,
             ) == Some(#[trigger] values[index]),
         forall|position: nat|
-            #![trigger last_value_alone(after, target.attachment, position)]
+            #![trigger last_exclusive_value(after, target.attachment, position)]
             {
                 let index = position - target.start - offset;
-                &&& 0 <= index < values.len() ==> last_value_alone(
+                &&& 0 <= index < values.len() ==> last_exclusive_value(
                     after,
                     target.attachment,
                     position,
                 ) == Some(values[index])
-                &&& !(0 <= index < values.len()) && last_value_alone(
+                &&& !(0 <= index < values.len()) && last_exclusive_value(
                     before,
                     target.attachment,
                     position,
-                ) is Some ==> last_value_alone(after, target.attachment, position)
-                    == last_value_alone(before, target.attachment, position)
+                ) is Some ==> last_exclusive_value(after, target.attachment, position)
+                    == last_exclusive_value(before, target.attachment, position)
             },
     decreases values.len(),
 {
     let attachment = target.attachment;
     let ownership = attachment.ownership;
-    let allocation = ownership.id();
+    let allocation = ownership.allocation.identifier.location;
     let space = attachment.identifier.address_space;
     if values.len() > 0 {
         let last = values.len() - 1;
         let at = (target.start + offset + last) as nat;
         let value = values.last();
-        let byte = ownership.byte(at);
+        let memory = ownership.allocation;
         if reads_are_logged(after, before, target, offset, values) {
-            let (middle, checkpointed) = choose|middle: MemoryWriterState, checkpointed: MemoryWriterState|
+            let (middle, checkpointed) = choose|
+                middle: MemoryWriterState,
+                checkpointed: MemoryWriterState,
+            |
                 #![trigger is_after_checkpoint(checkpointed, middle, attachment)]
                 reads_are_logged(middle, before, target, offset, values.drop_last())
                     && is_after_checkpoint(checkpointed, middle, attachment) && read_is_logged(
@@ -529,49 +598,49 @@ pub(crate) proof fn lemma_alone_reads_its_last_value(
                     (target.start + offset + values.len() - 1) as nat,
                     values.last(),
                 );
-            lemma_alone_reads_its_last_value(middle, before, target, offset, values.drop_last());
+            lemma_exclusive_access_reads_its_last_value(
+                middle,
+                before,
+                target,
+                offset,
+                values.drop_last(),
+            );
             let membership = checkpointed.membership(space);
             let reader = membership.identifier(allocation);
             let log = membership.log(allocation);
-            assert(is_alone(checkpointed, attachment));
+            assert(has_exclusive_access(checkpointed, attachment));
+            let event = WriterEvent::Read(write_through(checkpointed, attachment, at, value));
             let logs = choose|logs: WriterEventLogs| #[trigger]
                 logs_allow_read(
                     logs,
                     ownership.allocation.policy.allows,
                     reader,
                     log,
-                    membership.known.index(allocation),
-                    byte,
+                    membership.known_sealed_logs.index(allocation),
+                    memory,
+                    at,
                     value,
                 ) && {
-                    &&& after == with_event(
-                        checkpointed,
-                        attachment,
-                        WriterEvent::Read {
-                            byte: write_through(checkpointed, attachment, at, value),
-                            fraction: log.fraction(),
-                            after_non_coherent_write: is_alone(checkpointed, attachment)
-                                && has_non_coherent_write(logs, byte.policy_epoch),
-                        },
-                    )
-                    &&& is_alone(checkpointed, attachment)
-                        && ownership.has_only_coherent_attachments() ==> has_only_coherent_writes(
-                        logs,
-                    )
+                    &&& after == if has_exclusive_access(checkpointed, attachment)
+                        && has_non_coherent_write(logs, ownership.allocation.policy_epoch) {
+                        checkpointed
+                    } else {
+                        with_event(checkpointed, attachment, event)
+                    }
+                    &&& has_exclusive_access(checkpointed, attachment)
+                        ==> are_logs_of_exclusive_writer(logs, checkpointed, attachment)
                 };
-            let entry = WriterEvent::Read {
-                byte: write_through(checkpointed, attachment, at, value),
-                fraction: log.fraction(),
-                after_non_coherent_write: false,
-            };
-            assert(log.fraction() == 1real);
+            // The exclusive writer's logs have only coherent writes, so the read is logged.
+            assert(has_only_coherent_writes(logs));
+            assert(!has_non_coherent_write(logs, ownership.allocation.policy_epoch));
+            assert(after == with_event(checkpointed, attachment, event));
             assert forall|position: nat| #[trigger]
-                fixed_value(entry, ownership.byte(position)) == if position == at {
+                accessed_value(event, memory, position) == if position == at {
                     Some(value)
                 } else {
                     None::<u8>
                 } by {}
-            assert(last_value_alone(middle, attachment, at) == last_value_alone(
+            assert(last_exclusive_value(middle, attachment, at) == last_exclusive_value(
                 middle,
                 attachment,
                 at,
@@ -584,21 +653,28 @@ pub(crate) proof fn lemma_alone_reads_its_last_value(
                 target,
                 offset,
                 values,
-                entry,
+                event,
             );
-            if last_value_alone(before, attachment, at) is Some {
-                // The writer was alone at its step before this read, so its checkpoint added nothing to its log.
+            if last_exclusive_value(before, attachment, at) is Some {
+                // The writer had exclusive access at its step before this read, so its checkpoint added nothing to its log.
                 assert(log@ == middle.membership(space).log(allocation)@);
-                let index = latest_fixing_entry(log@, byte);
-                assert(fixes_byte(logs, byte, reader, index));
-                crate::log_lemmas::lemma_alone_reads_its_last_value(logs, reader, byte, index);
+                let index = latest_fixing_event(log@, memory, at);
+                lemma_last_checkpoint_after(log@, index);
+                assert(logs.index(reader) == log);
+                crate::log_lemmas::lemma_exclusive_access_reads_its_last_value(
+                    logs,
+                    reader,
+                    memory,
+                    at,
+                    index,
+                );
             }
             assert forall|index: int|
-                0 <= index < values.len() && last_value_alone(
+                0 <= index < values.len() && last_exclusive_value(
                     before,
                     attachment,
                     (target.start + offset + index) as nat,
-                ) is Some implies last_value_alone(
+                ) is Some implies last_exclusive_value(
                 before,
                 attachment,
                 (target.start + offset + index) as nat,
@@ -608,7 +684,10 @@ pub(crate) proof fn lemma_alone_reads_its_last_value(
                 }
             }
         } else {
-            let (middle, checkpointed) = choose|middle: MemoryWriterState, checkpointed: MemoryWriterState|
+            let (middle, checkpointed) = choose|
+                middle: MemoryWriterState,
+                checkpointed: MemoryWriterState,
+            |
                 #![trigger is_after_checkpoint(checkpointed, middle, attachment)]
                 writes_are_logged(middle, before, target, offset, values.drop_last())
                     && is_after_checkpoint(checkpointed, middle, attachment) && after == with_event(
@@ -616,8 +695,14 @@ pub(crate) proof fn lemma_alone_reads_its_last_value(
                     attachment,
                     WriterEvent::Write(writes_to(checkpointed, target, offset, values).last()),
                 );
-            lemma_alone_reads_its_last_value(middle, before, target, offset, values.drop_last());
-            let entry = WriterEvent::Write(writes_to(checkpointed, target, offset, values).last());
+            lemma_exclusive_access_reads_its_last_value(
+                middle,
+                before,
+                target,
+                offset,
+                values.drop_last(),
+            );
+            let event = WriterEvent::Write(writes_to(checkpointed, target, offset, values).last());
             assert(writes_to(checkpointed, target, offset, values).last() == write_through(
                 checkpointed,
                 attachment,
@@ -625,7 +710,7 @@ pub(crate) proof fn lemma_alone_reads_its_last_value(
                 value,
             ));
             assert forall|position: nat| #[trigger]
-                fixed_value(entry, ownership.byte(position)) == if position == at {
+                accessed_value(event, memory, position) == if position == at {
                     Some(value)
                 } else {
                     None::<u8>
@@ -638,9 +723,48 @@ pub(crate) proof fn lemma_alone_reads_its_last_value(
                 target,
                 offset,
                 values,
-                entry,
+                event,
             );
         }
+    }
+}
+
+/// Shows that an event after which no checkpoint comes, and which is none itself, comes after the latest checkpoint.
+proof fn lemma_last_checkpoint_after(events: Seq<WriterEvent>, index: int)
+    requires
+        0 <= index < events.len(),
+        !(events[index] is Checkpoint),
+        forall|later: int|
+            index < later < events.len() ==> !(#[trigger] events[later] is Checkpoint),
+    ensures
+        last_checkpoint(events) < index,
+    decreases events.len(),
+{
+    let length = events.len() as int;
+    assert(events.last() == events[length - 1]);
+    assert(!(events[length - 1] is Checkpoint));
+    let shorter = events.drop_last();
+    if index < length - 1 {
+        assert forall|later: int| index < later < shorter.len() implies !(
+        #[trigger] shorter[later] is Checkpoint) by {
+            assert(shorter[later] == events[later]);
+        }
+        assert(shorter[index] == events[index]);
+        lemma_last_checkpoint_after(shorter, index);
+    } else {
+        lemma_last_checkpoint_bounded(shorter);
+    }
+    assert(last_checkpoint(events) == last_checkpoint(shorter));
+}
+
+/// Shows that the latest checkpoint is an index of the events or -1.
+proof fn lemma_last_checkpoint_bounded(events: Seq<WriterEvent>)
+    ensures
+        -1 <= last_checkpoint(events) < events.len(),
+    decreases events.len(),
+{
+    if events.len() > 0 && !(events.last() is Checkpoint) {
+        lemma_last_checkpoint_bounded(events.drop_last());
     }
 }
 

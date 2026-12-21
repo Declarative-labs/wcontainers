@@ -27,18 +27,20 @@ pub(crate) ghost enum Shares<T, D> {
         known: Set<Name<T>>,
         /// What every holder of a fraction agrees on.
         data: Option<D>,
+        /// Whether this has the one anchor, which keeps what holders agree on with no fraction.
+        anchor: bool,
     },
     Invalid,
 }
 
 impl<T, D> Shares<T, D> {
-    /// Whether the fraction is not negative, and one of nothing is of no name and agrees on nothing.
+    /// Whether the fraction is not negative, and one of nothing is of no name and agrees on nothing unless it has the anchor.
     pub(crate) open spec fn is_sound(self) -> bool {
         match self {
-            Shares::Value { fraction, names, known, data } => {
+            Shares::Value { fraction, names, known, data, anchor } => {
                 &&& fraction >= 0real
                 &&& forall|name: Name<T>| fraction == 0real ==> !#[trigger] names.contains(name)
-                &&& fraction == 0real ==> data is None
+                &&& fraction == 0real && !anchor ==> data is None
             },
             _ => false,
         }
@@ -51,6 +53,7 @@ impl<T, D> Shares<T, D> {
             names: Set::empty(),
             known: Set::empty().insert(name),
             data: None,
+            anchor: false,
         }
     }
 
@@ -58,18 +61,25 @@ impl<T, D> Shares<T, D> {
     pub(crate) open spec fn agrees(self, other: Self) -> bool {
         self->data is None || other->data is None || self->data == other->data
     }
-}
 
-/// Whether the shares are a value of the algebra that holders may have.
-pub(crate) open spec fn is_valid<T, D>(shares: Shares<T, D>) -> bool {
-    match shares {
-        Shares::Empty => true,
-        Shares::Value { fraction, names, known, data } => {
-            &&& shares.is_sound()
-            &&& fraction <= 1real
-            &&& fraction == 1real ==> known.subset_of(names)
-        },
-        Shares::Invalid => false,
+    /// Whether the shares are a value of the algebra that holders may have.
+    pub(crate) open spec fn is_valid(self) -> bool {
+        match self {
+            Shares::Empty => true,
+            Shares::Value { fraction, names, known, data, anchor } => {
+                &&& self.is_sound()
+                &&& fraction <= 1real
+                &&& fraction == 1real ==> known.subset_of(names)
+            },
+            Shares::Invalid => false,
+        }
+    }
+
+    /// Shows that a value of the algebra is valid as `is_valid` defines.
+    pub(crate) broadcast proof fn lemma_valid_is_defined(self)
+        ensures
+            #[trigger] self.valid() == self.is_valid(),
+    {
     }
 }
 
@@ -79,10 +89,23 @@ pub(crate) open spec fn joined<T, D>(a: Shares<T, D>, b: Shares<T, D>) -> Shares
         (Shares::Empty, _) => b,
         (_, Shares::Empty) => a,
         (
-            Shares::Value { fraction: fraction_a, names: names_a, known: known_a, data: data_a },
-            Shares::Value { fraction: fraction_b, names: names_b, known: known_b, data: data_b },
+            Shares::Value {
+                fraction: fraction_a,
+                names: names_a,
+                known: known_a,
+                data: data_a,
+                anchor: anchor_a,
+            },
+            Shares::Value {
+                fraction: fraction_b,
+                names: names_b,
+                known: known_b,
+                data: data_b,
+                anchor: anchor_b,
+            },
         ) => {
-            if a.is_sound() && b.is_sound() && names_a.disjoint(names_b) && a.agrees(b) {
+            if a.is_sound() && b.is_sound() && names_a.disjoint(names_b) && a.agrees(b) && !(
+            anchor_a && anchor_b) {
                 Shares::Value {
                     fraction: fraction_a + fraction_b,
                     names: names_a.union(names_b),
@@ -92,6 +115,7 @@ pub(crate) open spec fn joined<T, D>(a: Shares<T, D>, b: Shares<T, D>) -> Shares
                     } else {
                         data_b
                     },
+                    anchor: anchor_a || anchor_b,
                 }
             } else {
                 Shares::Invalid
@@ -103,7 +127,7 @@ pub(crate) open spec fn joined<T, D>(a: Shares<T, D>, b: Shares<T, D>) -> Shares
 
 impl<T, D> ResourceAlgebra for Shares<T, D> {
     closed spec fn valid(self) -> bool {
-        is_valid(self)
+        self.is_valid()
     }
 
     closed spec fn op(a: Self, b: Self) -> Self {
@@ -116,7 +140,8 @@ impl<T, D> ResourceAlgebra for Shares<T, D> {
             let ab = Self::op(a, b);
             if a.is_sound() && b.is_sound() && c.is_sound() && a->names.disjoint(b->names)
                 && a->names.disjoint(c->names) && b->names.disjoint(c->names) && a.agrees(b)
-                && a.agrees(c) && b.agrees(c) {
+                && a.agrees(c) && b.agrees(c) && !(a->anchor && b->anchor) && !(a->anchor
+                && c->anchor) && !(b->anchor && c->anchor) {
                 assert(bc.is_sound());
                 assert(ab.is_sound());
                 assert(a->names.disjoint(bc->names));
@@ -125,13 +150,13 @@ impl<T, D> ResourceAlgebra for Shares<T, D> {
                 assert(a->known.union(bc->known) =~= ab->known.union(c->known));
             } else {
                 if bc is Value && a.is_sound() && bc.is_sound() && a->names.disjoint(bc->names)
-                    && a.agrees(bc) {
+                    && a.agrees(bc) && !(a->anchor && bc->anchor) {
                     assert(a->names.disjoint(b->names));
                     assert(a->names.disjoint(c->names));
                     assert(false);
                 }
                 if ab is Value && c.is_sound() && ab.is_sound() && ab->names.disjoint(c->names)
-                    && ab.agrees(c) {
+                    && ab.agrees(c) && !(ab->anchor && c->anchor) {
                     assert(a->names.disjoint(c->names));
                     assert(b->names.disjoint(c->names));
                     assert(false);
@@ -171,13 +196,6 @@ impl<T, D> PCM for Shares<T, D> {
     }
 }
 
-/// Shows that a value of the algebra is valid as `is_valid` defines.
-pub(crate) broadcast proof fn lemma_valid_is_defined<T, D>(shares: Shares<T, D>)
-    ensures
-        #[trigger] shares.valid() == is_valid(shares),
-{
-}
-
 /// Shows that two values of the algebra join as `joined` defines.
 pub(crate) broadcast proof fn lemma_op_is_defined<T, D>(a: Shares<T, D>, b: Shares<T, D>)
     ensures
@@ -194,7 +212,7 @@ pub(crate) broadcast proof fn lemma_unit_is_empty<T, D>()
 
 /// The definitions of the algebra's operations, which the other files of this crate see only through these lemmas.
 pub(crate) broadcast group group_shares {
-    lemma_valid_is_defined,
+    Shares::lemma_valid_is_defined,
     lemma_op_is_defined,
     lemma_unit_is_empty,
 }
@@ -233,6 +251,7 @@ pub(crate) open spec fn with_one_more_name<T, D>(value: Shares<T, D>, tag: T) ->
                         names: value->names.insert(Name { number, tag }),
                         known: value->known,
                         data: value->data,
+                        anchor: value->anchor,
                     }
                 },
     )
@@ -263,6 +282,7 @@ pub(crate) proof fn lemma_one_more_name_keeps_every_other_holder<T, D>(value: Sh
             names: value->names.insert(name),
             known: value->known,
             data: value->data,
+            anchor: value->anchor,
         };
         assert(with_one_more_name(value, tag).contains(after));
         if other is Value {
@@ -297,6 +317,7 @@ pub(crate) proof fn lemma_evidence_keeps_every_other_holder<T, D>(
             names: value->names,
             known: value->known.insert(name),
             data: value->data,
+            anchor: value->anchor,
         }),
 {
     let evidence = Shares::<T, D>::knows(name);
@@ -364,11 +385,12 @@ pub(crate) proof fn lemma_names_are_of_one_holder<T, D>(
 {
 }
 
-/// Shows that a holder of the whole may change what every holder agrees on.
+/// Shows that a holder of the whole with the anchor may change what every holder agrees on.
 pub(crate) proof fn lemma_whole_may_change_data<T, D>(value: Shares<T, D>, data: D)
     requires
         value is Value,
         value->fraction == 1real,
+        value->anchor,
     ensures
         frame_preserving_update(
             value,
@@ -377,6 +399,7 @@ pub(crate) proof fn lemma_whole_may_change_data<T, D>(value: Shares<T, D>, data:
                 names: value->names,
                 known: value->known,
                 data: Some(data),
+                anchor: value->anchor,
             },
         ),
 {
@@ -385,6 +408,7 @@ pub(crate) proof fn lemma_whole_may_change_data<T, D>(value: Shares<T, D>, data:
         names: value->names,
         known: value->known,
         data: Some(data),
+        anchor: value->anchor,
     };
     assert forall|other: Shares<T, D>|
         #![trigger Shares::op(value, other), Shares::op(after, other)]
@@ -392,6 +416,7 @@ pub(crate) proof fn lemma_whole_may_change_data<T, D>(value: Shares<T, D>, data:
         if other is Value {
             let before = Shares::op(value, other);
             assert(other->fraction == 0real);
+            assert(!other->anchor);
             assert(after.is_sound());
             assert(after.agrees(other));
             let joined = Shares::op(after, other);

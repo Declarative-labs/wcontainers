@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-memory-write-logs-atomic-invariant"
-description = "The write logs of each allocation behind one value every core opens for a step, with their proof."
+description = "The write logs of each allocation as one central record that its caller holds, with their proof."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

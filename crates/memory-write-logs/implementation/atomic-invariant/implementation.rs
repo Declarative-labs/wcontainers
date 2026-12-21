@@ -12,9 +12,10 @@ mod traits;
 mod writer_state;
 
 use vstd::prelude::*;
-use wcontainers_memory_write_logs::memory_allocation::ByteValue;
 
-use crate::allocation_tokens::{AttachmentToken, EndedState, OpenedLogs, OwnershipToken};
+use crate::allocation_tokens::{
+    AllocationRecord, AttachmentToken, EndedState, OwnershipToken, TurnToken,
+};
 use crate::memory_allocation::{OpenWriterLog, TrackedMemoryWriteLogs};
 use crate::writer_state::WriterState;
 
@@ -33,15 +34,28 @@ pub(crate) tracked struct KeptWriterLog {
     tracked log: OpenWriterLog,
 }
 
-/// The write logs of one allocation as a core has them for the one step it opens them for.
+/// The write logs of one allocation, which are its one central record.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub tracked struct MemoryWriteLogs {
-    tracked opened: OpenedLogs,
+    tracked central: KeptAllocationRecord,
+}
+
+/// The central record of one allocation, kept as the record of that allocation.
+#[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
+pub(crate) tracked struct KeptAllocationRecord {
+    pub(crate) tracked record: AllocationRecord,
+}
+
+impl KeptAllocationRecord {
+    #[verifier::type_invariant]
+    spec fn is_consistent(self) -> bool {
+        self.record.is_kept()
+    }
 }
 
 /// A fraction of one attachment of an allocation, which reaches the attachment's fraction of the allocation's ownership.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
-pub tracked struct AllocationAttachmentFractionToken {
+pub tracked struct AttachmentFractionToken {
     tracked token: AttachmentToken,
 }
 
@@ -51,9 +65,9 @@ pub tracked struct AddressSpaceEvidence {
     ghost identity: vstd::resource::Loc,
 }
 
-/// A fraction of one allocation's ownership, with the reference to the allocation's write logs.
+/// A fraction of one allocation's ownership, with the entry at the allocation's identity.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
-pub tracked struct AllocationOwnershipFractionToken {
+pub tracked struct OwnershipFractionToken {
     tracked token: OwnershipToken,
 }
 
@@ -63,10 +77,16 @@ pub struct MemoryWriter {
     state: Tracked<WriterState>,
 }
 
-/// A fraction of the tasks of one address space that are no memory writer's, with what they had.
+/// A fraction of one address space's membership that no memory writer holds, with what it held.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub tracked struct AddressSpaceMembershipToken {
     tracked state: EndedState,
+}
+
+/// The one turn of an allocation while no memory writer has it.
+#[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
+pub tracked struct AccessTurn {
+    tracked turn: TurnToken,
 }
 
 } // verus!

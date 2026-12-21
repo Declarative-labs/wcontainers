@@ -57,11 +57,6 @@ pub trait ByteSink: Sink<u8> {
                         0,
                         values,
                     )
-                    &&& wcontainers_memory_write_logs::ever_holds(
-                        bytes.spec_view_target(),
-                        0,
-                        values,
-                    )
                     &&& final(self).received() == old(self).received() + values
                 },
             written matches Ok(count) ==> count == match old(self).capacity() {

@@ -34,8 +34,6 @@ once and `new` stays safe. It does NOT keep the memory alive, map it, or free it
 - The clauses of the bytes traits on the memory writer and who may write the bytes: the copies ignore the memory
   writer and add no log entry, and `attach_again`, `detach_into` and `replace_policy` do nothing at run time, so the log
   entries and the attachments they promise are assumed (crates/memory-write-logs/README.md, items 11 and 12).
-- The ever-holds clauses of the reads, writes and `copy_from`: each byte had the value at one moment
-  (crates/memory-write-logs/README.md, item 2).
 - That its bytes are `Coherent`: every alias of them has the one ordinary cached memory type
   (crates/memory-write-logs/README.md, item 11).
 

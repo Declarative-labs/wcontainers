@@ -178,7 +178,6 @@ impl SharedVolatileBytesMut for PointerBytes {
     fn destroy_attachment_into(&mut self, _other: PointerBytes) {}
 
     // The writer policy is proof data alone, so this does nothing at run time.
-    #[allow(reviewable::proof_only_argument, reason = "a writer policy exists only in proofs")]
     fn replace_policy(
         self,
         _memory_writer: &MemoryWriter,

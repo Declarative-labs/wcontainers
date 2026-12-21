@@ -1,36 +1,35 @@
-use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
-use vstd::resource::Loc;
 use wcontainers_memory_write_logs::allocation_ownership::{
-    AllocationAttachmentFraction, AllocationOwnershipFraction,
+    AddressSpaceLoc, AllocationAttachmentFraction, AllocationOwnershipFraction,
 };
 use wcontainers_memory_write_logs::memory_allocation::{
-    AccessOrdering, ByteValue, MemoryAllocationIdentifier, WriterEvent, WriterEventLog,
+    ByteValue, MemoryAllocationIdentifier, MemoryAllocationLoc, WriterEvent, WriterEventLog,
     WriterEventLogs,
 };
 use wcontainers_memory_write_logs::memory_writer::{AddressSpaceMembership, MemoryWriterState};
+use wcontainers_memory_write_logs::writer_policy::WriterPolicy;
 use wcontainers_memory_write_logs::{Coherence, MemoryViewTarget};
 
 use crate::allocation_tokens::{AttachmentToken, EndedState, OwnershipToken};
 use crate::writer_state::WriterState;
 use crate::{
-    AddressSpaceEvidence, AddressSpaceMembershipToken, AllocationAttachmentFractionToken, MemoryWriteLogs,
-    MemoryWriter, AllocationOwnershipFractionToken,
+    KeptAllocationRecord,    AccessTurn, AddressSpaceEvidence, AddressSpaceMembershipToken, AttachmentFractionToken, MemoryWriteLogs,
+    MemoryWriter, OwnershipFractionToken,
 };
 
 verus! {
 
-impl wcontainers_memory_write_logs::allocation_ownership::AllocationOwnershipFractionToken for AllocationOwnershipFractionToken {
+impl wcontainers_memory_write_logs::allocation_ownership::AllocationOwnershipFractionToken for OwnershipFractionToken {
     closed spec fn ownership(&self) -> AllocationOwnershipFraction {
         self.token@
     }
 
     proof fn split_to(tracked &mut self, fraction: real) -> (tracked other: Self) {
-        AllocationOwnershipFractionToken { token: self.token.split_to(fraction) }
+        OwnershipFractionToken { token: self.token.split_to(fraction) }
     }
 
     proof fn combine(tracked &mut self, tracked other: Self) {
-        let tracked AllocationOwnershipFractionToken { token } = other;
+        let tracked OwnershipFractionToken { token } = other;
         self.token.combine(token);
     }
 
@@ -38,17 +37,13 @@ impl wcontainers_memory_write_logs::allocation_ownership::AllocationOwnershipFra
         self.token.lemma_fractions_agree(&other.token);
     }
 
-    proof fn lemma_fractions_of_two_allocations(
-        tracked &mut self,
-        tracked credit: OpenInvariantCredit,
-        tracked other: &Self,
-    ) {
-        self.token.lemma_fractions_of_two_allocations(credit, &other.token);
+    proof fn lemma_fractions_of_two_allocations(tracked &mut self, tracked other: &Self) {
+        self.token.lemma_fractions_of_two_allocations(&other.token);
     }
 }
 
 impl wcontainers_memory_write_logs::memory_writer::AddressSpaceMembershipToken for AddressSpaceMembershipToken {
-    closed spec fn address_space(&self) -> Loc {
+    closed spec fn address_space(&self) -> AddressSpaceLoc {
         self.state.address_space()
     }
 
@@ -57,14 +52,20 @@ impl wcontainers_memory_write_logs::memory_writer::AddressSpaceMembershipToken f
     }
 }
 
-impl wcontainers_memory_write_logs::allocation_ownership::AddressSpaceEvidence for AddressSpaceEvidence {
-    closed spec fn identity(&self) -> Loc {
-        self.identity
+impl wcontainers_memory_write_logs::memory_writer::AccessTurn for AccessTurn {
+    closed spec fn allocation(&self) -> MemoryAllocationLoc {
+        self.turn.allocation()
     }
 }
 
-impl wcontainers_memory_write_logs::allocation_ownership::AllocationAttachmentFractionToken for AllocationAttachmentFractionToken {
-    type AllocationOwnershipFractionToken = AllocationOwnershipFractionToken;
+impl wcontainers_memory_write_logs::allocation_ownership::AddressSpaceEvidence for AddressSpaceEvidence {
+    closed spec fn identity(&self) -> AddressSpaceLoc {
+        AddressSpaceLoc(self.identity)
+    }
+}
+
+impl wcontainers_memory_write_logs::allocation_ownership::AllocationAttachmentFractionToken for AttachmentFractionToken {
+    type AllocationOwnershipFractionToken = OwnershipFractionToken;
 
     closed spec fn attachment(&self) -> AllocationAttachmentFraction {
         self.token@
@@ -75,59 +76,56 @@ impl wcontainers_memory_write_logs::allocation_ownership::AllocationAttachmentFr
         fraction: real,
         ownership_fraction: real,
     ) -> (tracked other: Self) {
-        AllocationAttachmentFractionToken { token: self.token.split_to(fraction, ownership_fraction) }
+        AttachmentFractionToken { token: self.token.split_to(fraction, ownership_fraction) }
     }
 
     proof fn combine(tracked &mut self, tracked other: Self) {
-        let tracked AllocationAttachmentFractionToken { token } = other;
+        let tracked AttachmentFractionToken { token } = other;
         self.token.combine(token);
     }
 
-    proof fn split_ownership_to(tracked &mut self, fraction: real) -> (tracked ownership:
-        AllocationOwnershipFractionToken) {
-        AllocationOwnershipFractionToken { token: self.token.split_ownership_to(fraction) }
+    proof fn borrow_ownership_mut(tracked &mut self) -> (tracked ownership:
+        &mut OwnershipFractionToken) {
+        &mut self.token.ownership
     }
 
-    proof fn combine_ownership(tracked &mut self, tracked ownership: AllocationOwnershipFractionToken) {
-        let tracked AllocationOwnershipFractionToken { token } = ownership;
-        self.token.combine_ownership(token);
-    }
-
-    proof fn borrow_ownership(tracked &self) -> (tracked ownership: &AllocationOwnershipFractionToken) {
+    proof fn borrow_ownership(tracked &self) -> (tracked ownership: &OwnershipFractionToken) {
         self.token.borrow_ownership()
     }
 
     proof fn lemma_always_true(tracked &self) {
-        let tracked _ = self.token.borrow_ownership();
+        self.token.lemma_always_true();
     }
 }
 
 impl wcontainers_memory_write_logs::memory_allocation::MemoryWriteLogs for MemoryWriteLogs {
     closed spec fn logs(&self) -> WriterEventLogs {
-        self.opened.logs()
+        self.central.record.logs()
     }
 
-    closed spec fn id(&self) -> Loc {
-        self.opened.id()
+    closed spec fn allocation_location(&self) -> MemoryAllocationLoc {
+        self.central.record.id()
     }
 
     proof fn lemma_is_consistent(tracked &self) {
-        let tracked primitive = self.opened.borrow_memory_write_logs();
+        use_type_invariant(&self.central);
+        let tracked primitive = self.central.record.borrow_memory_write_logs();
         primitive.logs.lemma_is_consistent();
     }
 }
 
 impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter {
-    type AllocationOwnershipFractionToken = AllocationOwnershipFractionToken;
+    type AllocationOwnershipFractionToken = OwnershipFractionToken;
 
-    type AllocationAttachmentFractionToken = AllocationAttachmentFractionToken;
+    type AllocationAttachmentFractionToken = AttachmentFractionToken;
 
     type AddressSpaceEvidence = AddressSpaceEvidence;
 
     type MemoryWriteLogs = MemoryWriteLogs;
 
-
     type AddressSpaceMembershipToken = AddressSpaceMembershipToken;
+
+    type AccessTurn = AccessTurn;
 
     closed spec fn writer_state(&self) -> MemoryWriterState {
         self.state@@
@@ -141,184 +139,249 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
         self.state.borrow_mut().lemma_memory_writers_are_two(other.state.borrow());
     }
 
-    proof fn new_address_space() -> (tracked made: (AddressSpaceEvidence, AddressSpaceMembershipToken)) {
+    proof fn new_address_space() -> (tracked made: (
+        AddressSpaceEvidence,
+        AddressSpaceMembershipToken,
+    )) {
         let tracked state = EndedState::of_new_address_space();
-        let tracked evidence = AddressSpaceEvidence { identity: state.address_space() };
+        let tracked evidence = AddressSpaceEvidence { identity: state.address_space().0 };
         (evidence, AddressSpaceMembershipToken { state })
     }
 
     proof fn new_allocation(
         allocation: MemoryAllocationIdentifier,
-        policy: WriterPolicyDefinition,
-        access_ordering: AccessOrdering,
-    ) -> (tracked ownership: AllocationOwnershipFractionToken) {
-        AllocationOwnershipFractionToken {
-            token: OwnershipToken::new_allocation(allocation, policy.allows@, access_ordering),
-        }
+        policy: WriterPolicy,
+    ) -> (tracked made: (OwnershipFractionToken, MemoryWriteLogs, AccessTurn)) {
+        let tracked (token, central, turn) = OwnershipToken::new_allocation(allocation, policy);
+        (
+            OwnershipFractionToken { token },
+            MemoryWriteLogs { central: KeptAllocationRecord { record: central } },
+            AccessTurn { turn },
+        )
     }
 
-    proof fn attach(
-        tracked credit: OpenInvariantCredit,
-        tracked ownership: AllocationOwnershipFractionToken,
+    proof fn attach_subsequent(
+        tracked &self,
+        tracked logs: &mut MemoryWriteLogs,
+        tracked ownership: OwnershipFractionToken,
         tracked address_space: &AddressSpaceEvidence,
         coherence: Coherence,
-    ) -> (tracked attachment: AllocationAttachmentFractionToken) {
-        let tracked AllocationOwnershipFractionToken { token } = ownership;
-        AllocationAttachmentFractionToken {
-            token: AttachmentToken::attach(credit, token, address_space.identity, coherence),
-        }
-    }
-
-    proof fn detach(
-        tracked credit: OpenInvariantCredit,
-        tracked attachment: AllocationAttachmentFractionToken,
-    ) -> (tracked ownership: AllocationOwnershipFractionToken) {
-        let tracked AllocationAttachmentFractionToken { token } = attachment;
-        AllocationOwnershipFractionToken { token: AttachmentToken::detach(credit, token) }
-    }
-
-    proof fn split_membership_to(tracked &mut self, address_space: Loc) -> (tracked tasks:
-        AddressSpaceMembershipToken) {
-        AddressSpaceMembershipToken { state: self.state.borrow_mut().split_membership_to(address_space) }
-    }
-
-    proof fn end_membership(tracked &mut self, address_space: Loc) -> (tracked tasks:
-        AddressSpaceMembershipToken) {
-        AddressSpaceMembershipToken { state: self.state.borrow_mut().end_membership(address_space) }
-    }
-
-    proof fn combine_membership(tracked &mut self, address_space: Loc, tracked tasks: AddressSpaceMembershipToken) {
-        let tracked AddressSpaceMembershipToken { state } = tasks;
-        let said = state.said;
-        if self.writer_state().belongs_to(address_space) {
-            self.state.borrow_mut().combine_membership(address_space, state);
-        } else {
-            self.state.borrow_mut().begin_membership(state);
-            assert(wcontainers_memory_write_logs::memory_writer::no_membership().known
-                =~= crate::membership::membership_begun_with(said).known);
-        }
-    }
-
-    proof fn lemma_membership_fraction_is_bounded(tracked &mut self, tracked tasks: &AddressSpaceMembershipToken) {
-        self.state.borrow_mut().lemma_membership_fraction_is_bounded(&tasks.state);
-    }
-
-    proof fn attach_new_allocation(
-        tracked &mut self,
-        tracked credit: OpenInvariantCredit,
-        tracked ownership: AllocationOwnershipFractionToken,
-        tracked address_space: &AddressSpaceEvidence,
-        coherence: Coherence,
-    ) -> (tracked attachment: AllocationAttachmentFractionToken) {
-        let tracked AllocationOwnershipFractionToken { token } = ownership;
-        AllocationAttachmentFractionToken {
-            token: self.state.borrow_mut().attach_new_allocation(
-                credit,
+    ) -> (tracked attachment: AttachmentFractionToken) {
+        use_type_invariant(&logs.central);
+        let tracked OwnershipFractionToken { token } = ownership;
+        AttachmentFractionToken {
+            token: AttachmentToken::attach_subsequent(
+                &mut logs.central.record,
                 token,
-                address_space.identity,
+                AddressSpaceLoc(address_space.identity),
                 coherence,
             ),
         }
     }
 
-    proof fn observe_close_of_writers_that_left(
+    proof fn destroy_attachment(
+        tracked logs: &mut MemoryWriteLogs,
+        tracked attachment: AttachmentFractionToken,
+    ) -> (tracked ownership: OwnershipFractionToken) {
+        use_type_invariant(&logs.central);
+        let tracked AttachmentFractionToken { token } = attachment;
+        OwnershipFractionToken {
+            token: AttachmentToken::destroy_attachment(&mut logs.central.record, token),
+        }
+    }
+
+    proof fn split_membership_to(
         tracked &mut self,
-        tracked credit: OpenInvariantCredit,
-        tracked attachment: &AllocationAttachmentFractionToken,
-        tracked tasks: &AddressSpaceMembershipToken,
+        address_space: AddressSpaceLoc,
+    ) -> (tracked token: AddressSpaceMembershipToken) {
+        AddressSpaceMembershipToken {
+            state: self.state.borrow_mut().split_membership_to(address_space),
+        }
+    }
+
+    proof fn end_membership(tracked &mut self, address_space: AddressSpaceLoc) -> (tracked token:
+        AddressSpaceMembershipToken) {
+        AddressSpaceMembershipToken { state: self.state.borrow_mut().end_membership(address_space) }
+    }
+
+    proof fn combine_membership(
+        tracked &mut self,
+        address_space: AddressSpaceLoc,
+        tracked token: AddressSpaceMembershipToken,
     ) {
-        self.state.borrow_mut().observe_close_of_writers_that_left(
-            credit,
-            &attachment.token,
-            &tasks.state,
+        let tracked AddressSpaceMembershipToken { state } = token;
+        let said = state.said;
+        if self.writer_state().belongs_to(address_space) {
+            self.state.borrow_mut().combine_membership(address_space, state);
+        } else {
+            self.state.borrow_mut().begin_membership(state);
+            // A membership that begins knows what the joined one knew, and nothing before.
+            let none = wcontainers_memory_write_logs::memory_writer::no_membership();
+            assert forall|allocation: MemoryAllocationLoc|
+                #![trigger said.known_sealed_logs.index(allocation)]
+                none.known_sealed_logs.index(allocation).union_prefer_right(
+                    said.known_sealed_logs.index(allocation),
+                ) == said.known_sealed_logs.index(allocation) by {
+                assert(none.known_sealed_logs.index(allocation) == WriterEventLogs::empty());
+                assert(none.known_sealed_logs.index(allocation).union_prefer_right(
+                    said.known_sealed_logs.index(allocation),
+                ) =~= said.known_sealed_logs.index(allocation));
+            }
+            assert(none.turns.union(said.turns) =~= said.turns);
+            assert(crate::membership::membership_begun_with(said).known_sealed_logs =~= IMap::new(
+                |allocation: MemoryAllocationLoc| true,
+                |allocation: MemoryAllocationLoc|
+                    none.known_sealed_logs.index(allocation).union_prefer_right(
+                        said.known_sealed_logs.index(allocation),
+                    ),
+            ));
+        }
+    }
+
+    proof fn lemma_membership_fraction_is_bounded(
+        tracked &mut self,
+        tracked token: &AddressSpaceMembershipToken,
+    ) {
+        self.state.borrow_mut().lemma_membership_fraction_is_bounded(&token.state);
+    }
+
+    proof fn accept_turn(tracked &mut self, address_space: AddressSpaceLoc, tracked turn: AccessTurn) {
+        let tracked AccessTurn { turn } = turn;
+        self.state.borrow_mut().accept_turn(address_space, turn);
+    }
+
+    proof fn give_turn(
+        tracked &mut self,
+        address_space: AddressSpaceLoc,
+        allocation: MemoryAllocationLoc,
+    ) -> (tracked turn: AccessTurn) {
+        AccessTurn { turn: self.state.borrow_mut().give_turn(address_space, allocation) }
+    }
+
+    proof fn lemma_turn_is_one(
+        tracked &mut self,
+        tracked other: &Self,
+        address_space: AddressSpaceLoc,
+        other_address_space: AddressSpaceLoc,
+        allocation: MemoryAllocationLoc,
+    ) {
+        self.state.borrow_mut().lemma_turn_is_one(
+            other.state.borrow(),
+            address_space,
+            other_address_space,
+            allocation,
         );
+    }
+
+    proof fn attach_first(
+        tracked &mut self,
+        tracked logs: &mut MemoryWriteLogs,
+        tracked ownership: OwnershipFractionToken,
+        tracked address_space: &AddressSpaceEvidence,
+        coherence: Coherence,
+    ) -> (tracked attachment: AttachmentFractionToken) {
+        use_type_invariant(&logs.central);
+        let tracked OwnershipFractionToken { token } = ownership;
+        AttachmentFractionToken {
+            token: self.state.borrow_mut().attach_first(
+                &mut logs.central.record,
+                token,
+                AddressSpaceLoc(address_space.identity),
+                coherence,
+            ),
+        }
+    }
+
+    proof fn observe_seal(
+        tracked &mut self,
+        tracked logs: &mut MemoryWriteLogs,
+        tracked attachment: &AttachmentFractionToken,
+        tracked token: &AddressSpaceMembershipToken,
+    ) {
+        use_type_invariant(&logs.central);
+        self.state.borrow_mut().observe_seal(&mut logs.central.record, &attachment.token, &token.state);
     }
 
     proof fn observe_checkpoint(
         tracked &mut self,
         tracked logs: &mut MemoryWriteLogs,
-        tracked attachment: &AllocationAttachmentFractionToken,
+        tracked attachment: &AttachmentFractionToken,
     ) {
-        self.state.borrow_mut().observe_checkpoint(&mut logs.opened, &attachment.token);
+        use_type_invariant(&logs.central);
+        self.state.borrow_mut().observe_checkpoint(&mut logs.central.record, &attachment.token);
     }
 
     proof fn observe_write(
         tracked &mut self,
         tracked logs: &mut MemoryWriteLogs,
-        tracked attachment: &AllocationAttachmentFractionToken,
+        tracked attachment: &AttachmentFractionToken,
         position: nat,
         value: u8,
     ) {
-        self.state.borrow_mut().observe_write(&mut logs.opened, &attachment.token, position, value);
+        use_type_invariant(&logs.central);
+        self.state.borrow_mut().observe_write(
+            &mut logs.central.record,
+            &attachment.token,
+            position,
+            value,
+        );
     }
 
     proof fn observe_read(
         tracked &mut self,
         tracked logs: &mut MemoryWriteLogs,
-        tracked attachment: &AllocationAttachmentFractionToken,
+        tracked attachment: &AttachmentFractionToken,
         position: nat,
         value: u8,
     ) {
-        self.state.borrow_mut().observe_read(&mut logs.opened, &attachment.token, position, value);
+        use_type_invariant(&logs.central);
+        self.state.borrow_mut().observe_read(&mut logs.central.record, &attachment.token, position, value);
     }
 
     proof fn replace_policy(
         tracked &self,
-        tracked credit: OpenInvariantCredit,
-        tracked attachment: AllocationAttachmentFractionToken,
-        policy: WriterPolicyDefinition,
-        access_ordering: AccessOrdering,
-    ) -> (tracked replaced: AllocationAttachmentFractionToken) {
+        tracked logs: &mut MemoryWriteLogs,
+        tracked attachment: AttachmentFractionToken,
+        policy: WriterPolicy,
+    ) -> (tracked replaced: AttachmentFractionToken) {
+        use_type_invariant(&logs.central);
         let before = attachment.token@;
-        let tracked AllocationAttachmentFractionToken { token } = attachment;
-        let tracked token = self.state.borrow().replace_policy(
-            credit,
-            token,
-            policy.allows@,
-            access_ordering,
-        );
-        let logs = choose|logs: WriterEventLogs| #[trigger]
-            wcontainers_memory_write_logs::memory_writer::is_policy_replaced(
-                token@,
-                before,
-                self.state@@,
-                policy.allows@,
-                access_ordering,
-                logs,
-            );
-        let tracked replaced = AllocationAttachmentFractionToken { token };
+        let held = logs.central.record.logs();
+        let tracked AttachmentFractionToken { token } = attachment;
+        let tracked token = self.state.borrow().replace_policy(&mut logs.central.record, token, policy);
+        let tracked replaced = AttachmentFractionToken { token };
         assert(wcontainers_memory_write_logs::memory_writer::is_policy_replaced(
-            <AllocationAttachmentFractionToken as wcontainers_memory_write_logs::allocation_ownership::AllocationAttachmentFractionToken>::attachment(
+            <AttachmentFractionToken as wcontainers_memory_write_logs::allocation_ownership::AllocationAttachmentFractionToken>::attachment(
             &replaced),
-            <AllocationAttachmentFractionToken as wcontainers_memory_write_logs::allocation_ownership::AllocationAttachmentFractionToken>::attachment(
+            <AttachmentFractionToken as wcontainers_memory_write_logs::allocation_ownership::AllocationAttachmentFractionToken>::attachment(
             &attachment),
             <MemoryWriter as wcontainers_memory_write_logs::memory_writer::MemoryWriter>::writer_state(
             self),
-            <WriterPolicyDefinition as wcontainers_memory_write_logs::writer_policy::WriterPolicyDefinition>::allows(
-            &policy),
-            access_ordering,
-            logs,
+            policy,
+            held,
         ));
         replaced
     }
 
-    proof fn find_logs_when_alone(
+    proof fn lemma_exclusive_access_knows_the_logs(
         tracked &self,
-        tracked credit: OpenInvariantCredit,
-        tracked attachment: &AllocationAttachmentFractionToken,
-    ) -> (logs: WriterEventLogs) {
-        self.state.borrow().find_logs_when_alone(credit, &attachment.token)
+        tracked logs: &MemoryWriteLogs,
+        tracked attachment: &AttachmentFractionToken,
+    ) {
+        use_type_invariant(&logs.central);
+        self.state.borrow().lemma_exclusive_access_knows_the_logs(&logs.central.record, &attachment.token)
     }
 
-    proof fn lemma_alone_excludes_other_writers(
+    proof fn lemma_exclusive_access_excludes_other_writers(
         tracked &mut self,
-        tracked credit: OpenInvariantCredit,
-        tracked attachment: &AllocationAttachmentFractionToken,
+        tracked logs: &MemoryWriteLogs,
+        tracked attachment: &AttachmentFractionToken,
         tracked other: &Self,
-        tracked other_attachment: &AllocationAttachmentFractionToken,
+        tracked other_attachment: &AttachmentFractionToken,
     ) {
-        self.state.borrow_mut().lemma_alone_excludes_other_writers(
-            credit,
+        use_type_invariant(&logs.central);
+        self.state.borrow_mut().lemma_exclusive_access_excludes_other_writers(
+            &logs.central.record,
             &attachment.token,
             other.state.borrow(),
             &other_attachment.token,
@@ -377,14 +440,14 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
         )
     }
 
-    proof fn lemma_alone_reads_its_last_value(
+    proof fn lemma_exclusive_access_reads_its_last_value(
         &self,
         before: &Self,
         target: MemoryViewTarget,
         offset: u64,
         values: Seq<u8>,
     ) {
-        crate::logged_accesses::lemma_alone_reads_its_last_value(
+        crate::logged_accesses::lemma_exclusive_access_reads_its_last_value(
             self.writer_state(),
             before.writer_state(),
             target,
