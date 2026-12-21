@@ -541,7 +541,7 @@ mod made_up_plans {
         assert!(!found.iter().any(|problem| problem.starts_with("u_transfer_vtbl.context_made is the same")), "{found:?}");
     }
 
-    /// Checks that a pointer planned twice is reported, and a plan with each pointer once is not.
+    /// Checks that a pointer planned twice is the one problem reported, and a plan with each pointer once has none.
     #[test]
     fn a_pointer_planned_twice_is_reported() {
         const ONCE: &[Entry] = &[
@@ -556,8 +556,8 @@ mod made_up_plans {
         let in_scope = "context end_context\ncontext copy_box\n";
         let header = "struct pipe_context { void (*end_context)(struct pipe_context *ctx); void (*copy_box)(struct pipe_context *ctx); };\n";
         let twice = "a pointer is planned twice";
-        assert!(!problems(ONCE, in_scope, header).iter().any(|problem| problem == twice));
-        assert!(problems(TWICE, in_scope, header).iter().any(|problem| problem == twice));
+        assert_eq!(problems(ONCE, in_scope, header), Vec::<String>::new());
+        assert_eq!(problems(TWICE, in_scope, header), [twice]);
     }
 
     /// The made-up plan of `a_made_up_plans_report_is_its_own`, none of whose pointers is in the generator's plan.

@@ -257,4 +257,18 @@ mod tests {
             ))
         );
     }
+
+    /// Checks that one mark whose reason no line matches fails the check alone, named with its file.
+    #[test]
+    fn one_unmatched_reason_fails_the_check() {
+        let out = std::env::temp_dir().join(format!("gac-undo-one-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let folder = out.join(CRATES_FOLDER).join("made");
+        std::fs::create_dir_all(&folder).expect("a made-up tree");
+        std::fs::write(folder.join("a.rs"), "#[expect(unsafe_code, reason = \"IUnknown's table\")]\n#[expect(unsafe_code, reason = \"no fact\")]\n").expect("written");
+        let answer = check(&out);
+        let _ = std::fs::remove_dir_all(&out);
+        let file = folder.join("a.rs").display().to_string();
+        let unmatched = format!("\nthe marks' reasons are not all matched:\n  UNMATCHED MARK: \"no fact\" ({file}): no line of src/undo.rs's REASONS says what it relies on");
+        assert!(answer.as_ref().is_err_and(|failure| failure.ends_with(&unmatched)), "{answer:?}");
+    }
 }

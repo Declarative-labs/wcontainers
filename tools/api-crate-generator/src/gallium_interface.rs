@@ -701,6 +701,48 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     ))
 }
 
+/// The generation over Mesa's pinned headers with one field no rule maps added.
+#[cfg(test)]
+mod pinned_headers {
+    /// Mesa's headers the generation reads, in the order the generator is given them, under the folder fetch-mesa.sh
+    /// prints.
+    const HEADERS: [&str; 10] = [
+        "source/src/compiler/shader_enums.h",
+        "build/src/util/format/u_format_gen.h",
+        "source/src/util/format/u_formats.h",
+        "source/src/util/blend.h",
+        "source/src/util/box.h",
+        "source/src/gallium/include/pipe/p_defines.h",
+        "source/src/gallium/include/pipe/p_state.h",
+        "source/src/gallium/include/pipe/p_screen.h",
+        "source/src/gallium/include/pipe/p_context.h",
+        "source/src/gallium/auxiliary/util/u_transfer_helper.h",
+    ];
+
+    /// Checks that one field no rule maps, in a structure the interface writes (box.h's `pipe_box`), fails the
+    /// generation alone and writes nothing.
+    ///
+    /// It needs `GAC_MESA` (the folder fetch-mesa.sh prints), and fails when asked for without it.
+    #[test]
+    #[ignore = "needs GAC_MESA"]
+    fn one_unmapped_field_fails_the_generation() {
+        let Some(mesa) = std::env::var_os("GAC_MESA") else {
+            panic!("GAC_MESA (the pinned Mesa inputs) must be set");
+        };
+        let in_scope = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt")).expect("the scope");
+        let mut texts: Vec<String> = HEADERS.iter().map(|header| std::fs::read_to_string(std::path::Path::new(&mesa).join(header)).expect("a pinned header")).collect();
+        let box_header = &mut texts[4];
+        assert_eq!(box_header.matches("struct pipe_box\n{\n").count(), 1, "box.h declares pipe_box once");
+        *box_header = box_header.replace("struct pipe_box\n{\n", "struct pipe_box\n{\n   wc_mystery made_up;\n");
+        let out = std::env::temp_dir().join(format!("gac-gallium-one-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let answer = super::generate(&in_scope, &texts, &out);
+        let written = out.exists();
+        let _ = std::fs::remove_dir_all(&out);
+        assert_eq!(answer, Err("GALLIUM INTERFACE FAILED 1:\n  pipe_box.made_up: wc_mystery".to_string()));
+        assert!(!written, "nothing is written when a field fails");
+    }
+}
+
 /// The lookups of a pointer's parameter or a structure's field in the hand-written tables, each by both names.
 #[cfg(test)]
 mod pair_lookups {

@@ -999,8 +999,15 @@ mod tests {
         };
         let checked = check_tests(&classified, &out, true);
         let unwritten = check_tests(&classified, &out, false);
+        // One owed test missing beside one found fails alone.
+        let one = Classified { treatments: BTreeMap::new(), rules: BTreeMap::new(), report: String::new(), owed: vec![owed("A::Tested", "api", "A::GetLoud", "a_test", false), owed("A::InSource", "api", "A::GetLoud", "b_test", false)] };
+        let one_missing = check_tests(&one, &out, true);
         let _ = std::fs::remove_dir_all(&out);
         let missing = |what: &str, test: &str| format!("UNTESTED: {what} owes the hostile test `{test}`, which no test file written holds");
+        assert_eq!(
+            one_missing,
+            Err(format!("TESTS OWED by the rows and special values of the methods carried:\n  A::Tested: hostile test a_test\n  A::InSource: TEST MISSING\n\n{}", missing("A::InSource", "b_test")))
+        );
         let report = "TESTS OWED by the rows and special values of the methods carried:\n  A::Tested: hostile test a_test\n  A::InSource: TEST MISSING\n  A::InText: TEST MISSING\n  A::Quiet: checked in the glue written: its calling form holds no call out\n  A::Loud: TEST MISSING\n  A::Unwritten: TEST MISSING\n  A::NoGlue: TEST MISSING\n  A::Unnamed: TEST MISSING\n";
         let failures = [missing("A::InSource", "b_test"), missing("A::InText", "c_test"), missing("A::Loud", "l_test"), missing("A::Unwritten", "n_test"), missing("A::NoGlue", "g_test"), missing("A::Unnamed", "")];
         assert_eq!(checked, Err(format!("{report}\n{}", failures.join("\n"))));

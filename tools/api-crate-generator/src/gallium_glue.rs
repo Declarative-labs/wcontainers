@@ -737,6 +737,21 @@ mod made_up_fields {
         assert_eq!((writer.failures, writer.rust, writer.c_types), (vec!["pipe_bad.thing: struct wc_thing*".to_string()], String::new(), String::new()));
     }
 
+    /// Checks that one structure with a field of no kind fails the generation alone, beside one that is written, and
+    /// that nothing is written.
+    #[test]
+    fn one_failing_structure_fails_the_generation() {
+        let header = read(&["struct pipe_good { unsigned a; };\nstruct pipe_bad { unsigned a; struct wc_thing *thing; };\n".to_string()]);
+        let values = crate::gallium_values::Values { enumerations: Vec::new(), loose: Vec::new(), known: std::collections::BTreeMap::new() };
+        let folder = std::env::temp_dir().join(format!("gac-gallium-glue-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let written = BTreeSet::from(["pipe_good".to_string(), "pipe_bad".to_string()]);
+        let answer = super::generate(&header, &written, &values, &folder);
+        let made = folder.exists();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(answer, Err("GALLIUM GLUE FAILED 1:\n  pipe_bad.thing: struct wc_thing*".to_string()));
+        assert!(!made, "nothing is written when a structure fails");
+    }
+
     /// Checks that an enumeration or a shader stage is at least its size in Mesa, and a plain number its size.
     ///
     /// Mesa may pack an enumeration.
