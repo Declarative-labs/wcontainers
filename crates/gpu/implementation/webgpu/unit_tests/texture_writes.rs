@@ -102,13 +102,14 @@ fn read(b: &mut WebGpu, texture: &Tex) -> Vec<u8> {
 }
 
 fn write_held(b: &mut WebGpu, texture: &Tex, bytes: &mut [u8], mode: WriteMode) {
-    let guest = ExclusiveSlice::new(bytes);
+    let mut memory_writer = MemoryWriter::new();
+    let guest = ExclusiveSlice::new(bytes, &mut memory_writer);
     b.write_texture_from(
         &whole(texture),
         EXTENT,
         HeldBytes {
             bytes: &guest,
-            memory_writer: &mut MemoryWriter::new(),
+            memory_writer: &mut memory_writer,
         },
         PITCH,
         ROWS,
@@ -248,13 +249,14 @@ fn held_texels_of_a_converted_format_read_back_as_written() {
             texels.push(v);
         }
     }
-    let guest = ExclusiveSlice::new(bytes.as_mut_slice());
+    let mut memory_writer = MemoryWriter::new();
+    let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
     b.write_texture_from(
         &whole(&t),
         extent,
         HeldBytes {
             bytes: &guest,
-            memory_writer: &mut MemoryWriter::new(),
+            memory_writer: &mut memory_writer,
         },
         10,
         2,
@@ -309,13 +311,14 @@ fn held_rows_longer_than_a_part_land_whole() {
             texels.push(v);
         }
     }
-    let guest = ExclusiveSlice::new(bytes.as_mut_slice());
+    let mut memory_writer = MemoryWriter::new();
+    let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
     b.write_texture_from(
         &whole(&t),
         extent,
         HeldBytes {
             bytes: &guest,
-            memory_writer: &mut MemoryWriter::new(),
+            memory_writer: &mut memory_writer,
         },
         ROW_PITCH as u32,
         2,

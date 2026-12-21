@@ -358,12 +358,13 @@ fn buffer_read_backs_finish_into_fewer_bytes_than_they_hold() {
             b.wait_read(&rb);
             let mut got = vec![0xcc; len];
             if into {
-                let mut guest = ExclusiveSlice::new(got.as_mut_slice());
+                let mut memory_writer = MemoryWriter::new();
+                let mut guest = ExclusiveSlice::new(got.as_mut_slice(), &mut memory_writer);
                 b.finish_read_into(
                     rb,
                     HeldBytesMut {
                         bytes: &mut guest,
-                        memory_writer: &mut MemoryWriter::new(),
+                        memory_writer: &mut memory_writer,
                     },
                 );
             } else {
@@ -400,12 +401,13 @@ fn texture_read_backs_finish_into_fewer_bytes_than_they_hold() {
         b.wait_read(&rb);
         let mut got = vec![0; 6];
         if into {
-            let mut guest = ExclusiveSlice::new(got.as_mut_slice());
+            let mut memory_writer = MemoryWriter::new();
+            let mut guest = ExclusiveSlice::new(got.as_mut_slice(), &mut memory_writer);
             b.finish_read_into(
                 rb,
                 HeldBytesMut {
                     bytes: &mut guest,
-                    memory_writer: &mut MemoryWriter::new(),
+                    memory_writer: &mut memory_writer,
                 },
             );
         } else {

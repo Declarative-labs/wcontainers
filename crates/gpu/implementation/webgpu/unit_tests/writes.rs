@@ -325,14 +325,15 @@ fn arena_buffers_take_writes_from_held_bytes_in_place() {
     b.write_buffer(&first, 0, &words(10), WriteMode::Ordered);
     b.write_buffer(&second, 0, &words(20), WriteMode::Ordered);
     let mut held = words(30)[..8].to_vec();
-    let guest = ExclusiveSlice::new(held.as_mut_slice());
+    let mut memory_writer = MemoryWriter::new();
+    let guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
     let before = b.counters().buffer_bytes;
     b.write_buffer_from(
         &second,
         4,
         HeldBytes {
             bytes: &guest,
-            memory_writer: &mut MemoryWriter::new(),
+            memory_writer: &mut memory_writer,
         },
         WriteMode::Ordered,
     );
@@ -1133,13 +1134,14 @@ fn texture_bytes_add_up_over_each_write() {
     let before = b.counters().texture_bytes;
     for k in 1..=3u32 {
         let mut held = vec![k as u8; 16 * k as usize];
-        let guest = ExclusiveSlice::new(held.as_mut_slice());
+        let mut memory_writer = MemoryWriter::new();
+        let guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
         b.write_texture_from(
             &region,
             extent(k),
             HeldBytes {
                 bytes: &guest,
-                memory_writer: &mut MemoryWriter::new(),
+                memory_writer: &mut memory_writer,
             },
             16,
             k,

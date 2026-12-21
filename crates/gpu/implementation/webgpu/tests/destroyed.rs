@@ -72,13 +72,14 @@ fn a_texture_written_ahead_and_destroyed_before_the_submit_leaves_the_device_wor
     let (gone, kept) = (texture(&mut b), texture(&mut b));
     let mut bytes: Vec<u8> = (0..64u8).map(|i| i.wrapping_mul(37) ^ 0x5a).collect();
     let expected = bytes.clone();
-    let guest = ExclusiveSlice::new(bytes.as_mut_slice());
+    let mut memory_writer = MemoryWriter::new();
+    let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
     b.write_texture_from(
         &whole(&gone),
         EXTENT,
         HeldBytes {
             bytes: &guest,
-            memory_writer: &mut MemoryWriter::new(),
+            memory_writer: &mut memory_writer,
         },
         16,
         4,
@@ -89,7 +90,7 @@ fn a_texture_written_ahead_and_destroyed_before_the_submit_leaves_the_device_wor
         EXTENT,
         HeldBytes {
             bytes: &guest,
-            memory_writer: &mut MemoryWriter::new(),
+            memory_writer: &mut memory_writer,
         },
         16,
         4,

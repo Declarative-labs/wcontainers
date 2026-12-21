@@ -613,13 +613,14 @@ fn held_blocks_read_back_as_written() {
             .map(|i| (i as u32 * 13 + 5) as u8)
             .collect();
         let want = blocks.clone();
-        let guest = ExclusiveSlice::new(blocks.as_mut_slice());
+        let mut memory_writer = MemoryWriter::new();
+        let guest = ExclusiveSlice::new(blocks.as_mut_slice(), &mut memory_writer);
         b.write_texture_from(
             &region(&t, 0),
             blocks_extent(0),
             HeldBytes {
                 bytes: &guest,
-                memory_writer: &mut MemoryWriter::new(),
+                memory_writer: &mut memory_writer,
             },
             blocks_extent(0).width / 4 * FORMAT_FACTS[format as usize].block.2,
             blocks_extent(0).height / 4,

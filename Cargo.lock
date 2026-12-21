@@ -4881,6 +4881,7 @@ dependencies = [
  "blake3",
  "cc",
  "diffy",
+ "vstd",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-shader-converters",

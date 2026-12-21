@@ -509,13 +509,14 @@ fn call(
         }
         Path::WriteFrom(n) => {
             let mut bytes = vec![NEW; n as usize];
-            let guest = ExclusiveSlice::new(bytes.as_mut_slice());
+            let mut memory_writer = MemoryWriter::new();
+            let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
             b.write_buffer_from(
                 middle,
                 offset,
                 HeldBytes {
                     bytes: &guest,
-                    memory_writer: &mut MemoryWriter::new(),
+                    memory_writer: &mut memory_writer,
                 },
                 WriteMode::Ordered,
             );
@@ -602,13 +603,14 @@ fn call(
                 let mut bytes = held(3, len);
                 let at = region(&t, f.stencil);
                 if from {
-                    let guest = ExclusiveSlice::new(bytes.as_mut_slice());
+                    let mut memory_writer = MemoryWriter::new();
+                    let guest = ExclusiveSlice::new(bytes.as_mut_slice(), &mut memory_writer);
                     b.write_texture_from(
                         &at,
                         extent,
                         HeldBytes {
                             bytes: &guest,
-                            memory_writer: &mut MemoryWriter::new(),
+                            memory_writer: &mut memory_writer,
                         },
                         pitch,
                         rows_per_layer,

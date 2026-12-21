@@ -269,13 +269,14 @@ fn every_write_into_a_buffer_counts_for_its_shadows() {
     });
     step(&mut b, "a write from held bytes", 1, &|b| {
         let mut bytes = [4u8; 4];
-        let guest = ExclusiveSlice::new(&mut bytes[..]);
+        let mut memory_writer = MemoryWriter::new();
+        let guest = ExclusiveSlice::new(&mut bytes[..], &mut memory_writer);
         b.write_buffer_from(
             &x,
             8,
             HeldBytes {
                 bytes: &guest,
-                memory_writer: &mut MemoryWriter::new(),
+                memory_writer: &mut memory_writer,
             },
             WriteMode::Ordered,
         )
@@ -349,13 +350,14 @@ fn writes_staged_through_a_buffer_are_counted() {
     let t = texture(&mut b, Format::R8Uint, [4, 1, 1], 1);
     let before = b.counters().staged_writes;
     let mut bytes = [1u8, 2, 3, 4];
-    let guest = ExclusiveSlice::new(&mut bytes[..]);
+    let mut memory_writer = MemoryWriter::new();
+    let guest = ExclusiveSlice::new(&mut bytes[..], &mut memory_writer);
     b.write_texture_from(
         &region(&t, 0, 0, 0),
         extent(4, 1, 1),
         HeldBytes {
             bytes: &guest,
-            memory_writer: &mut MemoryWriter::new(),
+            memory_writer: &mut memory_writer,
         },
         4,
         1,

@@ -107,14 +107,15 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
         })
         .expect("create_buffer");
     let mut held: Vec<u8> = (0..PART).map(|i| i as u8).collect();
-    let mut guest = ExclusiveSlice::new(held.as_mut_slice());
+    let mut memory_writer = MemoryWriter::new();
+    let mut guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
     // Warm both routes up once.
     b.write_buffer_from(
         &dst,
         0,
         HeldBytes {
             bytes: &guest,
-            memory_writer: &mut MemoryWriter::new(),
+            memory_writer: &mut memory_writer,
         },
         WriteMode::Ordered,
     );
@@ -124,7 +125,7 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
     let start = Instant::now();
     for _ in 0..ROUNDS {
         let mut copy = vec![0; PART];
-        guest.read(&mut MemoryWriter::new(), &mut copy);
+        guest.read(&mut memory_writer, &mut copy);
         b.write_buffer(&dst, 0, &copy, WriteMode::Ordered);
         let fence = b.submit();
         b.wait_fence(&fence);
@@ -137,7 +138,7 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
             0,
             HeldBytes {
                 bytes: &guest,
-                memory_writer: &mut MemoryWriter::new(),
+                memory_writer: &mut memory_writer,
             },
             WriteMode::Ordered,
         );
@@ -168,7 +169,7 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
         let start = Instant::now();
         let mut copy = vec![0; PART];
         b.finish_read(rb, &mut copy);
-        guest.write(&mut MemoryWriter::new(), &copy);
+        guest.write(&mut memory_writer, &copy);
         copy_time += start.elapsed().as_nanos();
     }
     let mut once_time = 0u128;
@@ -179,7 +180,7 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
             rb,
             HeldBytesMut {
                 bytes: &mut guest,
-                memory_writer: &mut MemoryWriter::new(),
+                memory_writer: &mut memory_writer,
             },
         );
         once_time += start.elapsed().as_nanos();
@@ -216,11 +217,12 @@ fn a_read_back_finished_into_shorter_bytes_fills_them_and_drops_the_rest() {
         b.submit();
         b.wait_read(&rb);
         let mut held = vec![0xee; length];
+        let mut memory_writer = MemoryWriter::new();
         b.finish_read_into(
             rb,
             HeldBytesMut {
-                bytes: &mut ExclusiveSlice::new(held.as_mut_slice()),
-                memory_writer: &mut MemoryWriter::new(),
+                bytes: &mut ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer),
+                memory_writer: &mut memory_writer,
             },
         );
         assert_eq!(held, data[..length], "into {length} bytes");
@@ -238,12 +240,13 @@ fn a_texture_write_from_held_bytes_short_of_its_rows_is_refused() {
     let mut whole_bytes: Vec<u8> = (0..span).map(|i| (i * 7 + 3) as u8).collect();
     let mut b = device();
     let t = small_texture(&mut b);
+    let mut memory_writer = MemoryWriter::new();
     b.write_texture_from(
         &whole(&t),
         ALL,
         HeldBytes {
-            bytes: &ExclusiveSlice::new(whole_bytes.as_mut_slice()),
-            memory_writer: &mut MemoryWriter::new(),
+            bytes: &ExclusiveSlice::new(whole_bytes.as_mut_slice(), &mut memory_writer),
+            memory_writer: &mut memory_writer,
         },
         PITCH,
         SIDE,
@@ -262,12 +265,13 @@ fn a_texture_write_from_held_bytes_short_of_its_rows_is_refused() {
     let mut short = whole_bytes[..span - 1].to_vec();
     let mut b = device();
     let t = small_texture(&mut b);
+    let mut memory_writer = MemoryWriter::new();
     b.write_texture_from(
         &whole(&t),
         ALL,
         HeldBytes {
-            bytes: &ExclusiveSlice::new(short.as_mut_slice()),
-            memory_writer: &mut MemoryWriter::new(),
+            bytes: &ExclusiveSlice::new(short.as_mut_slice(), &mut memory_writer),
+            memory_writer: &mut memory_writer,
         },
         PITCH,
         SIDE,

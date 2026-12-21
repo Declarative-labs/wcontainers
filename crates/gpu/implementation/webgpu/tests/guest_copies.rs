@@ -85,8 +85,8 @@ fn guest_bytes_reach_staging_memory_with_no_host_copy_of_the_whole() {
         .expect("create_buffer");
     let owned = pattern();
     let mut held = pattern();
-    let mut guest = ExclusiveSlice::new(held.as_mut_slice());
     let mut memory_writer = MemoryWriter::new();
+    let mut guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
     let settle = |b: &mut WebGpu| {
         let fence = b.submit();
         b.wait_fence(&fence);
@@ -206,8 +206,8 @@ fn guest_texels_reach_staging_memory_with_no_host_copy_of_the_whole() {
     };
     let owned = pattern();
     let mut held: Vec<u8> = pattern().into_iter().map(|v| v ^ 0xff).collect();
-    let guest = ExclusiveSlice::new(held.as_mut_slice());
     let mut memory_writer = MemoryWriter::new();
+    let guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
     let settle = |b: &mut WebGpu| {
         let fence = b.submit();
         b.wait_fence(&fence);

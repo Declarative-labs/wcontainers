@@ -3,6 +3,7 @@
 //! ends here ends the process (natively, past what C++ exceptions catch) or the module.
 
 use core::ffi::{c_int, c_void};
+use vstd::prelude::Ghost;
 
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
@@ -110,11 +111,15 @@ fn given(at: usize, length: usize) -> Vec<u8> {
         reason = "the promise about a buffer the converters allocated"
     )]
     // SAFETY: the boundary allocated `length` bytes at `at` with malloc, which only this function reaches until it frees
-    // them below, from this thread, and which no code forms a reference over.
-    let config = unsafe { PointerAndLength::new(at, length) };
+    // them below, from this thread, and which no code forms a reference over. They are ordinary memory, covered by no
+    // other allocation of this program, and the one memory writer below, which the new allocation's views make exclusive,
+    // is the only party that reads them (the contents a plain build has no value for).
+    let config = unsafe { PointerAndLength::new(at, length, Ghost::assume_new()) };
+    let mut memory_writer = MemoryWriter::new();
+    let bytes = PointerBytes::new(config, &mut memory_writer);
     // The copy is as long as the bytes, so the read asks for no byte past their end.
     let mut copied = vec![0; length];
-    PointerBytes::new(config).read(&mut MemoryWriter::new(), &mut copied);
+    bytes.read(&mut memory_writer, &mut copied);
     #[expect(
         unsafe_code,
         reason = "the call that frees a buffer the converters allocated"
