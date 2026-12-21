@@ -790,3 +790,81 @@ fn a_clamp_is_taken_only_by_a_plain_sample_in_a_pixel_shader() {
         );
     }
 }
+
+/// The math functions, with their arguments (a splat's as its value), of every function and entry
+/// point of a program converted by the DXBC route.
+fn math_of_own(dxbc: &[u8]) -> Vec<(MathFunction, Vec<Expression>)> {
+    let m = crate::convert(crate::Source::Dxbc(dxbc), &VariantKey::default(), None)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .modules
+        .swap_remove(0)
+        .module;
+    let functions = m
+        .functions
+        .iter()
+        .map(|(_, f)| f)
+        .chain(m.entry_points.iter().map(|ep| &ep.function));
+    let mut found = Vec::new();
+    for f in functions {
+        for (_, e) in f.expressions.iter() {
+            if let Expression::Math {
+                fun,
+                arg,
+                arg1,
+                arg2,
+                ..
+            } = *e
+            {
+                let args = [Some(arg), arg1, arg2]
+                    .into_iter()
+                    .flatten()
+                    .map(|a| match f.expressions[a] {
+                        Expression::Splat { value, .. } => f.expressions[value].clone(),
+                        ref e => e.clone(),
+                    })
+                    .collect();
+                found.push((fun, args));
+            }
+        }
+    }
+    found
+}
+
+/// A dot product stays one (dxbc-spirv's `lowerDot` off), so the back end's own dot gives
+/// Direct3D's `dp4`: a vertex program multiplying its position by a matrix (`vs_evaluate`) has
+/// four.
+#[test]
+fn dot_products_stay_dot_products() {
+    let math = math_of_own(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/own/vs_evaluate.dxbc"
+    )));
+    let dots = math.iter().filter(|(f, _)| *f == MathFunction::Dot).count();
+    assert!(dots >= 4, "{dots}");
+}
+
+/// `f32tof16` is lowered here (dxbc-spirv's `lowerF32toF16` off): a finite value is clamped to
+/// the half's range (Direct3D rounds toward zero, so only an infinity becomes one), then packed by
+/// the back end's own `pack2x16float`, once for each of `ps_half`'s four.
+#[test]
+fn f32tof16_is_clamped_to_the_halfs_range_then_packed() {
+    let math = math_of_own(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/own/ps_half.dxbc"
+    )));
+    let packs = math
+        .iter()
+        .filter(|(f, _)| *f == MathFunction::Pack2x16float)
+        .count();
+    assert!(packs >= 1, "{packs}");
+    let half_clamps = math
+        .iter()
+        .filter(|(f, args)| {
+            *f == MathFunction::Clamp
+                && args.iter().any(|a| {
+                    matches!(*a, Expression::Literal(Literal::F32(v)) if v == crate::build::HALF_MAX)
+                })
+        })
+        .count();
+    assert!(half_clamps >= 1, "{half_clamps}");
+}
