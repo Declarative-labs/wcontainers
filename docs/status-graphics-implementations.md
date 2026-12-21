@@ -5498,3 +5498,30 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   3 known failures, shaders 497 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known failures;
   clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings` of the 13
   track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
+
+## Run 87 (2026-12-20)
+- His main is still d7ae62e25 (fetched at the start, before the commit and at the end); nothing to merge. The 66
+  owner files equal it. No file of crates/gpu changed, so the volatile-bytes call sites listed before stand.
+- The check's I1 (a texel pointer serving two operations beside an unused one): CAUGHT by
+  `each_texel_pointer_serves_one_atomic_operation`, which now has [2, 0], [0, 2] and [1, 2]. R3 (row 0 at every
+  register): CAUGHT by `a_vertex_programs_output_rows_take_their_own_registers` (a whole output array and a packed one
+  sharing its registers). R1 and R4: CAUGHT by `a_register_of_mixed_scalars_is_flat_unsigned_words`.
+- Siblings: every `rows > 1` branch of `lay_out` planted (W1b to W6), all CAUGHT; a pixel input array got its own test
+  (`a_pixel_programs_input_rows_are_read_from_their_own_registers`). Every dedup in the crate planted away (D1 to
+  D6): D1, D2, D5 CAUGHT; D3 CAUGHT by a new `lower::tests::a_register_two_declarations_cover_takes_one_slot`; D4
+  equivalent (the spill loop skips a value already spilled); D6 open (hull.rs:152: two hull values packed in one
+  register, which needs an fxc-built form).
+- ir.rs reserves nothing from decoded counts (a huge count aborted the process); `counts_past_the_bytes_given_are_no_form`
+  CAUGHT both plants (C1, C2: `memory allocation ... failed`, SIGABRT). arrays.rs: a stale doc paragraph removed.
+- New unit tests on open misses: images.rs (nested texel atomics, entry points after functions, every use of an
+  image, atomic words, the texture route's refusal, coordinate components, a texel's index, counters, the
+  compare-exchange name), targets.rs (a single float widened, the wrapper needed, an encoded output's zeros and
+  sign extension), dxil/evaluate.rs (the first failing evaluation is the error, which closes 1069).
+- Suites at 4f1bca714 (fresh clone, --no-fail-fast): WebGL 869, GLES direct 18, recording 892, lavapipe 501 and the
+  3 known failures, shaders 514 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known failures;
+  clippy (track, shaders, fronts), fmt, fmt-shaders and wasm32 exit 0; check and doc with `-D warnings` of the 13
+  track packages 0 errors. Cargo.lock f391b89d8d7c8c0a before and after.
+- cargo-mutants at 4f1bca714 did not finish: the rented machine went away at about 23:50 UTC with the three runs
+  part way (images.rs 134 of 271 tried, 3 missed, all known equivalents or open; registers.rs, ir.rs and arrays.rs
+  105 tried, 2 missed, the known ir.rs equivalents, 1 known timeout; targets.rs and dxil/evaluate.rs 157 tried, 1
+  missed, the known equivalent 141). The whole-file counts are owed on the next machine.
