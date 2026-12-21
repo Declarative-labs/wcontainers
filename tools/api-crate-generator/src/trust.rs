@@ -551,7 +551,7 @@ pub fn check(out: &Path, ledger: Option<&Ledger>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{IDENTITY_ASKS, Ledger, Model, OTHER_PARTY, TEMPLATE_ASKS, alone, closing, functions, on_value, parameters, twice, without_comments};
+    use super::{IDENTITY_ASKS, Ledger, Model, OTHER_PARTY, TEMPLATE_ASKS, alone, closing, first_argument, functions, on_value, parameters, twice, without_comments};
     use std::cell::RefCell;
 
     fn failures(asks: &[(&str, &str, &str, &str)]) -> Vec<String> {
@@ -684,6 +684,30 @@ mod tests {
         let (failures, _) = twice("t.rs", text);
         assert_eq!(failures.len(), 1, "{failures:?}");
         assert!(failures[0].contains("`data`'s len 2 times"), "{failures:?}");
+    }
+
+    /// Checks that the first argument ends at the first comma outside brackets of its own, of each kind, and is the
+    /// whole text when there is none.
+    #[test]
+    fn the_first_argument_ends_at_its_own_comma() {
+        assert_eq!(first_argument("data, &mut MemoryWriter::new()"), "data");
+        assert_eq!(first_argument("data.get_mut(), &mut writer"), "data.get_mut()");
+        assert_eq!(first_argument("f(a, b), c"), "f(a, b)");
+        assert_eq!(first_argument("[a, b], c"), "[a, b]");
+        assert_eq!(first_argument("S { a, b }, c"), "S { a, b }");
+        assert_eq!(first_argument("f(g(a, b), c), d"), "f(g(a, b), c)");
+        assert_eq!(first_argument("f(a), g(b, c)"), "f(a)");
+        assert_eq!(first_argument("&value.data"), "&value.data");
+        assert_eq!(first_argument(""), "");
+    }
+
+    /// Checks that a helper's ask names its receiver by its first argument alone, whatever follows it.
+    #[test]
+    fn a_helpers_receiver_is_its_first_argument() {
+        let text = "fn f(&self) { shadow.fill_from(&mapped.data, &mut MemoryWriter::new()); shadow.empty_into(data.get_mut(), &mut MemoryWriter::new()); shadow.fill_from(&mapped.data, &mut other); }";
+        let (failures, seen) = twice("t.rs", text);
+        assert_eq!(seen, 3);
+        assert_eq!(failures, ["ASKED TWICE: t.rs: fn f calls `mapped.data`'s read 2 times: the other party's answer may change between calls".to_string()]);
     }
 
     #[test]
