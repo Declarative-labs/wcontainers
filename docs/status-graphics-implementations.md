@@ -5525,3 +5525,24 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   part way (images.rs 134 of 271 tried, 3 missed, all known equivalents or open; registers.rs, ir.rs and arrays.rs
   105 tried, 2 missed, the known ir.rs equivalents, 1 known timeout; targets.rs and dxil/evaluate.rs 157 tried, 1
   missed, the known equivalent 141). The whole-file counts are owed on the next machine.
+
+## Run 88 (2026-12-21)
+- His main is still d7ae62e25 (fetched at the start and before each commit); nothing to merge. No file of crates/gpu
+  changed, so the volatile-bytes call sites listed before stand.
+- The check r87 job ran at 0fb1cba82 on the new machine: its 20 plants gave 14 CAUGHT, 4 that did not compile under
+  `warnings = deny` (K1, K2, K4, T3) and 2 SURVIVED (E1, K6). Their compiling forms K1b, K2b, K4b, T3b are CAUGHT.
+  E1 is CAUGHT by `the_first_call_that_cannot_be_evaluated_is_the_error` (two failing calls in either order); K6 by
+  `every_use_of_an_image_is_counted_wherever_it_stands`, which now stores in every kind of nested block.
+- images.rs: the 1D arms of the size query and of a texel atomic's index removed (`one_d` makes every 1D image 2D
+  before), the `unreachable!` of `found_in` removed (`texel_pointer` gives the coordinate), the through-buffer rule
+  is `through_buffer` with its own test, and `each_cast_image_is_loaded_by_a_function_of_its_own` closes 934.
+  `only_the_named_slots_storage_textures_go_through_buffers` takes every slot and all four, and reads back.
+- registers.rs: an output's value is part of its `Value` (`Value<E>`), so the three `expect`s are gone.
+- hull.rs: `the_registers_named_are_kept_in_order_each_once` closes D6.
+- Suites at 9cdd72dc7 (fresh clone, --no-fail-fast): WebGL 869, GLES direct 18, recording 892, lavapipe 501 and the
+  3 known failures, shaders 518 and 5 ignored, converters 29, fronts 153 and Direct3D 12's 4 known failures; clippy,
+  fmt and wasm32 exit 0; check and doc with `-D warnings` of the 13 track packages 0 errors. Plants y88, y87, y87cc:
+  37 CAUGHT, D4 SURVIVED (equivalent).
+- cargo-mutants 27.1.0 at 9cdd72dc7, whole files: images.rs 282 (143 caught, 13 missed, 126 unviable); registers.rs
+  146 (81, 0, 65); ir.rs 84 (69, 2, 12, 1 timeout); arrays.rs 163 (114, 0, 49); targets.rs 118 (55, 18, 45);
+  dxil/evaluate.rs 209 (98, 1, 110); lower/hull.rs 232 (139, 39, 54); lower/evaluate.rs 138 (60, 43, 35).
