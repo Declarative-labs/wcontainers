@@ -86,6 +86,42 @@ mod made_up_files {
         assert!(!written, "nothing is written when a set fails");
     }
 
+    /// Checks that one set failing to classify fails the generation with its failures alone, and writes nothing.
+    ///
+    /// The other set reads the pinned registries and classifies. It needs `GAC_KHRONOS` (gl.xml, egl.xml and ANGLE's
+    /// file, one per line), and fails when asked for without it.
+    #[test]
+    #[ignore = "needs GAC_KHRONOS"]
+    fn one_sets_classify_failure_fails_the_generation() {
+        let Some(registries) = std::env::var_os("GAC_KHRONOS") else {
+            panic!("GAC_KHRONOS (the pinned registries, one per line) must be set");
+        };
+        let registries: Vec<String> = registries.to_string_lossy().lines().map(str::to_string).collect();
+        let [gl, egl, angle] = registries.as_slice() else {
+            panic!("GAC_KHRONOS holds three paths: {registries:?}");
+        };
+        let folder = std::env::temp_dir().join(format!("gac-khronos-one-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let empty = folder.join("empty.xml");
+        std::fs::write(&empty, "<registry></registry>").expect("the empty file is written");
+        let empty = empty.to_str().expect("a path of text");
+        let failures = |set: &sets::Set| classify::classify(&read(set, empty, &[]).expect("the empty file reads"), set).map(|_| ()).expect_err("an empty registry has none of the set's commands");
+        let (egl_failures, gl_failures) = (failures(&sets::EGL), failures(&sets::OPENGL_ES));
+        assert!(egl_failures.starts_with("eglBindAPI: not in the registry") && gl_failures.starts_with("glActiveTexture: not in the registry"));
+        // EGL alone fails: OpenGL ES reads gl.xml with ANGLE's file.
+        let egl_out = folder.join("egl-fails");
+        let egl_answer = generate(gl, empty, angle, &egl_out);
+        let egl_written = egl_out.exists();
+        // OpenGL ES alone fails: EGL reads egl.xml.
+        let gl_out = folder.join("gl-fails");
+        let gl_answer = generate(empty, egl, empty, &gl_out);
+        let gl_written = gl_out.exists();
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
+        assert_eq!(egl_answer, Err(format!("CLASSIFY FAILED:\n{egl_failures}")));
+        assert_eq!(gl_answer, Err(format!("CLASSIFY FAILED:\n{gl_failures}")));
+        assert!(!egl_written && !gl_written, "nothing is written when one set fails");
+    }
+
     /// Checks that EGL reads its own file alone, and OpenGL ES its own file with ANGLE's added.
     #[test]
     fn each_set_reads_its_own_files() {

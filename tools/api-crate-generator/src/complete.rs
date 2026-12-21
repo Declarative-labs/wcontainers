@@ -136,6 +136,9 @@ mod tests {
         assert_eq!(findings_in("serve.rs", table), ["NULL ENTRY serve.rs:2: a: Some(a_refused), b: None,"]);
         let absent = "pub struct T {\n    pub a: AbsentLike,\n    pub z: NotAbsent,\n    pub b: u8, c: Absent,\n    pub d: Absent\n    pub e: Absent;\n}\n";
         assert_eq!(findings_in("abi.rs", absent), ["NULL ENTRY abi.rs:4: pub b: u8, c: Absent,"]);
+        // An absent field inside a table is a null entry too, found once.
+        let absent_in_table = "    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        x: Absent,\n    };\n";
+        assert_eq!(findings_in("serve.rs", absent_in_table), ["NULL ENTRY serve.rs:2: x: Absent,"]);
     }
 
     #[test]
