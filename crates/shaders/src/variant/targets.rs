@@ -877,4 +877,306 @@ mod tests {
             );
         }
     }
+
+    fn pixel_reflection() -> Reflection {
+        Reflection {
+            stage: SourceStage::Pixel,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        }
+    }
+
+    fn validated(m: &Module) {
+        use naga::valid::{Capabilities, ValidationFlags, Validator};
+        Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(m)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+    }
+
+    /// A single float into a normalised target of four components is encoded into four: its own
+    /// one, then zeros of the stored integer; the finished program validates.
+    #[test]
+    fn an_encoded_single_float_takes_the_formats_four_components() {
+        let t = TargetInShader {
+            target: 0,
+            format: Format::Rgba8Unorm,
+            combine: false,
+        };
+        let mut m = writing("f32");
+        let mut w = Wrapped::new(&mut m).expect("wrapped");
+        let mut reflection = pixel_reflection();
+        targets_in_shader(&mut m, &mut w, &[t], 1, &mut reflection).expect("retyped");
+        let o = &w.outputs[0];
+        assert_eq!(
+            m.types[o.ty].inner,
+            TypeInner::Vector {
+                size: VectorSize::Quad,
+                scalar: Scalar::U32
+            }
+        );
+        let Expression::Compose { ref components, .. } = w.f.expressions[o.value] else {
+            panic!("{:?}", w.f.expressions[o.value]);
+        };
+        let zeros: Vec<bool> = components
+            .iter()
+            .map(|&c| matches!(w.f.expressions[c], Expression::ZeroValue(_)))
+            .collect();
+        assert_eq!(zeros, [false, true, true, true]);
+        w.finish(&mut m);
+        validated(&m);
+    }
+
+    /// Target `target` of `format` combined in a pixel program writing two values of the WGSL type
+    /// `ty`, one at the target and one at location 1 (location 0 where the target is not 0): the
+    /// wrapper's body and expressions, the target's and the other output's values, and the finished
+    /// module, validated.
+    fn combined(
+        format: Format,
+        target: u8,
+        ty: &str,
+    ) -> (Function, Block, [Handle<Expression>; 2], Module) {
+        let other: u32 = match target {
+            0 => 1,
+            _ => 0,
+        };
+        let mut m = naga::front::wgsl::parse_str(&alloc::format!(
+            "struct O {{ @location({target}) a: {ty}, @location({other}) b: {ty} }}
+             @fragment fn {}() -> O {{ return O({ty}(), {ty}()); }}",
+            crate::ENTRY_POINT
+        ))
+        .expect("parses");
+        let mut w = Wrapped::new(&mut m).expect("wrapped");
+        let value = |w: &Wrapped, l: u32| {
+            let at = w
+                .output(|b| matches!(b, Binding::Location { location, .. } if *location == l))
+                .expect("an output");
+            w.outputs[at].value
+        };
+        let values = [value(&w, u32::from(target)), value(&w, other)];
+        let t = TargetInShader {
+            target,
+            format,
+            combine: true,
+        };
+        let mut reflection = pixel_reflection();
+        targets_in_shader(&mut m, &mut w, &[t], 1, &mut reflection).expect("combined");
+        let (f, body) = (w.f.clone(), w.body.clone());
+        w.finish(&mut m);
+        validated(&m);
+        (f, body, values, m)
+    }
+
+    /// The arguments of the body's calls of `n` arguments: `blended` takes 6, `logic_operation` 5,
+    /// `write_masked` 4.
+    fn calls_of(body: &Block, n: usize) -> Vec<Vec<Handle<Expression>>> {
+        body.iter()
+            .filter_map(|s| match *s {
+                Statement::Call { ref arguments, .. } if arguments.len() == n => {
+                    Some(arguments.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Word `at` of the combine codes, as (row, component) of the codes' rows of four.
+    fn code_word(f: &Function, e: Handle<Expression>) -> (u32, u32) {
+        let Expression::AccessIndex { base, index } = f.expressions[e] else {
+            panic!("{:?}", f.expressions[e]);
+        };
+        let Expression::AccessIndex { index: row, .. } = f.expressions[base] else {
+            panic!("{:?}", f.expressions[base]);
+        };
+        (row, index)
+    }
+
+    /// The (row, component) of each component of the composed `e`.
+    fn code_words(f: &Function, e: Handle<Expression>) -> Vec<(u32, u32)> {
+        let Expression::Compose { ref components, .. } = f.expressions[e] else {
+            panic!("{:?}", f.expressions[e]);
+        };
+        components.iter().map(|&c| code_word(f, c)).collect()
+    }
+
+    /// The u32 literals the composed `e` holds.
+    fn literals(f: &Function, e: Handle<Expression>) -> Vec<u32> {
+        let Expression::Compose { ref components, .. } = f.expressions[e] else {
+            panic!("{:?}", f.expressions[e]);
+        };
+        components
+            .iter()
+            .map(|&c| match f.expressions[c] {
+                Expression::Literal(naga::Literal::U32(v)) => v,
+                ref other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    /// `e` as an output of two components widened to four: (its two from `of`, then zeros).
+    fn widened_from(f: &Function, e: Handle<Expression>, of: Handle<Expression>) -> bool {
+        let Expression::Compose { ref components, .. } = f.expressions[e] else {
+            return false;
+        };
+        components.len() == 4
+            && components[..2].iter().enumerate().all(|(i, &c)| {
+                f.expressions[c]
+                    == Expression::AccessIndex {
+                        base: of,
+                        index: i as u32,
+                    }
+            })
+            && components[2..]
+                .iter()
+                .all(|&c| matches!(f.expressions[c], Expression::ZeroValue(_)))
+    }
+
+    /// The low ends of every clamp in `f` to a range of four equal f32 constants.
+    fn clamp_lows(f: &Function) -> Vec<f32> {
+        f.expressions
+            .iter()
+            .filter_map(|(_, e)| match *e {
+                Expression::Math {
+                    fun: naga::MathFunction::Clamp,
+                    arg1: Some(low),
+                    ..
+                } => Some(low),
+                _ => None,
+            })
+            .filter_map(|low| match f.expressions[low] {
+                Expression::Splat {
+                    size: VectorSize::Quad,
+                    value,
+                } => match f.expressions[value] {
+                    Expression::Literal(naga::Literal::F32(v)) => Some(v),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A float target combined in the program is blended and not put through a logic operation:
+    /// the output and target 1's (Direct3D's second source of target 0) each widened from two
+    /// components to four, the constant read from the codes' third row of four words, the color
+    /// factors from words 0 to 2, the alpha ones from words 3 to 5, the write mask from word 6
+    /// (`TargetCombineValue`'s layout, three rows of four words); the copy of target n is read at
+    /// binding `TARGET_COPY_BINDING` + n of the helper set. A target other than 0 has no second
+    /// source.
+    #[test]
+    fn a_combined_float_target_is_blended_by_its_codes() {
+        let (f, body, [own, second], m) = combined(Format::Rgba32Float, 0, "vec2f");
+        let blended = calls_of(&body, 6);
+        assert_eq!(blended.len(), 1);
+        assert_eq!(calls_of(&body, 5).len(), 0);
+        let masked = calls_of(&body, 4);
+        assert_eq!(masked.len(), 1);
+        let b = &blended[0];
+        assert!(widened_from(&f, b[0], own), "{:?}", f.expressions[b[0]]);
+        assert!(widened_from(&f, b[1], second), "{:?}", f.expressions[b[1]]);
+        let Expression::As { expr: k, .. } = f.expressions[b[3]] else {
+            panic!("{:?}", f.expressions[b[3]]);
+        };
+        assert!(matches!(
+            f.expressions[k],
+            Expression::AccessIndex { index: 2, .. }
+        ));
+        assert_eq!(code_words(&f, b[4]), [(0, 0), (0, 1), (0, 2)]);
+        assert_eq!(code_words(&f, b[5]), [(0, 3), (1, 0), (1, 1)]);
+        assert_eq!(code_word(&f, masked[0][2]), (1, 2));
+        assert_eq!(literals(&f, masked[0][3]), [1, 2, 4, 8]);
+        assert!(clamp_lows(&f).is_empty());
+        let row = m
+            .types
+            .iter()
+            .find(|(_, t)| {
+                t.inner
+                    == TypeInner::Vector {
+                        size: VectorSize::Quad,
+                        scalar: Scalar::U32,
+                    }
+            })
+            .expect("a row")
+            .0;
+        assert!(m.types.iter().any(|(_, t)| t.inner
+            == TypeInner::Array {
+                base: row,
+                size: naga::ArraySize::Constant(core::num::NonZeroU32::new(3).expect("3")),
+                stride: 16,
+            }));
+        let copies = |m: &Module| -> Vec<(u32, u32)> {
+            m.global_variables
+                .iter()
+                .filter(|(_, g)| {
+                    g.name
+                        .as_deref()
+                        .is_some_and(|n| n.starts_with(TARGET_COPY))
+                })
+                .filter_map(|(_, g)| g.binding.map(|b| (b.group, b.binding)))
+                .collect()
+        };
+        assert_eq!(copies(&m), [(HELPER_SET, TARGET_COPY_BINDING)]);
+        let (f, body, _, m) = combined(Format::Rgba32Float, 2, "vec2f");
+        let blended = calls_of(&body, 6);
+        assert_eq!(blended.len(), 1);
+        assert!(matches!(
+            f.expressions[blended[0][1]],
+            Expression::ZeroValue(_)
+        ));
+        assert_eq!(copies(&m), [(HELPER_SET, TARGET_COPY_BINDING + 2)]);
+    }
+
+    /// A normalised target combined in the program is blended with its values clamped to the
+    /// format's range (from 0 when unsigned, from -1 when signed), then its bits put through the
+    /// logic operation by word 7 of the codes, signed as the format is, with the bits past each
+    /// 8-bit field (24 each) given.
+    #[test]
+    fn a_combined_normalised_target_is_clamped_blended_and_put_through_the_logic_operation() {
+        for (format, low, signed) in [
+            (Format::Rgba8Unorm, 0.0, false),
+            (Format::Rgba8Snorm, -1.0, true),
+        ] {
+            let (f, body, _, _) = combined(format, 0, "vec2f");
+            assert_eq!(calls_of(&body, 6).len(), 1, "{format:?}");
+            let logic = calls_of(&body, 5);
+            assert_eq!(logic.len(), 1, "{format:?}");
+            assert_eq!(code_word(&f, logic[0][0]), (1, 3), "{format:?}");
+            assert_eq!(literals(&f, logic[0][3]), [24, 24, 24, 24], "{format:?}");
+            assert_eq!(
+                f.expressions[logic[0][4]],
+                Expression::Literal(naga::Literal::Bool(signed)),
+                "{format:?}"
+            );
+            let lows = clamp_lows(&f);
+            assert!(!lows.is_empty(), "{format:?}");
+            assert!(lows.iter().all(|&l| l == low), "{format:?} {lows:?}");
+        }
+    }
+
+    /// An integer target combined in the program is not blended: its bits go through the logic
+    /// operation, signed as the format is, with the bits past each field given (24 past each of
+    /// two 8-bit fields, 0 past the absent two).
+    #[test]
+    fn a_combined_integer_target_takes_only_the_logic_operation() {
+        for (format, ty, signed) in [
+            (Format::Rg8Uint, "vec2u", false),
+            (Format::Rg8Sint, "vec2i", true),
+        ] {
+            let (f, body, _, _) = combined(format, 0, ty);
+            assert_eq!(calls_of(&body, 6).len(), 0, "{format:?}");
+            let logic = calls_of(&body, 5);
+            assert_eq!(logic.len(), 1, "{format:?}");
+            assert_eq!(literals(&f, logic[0][3]), [24, 24, 0, 0], "{format:?}");
+            assert_eq!(
+                f.expressions[logic[0][4]],
+                Expression::Literal(naga::Literal::Bool(signed)),
+                "{format:?}"
+            );
+        }
+    }
 }

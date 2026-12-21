@@ -2352,4 +2352,257 @@ mod tests {
             [name(globals[0]), name(globals[0]), name(globals[1])]
         );
     }
+
+    /// The entry point `body` beside an image of the declared `texel` at storage slot 0, changed by
+    /// `edit`, finished with that slot read and written through a buffer of the view `format`.
+    fn through_a_buffer(
+        texel: &str,
+        format: wcontainers_gpu::format::Format,
+        body: &str,
+        edit: impl FnOnce(&mut Module, Handle<GlobalVariable>),
+    ) -> Module {
+        use super::{Declared, finish, texel_atomics};
+        use wcontainers_gpu::reflect::{Reflection, SourceStage, StageExtras, VariantKey};
+        use wcontainers_gpu::shader::ShaderStage;
+        let (mut m, g) = parsed(&alloc::format!(
+            "@group(0) @binding(160) var image: texture_storage_2d<{texel}, read_write>;
+             @compute @workgroup_size(1) fn main() {{ {body} }}"
+        ));
+        edit(&mut m, g);
+        let mut atomics = texel_atomics(&mut m).expect("found");
+        let binding = m.global_variables[g].binding.expect("bound");
+        let variant = VariantKey {
+            texels_through_buffer: 1,
+            storage_formats: alloc::vec![(0, format)],
+            ..VariantKey::default()
+        };
+        let mut reflection = Reflection {
+            stage: SourceStage::Compute,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            bindings: Vec::new(),
+            helpers: Vec::new(),
+            helper_size: 0,
+            sampled_pairs: Vec::new(),
+            extras: StageExtras::None,
+            slow_paths: Vec::new(),
+        };
+        finish(
+            &mut m,
+            &variant,
+            &[(g, Declared::storage_image(binding))],
+            &mut atomics,
+            ShaderStage::Compute,
+            &mut reflection,
+        )
+        .expect("finished");
+        m
+    }
+
+    /// The arguments of each call in `f`'s body, in order, with whether an empty emit stands just
+    /// before it.
+    fn calls(f: &Function) -> Vec<(Vec<Handle<Expression>>, bool)> {
+        let mut found = Vec::new();
+        let mut empty_before = false;
+        for s in f.body.iter() {
+            if let Statement::Call { ref arguments, .. } = *s {
+                found.push((arguments.clone(), empty_before));
+            }
+            empty_before = matches!(*s, Statement::Emit(ref r) if r.clone().next().is_none());
+        }
+        found
+    }
+
+    /// A load or a store through a buffer passes its coordinate as unsigned: a signed one (a vector
+    /// of i32) through a bitcast to u32, an unsigned one as it is with no emit before the call.
+    #[test]
+    fn a_signed_coordinate_reaches_the_texel_functions_as_unsigned() {
+        use wcontainers_gpu::format::Format;
+        for (signed, coordinate) in [(true, "vec2i(1, 2)"), (false, "vec2u(1u, 2u)")] {
+            for body in [
+                alloc::format!("_ = textureLoad(image, {coordinate});"),
+                alloc::format!("textureStore(image, {coordinate}, vec4u(1u, 2u, 3u, 4u));"),
+            ] {
+                let m = through_a_buffer("r32uint", Format::Rgba32Uint, &body, |_, _| {});
+                let f = &m.entry_points[0].function;
+                let found = calls(f);
+                assert_eq!(found.len(), 1, "{body}");
+                let (ref arguments, empty_before) = found[0];
+                assert!(!empty_before, "{body}");
+                let first = arguments[0];
+                match (signed, &f.expressions[first]) {
+                    (
+                        true,
+                        &Expression::As {
+                            expr,
+                            kind: ScalarKind::Uint,
+                            convert: None,
+                        },
+                    ) => assert!(matches!(f.expressions[expr], Expression::Compose { .. })),
+                    (false, &Expression::Compose { .. }) => {}
+                    (_, other) => panic!("{body}: {other:?}"),
+                }
+            }
+        }
+    }
+
+    /// A store through a buffer passes four components: a narrower value's own (a scalar as it is,
+    /// a vector's by index), then zeros of the view's kind; four as they are, with no emit before
+    /// the call where nothing was appended.
+    #[test]
+    fn a_narrow_store_is_padded_with_zeros_of_the_views_kind() {
+        use naga::VectorSize;
+        use wcontainers_gpu::format::Format;
+        for (texel, format, scalar, one, zero) in [
+            (
+                "r32float",
+                Format::Rgba32Float,
+                Scalar::F32,
+                Literal::F32(1.0),
+                Literal::F32(0.0),
+            ),
+            (
+                "r32sint",
+                Format::Rgba32Sint,
+                Scalar::I32,
+                Literal::I32(1),
+                Literal::I32(0),
+            ),
+            (
+                "r32uint",
+                Format::Rgba32Uint,
+                Scalar::U32,
+                Literal::U32(1),
+                Literal::U32(0),
+            ),
+        ] {
+            let vec4 = match scalar.kind {
+                ScalarKind::Float => "vec4f(1.0, 2.0, 3.0, 4.0)",
+                ScalarKind::Sint => "vec4i(1, 2, 3, 4)",
+                _ => "vec4u(1u, 2u, 3u, 4u)",
+            };
+            let body = alloc::format!("textureStore(image, vec2u(1u, 2u), {vec4});");
+            for n in 1..=4u32 {
+                let mut value = None;
+                let m = through_a_buffer(texel, format, &body, |m, _| {
+                    let f = &mut m.entry_points[0].function;
+                    let v = match n {
+                        4 => None,
+                        _ => {
+                            let lit = f
+                                .expressions
+                                .append(Expression::Literal(one), Span::UNDEFINED);
+                            let size = match n {
+                                2 => Some(VectorSize::Bi),
+                                3 => Some(VectorSize::Tri),
+                                _ => None,
+                            };
+                            Some(match size {
+                                None => lit,
+                                Some(size) => f.expressions.append(
+                                    Expression::Splat { size, value: lit },
+                                    Span::UNDEFINED,
+                                ),
+                            })
+                        }
+                    };
+                    for s in f.body.iter_mut() {
+                        if let Statement::ImageStore {
+                            value: ref mut stored,
+                            ..
+                        } = *s
+                        {
+                            value = Some(v.unwrap_or(*stored));
+                            *stored = value.expect("set");
+                        }
+                    }
+                });
+                let value = value.expect("a store");
+                let f = &m.entry_points[0].function;
+                let found = calls(f);
+                assert_eq!(found.len(), 1, "{texel} {n}");
+                let (ref arguments, empty_before) = found[0];
+                let last = *arguments.last().expect("a value");
+                if n == 4 {
+                    assert_eq!(last, value, "{texel}");
+                    assert!(!empty_before, "{texel}");
+                    continue;
+                }
+                let Expression::Compose { ref components, .. } = f.expressions[last] else {
+                    panic!("{texel} {n}: {:?}", f.expressions[last]);
+                };
+                assert_eq!(components.len(), 4, "{texel} {n}");
+                for (c, &part) in (0..4u32).zip(components) {
+                    match &f.expressions[part] {
+                        _ if c < n && n == 1 => assert_eq!(part, value, "{texel} {n} {c}"),
+                        &Expression::AccessIndex { base, index } if c < n => {
+                            assert_eq!((base, index), (value, c), "{texel} {n}")
+                        }
+                        &Expression::Literal(l) if c >= n => assert_eq!(l, zero, "{texel} {n} {c}"),
+                        other => panic!("{texel} {n} {c}: {other:?}"),
+                    }
+                }
+            }
+        }
+    }
+
+    /// A texel atomic's stand-in takes its coordinate as unsigned: a signed coordinate through a
+    /// bitcast to u32, an unsigned one as it is.
+    #[test]
+    fn a_texel_atomics_signed_coordinate_is_taken_as_unsigned() {
+        use naga::VectorSize;
+        use wcontainers_gpu::format::Format;
+        for (signed, element) in [(true, Literal::I32(1)), (false, Literal::U32(1))] {
+            let m = through_a_buffer("r32uint", Format::R32Uint, "", |m, g| {
+                let f = &mut m.entry_points[0].function;
+                let image = f
+                    .expressions
+                    .append(Expression::GlobalVariable(g), Span::UNDEFINED);
+                let one = f
+                    .expressions
+                    .append(Expression::Literal(element), Span::UNDEFINED);
+                let coordinate = f.expressions.append(
+                    Expression::Splat {
+                        size: VectorSize::Bi,
+                        value: one,
+                    },
+                    Span::UNDEFINED,
+                );
+                let value = f
+                    .expressions
+                    .append(Expression::Literal(Literal::U32(1)), Span::UNDEFINED);
+                let pointer = f.expressions.append(
+                    Expression::Access {
+                        base: image,
+                        index: coordinate,
+                    },
+                    Span::UNDEFINED,
+                );
+                f.body.push(
+                    Statement::Atomic {
+                        pointer,
+                        fun: naga::AtomicFunction::Add,
+                        value,
+                        result: None,
+                    },
+                    Span::UNDEFINED,
+                );
+            });
+            let stand_in = m
+                .functions
+                .iter()
+                .map(|(_, f)| f)
+                .find(|f| f.name.as_deref() == Some("texel_atomic_0"))
+                .expect("the stand-in");
+            let bitcasts = stand_in
+                .expressions
+                .iter()
+                .filter(|&(_, e)| {
+                    matches!(*e, Expression::As { expr, kind: ScalarKind::Uint, convert: None }
+                        if matches!(stand_in.expressions[expr], Expression::FunctionArgument(0)))
+                })
+                .count();
+            assert_eq!(bitcasts, usize::from(signed), "{signed}");
+        }
+    }
 }
