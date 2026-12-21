@@ -1430,3 +1430,85 @@ fn an_emptied_control_point_function_keeps_its_name() {
         assert!(f.name.is_some(), "{f:?}");
     }
 }
+
+/// `ps_eval_exact` with its plain read of one component of the input interpolated at the sample
+/// (`at_sample`, two floats) edited to ask for `size` components from `component`, or from the
+/// whole input where `None`.
+fn input_read(component: Option<u64>, size: u8) -> Result<Module> {
+    extern crate std;
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/own/ps_eval_exact.dxbc"
+    ))
+    .expect("ps_eval_exact.dxbc");
+    let mut ir = crate::dxbc::to_ir(&bytes).expect("its IR");
+    let input = ir
+        .ops
+        .iter()
+        .position(|op| {
+            op.code == code::DCL_INPUT && op.lits.get(2).is_some_and(|m| m & interp::SAMPLE != 0)
+        })
+        .expect("the input taken at the sample") as u32
+        + 1;
+    let read = (0..ir.ops.len())
+        .find(|&i| {
+            let op = &ir.ops[i];
+            op.code == code::INPUT_LOAD
+                && op.refs.first() == Some(&input)
+                && op.refs.get(1).is_some_and(|&a| {
+                    ir.op(a).is_ok_and(|a| {
+                        a.code == code::CONSTANT && a.lits == [component.unwrap_or(0)]
+                    })
+                })
+        })
+        .expect("a read of the component");
+    ir.ops[read].ty.members[0].size = size;
+    if component.is_none() {
+        ir.ops[read].refs.truncate(1);
+    }
+    let variant = VariantKey {
+        samples: 4,
+        ..VariantKey::default()
+    };
+    lower(&ir, &variant).map(|(m, ..)| m)
+}
+
+/// A read of an input takes the components asked of it: all of it, its first ones, or a run of
+/// them from one component, as far as the input reaches; a run past its end is refused by name.
+#[test]
+fn an_input_read_takes_the_components_asked_within_the_input() {
+    let valid = |m: Result<Module>| {
+        let m = m.unwrap_or_else(|e| panic!("{e}"));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&m)
+        .map_err(|e| format!("{e:?}"))
+        .map(|_| ())
+    };
+    // The first of two components, read as the one float the program reads there.
+    assert_eq!(valid(input_read(None, 1)), Ok(()), "None, 1");
+    assert_eq!(valid(input_read(Some(0), 1)), Ok(()), "Some(0), 1");
+    assert_eq!(valid(input_read(Some(1), 1)), Ok(()), "Some(1), 1");
+    // Both components, from the whole input and from its first: lowered (the program then uses
+    // them as one float, which the module's checks refuse, so only the lowering is looked at).
+    assert!(input_read(None, 2).is_ok());
+    assert!(input_read(Some(0), 2).is_ok());
+    // Past the end: two from the second, three from the first.
+    for (component, size) in [(1, 2), (0, 3)] {
+        assert_eq!(
+            input_read(Some(component), size).err(),
+            Some(ConvertError::Unsupported(
+                crate::refusal::VECTOR_LOAD_ACROSS_ELEMENTS
+            )),
+            "{size} from {component}"
+        );
+    }
+    assert_eq!(
+        input_read(None, 3).err(),
+        Some(ConvertError::Unsupported(
+            crate::refusal::VECTOR_LOAD_ACROSS_ELEMENTS
+        ))
+    );
+}
