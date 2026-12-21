@@ -560,8 +560,9 @@ mod made_up_plans {
         assert!(problems(TWICE, in_scope, header).iter().any(|problem| problem == twice));
     }
 
-    /// Checks that the generator's plan over Mesa's pinned headers has no problem, and that one pointer in scope and not
-    /// planned is then the one problem, which fails the check.
+    /// Checks that one problem alone, a pointer in scope and not planned, fails the check of the generator's plan.
+    ///
+    /// The plan over Mesa's pinned headers has no problem.
     ///
     /// It needs `GAC_MESA` (the folder fetch-mesa.sh prints), and fails when asked for without it.
     #[test]

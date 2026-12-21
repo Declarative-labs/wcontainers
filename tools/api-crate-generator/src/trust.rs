@@ -315,15 +315,22 @@ fn alone(text: &str, at: usize, word: &str) -> bool {
     !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// The brackets an argument may hold commas inside, opening and closing.
+const OPENING_BRACKETS: [char; 3] = ['(', '[', '{'];
+const CLOSING_BRACKETS: [char; 3] = [')', ']', '}'];
+/// What separates two arguments of a call.
+const ARGUMENT_SEPARATOR: char = ',';
+
 /// Returns the first of the comma-separated arguments `text` holds, a comma inside brackets of its own not counting.
 fn first_argument(text: &str) -> &str {
     let mut depth = 0_usize;
     for (at, character) in text.char_indices() {
-        match character {
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth = depth.saturating_sub(1),
-            ',' if depth == 0 => return &text[..at],
-            _ => {}
+        if OPENING_BRACKETS.contains(&character) {
+            depth += 1;
+        } else if CLOSING_BRACKETS.contains(&character) {
+            depth = depth.saturating_sub(1);
+        } else if character == ARGUMENT_SEPARATOR && depth == 0 {
+            return &text[..at];
         }
     }
     text
@@ -686,8 +693,7 @@ mod tests {
         assert!(failures[0].contains("`data`'s len 2 times"), "{failures:?}");
     }
 
-    /// Checks that the first argument ends at the first comma outside brackets of its own, of each kind, and is the
-    /// whole text when there is none.
+    /// Checks that the first argument ends at its first comma outside brackets, of each kind, or is the whole text.
     #[test]
     fn the_first_argument_ends_at_its_own_comma() {
         assert_eq!(first_argument("data, &mut MemoryWriter::new()"), "data");

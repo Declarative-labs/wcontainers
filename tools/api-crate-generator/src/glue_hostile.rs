@@ -4720,8 +4720,9 @@ mod argument_guard_tests {
         Codecs { decoders: Default::default(), defaults: defaults.iter().map(|path| path.to_string()).collect(), modules: Vec::new(), shapes: Shapes::default() }
     }
 
-    /// A call's caller's bytes are `lying`, then `lying<n>`, each bound once in its prelude with a memory writer of its
-    /// own, and passed with that writer; an optional one is passed as some.
+    /// A call's caller's bytes are `lying`, then `lying<n>`, each bound once with a memory writer of its own.
+    ///
+    /// Each is passed with that writer; an optional one is passed as some.
     ///
     /// `n` is the call's next number.
     #[test]

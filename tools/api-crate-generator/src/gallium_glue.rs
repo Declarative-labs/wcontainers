@@ -720,8 +720,7 @@ mod made_up_fields {
         assert_eq!(owned, ["    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ConstantBuffer> {"]);
     }
 
-    /// Checks that a structure with a field of no kind is recorded as done and written nowhere, and `fields` names its
-    /// field.
+    /// Checks that a structure with a field of no kind is done and written nowhere, and `fields` names the field.
     #[test]
     fn a_field_of_no_kind_fails_its_structure() {
         let header = read(&["struct pipe_bad { unsigned a; struct wc_thing *thing; };\n".to_string()]);
@@ -731,8 +730,7 @@ mod made_up_fields {
         assert_eq!(fields("pipe_bad", &header).err(), Some("pipe_bad.thing: struct wc_thing*".to_string()));
     }
 
-    /// Checks that a structure with a field of no kind fails the generation, named by that field, beside one that is
-    /// written, and that nothing is written.
+    /// Checks that a structure with a field of no kind fails the generation by that field's name and writes nothing.
     #[test]
     fn one_failing_structure_fails_the_generation() {
         let header = read(&["struct pipe_good { unsigned a; };\nstruct pipe_bad { unsigned a; struct wc_thing *thing; };\n".to_string()]);
