@@ -46,6 +46,9 @@ exact-shadow = []
 wcontainers-component-object-model = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 wcontainers-volatile-bytes-pointer = { path = "../../../volatile-bytes/implementation/pointer" }
+# The memory writer that reads and writes the pointer view's bytes, and its trait.
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
 # The C library's memcpy, which the copy out of C's read-only bytes calls, as the owner's pointer crate does.
 libc = { version = "0.2.191", default-features = false }
 

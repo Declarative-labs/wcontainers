@@ -36,6 +36,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
 /// Where a lie of `Way` is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object,
 /// or the bytes a Map lends), an object's `PartialEq`, or an object's `Hash`.
@@ -549,19 +551,28 @@ fn called(place: &str) -> String {
 /// Uses every byte lent and breaks the owner's requirement on purpose, as code nothing verifies may: writes as many as
 /// the length says and one past it, reads them back, and the last word and the word past the end by value. The glue's
 /// view must cut every request past the end.
-fn touch(bytes: &mut impl wcontainers_volatile_bytes::VolatileBytesMut) {
+fn touch(
+    held: wcontainers_component_object_model::structures::HeldBytesMut<
+        '_,
+        impl wcontainers_volatile_bytes::VolatileBytesMut,
+    >,
+) {
+    let wcontainers_component_object_model::structures::HeldBytesMut {
+        bytes,
+        memory_writer,
+    } = held;
     let length = usize::try_from(bytes.len())
         .unwrap_or(usize::MAX)
         .min(1 << 24);
     let pattern = vec![0xa5_u8; length.saturating_add(1)];
-    bytes.write(&pattern);
+    bytes.write(memory_writer, &pattern);
     let mut back = vec![u8::MIN; length.saturating_add(1)];
-    bytes.read(&mut back);
+    bytes.read(memory_writer, &mut back);
     let end = bytes.len();
-    let _ = bytes.read_array_at::<8>(end.saturating_sub(8));
-    let _ = bytes.read_array_at::<8>(end);
-    bytes.write_array_at(end.saturating_sub(8), [0x5a_u8; 8]);
-    bytes.write_array_at(end, [0x5a_u8; 8]);
+    let _ = bytes.read_array_at::<8>(memory_writer, end.saturating_sub(8));
+    let _ = bytes.read_array_at::<8>(memory_writer, end);
+    bytes.write_array_at(memory_writer, end.saturating_sub(8), [0x5a_u8; 8]);
+    bytes.write_array_at(memory_writer, end, [0x5a_u8; 8]);
 }
 
 /// One object alive, counted until its last clone drops; its drop lies as the plan says.
@@ -665,19 +676,25 @@ impl LyingBytes {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         let n = self.call();
         self.length(n)
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let _ = offset;
         let n = self.call();
         [u8::try_from(n % 251).unwrap_or(0); LENGTH]
     }
 
     /// Fills the whole buffer, whatever the offset and the length it answered.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let _ = offset;
         let n = self.call();
         into.fill(u8::try_from(n % 251).unwrap_or(0));
@@ -686,18 +703,31 @@ impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
 
 /// Keeps no write.
 impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
         let _ = (offset, bytes);
         let _ = self.call();
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let _ = (offset, bytes);
         let _ = self.call();
     }
 
     /// Copies nothing.
-    fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
+    fn copy_from(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        _offset: u64,
+        _source: &Self,
+        _source_offset: u64,
+        _length: usize,
+    ) {
+    }
 }
 
 /// A source of the known values of this file's calls, drawn one after another from one seed.
@@ -874,7 +904,10 @@ impl<A: Hostile> direct3d_common::DestructionNotifier for HostileDestructionNoti
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;

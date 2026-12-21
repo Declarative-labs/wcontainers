@@ -30,6 +30,7 @@ use wcontainers_component_object_model_direct::{
     record, record_related, relate, relate_at, related, related_at, related_of, serve, status,
     unknown_table, writable_at, write_bytes,
 };
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
 use crate::KEY;
 use crate::abi::*;
@@ -4796,9 +4797,14 @@ pub(crate) unsafe extern "system" fn factory5_check_feature_support<
             let feature_support_data =
                 unsafe { writable_at(feature_support_data, feature_support_data_length) };
             let mut feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
-            let () = found
-                .value()
-                .check_feature_support(feature, &mut feature_support_data)?;
+            let mut feature_support_data_writer = MemoryWriter::new();
+            let () = found.value().check_feature_support(
+                feature,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut feature_support_data,
+                    memory_writer: &mut feature_support_data_writer,
+                },
+            )?;
             drop(found);
             Ok(())
         });
@@ -7682,9 +7688,13 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_dirty_rects<
             let dirty_rects_buffer =
                 unsafe { writable_at(dirty_rects_buffer, dirty_rects_buffer_length) };
             let mut dirty_rects_buffer = dirty_rects_buffer.ok_or(E_INVALIDARG)?;
-            let dirty_rects_buffer_size_required_value = found
-                .value()
-                .get_frame_dirty_rects(&mut dirty_rects_buffer)?;
+            let mut dirty_rects_buffer_writer = MemoryWriter::new();
+            let dirty_rects_buffer_size_required_value = found.value().get_frame_dirty_rects(
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut dirty_rects_buffer,
+                    memory_writer: &mut dirty_rects_buffer_writer,
+                },
+            )?;
             drop(found);
             let mut dirty_rects_buffer_size_required_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
@@ -7748,8 +7758,13 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_move_rects<
             let move_rect_buffer =
                 unsafe { writable_at(move_rect_buffer, move_rect_buffer_length) };
             let mut move_rect_buffer = move_rect_buffer.ok_or(E_INVALIDARG)?;
-            let move_rects_buffer_size_required_value =
-                found.value().get_frame_move_rects(&mut move_rect_buffer)?;
+            let mut move_rect_buffer_writer = MemoryWriter::new();
+            let move_rects_buffer_size_required_value = found.value().get_frame_move_rects(
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut move_rect_buffer,
+                    memory_writer: &mut move_rect_buffer_writer,
+                },
+            )?;
             drop(found);
             let mut move_rects_buffer_size_required_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(
@@ -7817,9 +7832,13 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_pointer_shape<
             let pointer_shape_buffer =
                 unsafe { writable_at(pointer_shape_buffer, pointer_shape_buffer_length) };
             let mut pointer_shape_buffer = pointer_shape_buffer.ok_or(E_INVALIDARG)?;
+            let mut pointer_shape_buffer_writer = MemoryWriter::new();
             let (pointer_shape_buffer_size_required_value, pointer_shape_info_value) = found
                 .value()
-                .get_frame_pointer_shape(&mut pointer_shape_buffer)?;
+                .get_frame_pointer_shape(component_object_model::structures::HeldBytesMut {
+                    bytes: &mut pointer_shape_buffer,
+                    memory_writer: &mut pointer_shape_buffer_writer,
+                })?;
             drop(found);
             let mut pointer_shape_buffer_size_required_bytes = [u8::MIN; size_of::<u32>()];
             put_u32(

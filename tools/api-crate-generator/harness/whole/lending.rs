@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 use wcontainers_component_object_model::constants::E_INVALIDARG;
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
@@ -76,7 +77,7 @@ fn leave_earlier_bytes(context: &SystemDeviceContext<SystemDirect3D11>, buffer: 
     let mut mapped = context.map(ResourceRef::Buffer(buffer), 0, WRITE, 0).expect("a Map");
     assert!(mapped.data.len() >= u64::from(WIDTH), "at least the description's bytes are lent");
     let lent = usize::try_from(mapped.data.len()).expect("a length");
-    mapped.data.write(&vec![EARLIER; lent]);
+    mapped.data.write(&mut MemoryWriter::new(), &vec![EARLIER; lent]);
     drop(mapped);
     context.unmap(ResourceRef::Buffer(buffer), 0);
     lent
@@ -87,7 +88,7 @@ fn shown(context: &SystemDeviceContext<SystemDirect3D11>, buffer: &Buffer, kind:
     RecordedBytes::lend_next(own);
     let mapped = context.map(ResourceRef::Buffer(buffer), 0, kind, 0).expect("a Map");
     let mut bytes = vec![WRITTEN; usize::try_from(mapped.data.len()).expect("a length")];
-    mapped.data.read(&mut bytes);
+    mapped.data.read(&mut MemoryWriter::new(), &mut bytes);
     drop(mapped);
     context.unmap(ResourceRef::Buffer(buffer), 0);
     bytes
@@ -129,7 +130,7 @@ fn only_a_reading_map_gives_nothing_back_at_unmap() {
         let lent = leave_earlier_bytes(&context, &buffer);
         RecordedBytes::lend_next(vec![OWN; lent]);
         let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, kind, 0).expect("a Map");
-        mapped.data.write(&vec![WRITTEN; lent]);
+        mapped.data.write(&mut MemoryWriter::new(), &vec![WRITTEN; lent]);
         drop(mapped);
         context.unmap(ResourceRef::Buffer(&buffer), 0);
         let wanted = if kind.0 == READ.0 { vec![OWN; lent] } else { vec![WRITTEN; lent] };
@@ -149,19 +150,19 @@ fn the_recorder_counts_each_read_and_write_past_the_end_of_its_bytes() {
     let end = bytes.len();
     let before = RecordedBytes::requests_past_the_end();
     let mut into = [0_u8; 4];
-    bytes.read_at(end - 4, &mut into);
-    bytes.write_at(end - 4, &into);
+    bytes.read_at(&mut MemoryWriter::new(), end - 4, &mut into);
+    bytes.write_at(&mut MemoryWriter::new(), end - 4, &into);
     assert_eq!(RecordedBytes::requests_past_the_end(), before, "requests that end at the end");
-    bytes.read_at(end - 3, &mut into);
+    bytes.read_at(&mut MemoryWriter::new(), end - 3, &mut into);
     assert_eq!(RecordedBytes::requests_past_the_end(), before + 1, "a read one byte past the end");
-    bytes.write_at(end - 3, &into);
+    bytes.write_at(&mut MemoryWriter::new(), end - 3, &into);
     assert_eq!(RecordedBytes::requests_past_the_end(), before + 2, "a write one byte past the end");
     // A copy of 4 bytes, all inside the source, to 3 before the target's end: one byte reaches past it.
     let source = RecordedBytes::new();
-    bytes.copy_from(end - 3, &source, 0, 4);
+    bytes.copy_from(&mut MemoryWriter::new(), end - 3, &source, 0, 4);
     assert_eq!(RecordedBytes::requests_past_the_end(), before + 2, "a copy one byte past the end of the target");
     // And one that reaches past the end of the source.
-    bytes.copy_from(0, &source, end - 3, 4);
+    bytes.copy_from(&mut MemoryWriter::new(), 0, &source, end - 3, 4);
     assert_eq!(RecordedBytes::requests_past_the_end(), before + 2, "a copy one byte past the end of the source");
 }
 
@@ -179,7 +180,7 @@ fn a_map_over_shorter_bytes_asks_them_for_none_past_their_end() {
             let before = RecordedBytes::requests_past_the_end();
             RecordedBytes::lend_next(vec![OWN; short]);
             let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, kind, 0).expect("a Map");
-            mapped.data.write(&vec![WRITTEN; lent]);
+            mapped.data.write(&mut MemoryWriter::new(), &vec![WRITTEN; lent]);
             drop(mapped);
             context.unmap(ResourceRef::Buffer(&buffer), 0);
             assert_eq!(RecordedBytes::requests_past_the_end(), before, "{kind:?}, {short} of {lent} bytes: no request past their end");
@@ -278,15 +279,15 @@ fn two_resources_mapped_at_once_are_each_lent_memory_of_their_own() {
     let mut other = context.map(ResourceRef::Buffer(&second), 0, WRITE, 0).expect("the second buffer mapped while the first is");
     assert_eq!(recorder::calls(ID3D11_DEVICE_CONTEXT_MAP).len(), maps_before + 2, "both Maps reached the implementation");
     let lent = usize::try_from(one.data.len().min(other.data.len())).expect("a length");
-    one.data.write(&vec![OWN; lent]);
-    other.data.write(&vec![WRITTEN; lent]);
+    one.data.write(&mut MemoryWriter::new(), &vec![OWN; lent]);
+    other.data.write(&mut MemoryWriter::new(), &vec![WRITTEN; lent]);
     let (mut seen_one, mut seen_other) = (vec![0_u8; lent], vec![0_u8; lent]);
-    one.data.read(&mut seen_one);
-    other.data.read(&mut seen_other);
+    one.data.read(&mut MemoryWriter::new(), &mut seen_one);
+    other.data.read(&mut MemoryWriter::new(), &mut seen_other);
     assert_eq!((seen_one, seen_other), (vec![OWN; lent], vec![WRITTEN; lent]), "each view holds what was written through it");
     context.unmap(ResourceRef::Buffer(&first), 0);
     let mut still = vec![0_u8; lent];
-    other.data.read(&mut still);
+    other.data.read(&mut MemoryWriter::new(), &mut still);
     assert_eq!(still, vec![WRITTEN; lent], "the first Unmap left the second mapping lent");
     context.unmap(ResourceRef::Buffer(&second), 0);
     drop((one, other));

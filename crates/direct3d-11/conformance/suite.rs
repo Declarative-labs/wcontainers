@@ -37,6 +37,9 @@ use checks::{
     made, place_of, placement, received_line,
 };
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+
 /// The caller's bytes: a buffer of ours, read and written in full.
 #[derive(Debug, Default)]
 struct SuiteBytes(std::sync::Mutex<Vec<u8>>);
@@ -49,6 +52,8 @@ fn bytes() -> SuiteBytes {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0
             .lock()
@@ -56,14 +61,18 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
             .len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        wcontainers_volatile_bytes::VolatileBytes::read_at(self, offset, &mut bytes);
+        wcontainers_volatile_bytes::VolatileBytes::read_at(self, memory_writer, offset, &mut bytes);
         bytes
     }
 
     /// A read past the end, which the owner's requirement rules out, takes only the bytes inside.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let held = self
             .0
             .lock()
@@ -79,11 +88,16 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
 
 /// A write or a copy past the end keeps only the bytes that land inside.
 impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let mut held = self
             .0
             .lock()
@@ -96,7 +110,14 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
         to[..count].copy_from_slice(&bytes[..count]);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) {
         let moved: Vec<u8> = source
             .0
             .lock()
@@ -106,7 +127,7 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
             .take(length)
             .copied()
             .collect();
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved);
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &moved);
     }
 }
 
@@ -20664,11 +20685,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -20743,10 +20768,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
-                    let answer =
-                        direct3d_11::AuthenticatedChannel::get_certificate(this, &mut lying);
+                    let answer = direct3d_11::AuthenticatedChannel::get_certificate(
+                        this,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
+                    );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -20854,6 +20885,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -20863,7 +20895,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -21114,11 +21149,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -21266,6 +21305,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -21275,7 +21315,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -21526,11 +21569,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -21723,6 +21770,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -21732,7 +21780,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -22107,6 +22158,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -22116,7 +22168,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -22394,11 +22449,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -22599,6 +22658,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -22608,7 +22668,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -22859,11 +22922,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -23042,6 +23109,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -23051,7 +23119,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -23302,11 +23373,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -23422,6 +23497,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -23431,7 +23507,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -23682,11 +23761,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -23770,6 +23853,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -23779,7 +23863,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -24030,11 +24117,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -24172,6 +24263,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -24181,7 +24273,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -24432,11 +24527,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -24575,9 +24674,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
-                    let answer = direct3d_11::CryptoSession::get_certificate(this, &mut lying);
+                    let answer = direct3d_11::CryptoSession::get_certificate(
+                        this,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
+                    );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -24685,6 +24791,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -24694,7 +24801,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -24945,11 +25055,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -25309,11 +25423,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -25429,6 +25547,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -25438,7 +25557,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -25689,11 +25811,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -25837,6 +25963,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -25846,7 +25973,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -26097,11 +26227,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -26589,6 +26723,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = direct3d_11::Device3::write_to_subresource(
                     this,
@@ -26602,7 +26737,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         bottom: drawn.draw::<u32>(),
                         back: drawn.draw::<u32>(),
                     }),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                     drawn.draw::<u32>(),
                     drawn.draw::<u32>(),
                 );
@@ -26628,6 +26766,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             let Some(v1) = (if let Some(x) = o.k4.as_ref() {
                 Some(direct3d_11::ResourceRef::Buffer(x))
             } else if let Some(x) = o.k35.as_ref() {
@@ -26644,7 +26783,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             answered({
                 let answer = direct3d_11::Device3::read_from_subresource(
                     this,
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                     drawn.draw::<u32>(),
                     drawn.draw::<u32>(),
                     v1,
@@ -28327,12 +28469,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::Device::check_feature_support(
                         this,
                         direct3d_11::enumerations::D3D11_FEATURE_DOUBLES,
-                        &mut lying,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
@@ -28368,6 +28514,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::Device::get_private_data(
                     this,
@@ -28377,7 +28524,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -28953,6 +29103,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -28962,7 +29113,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -29661,11 +29815,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -30118,6 +30276,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = direct3d_11::DeviceContext2::update_tiles(
                     this,
@@ -30135,7 +30294,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         height: drawn.draw::<u16>(),
                         depth: drawn.draw::<u16>(),
                     },
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                     drawn.draw::<u32>(),
                 );
                 answers.every(format!("{call_label} -> nothing"));
@@ -33007,12 +33169,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::DeviceContext::get_data(
                         this,
                         v1,
-                        Some(&mut lying),
+                        Some(component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        }),
                         drawn.draw::<u32>(),
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -37389,6 +37555,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -37398,7 +37565,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -37882,11 +38052,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -37970,6 +38144,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -37979,7 +38154,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -38230,11 +38408,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -38419,6 +38601,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -38428,7 +38611,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -38679,11 +38865,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -38767,6 +38957,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -38776,7 +38967,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -39027,11 +39221,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -39115,6 +39313,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -39124,7 +39323,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -39375,11 +39577,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -39487,11 +39693,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::InfoQueue::get_message(
                     this,
                     drawn.draw::<u64>(),
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -39678,8 +39888,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
-                let answer = direct3d_11::InfoQueue::get_storage_filter(this, Some(&mut lying));
+                let answer = direct3d_11::InfoQueue::get_storage_filter(
+                    this,
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
+                );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -39893,8 +40110,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
-                let answer = direct3d_11::InfoQueue::get_retrieval_filter(this, Some(&mut lying));
+                let answer = direct3d_11::InfoQueue::get_retrieval_filter(
+                    this,
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
+                );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
             })
@@ -40387,11 +40611,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -40475,6 +40703,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -40484,7 +40713,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -40735,11 +40967,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -40880,11 +41116,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -40968,6 +41208,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -40977,7 +41218,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -41228,11 +41472,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -41360,6 +41608,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -41369,7 +41618,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -41620,11 +41872,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -41784,6 +42040,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -41793,7 +42050,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -42044,11 +42304,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -42228,6 +42492,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -42237,7 +42502,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -42488,11 +42756,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -42572,11 +42844,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -42655,11 +42931,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -42835,6 +43115,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -42844,7 +43125,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -43095,11 +43379,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -43215,6 +43503,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -43224,7 +43513,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -43475,11 +43767,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -43655,6 +43951,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -43664,7 +43961,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -43915,11 +44215,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -44242,11 +44546,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -44480,11 +44788,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -44581,11 +44893,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -44778,6 +45094,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -44787,7 +45104,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -45162,6 +45482,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -45171,7 +45492,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -45449,11 +45773,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -45678,6 +46006,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -45687,7 +46016,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -46062,6 +46394,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -46071,7 +46404,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -46527,11 +46863,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -46756,6 +47096,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -46765,7 +47106,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -47140,6 +47484,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -47149,7 +47494,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -47427,11 +47775,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -47651,11 +48003,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -47831,6 +48187,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -47840,7 +48197,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -48091,11 +48451,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -48179,6 +48543,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -48188,7 +48553,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -48439,11 +48807,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -48634,7 +49006,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k45.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_get_output_hdr_meta_data(this, v1, Some(&mut lying)); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_get_output_hdr_meta_data(this, v1, Some(component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer })); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -48695,7 +49068,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k45.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_get_stream_hdr_meta_data(this, v1, drawn.draw::<u32>(), Some(&mut lying)); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_get_stream_hdr_meta_data(this, v1, drawn.draw::<u32>(), Some(component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer })); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -49069,12 +49443,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::VideoContext::get_decoder_buffer(
                     this,
                     v1,
                     direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_MACROBLOCK_CONTROL,
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -49498,6 +49876,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = direct3d_11::VideoContext::video_processor_set_output_extension(
                     this,
@@ -49509,7 +49888,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     drawn.draw::<u32>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -49702,6 +50084,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::video_processor_get_output_extension(
@@ -49713,7 +50096,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                             data3: drawn.draw::<u16>(),
                             data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &mut lying,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
@@ -50172,6 +50558,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = direct3d_11::VideoContext::video_processor_set_stream_extension(
                     this,
@@ -50184,7 +50571,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     drawn.draw::<u32>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -50610,6 +51000,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::video_processor_get_stream_extension(
@@ -50622,7 +51013,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                             data3: drawn.draw::<u16>(),
                             data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
-                        &mut lying,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
@@ -50708,10 +51102,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::VideoContext::negotiate_crypto_session_key_exchange(
-                        this, v1, &mut lying,
+                        this,
+                        v1,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
@@ -50756,6 +51156,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::encryption_blt(
@@ -50763,7 +51164,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         v1,
                         v2,
                         v3,
-                        Some(&mut lying),
+                        Some(component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        }),
                     );
                     answers.every(format!("{call_label} -> nothing"));
                     answer
@@ -50804,6 +51208,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::decryption_blt(
@@ -50817,7 +51222,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                             num_bytes_in_encrypt_pattern: drawn.draw::<u32>(),
                         }),
                         Some(&[drawn.draw::<u8>()]),
-                        Some(&mut lying),
+                        Some(component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        }),
                     );
                     answers.every(format!("{call_label} -> nothing"));
                     answer
@@ -50858,6 +51266,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::decryption_blt(
@@ -50871,7 +51280,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                             num_bytes_in_encrypt_pattern: drawn.draw::<u32>(),
                         }),
                         None,
-                        Some(&mut lying),
+                        Some(component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        }),
                     );
                     answers.every(format!("{call_label} -> nothing"));
                     answer
@@ -50905,10 +51317,17 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             answered({
                 let answer = {
-                    let answer =
-                        direct3d_11::VideoContext::start_session_key_refresh(this, v1, &mut lying);
+                    let answer = direct3d_11::VideoContext::start_session_key_refresh(
+                        this,
+                        v1,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
+                    );
                     answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
@@ -50975,10 +51394,17 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
-                    let answer =
-                        direct3d_11::VideoContext::get_encryption_blt_key(this, v1, &mut lying);
+                    let answer = direct3d_11::VideoContext::get_encryption_blt_key(
+                        this,
+                        v1,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
+                    );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
                 };
@@ -51012,7 +51438,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k2.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        failure_is_negative({ let answer = { let answer = direct3d_11::VideoContext::negotiate_authenticated_channel_key_exchange(this, v1, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = direct3d_11::VideoContext::negotiate_authenticated_channel_key_exchange(this, v1, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -51037,13 +51464,17 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::VideoContext::query_authenticated_channel(
                         this,
                         v1,
                         &[drawn.draw::<u8>()],
-                        &mut lying,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
@@ -51241,6 +51672,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -51250,7 +51682,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -51501,11 +51936,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -51653,6 +52092,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -51662,7 +52102,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -51913,11 +52356,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -52061,6 +52508,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -52070,7 +52518,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -52321,11 +52772,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -52368,12 +52823,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::VideoDevice2::check_feature_support(
                         this,
                         direct3d_11::enumerations::D3D11_FEATURE_VIDEO_DECODER_HISTOGRAM,
-                        &mut lying,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
@@ -52408,7 +52867,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k44.as_ref() else { return Default::default(); };
         let Some(v1) = o.k10.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        failure_is_negative({ let answer = { let answer = direct3d_11::VideoDevice2::negotiate_crypto_session_key_exchange_mt(this, v1, direct3d_11::enumerations::D3D11_CRYPTO_SESSION_KEY_EXCHANGE_FLAG_NONE, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = direct3d_11::VideoDevice2::negotiate_crypto_session_key_exchange_mt(this, v1, direct3d_11::enumerations::D3D11_CRYPTO_SESSION_KEY_EXCHANGE_FLAG_NONE, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -53438,11 +53898,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -53590,6 +54054,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -53599,7 +54064,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -53850,11 +54318,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -54073,6 +54545,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -54082,7 +54555,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -54333,11 +54809,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -54481,6 +54961,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -54490,7 +54971,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -54741,11 +55225,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -54889,6 +55377,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -54898,7 +55387,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -55149,11 +55641,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -55237,6 +55733,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -55246,7 +55743,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -55497,11 +55997,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -55679,11 +56183,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -56162,6 +56670,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -56171,7 +56680,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -57295,6 +57807,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -57304,7 +57817,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -57476,12 +57992,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Factory5::check_feature_support(
                         this,
                         directx_graphics_infrastructure::enumerations::Feature(1),
-                        &mut lying,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
@@ -58223,6 +58743,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -58232,7 +58753,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -58392,6 +58916,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::InfoQueue::get_message(
                     this,
@@ -58402,7 +58927,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     drawn.draw::<u64>(),
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -58541,6 +59069,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::InfoQueue::get_storage_filter(
                     this,
@@ -58550,7 +59079,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -58764,6 +59296,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::InfoQueue::get_retrieval_filter(
                     this,
@@ -58773,7 +59306,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -59487,6 +60023,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -59496,7 +60033,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -60399,6 +60939,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -60408,7 +60949,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -60525,7 +61069,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(this, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -60544,7 +61089,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(this, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -60559,7 +61105,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(this, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(this, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -60785,6 +61332,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -60794,7 +61342,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -61196,6 +61747,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -61205,7 +61757,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -61619,6 +62174,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -61628,7 +62184,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -62899,6 +63458,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -62908,7 +63468,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -68041,6 +68604,7 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             let _ = {
                 let answer = direct3d_11::VideoContext::decryption_blt(
                     this,
@@ -68053,7 +68617,10 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                         num_bytes_in_encrypt_pattern: drawn.draw::<u32>(),
                     }),
                     Some(&(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..]),
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
@@ -68086,12 +68653,16 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             let _ = {
                 let answer = direct3d_11::VideoContext::query_authenticated_channel(
                     this,
                     v1,
                     &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.push(format!(
                     "{} -> {}",

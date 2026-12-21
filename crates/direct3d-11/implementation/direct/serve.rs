@@ -34,6 +34,7 @@ use wcontainers_component_object_model_direct::{
     record, record_related, relate, relate_at, related, related_at, related_of, serve, status,
     unknown_table, writable_at, write_bytes,
 };
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
 use crate::KEY;
 use crate::abi::*;
@@ -5740,7 +5741,13 @@ pub(crate) unsafe extern "system" fn authenticated_channel_get_certificate<
             // SAFETY: the metadata's `MemorySize` names `CertificateSize` as the byte count of `pCertificate`, which is `Out`: that many bytes, writable for the call.
             let certificate = unsafe { writable_at(certificate, certificate_length) };
             let mut certificate = certificate.ok_or(E_INVALIDARG)?;
-            let () = found.value().get_certificate(&mut certificate)?;
+            let mut certificate_writer = MemoryWriter::new();
+            let () = found.value().get_certificate(
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut certificate,
+                    memory_writer: &mut certificate_writer,
+                },
+            )?;
             drop(found);
             Ok(())
         });
@@ -6407,7 +6414,13 @@ pub(crate) unsafe extern "system" fn crypto_session_get_certificate<
             // SAFETY: the metadata's `MemorySize` names `CertificateSize` as the byte count of `pCertificate`, which is `Out`: that many bytes, writable for the call.
             let certificate = unsafe { writable_at(certificate, certificate_length) };
             let mut certificate = certificate.ok_or(E_INVALIDARG)?;
-            let () = found.value().get_certificate(&mut certificate)?;
+            let mut certificate_writer = MemoryWriter::new();
+            let () = found.value().get_certificate(
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut certificate,
+                    memory_writer: &mut certificate_writer,
+                },
+            )?;
             drop(found);
             Ok(())
         });
@@ -10002,9 +10015,14 @@ pub(crate) unsafe extern "system" fn device_check_feature_support<V: direct3d_11
             let feature_support_data =
                 unsafe { writable_at(feature_support_data, feature_support_data_length) };
             let mut feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
-            let () = found
-                .value()
-                .check_feature_support(feature, &mut feature_support_data)?;
+            let mut feature_support_data_writer = MemoryWriter::new();
+            let () = found.value().check_feature_support(
+                feature,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut feature_support_data,
+                    memory_writer: &mut feature_support_data_writer,
+                },
+            )?;
             drop(found);
             Ok(())
         });
@@ -15681,7 +15699,7 @@ pub(crate) unsafe extern "system" fn device_context_map<V: direct3d_11::DeviceCo
                 shadow.clear();
             }
             if map_type.0 != 4 {
-                shadow.fill_from(&mapped_resource_value.get().data);
+                shadow.fill_from(&mapped_resource_value.get().data, &mut MemoryWriter::new());
             }
             let written_back = map_type.0 != 1;
             let mapped_resource_record = direct3d_11::structures::MappedSubresource::<usize> {
@@ -15752,7 +15770,7 @@ pub(crate) unsafe extern "system" fn device_context_unmap<V: direct3d_11::Device
                 // Written back before the implementation's Unmap, which ends the memory it lent; memory lent for reading only
                 // has nothing to write back (an exception line of src/api.rs).
                 if written_back {
-                    shadow.empty_into(data.get_mut());
+                    shadow.empty_into(data.get_mut(), &mut MemoryWriter::new());
                 }
                 shadow.give_back();
                 data
@@ -16520,11 +16538,19 @@ pub(crate) unsafe extern "system" fn device_context_get_data<V: direct3d_11::Dev
             )]
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let mut data = unsafe { writable_at(data, data_length) };
+            let mut data_writer = MemoryWriter::new();
             let get_data_flags = get_data_flags;
-            let ready =
-                found
-                    .value()
-                    .get_data(async__found.get(), data.as_mut(), get_data_flags)?;
+            let ready = found.value().get_data(
+                async__found.get(),
+                match data.as_mut() {
+                    Some(bytes) => Some(component_object_model::structures::HeldBytesMut {
+                        bytes,
+                        memory_writer: &mut data_writer,
+                    }),
+                    None => None,
+                },
+                get_data_flags,
+            )?;
             drop(found);
             Ok(ready)
         });
@@ -27817,10 +27843,14 @@ pub(crate) unsafe extern "system" fn video_context_video_processor_get_output_ex
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
             let mut data = data?;
+            let mut data_writer = MemoryWriter::new();
             let returned = found.value().video_processor_get_output_extension(
                 video_processor_found.value(),
                 &extension_guid,
-                &mut data,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut data,
+                    memory_writer: &mut data_writer,
+                },
             );
             drop(found);
             Some((returned,))
@@ -29315,11 +29345,15 @@ pub(crate) unsafe extern "system" fn video_context_video_processor_get_stream_ex
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
             let mut data = data?;
+            let mut data_writer = MemoryWriter::new();
             let returned = found.value().video_processor_get_stream_extension(
                 video_processor_found.value(),
                 stream_index,
                 &extension_guid,
-                &mut data,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut data,
+                    memory_writer: &mut data_writer,
+                },
             );
             drop(found);
             Some((returned,))
@@ -29363,9 +29397,14 @@ pub(crate) unsafe extern "system" fn video_context_negotiate_crypto_session_key_
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
             let mut data = data.ok_or(E_INVALIDARG)?;
-            let () = found
-                .value()
-                .negotiate_crypto_session_key_exchange(crypto_session_found.value(), &mut data)?;
+            let mut data_writer = MemoryWriter::new();
+            let () = found.value().negotiate_crypto_session_key_exchange(
+                crypto_session_found.value(),
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut data,
+                    memory_writer: &mut data_writer,
+                },
+            )?;
             drop(found);
             Ok(())
         });
@@ -29409,11 +29448,18 @@ pub(crate) unsafe extern "system" fn video_context_encryption_blt<V: direct3d_11
             )]
             // SAFETY: the metadata's `MemorySize` names `IVSize` as the byte count of `pIV`, which is `Out`: that many bytes, writable for the call.
             let mut iv = unsafe { writable_at(iv, iv_length) };
+            let mut iv_writer = MemoryWriter::new();
             let () = found.value().encryption_blt(
                 crypto_session_found.value(),
                 src_surface_found.value(),
                 dst_surface_found.value(),
-                iv.as_mut(),
+                match iv.as_mut() {
+                    Some(bytes) => Some(component_object_model::structures::HeldBytesMut {
+                        bytes,
+                        memory_writer: &mut iv_writer,
+                    }),
+                    None => None,
+                },
             );
             drop(found);
             Some(())
@@ -29498,13 +29544,20 @@ pub(crate) unsafe extern "system" fn video_context_decryption_blt<V: direct3d_11
             )]
             // SAFETY: the metadata's `MemorySize` names `IVSize` as the byte count of `pIV`, which is `Out`: that many bytes, writable for the call.
             let mut iv = unsafe { writable_at(iv, iv_length) };
+            let mut iv_writer = MemoryWriter::new();
             let () = found.value().decryption_blt(
                 crypto_session_found.value(),
                 src_surface_found.value(),
                 dst_surface_found.value(),
                 encrypted_block_info.as_ref(),
                 (!content_key_absent).then_some(&content_key[..]),
-                iv.as_mut(),
+                match iv.as_mut() {
+                    Some(bytes) => Some(component_object_model::structures::HeldBytesMut {
+                        bytes,
+                        memory_writer: &mut iv_writer,
+                    }),
+                    None => None,
+                },
             );
             drop(found);
             Some(())
@@ -29546,9 +29599,14 @@ pub(crate) unsafe extern "system" fn video_context_start_session_key_refresh<
             // SAFETY: the metadata's `MemorySize` names `RandomNumberSize` as the byte count of `pRandomNumber`, which is `Out`: that many bytes, writable for the call.
             let random_number = unsafe { writable_at(random_number, random_number_length) };
             let mut random_number = random_number?;
-            let () = found
-                .value()
-                .start_session_key_refresh(crypto_session_found.value(), &mut random_number);
+            let mut random_number_writer = MemoryWriter::new();
+            let () = found.value().start_session_key_refresh(
+                crypto_session_found.value(),
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut random_number,
+                    memory_writer: &mut random_number_writer,
+                },
+            );
             drop(found);
             Some(())
         });
@@ -29624,9 +29682,14 @@ pub(crate) unsafe extern "system" fn video_context_get_encryption_blt_key<
             // SAFETY: the metadata's `MemorySize` names `KeySize` as the byte count of `pReadbackKey`, which is `Out`: that many bytes, writable for the call.
             let readback_key = unsafe { writable_at(readback_key, readback_key_length) };
             let mut readback_key = readback_key.ok_or(E_INVALIDARG)?;
-            let () = found
-                .value()
-                .get_encryption_blt_key(crypto_session_found.value(), &mut readback_key)?;
+            let mut readback_key_writer = MemoryWriter::new();
+            let () = found.value().get_encryption_blt_key(
+                crypto_session_found.value(),
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut readback_key,
+                    memory_writer: &mut readback_key_writer,
+                },
+            )?;
             drop(found);
             Ok(())
         });
@@ -29669,9 +29732,14 @@ pub(crate) unsafe extern "system" fn video_context_negotiate_authenticated_chann
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
             let mut data = data.ok_or(E_INVALIDARG)?;
-            let () = found
-                .value()
-                .negotiate_authenticated_channel_key_exchange(channel_found.value(), &mut data)?;
+            let mut data_writer = MemoryWriter::new();
+            let () = found.value().negotiate_authenticated_channel_key_exchange(
+                channel_found.value(),
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut data,
+                    memory_writer: &mut data_writer,
+                },
+            )?;
             drop(found);
             Ok(())
         });
@@ -29740,10 +29808,14 @@ pub(crate) unsafe extern "system" fn video_context_query_authenticated_channel<
             // SAFETY: the metadata's `MemorySize` names `OutputSize` as the byte count of `pOutput`, which is `Out`: that many bytes, writable for the call.
             let output = unsafe { writable_at(output, output_length) };
             let mut output = output.ok_or(E_INVALIDARG)?;
+            let mut output_writer = MemoryWriter::new();
             let () = found.value().query_authenticated_channel(
                 channel_found.value(),
                 &input,
-                &mut output,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut output,
+                    memory_writer: &mut output_writer,
+                },
             )?;
             drop(found);
             Ok(())
@@ -30844,9 +30916,16 @@ pub(crate) unsafe extern "system" fn video_context2_video_processor_get_output_h
             )]
             // SAFETY: the metadata's `MemorySize` names `Size` as the byte count of `pMetaData`, which is `Out`: that many bytes, writable for the call.
             let mut meta_data = unsafe { writable_at(meta_data, meta_data_length) };
+            let mut meta_data_writer = MemoryWriter::new();
             let type__value = found.value().video_processor_get_output_hdr_meta_data(
                 video_processor_found.value(),
-                meta_data.as_mut(),
+                match meta_data.as_mut() {
+                    Some(bytes) => Some(component_object_model::structures::HeldBytesMut {
+                        bytes,
+                        memory_writer: &mut meta_data_writer,
+                    }),
+                    None => None,
+                },
             );
             drop(found);
             let mut type__bytes = [u8::MIN; size_of::<i32>()];
@@ -30965,10 +31044,17 @@ pub(crate) unsafe extern "system" fn video_context2_video_processor_get_stream_h
             )]
             // SAFETY: the metadata's `MemorySize` names `Size` as the byte count of `pMetaData`, which is `Out`: that many bytes, writable for the call.
             let mut meta_data = unsafe { writable_at(meta_data, meta_data_length) };
+            let mut meta_data_writer = MemoryWriter::new();
             let type__value = found.value().video_processor_get_stream_hdr_meta_data(
                 video_processor_found.value(),
                 stream_index,
-                meta_data.as_mut(),
+                match meta_data.as_mut() {
+                    Some(bytes) => Some(component_object_model::structures::HeldBytesMut {
+                        bytes,
+                        memory_writer: &mut meta_data_writer,
+                    }),
+                    None => None,
+                },
             );
             drop(found);
             let mut type__bytes = [u8::MIN; size_of::<i32>()];
@@ -32847,9 +32933,14 @@ pub(crate) unsafe extern "system" fn video_device2_check_feature_support<
             let feature_support_data =
                 unsafe { writable_at(feature_support_data, feature_support_data_length) };
             let mut feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
-            let () = found
-                .value()
-                .check_feature_support(feature, &mut feature_support_data)?;
+            let mut feature_support_data_writer = MemoryWriter::new();
+            let () = found.value().check_feature_support(
+                feature,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut feature_support_data,
+                    memory_writer: &mut feature_support_data_writer,
+                },
+            )?;
             drop(found);
             Ok(())
         });
@@ -32894,10 +32985,14 @@ pub(crate) unsafe extern "system" fn video_device2_negotiate_crypto_session_key_
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
             let mut data = data.ok_or(E_INVALIDARG)?;
+            let mut data_writer = MemoryWriter::new();
             let () = found.value().negotiate_crypto_session_key_exchange_mt(
                 crypto_session_found.value(),
                 flags,
-                &mut data,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut data,
+                    memory_writer: &mut data_writer,
+                },
             )?;
             drop(found);
             Ok(())

@@ -2,6 +2,8 @@
 //!
 //! The part of Direct3D that versions 10, 11 and 12 share, from d3dcommon.h.
 
+use wcontainers_component_object_model as component_object_model;
+
 use wcontainers_component_object_model::structures::HResult;
 
 pub mod constants;
@@ -30,7 +32,10 @@ pub trait DestructionNotifier: Clone + Eq + core::hash::Hash + Send + Sync + 'st
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `UnregisterDestructionCallback`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3dcommon/nf-d3dcommon-id3ddestructionotifier-unregisterdestructioncallback).
     fn unregister_destruction_callback(&self, callback_id: u32) -> Result<(), HResult>;

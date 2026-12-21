@@ -2793,7 +2793,12 @@ impl<A: System> directx_graphics_infrastructure::Object for SystemAdapter<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = name;
         let _ = data;
@@ -3375,7 +3380,12 @@ impl<A: System> directx_graphics_infrastructure::Object for SystemDevice<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = name;
         let _ = data;
@@ -3538,8 +3548,15 @@ impl<A: System> directx_graphics_infrastructure::Factory5 for SystemFactory<A> {
     fn check_feature_support(
         &self,
         feature: directx_graphics_infrastructure::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
+        let component_object_model::structures::HeldBytesMut {
+            bytes: feature_support_data,
+            memory_writer: feature_support_data_writer,
+        } = feature_support_data;
         let Ok(feature_support_data_length) = usize::try_from(feature_support_data.len()) else {
             return Err(E_INVALIDARG);
         };
@@ -3565,7 +3582,7 @@ impl<A: System> directx_graphics_infrastructure::Factory5 for SystemFactory<A> {
             )
         };
         succeeded(returned)?;
-        feature_support_data.write(&feature_support_data_buffer);
+        feature_support_data.write(feature_support_data_writer, &feature_support_data_buffer);
         Ok(())
     }
 }
@@ -4318,7 +4335,12 @@ impl<A: System> directx_graphics_infrastructure::Object for SystemFactory<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = name;
         let _ = data;
@@ -4542,7 +4564,12 @@ impl<A: System> directx_graphics_infrastructure::InfoQueue for SystemInfoQueue<A
         &self,
         producer: component_object_model::structures::Guid,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = producer;
         let _ = message_index;
@@ -4677,7 +4704,12 @@ impl<A: System> directx_graphics_infrastructure::InfoQueue for SystemInfoQueue<A
     fn get_storage_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = producer;
         let _ = filter;
@@ -4812,7 +4844,12 @@ impl<A: System> directx_graphics_infrastructure::InfoQueue for SystemInfoQueue<A
     fn get_retrieval_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = producer;
         let _ = filter;
@@ -5276,7 +5313,12 @@ impl<A: System> directx_graphics_infrastructure::Object for SystemKeyedMutex<A> 
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = name;
         let _ = data;
@@ -6171,7 +6213,12 @@ impl<A: System> directx_graphics_infrastructure::Object for SystemOutput<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = name;
         let _ = data;
@@ -6272,8 +6319,15 @@ impl<A: System> directx_graphics_infrastructure::OutputDuplication for SystemOut
     }
     fn get_frame_dirty_rects(
         &self,
-        dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dirty_rects_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let component_object_model::structures::HeldBytesMut {
+            bytes: dirty_rects_buffer,
+            memory_writer: dirty_rects_buffer_writer,
+        } = dirty_rects_buffer;
         let Ok(dirty_rects_buffer_length) = usize::try_from(dirty_rects_buffer.len()) else {
             return Err(E_INVALIDARG);
         };
@@ -6308,13 +6362,20 @@ impl<A: System> directx_graphics_infrastructure::OutputDuplication for SystemOut
         succeeded(returned)?;
         let dirty_rects_buffer_size_required =
             get_u32(&dirty_rects_buffer_size_required.0, usize::MIN);
-        dirty_rects_buffer.write(&dirty_rects_buffer_buffer);
+        dirty_rects_buffer.write(dirty_rects_buffer_writer, &dirty_rects_buffer_buffer);
         Ok(dirty_rects_buffer_size_required)
     }
     fn get_frame_move_rects(
         &self,
-        move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        move_rect_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
+        let component_object_model::structures::HeldBytesMut {
+            bytes: move_rect_buffer,
+            memory_writer: move_rect_buffer_writer,
+        } = move_rect_buffer;
         let Ok(move_rect_buffer_length) = usize::try_from(move_rect_buffer.len()) else {
             return Err(E_INVALIDARG);
         };
@@ -6349,12 +6410,15 @@ impl<A: System> directx_graphics_infrastructure::OutputDuplication for SystemOut
         succeeded(returned)?;
         let move_rects_buffer_size_required =
             get_u32(&move_rects_buffer_size_required.0, usize::MIN);
-        move_rect_buffer.write(&move_rect_buffer_buffer);
+        move_rect_buffer.write(move_rect_buffer_writer, &move_rect_buffer_buffer);
         Ok(move_rects_buffer_size_required)
     }
     fn get_frame_pointer_shape(
         &self,
-        pointer_shape_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        pointer_shape_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<
         (
             u32,
@@ -6362,6 +6426,10 @@ impl<A: System> directx_graphics_infrastructure::OutputDuplication for SystemOut
         ),
         component_object_model::structures::HResult,
     > {
+        let component_object_model::structures::HeldBytesMut {
+            bytes: pointer_shape_buffer,
+            memory_writer: pointer_shape_buffer_writer,
+        } = pointer_shape_buffer;
         let Ok(pointer_shape_buffer_length) = usize::try_from(pointer_shape_buffer.len()) else {
             return Err(E_INVALIDARG);
         };
@@ -6403,7 +6471,7 @@ impl<A: System> directx_graphics_infrastructure::OutputDuplication for SystemOut
         let pointer_shape_info = decode_windows_win32_graphics_dxgi_dxgi_outdupl_pointer_shape_info(
             &pointer_shape_info.0,
         );
-        pointer_shape_buffer.write(&pointer_shape_buffer_buffer);
+        pointer_shape_buffer.write(pointer_shape_buffer_writer, &pointer_shape_buffer_buffer);
         Ok((pointer_shape_buffer_size_required, pointer_shape_info))
     }
     fn map_desktop_surface(
@@ -6522,7 +6590,12 @@ impl<A: System> directx_graphics_infrastructure::Object for SystemOutputDuplicat
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = name;
         let _ = data;
@@ -6809,7 +6882,12 @@ impl<A: System> directx_graphics_infrastructure::Object for SystemResource<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = name;
         let _ = data;
@@ -7065,7 +7143,12 @@ impl<A: System> directx_graphics_infrastructure::Object for SystemSurface<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = name;
         let _ = data;
@@ -7923,7 +8006,12 @@ impl<A: System> directx_graphics_infrastructure::Object for SystemSwapChain<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = name;
         let _ = data;

@@ -426,17 +426,19 @@ fn from_offset(held: &[u8], offset: u64) -> &[u8] {
 /// A request past the end, which the owner's requirement rules out, moves only the bytes inside: a buffer read leaves
 /// the rest of the buffer, an array read gives zero for each byte outside.
 impl VolatileBytes for MappedBytes {
+    type MemoryWriter = wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(&self, memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [0; LENGTH];
-        self.read_at(offset, &mut bytes);
+        self.read_at(memory_writer, offset, &mut bytes);
         bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter, offset: u64, into: &mut [u8]) {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let from = from_offset(&held, offset);
         let count = into.len().min(from.len());
@@ -446,11 +448,11 @@ impl VolatileBytes for MappedBytes {
 
 /// A write or a copy past the end keeps only the bytes that land inside.
 impl VolatileBytesMut for MappedBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        self.write_at(offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(&mut self, memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter, offset: u64, bytes: &[u8]) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(to) = usize::try_from(offset)
             .ok()
@@ -462,7 +464,7 @@ impl VolatileBytesMut for MappedBytes {
         to[..count].copy_from_slice(&bytes[..count]);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &MappedBytes, source_offset: u64, length: usize) {
+    fn copy_from(&mut self, memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter, offset: u64, source: &MappedBytes, source_offset: u64, length: usize) {
         // The source's bytes are read first and the lock let go, so that a copy within one memory takes one lock at a
         // time; no more than the source holds from its offset.
         let moved = {
@@ -470,7 +472,7 @@ impl VolatileBytesMut for MappedBytes {
             let from = from_offset(&held, source_offset);
             from[..length.min(from.len())].to_vec()
         };
-        self.write_at(offset, &moved);
+        self.write_at(memory_writer, offset, &moved);
     }
 }
 

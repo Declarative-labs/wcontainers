@@ -4,6 +4,8 @@
 
 use core::cell::RefCell;
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use super::{ForeignLent, Shadow};
@@ -59,21 +61,22 @@ const COPIES: &[(u64, u64, usize, usize)] = &[
 /// and the source is unchanged.
 #[test]
 fn lent_memory_copies_as_many_bytes_as_the_ask_and_both_views_hold() {
+    let mut writer = MemoryWriter::new();
     let numbered: Vec<u8> = (1..=SIDE)
         .map(|n| u8::try_from(n).unwrap_or(u8::MAX))
         .collect();
     for &(offset, source_offset, length, count) in COPIES {
         let source = lent_holding(&numbered);
         let mut target = lent_holding(&[BEFORE; SIDE]);
-        target.copy_from(offset, &source, source_offset, length);
+        target.copy_from(&mut writer, offset, &source, source_offset, length);
         let mut expected = vec![BEFORE; SIDE];
         if count > 0 {
             let (at, from) = (offset as usize, source_offset as usize);
             expected[at..at + count].copy_from_slice(&numbered[from..from + count]);
         }
         let (mut held, mut kept) = (vec![0; SIDE], vec![0; SIDE]);
-        target.read(&mut held);
-        source.read(&mut kept);
+        target.read(&mut writer, &mut held);
+        source.read(&mut writer, &mut kept);
         assert_eq!(
             held, expected,
             "the target after copy_from({offset}, {source_offset}, {length})"
@@ -88,23 +91,25 @@ fn lent_memory_copies_as_many_bytes_as_the_ask_and_both_views_hold() {
 /// A clone shares the view: a copy from it reads before it writes, so no lock is held while the other is taken.
 #[test]
 fn lent_memory_copies_from_its_own_clone() {
+    let mut writer = MemoryWriter::new();
     let mut memory = lent_holding(&[1, 2, 3, 4, 5]);
     let clone = memory.clone();
-    memory.copy_from(1, &clone, 0, 3);
-    assert_eq!(clone.read_array_at::<5>(0), [1, 1, 2, 3, 5]);
+    memory.copy_from(&mut writer, 1, &clone, 0, 3);
+    assert_eq!(clone.read_array_at::<5>(&mut writer, 0), [1, 1, 2, 3, 5]);
 }
 
 /// A revoked view copies as many as both hold, reading zeros and keeping nothing.
 #[test]
 fn revoked_memory_copies_zeros_and_keeps_nothing() {
+    let mut writer = MemoryWriter::new();
     let source = lent_holding(&[1, 2, 3, 4]);
     let mut target = lent_holding(&[9; 4]);
     source.revoke(GlueKey::OWN);
-    target.copy_from(1, &source, 0, 8);
-    assert_eq!(target.read_array_at::<4>(0), [9, 0, 0, 0]);
+    target.copy_from(&mut writer, 1, &source, 0, 8);
+    assert_eq!(target.read_array_at::<4>(&mut writer, 0), [9, 0, 0, 0]);
     target.revoke(GlueKey::OWN);
-    target.copy_from(0, &source, 2, 8);
-    assert_eq!(target.read_array_at::<4>(0), [0; 4]);
+    target.copy_from(&mut writer, 0, &source, 2, 8);
+    assert_eq!(target.read_array_at::<4>(&mut writer, 0), [0; 4]);
 }
 
 /// Before the revoke a clone reads and writes the system's bytes, and a request past the end moves only the bytes
@@ -112,31 +117,32 @@ fn revoked_memory_copies_zeros_and_keeps_nothing() {
 /// write is kept nowhere: the system's bytes are never reached again.
 #[test]
 fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
+    let mut writer = MemoryWriter::new();
     let mut memory = lent();
     let kept = memory.clone();
     let mut into = [0_u8; LENGTH];
-    memory.read(&mut into);
+    memory.read(&mut writer, &mut into);
     assert!(into.iter().all(|&byte| byte == FILL));
-    memory.write_at(1, &[7, 8]);
+    memory.write_at(&mut writer, 1, &[7, 8]);
     assert_eq!(
-        kept.read_array_at::<3>(0),
+        kept.read_array_at::<3>(&mut writer, 0),
         [FILL, 7, 8],
         "a clone sees the write"
     );
-    memory.write_array_at(3, [9, 10]);
+    memory.write_array_at(&mut writer, 3, [9, 10]);
     assert_eq!(
-        kept.read_array_at::<3>(2),
+        kept.read_array_at::<3>(&mut writer, 2),
         [8, 9, 10],
         "an array written by value"
     );
     assert_eq!(
-        memory.read_array_at::<2>(LENGTH as u64 - 1),
+        memory.read_array_at::<2>(&mut writer, LENGTH as u64 - 1),
         [FILL, 0],
         "past the end, the byte inside and a zero"
     );
-    memory.write_at(LENGTH as u64 - 1, &[3, 4]);
+    memory.write_at(&mut writer, LENGTH as u64 - 1, &[3, 4]);
     let mut last = [BEFORE; 3];
-    memory.read_at(LENGTH as u64 - 2, &mut last);
+    memory.read_at(&mut writer, LENGTH as u64 - 2, &mut last);
     assert_eq!(
         last,
         [FILL, 3, BEFORE],
@@ -146,7 +152,7 @@ fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
     assert_eq!(kept.len(), LENGTH as u64);
     assert_eq!(memory.length(), LENGTH);
     let mut tail = [BEFORE; 6];
-    kept.read_at(LENGTH as u64 - 4, &mut tail);
+    kept.read_at(&mut writer, LENGTH as u64 - 4, &mut tail);
     assert_eq!(
         tail,
         [0, 0, 0, 0, BEFORE, BEFORE],
@@ -161,7 +167,7 @@ fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
         (LENGTH, 0),
     ] {
         let mut four = [BEFORE; 4];
-        kept.read_at(offset as u64, &mut four);
+        kept.read_at(&mut writer, offset as u64, &mut four);
         let expected: Vec<u8> = (0..four.len())
             .map(|at| if at < zeros { 0 } else { BEFORE })
             .collect();
@@ -171,18 +177,22 @@ fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
             "a revoked read of 4 at {offset}: {zeros} zeros"
         );
     }
-    assert_eq!(kept.read_array_at::<2>(0), [0, 0]);
+    assert_eq!(kept.read_array_at::<2>(&mut writer, 0), [0, 0]);
     assert_eq!(
-        kept.read_array_at::<2>(LENGTH as u64 - 1),
+        kept.read_array_at::<2>(&mut writer, LENGTH as u64 - 1),
         [0, 0],
         "past the end, also revoked"
     );
-    memory.write_at(LENGTH as u64 - 3, &[1; 8]);
-    memory.write_array_at(0, [1_u8; 4]);
-    memory.write_array_at(LENGTH as u64 - 1, [1_u8; 2]);
-    assert_eq!(memory.read_array_at::<4>(0), [0; 4], "no write is kept");
+    memory.write_at(&mut writer, LENGTH as u64 - 3, &[1; 8]);
+    memory.write_array_at(&mut writer, 0, [1_u8; 4]);
+    memory.write_array_at(&mut writer, LENGTH as u64 - 1, [1_u8; 2]);
+    assert_eq!(
+        memory.read_array_at::<4>(&mut writer, 0),
+        [0; 4],
+        "no write is kept"
+    );
     let mut past = [BEFORE; 2];
-    memory.read_at(LENGTH as u64 + 1, &mut past);
+    memory.read_at(&mut writer, LENGTH as u64 + 1, &mut past);
     assert_eq!(past, [BEFORE; 2], "nothing lies past the end");
 }
 
@@ -190,16 +200,17 @@ fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
 /// implementation's bytes are as long.
 #[test]
 fn a_shadow_fills_from_one_read_and_empties_by_one_write() {
+    let mut writer = MemoryWriter::new();
     let mut source = lent();
-    source.write_at(0, &[1, 2, 3]);
+    source.write_at(&mut writer, 0, &[1, 2, 3]);
     let mut shadow = Shadow::allocate(4, LENGTH as u64).expect("a small block");
-    shadow.fill_from(&source);
+    shadow.fill_from(&source, &mut writer);
     assert_eq!(shadow.contents(), Some(vec![1, 2, 3, FILL]));
     shadow.fill(&[9, 9]);
     let mut target = lent();
-    shadow.empty_into(&mut target);
+    shadow.empty_into(&mut target, &mut writer);
     assert_eq!(
-        target.read_array_at::<5>(0),
+        target.read_array_at::<5>(&mut writer, 0),
         [9, 9, 3, FILL, FILL],
         "the 4 bytes lent, not one more"
     );
@@ -229,36 +240,54 @@ impl Strict {
 }
 
 impl VolatileBytes for Strict {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0.borrow().len() as u64
     }
 
-    fn read_array_at<const N: usize>(&self, offset: u64) -> [u8; N] {
+    fn read_array_at<const N: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; N] {
         let mut bytes = [u8::MIN; N];
-        self.read_at(offset, &mut bytes);
+        self.read_at(memory_writer, offset, &mut bytes);
         bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let start = self.kept(offset, into.len());
         into.copy_from_slice(&self.0.borrow()[start..start + into.len()]);
     }
 }
 
 impl VolatileBytesMut for Strict {
-    fn write_array_at<const N: usize>(&mut self, offset: u64, bytes: [u8; N]) {
-        self.write_at(offset, &bytes);
+    fn write_array_at<const N: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; N],
+    ) {
+        self.write_at(memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let start = self.kept(offset, bytes.len());
         self.0.borrow_mut()[start..start + bytes.len()].copy_from_slice(bytes);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Strict, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &Strict,
+        source_offset: u64,
+        length: usize,
+    ) {
         let from = source.kept(source_offset, length);
         let moved = source.0.borrow()[from..from + length].to_vec();
-        self.write_at(offset, &moved);
+        self.write_at(memory_writer, offset, &moved);
     }
 }
 
@@ -267,15 +296,16 @@ impl VolatileBytesMut for Strict {
 /// only as many; neither asks past its end.
 #[test]
 fn a_shadow_longer_than_the_implementations_bytes_reads_and_writes_only_theirs() {
+    let mut writer = MemoryWriter::new();
     let source = Strict::holding(&[1, 2, 3]);
     let mut shadow = Shadow::allocate(5, source.len()).expect("a small block");
     shadow.fill(&[7; 5]);
-    shadow.fill_from(&source);
+    shadow.fill_from(&source, &mut writer);
     assert_eq!(shadow.contents(), Some(vec![1, 2, 3, 7, 7]));
     assert_eq!(source.1.get(), 1, "one read");
     shadow.fill(&[9; 5]);
     let mut target = Strict::holding(&[4; 3]);
-    shadow.empty_into(&mut target);
+    shadow.empty_into(&mut target, &mut writer);
     assert_eq!(*target.0.borrow(), vec![9; 3]);
     assert_eq!(target.1.get(), 1, "one write");
     shadow.give_back();
@@ -284,12 +314,13 @@ fn a_shadow_longer_than_the_implementations_bytes_reads_and_writes_only_theirs()
 /// An implementation's bytes longer than the memory lent: one read and one write of exactly the bytes lent.
 #[test]
 fn a_shadow_shorter_than_the_implementations_bytes_reads_and_writes_the_bytes_lent() {
+    let mut writer = MemoryWriter::new();
     let source = Strict::holding(&[1, 2, 3, 4, 5]);
     let mut shadow = Shadow::allocate(3, source.len()).expect("a small block");
-    shadow.fill_from(&source);
+    shadow.fill_from(&source, &mut writer);
     assert_eq!(shadow.contents(), Some(vec![1, 2, 3]));
     let mut target = Strict::holding(&[4; 5]);
-    shadow.empty_into(&mut target);
+    shadow.empty_into(&mut target, &mut writer);
     assert_eq!(*target.0.borrow(), vec![1, 2, 3, 4, 4]);
     shadow.give_back();
 }
@@ -298,19 +329,20 @@ fn a_shadow_shorter_than_the_implementations_bytes_reads_and_writes_the_bytes_le
 /// shadow, the rest as it was, and one write gives back that many; neither asks past their end.
 #[test]
 fn a_shadow_reads_and_writes_as_many_of_the_implementations_bytes_as_it_holds() {
+    let mut writer = MemoryWriter::new();
     let numbered = [1, 2, 3, 4];
     for held in [0, 1, 3, 4] {
         let source = Strict::holding(&numbered[..held]);
         let mut shadow = Shadow::allocate(numbered.len(), source.len()).expect("a small block");
         shadow.fill(&[7; 4]);
-        shadow.fill_from(&source);
+        shadow.fill_from(&source, &mut writer);
         let filled: Vec<u8> = (0..numbered.len())
             .map(|at| if at < held { numbered[at] } else { 7 })
             .collect();
         assert_eq!(shadow.contents(), Some(filled), "{held} bytes held: filled");
         shadow.fill(&[9; 4]);
         let mut target = Strict::holding(&vec![4; held]);
-        shadow.empty_into(&mut target);
+        shadow.empty_into(&mut target, &mut writer);
         assert_eq!(
             *target.0.borrow(),
             vec![9; held],

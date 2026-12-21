@@ -37,6 +37,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
 /// Where a lie of `Way` is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object,
 /// or the bytes a Map lends), an object's `PartialEq`, or an object's `Hash`.
@@ -550,19 +552,28 @@ fn called(place: &str) -> String {
 /// Uses every byte lent and breaks the owner's requirement on purpose, as code nothing verifies may: writes as many as
 /// the length says and one past it, reads them back, and the last word and the word past the end by value. The glue's
 /// view must cut every request past the end.
-fn touch(bytes: &mut impl wcontainers_volatile_bytes::VolatileBytesMut) {
+fn touch(
+    held: wcontainers_component_object_model::structures::HeldBytesMut<
+        '_,
+        impl wcontainers_volatile_bytes::VolatileBytesMut,
+    >,
+) {
+    let wcontainers_component_object_model::structures::HeldBytesMut {
+        bytes,
+        memory_writer,
+    } = held;
     let length = usize::try_from(bytes.len())
         .unwrap_or(usize::MAX)
         .min(1 << 24);
     let pattern = vec![0xa5_u8; length.saturating_add(1)];
-    bytes.write(&pattern);
+    bytes.write(memory_writer, &pattern);
     let mut back = vec![u8::MIN; length.saturating_add(1)];
-    bytes.read(&mut back);
+    bytes.read(memory_writer, &mut back);
     let end = bytes.len();
-    let _ = bytes.read_array_at::<8>(end.saturating_sub(8));
-    let _ = bytes.read_array_at::<8>(end);
-    bytes.write_array_at(end.saturating_sub(8), [0x5a_u8; 8]);
-    bytes.write_array_at(end, [0x5a_u8; 8]);
+    let _ = bytes.read_array_at::<8>(memory_writer, end.saturating_sub(8));
+    let _ = bytes.read_array_at::<8>(memory_writer, end);
+    bytes.write_array_at(memory_writer, end.saturating_sub(8), [0x5a_u8; 8]);
+    bytes.write_array_at(memory_writer, end, [0x5a_u8; 8]);
 }
 
 /// One object alive, counted until its last clone drops; its drop lies as the plan says.
@@ -666,19 +677,25 @@ impl LyingBytes {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         let n = self.call();
         self.length(n)
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let _ = offset;
         let n = self.call();
         [u8::try_from(n % 251).unwrap_or(0); LENGTH]
     }
 
     /// Fills the whole buffer, whatever the offset and the length it answered.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let _ = offset;
         let n = self.call();
         into.fill(u8::try_from(n % 251).unwrap_or(0));
@@ -687,18 +704,31 @@ impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
 
 /// Keeps no write.
 impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
         let _ = (offset, bytes);
         let _ = self.call();
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let _ = (offset, bytes);
         let _ = self.call();
     }
 
     /// Copies nothing.
-    fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
+    fn copy_from(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        _offset: u64,
+        _source: &Self,
+        _source_offset: u64,
+        _length: usize,
+    ) {
+    }
 }
 
 /// A source of the known values of this file's calls, drawn one after another from one seed.
@@ -1769,7 +1799,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -2417,7 +2452,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -2795,7 +2835,10 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory5 for HostileFactory<A>
     fn check_feature_support(
         &self,
         feature: directx_graphics_infrastructure::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &feature;
         let _ = &feature_support_data;
@@ -3275,7 +3318,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -3505,7 +3553,12 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         &self,
         producer: component_object_model::structures::Guid,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &message_index;
@@ -3583,7 +3636,12 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     fn get_storage_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
@@ -3686,7 +3744,12 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     fn get_retrieval_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
@@ -4142,7 +4205,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -4645,7 +4713,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -4860,7 +4933,10 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_dirty_rects(
         &self,
-        dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dirty_rects_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &dirty_rects_buffer;
         record(called(
@@ -4871,7 +4947,10 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_move_rects(
         &self,
-        move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        move_rect_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &move_rect_buffer;
         record(called(
@@ -4882,7 +4961,10 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_pointer_shape(
         &self,
-        pointer_shape_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        pointer_shape_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<
         (
             u32,
@@ -4951,7 +5033,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -5391,7 +5478,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -5970,7 +6062,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -6960,7 +7057,12 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -16127,10 +16229,14 @@ pub fn drive_where(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             let _ = directx_graphics_infrastructure::Factory5::check_feature_support(
                 this,
                 directx_graphics_infrastructure::enumerations::Feature(1),
-                &mut lying,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut lying,
+                    memory_writer: &mut lying_writer,
+                },
             );
             true
         });
@@ -17630,8 +17736,13 @@ pub fn drive_where(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             let _ = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(
-                this, &mut lying,
+                this,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut lying,
+                    memory_writer: &mut lying_writer,
+                },
             );
             true
         });
@@ -17643,8 +17754,13 @@ pub fn drive_where(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             let _ = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(
-                this, &mut lying,
+                this,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut lying,
+                    memory_writer: &mut lying_writer,
+                },
             );
             true
         });
@@ -17656,8 +17772,13 @@ pub fn drive_where(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             let _ = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(
-                this, &mut lying,
+                this,
+                component_object_model::structures::HeldBytesMut {
+                    bytes: &mut lying,
+                    memory_writer: &mut lying_writer,
+                },
             );
             true
         });
@@ -19463,7 +19584,8 @@ fn fuzz_48(o: &Objects, r: &mut Rng) -> bool {
     };
     let count = r.below(SLICE_LENGTHS);
     let mut b1 = random_bytes(r);
-    let _ = <directx_graphics_infrastructure_direct::SystemFactory<Api> as directx_graphics_infrastructure::Factory5>::check_feature_support(this, directx_graphics_infrastructure::enumerations::Feature(r.value()), &mut b1);
+    let mut b1_writer = MemoryWriter::new();
+    let _ = <directx_graphics_infrastructure_direct::SystemFactory<Api> as directx_graphics_infrastructure::Factory5>::check_feature_support(this, directx_graphics_infrastructure::enumerations::Feature(r.value()), component_object_model::structures::HeldBytesMut { bytes: &mut b1, memory_writer: &mut b1_writer });
     true
 }
 
@@ -21807,7 +21929,8 @@ fn fuzz_136(o: &Objects, r: &mut Rng) -> bool {
     };
     let count = r.below(SLICE_LENGTHS);
     let mut b1 = random_bytes(r);
-    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_dirty_rects(this, &mut b1);
+    let mut b1_writer = MemoryWriter::new();
+    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_dirty_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut b1, memory_writer: &mut b1_writer });
     true
 }
 
@@ -21818,7 +21941,8 @@ fn fuzz_137(o: &Objects, r: &mut Rng) -> bool {
     };
     let count = r.below(SLICE_LENGTHS);
     let mut b1 = random_bytes(r);
-    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_move_rects(this, &mut b1);
+    let mut b1_writer = MemoryWriter::new();
+    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_move_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut b1, memory_writer: &mut b1_writer });
     true
 }
 
@@ -21829,7 +21953,8 @@ fn fuzz_138(o: &Objects, r: &mut Rng) -> bool {
     };
     let count = r.below(SLICE_LENGTHS);
     let mut b1 = random_bytes(r);
-    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_pointer_shape(this, &mut b1);
+    let mut b1_writer = MemoryWriter::new();
+    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_pointer_shape(this, component_object_model::structures::HeldBytesMut { bytes: &mut b1, memory_writer: &mut b1_writer });
     true
 }
 

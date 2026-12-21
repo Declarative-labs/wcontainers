@@ -43,7 +43,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn destruction_notifier_destruction_notifier_register_destruction_callback(
         object: &Self::DestructionNotifier,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -115,7 +118,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedDestructionNotifie
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::destruction_notifier_destruction_notifier_register_destruction_callback(
             &self.0,

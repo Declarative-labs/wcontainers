@@ -27,6 +27,13 @@ use crate::rust_types;
 /// it allocate without bound: the generated code names COM's bookkeeping crate's constant
 /// (templates/component-object-model-direct/implementation.rs), never the number.
 const MOST_ELEMENTS: &str = "wcontainers_component_object_model_direct::MOST_ELEMENTS";
+/// The written crates' import of the trait whose `new` makes a memory writer of the type a call infers.
+const MEMORY_WRITER_IMPORT: &str = "use wcontainers_memory_write_logs::memory_writer::MemoryWriter;";
+/// The manifest line of the crate of that trait, for a crate under `implementation/`.
+const MEMORY_WRITE_LOGS_DEPENDENCY: &str = "wcontainers-memory-write-logs = { path = \"../../../memory-write-logs\" }";
+/// The manifest line of the crate of the memory writer the written implementations' own bytes take, for a crate under
+/// `implementation/`.
+const ATOMIC_INVARIANT_DEPENDENCY: &str = "wcontainers-memory-write-logs-atomic-invariant = { path = \"../../../memory-write-logs/implementation/atomic-invariant\" }";
 
 /// The most bytes a structure's field of bytes (src/api.rs `Exception::BytesField`: a shader, a cached state) may hold
 /// before either glue refuses it: a limit of its own, as such bytes are not elements, so that no length C passes can make

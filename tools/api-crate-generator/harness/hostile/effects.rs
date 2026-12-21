@@ -6,6 +6,7 @@
 //! rasterizer, mapped surfaces and the rest); the memory lent is intact unless the group's own Unmap ended it, and then
 //! it reads and writes nothing; the objects held before still answer as they did.
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 use std::time::Duration;
 
 use wcontainers_direct3d_11::enumerations::{Map, Usage};
@@ -124,9 +125,9 @@ fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
         }
         // The memory lent lives until the glue's own Unmap: intact, or, after the group's Unmap, reaching nothing.
         let pattern = vec![0x3c_u8; length];
-        lent.data.write(&pattern);
+        lent.data.write(&mut MemoryWriter::new(), &pattern);
         let mut back = vec![0_u8; length];
-        lent.data.read(&mut back);
+        lent.data.read(&mut MemoryWriter::new(), &mut back);
         if hostile::reached(ID3D11_DEVICE_CONTEXT_UNMAP) == unmaps_before {
             assert_eq!(back, pattern, "{interfaces:?}: the memory lent changed under its view");
         } else {

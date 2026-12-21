@@ -3506,6 +3506,9 @@ dependencies = [
 [[package]]
 name = "wcontainers-component-object-model"
 version = "0.1.0"
+dependencies = [
+ "wcontainers-volatile-bytes",
+]
 
 [[package]]
 name = "wcontainers-component-object-model-conformance"
@@ -3520,6 +3523,8 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "wcontainers-component-object-model",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-pointer",
 ]
@@ -3605,6 +3610,8 @@ dependencies = [
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3629,6 +3636,7 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-directx-graphics-infrastructure-hostile",
  "wcontainers-directx-graphics-infrastructure-recorder",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3648,7 +3656,10 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-directx-graphics-infrastructure-hostile",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
@@ -3668,6 +3679,8 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-direct",
  "wcontainers-directx-graphics-infrastructure-recorder",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3700,6 +3713,8 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-translated",
  "wcontainers-gpu",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-shaders",
  "wcontainers-volatile-bytes",
  "zerocopy",
@@ -3724,6 +3739,8 @@ dependencies = [
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3739,6 +3756,7 @@ dependencies = [
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3756,6 +3774,8 @@ dependencies = [
  "wcontainers-direct3d-common-direct",
  "wcontainers-direct3d-common-hostile",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3773,6 +3793,8 @@ dependencies = [
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-recorder",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3825,6 +3847,7 @@ dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-common",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3838,6 +3861,8 @@ dependencies = [
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-common",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3852,6 +3877,7 @@ dependencies = [
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3903,6 +3929,8 @@ dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-conformance",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3913,6 +3941,7 @@ dependencies = [
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-directx-graphics-infrastructure",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3928,6 +3957,8 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3944,6 +3975,7 @@ dependencies = [
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-conformance",
  "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4891,6 +4923,8 @@ dependencies = [
  "blake3",
  "cc",
  "diffy",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-shader-converters",
  "wcontainers-shader-converters-conformance",
  "wcontainers-volatile-bytes",

@@ -79,6 +79,20 @@ use core::fmt::Debug;
 use core::ops::Range;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
+/// Bytes another party holds and may change while they are read, with the memory writer that reads
+/// them.
+pub struct HeldBytes<'a, Bytes: VolatileBytes> {
+    pub bytes: &'a Bytes,
+    pub memory_writer: &'a mut Bytes::MemoryWriter,
+}
+
+/// Bytes another party holds and may change while they are written, with the memory writer that
+/// writes them.
+pub struct HeldBytesMut<'a, Bytes: VolatileBytesMut> {
+    pub bytes: &'a mut Bytes,
+    pub memory_writer: &'a mut Bytes::MemoryWriter,
+}
+
 /// Where the vertices of a fan or loop come from.
 #[derive(Clone, Copy, Debug)]
 pub enum IndexSource<'a> {
@@ -275,12 +289,12 @@ pub trait Gpu: Sized {
         &mut self,
         buffer: &Self::Buffer,
         offset: u64,
-        data: &impl VolatileBytes,
+        data: HeldBytes<'_, impl VolatileBytes>,
         mode: WriteMode,
     ) {
-        // As long as the one length the bytes answered, so the read's requirement holds.
-        let mut bytes = alloc::vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
-        data.read(&mut bytes);
+        // The copy is as long as the bytes, so the read asks for no byte past their end.
+        let mut bytes = alloc::vec![0; usize::try_from(data.bytes.len()).unwrap_or(usize::MAX)];
+        data.bytes.read(data.memory_writer, &mut bytes);
         self.write_buffer(buffer, offset, &bytes, mode);
     }
     /// Writes texels another party holds and may change during the call into one region of a
@@ -290,14 +304,14 @@ pub trait Gpu: Sized {
         &mut self,
         region: &TextureRegion<'_, Self>,
         extent: Extent,
-        data: &impl VolatileBytes,
+        data: HeldBytes<'_, impl VolatileBytes>,
         row_pitch: u32,
         rows_per_layer: u32,
         mode: WriteMode,
     ) {
-        // As long as the one length the bytes answered, so the read's requirement holds.
-        let mut bytes = alloc::vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
-        data.read(&mut bytes);
+        // The copy is as long as the bytes, so the read asks for no byte past their end.
+        let mut bytes = alloc::vec![0; usize::try_from(data.bytes.len()).unwrap_or(usize::MAX)];
+        data.bytes.read(data.memory_writer, &mut bytes);
         self.write_texture(region, extent, &bytes, row_pitch, rows_per_layer, mode);
     }
 
@@ -404,10 +418,15 @@ pub trait Gpu: Sized {
     /// Copies a ready read back into bytes another party holds and may change during the call, as
     /// [`Gpu::finish_read`] copies into `dst`. The default finishes into a copy of `dst`'s length and
     /// writes the copy; a back end whose read back is already mapped overrides it to copy once.
-    fn finish_read_into(&mut self, readback: Self::Readback, dst: &mut impl VolatileBytesMut) {
-        let mut bytes = alloc::vec![0; usize::try_from(dst.len()).unwrap_or(usize::MAX)];
+    fn finish_read_into(
+        &mut self,
+        readback: Self::Readback,
+        dst: HeldBytesMut<'_, impl VolatileBytesMut>,
+    ) {
+        // The copy is as long as `dst`, so the write asks for no byte past its end.
+        let mut bytes = alloc::vec![0; usize::try_from(dst.bytes.len()).unwrap_or(usize::MAX)];
         self.finish_read(readback, &mut bytes);
-        dst.write(&bytes);
+        dst.bytes.write(dst.memory_writer, &bytes);
     }
 
     // ---- Frames ----

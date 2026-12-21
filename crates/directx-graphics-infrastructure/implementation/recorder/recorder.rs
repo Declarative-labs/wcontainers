@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
 /// Every call any object of this crate received, oldest first: the place, and the values passed by value.
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -239,16 +240,23 @@ mod known {
     /// Writes known bytes over all of the caller's bytes (the first `KNOWN_MOST` of them), as the system writes what it
     /// is told of; the conformance suite compares what reaches the caller through both glues with the same call made
     /// directly.
-    pub(super) fn known_fill<Bytes: wcontainers_volatile_bytes::VolatileBytesMut>(
-        bytes: &mut Bytes,
+    pub(super) fn known_fill(
+        held: wcontainers_component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         salt: usize,
     ) {
+        let wcontainers_component_object_model::structures::HeldBytesMut {
+            bytes,
+            memory_writer,
+        } = held;
         let length = usize::try_from(bytes.len())
             .unwrap_or(KNOWN_MOST)
             .min(KNOWN_MOST);
         let known: Vec<u8> = (0..length).map(|at| known_byte(salt, at)).collect();
         // No longer than the one length the bytes answered.
-        bytes.write(&known);
+        bytes.write(memory_writer, &known);
     }
 }
 
@@ -1573,7 +1581,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedAdapter<A>
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -2411,7 +2424,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -2818,7 +2836,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Factory5 for RecordedFactory<
     fn check_feature_support(
         &self,
         feature: directx_graphics_infrastructure::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &feature;
         let _ = &feature_support_data;
@@ -3631,7 +3652,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedFactory<A>
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -3881,7 +3907,12 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
         &self,
         producer: component_object_model::structures::Guid,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &message_index;
@@ -3988,7 +4019,12 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     fn get_storage_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
@@ -4136,7 +4172,12 @@ impl<A: Recorded> directx_graphics_infrastructure::InfoQueue for RecordedInfoQue
     fn get_retrieval_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
@@ -4790,7 +4831,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedKeyedMutex
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -6058,7 +6104,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutput<A> 
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -6308,7 +6359,10 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_dirty_rects(
         &self,
-        dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dirty_rects_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
         let _ = &dirty_rects_buffer;
@@ -6325,7 +6379,10 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_move_rects(
         &self,
-        move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        move_rect_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
         let _ = &move_rect_buffer;
@@ -6342,7 +6399,10 @@ impl<A: Recorded> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_pointer_shape(
         &self,
-        pointer_shape_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        pointer_shape_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<
         (
             u32,
@@ -6516,7 +6576,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedOutputDupl
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -7081,7 +7146,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedResource<A
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -7790,7 +7860,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSurface<A>
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -9100,7 +9175,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedSwapChain<
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;

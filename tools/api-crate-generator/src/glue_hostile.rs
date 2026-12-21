@@ -12,9 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{Part, Writer, direct_alias, snake};
+use super::{ATOMIC_INVARIANT_DEPENDENCY, MEMORY_WRITE_LOGS_DEPENDENCY, Part, Writer, direct_alias, snake};
 use crate::api::Exception;
-use crate::emit::{alias, package};
+use crate::emit::{HELD_BYTES_TYPE, alias, package};
 use crate::rust_types;
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
@@ -40,6 +40,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
 /// Where a lie of `Way` is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object,
 /// or the bytes a Map lends), an object's `PartialEq`, or an object's `Hash`.
@@ -426,17 +428,18 @@ fn called(place: &str) -> String {
 /// Uses every byte lent and breaks the owner's requirement on purpose, as code nothing verifies may: writes as many as
 /// the length says and one past it, reads them back, and the last word and the word past the end by value. The glue's
 /// view must cut every request past the end.
-fn touch(bytes: &mut impl wcontainers_volatile_bytes::VolatileBytesMut) {
+fn touch(held: wcontainers_component_object_model::structures::HeldBytesMut<'_, impl wcontainers_volatile_bytes::VolatileBytesMut>) {
+    let wcontainers_component_object_model::structures::HeldBytesMut { bytes, memory_writer } = held;
     let length = usize::try_from(bytes.len()).unwrap_or(usize::MAX).min(1 << 24);
     let pattern = vec![0xa5_u8; length.saturating_add(1)];
-    bytes.write(&pattern);
+    bytes.write(memory_writer, &pattern);
     let mut back = vec![u8::MIN; length.saturating_add(1)];
-    bytes.read(&mut back);
+    bytes.read(memory_writer, &mut back);
     let end = bytes.len();
-    let _ = bytes.read_array_at::<8>(end.saturating_sub(8));
-    let _ = bytes.read_array_at::<8>(end);
-    bytes.write_array_at(end.saturating_sub(8), [0x5a_u8; 8]);
-    bytes.write_array_at(end, [0x5a_u8; 8]);
+    let _ = bytes.read_array_at::<8>(memory_writer, end.saturating_sub(8));
+    let _ = bytes.read_array_at::<8>(memory_writer, end);
+    bytes.write_array_at(memory_writer, end.saturating_sub(8), [0x5a_u8; 8]);
+    bytes.write_array_at(memory_writer, end, [0x5a_u8; 8]);
 }
 
 /// One object alive, counted until its last clone drops; its drop lies as the plan says.
@@ -528,19 +531,21 @@ impl LyingBytes {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         let n = self.call();
         self.length(n)
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(&self, _memory_writer: &mut MemoryWriter, offset: u64) -> [u8; LENGTH] {
         let _ = offset;
         let n = self.call();
         [u8::try_from(n % 251).unwrap_or(0); LENGTH]
     }
 
     /// Fills the whole buffer, whatever the offset and the length it answered.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let _ = offset;
         let n = self.call();
         into.fill(u8::try_from(n % 251).unwrap_or(0));
@@ -549,18 +554,18 @@ impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
 
 /// Keeps no write.
 impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+    fn write_array_at<const LENGTH: usize>(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: [u8; LENGTH]) {
         let _ = (offset, bytes);
         let _ = self.call();
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let _ = (offset, bytes);
         let _ = self.call();
     }
 
     /// Copies nothing.
-    fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
+    fn copy_from(&mut self, _memory_writer: &mut MemoryWriter, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
 }
 "#;
 
@@ -667,19 +672,21 @@ impl Default for RecordedBytes {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         lie_in_bytes();
         lying_length(MAPPED_LENGTH as u64)
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(&self, _memory_writer: &mut MemoryWriter, offset: u64) -> [u8; LENGTH] {
         let _ = offset;
         lie_in_bytes();
         [u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0); LENGTH]
     }
 
     /// Fills the whole buffer with other bytes on every read, whatever the offset and the length it answered.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let _ = offset;
         lie_in_bytes();
         into.fill(u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0));
@@ -688,18 +695,18 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
 
 /// Keeps no write.
 impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+    fn write_array_at<const LENGTH: usize>(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: [u8; LENGTH]) {
         let _ = (offset, bytes);
         lie_in_bytes();
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let _ = (offset, bytes);
         lie_in_bytes();
     }
 
     /// Copies nothing.
-    fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
+    fn copy_from(&mut self, _memory_writer: &mut MemoryWriter, _offset: u64, _source: &Self, _source_offset: u64, _length: usize) {}
 }
 
 impl Drop for RecordedBytes {
@@ -1255,7 +1262,9 @@ impl Writer<'_, '_> {
                 prelude.push_str("        let mut lying = bytes();\n");
                 "lying".to_string()
             };
-            return Some(if t.starts_with("Option<") { format!("Some(&mut {var})") } else { format!("&mut {var}") });
+            let _ = writeln!(prelude, "        let mut {var}_writer = MemoryWriter::new();");
+            let held = format!("{HELD_BYTES_TYPE} {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
+            return Some(if t.starts_with("Option<") { format!("Some({held})") } else { held });
         }
         if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             // An object the suite holds, or a known value of plain data, so that dropping it on the way is seen.
@@ -1400,8 +1409,9 @@ impl Writer<'_, '_> {
         if t.contains("VolatileBytes") {
             *counter += 1;
             let var = format!("b{counter}");
-            let _ = writeln!(prelude, "        let mut {var} = random_bytes(r);");
-            return Some(if t.starts_with("Option<") { format!("if r.coin() {{ Some(&mut {var}) }} else {{ None }}") } else { format!("&mut {var}") });
+            let _ = writeln!(prelude, "        let mut {var} = random_bytes(r);\n        let mut {var}_writer = MemoryWriter::new();");
+            let held = format!("{HELD_BYTES_TYPE} {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
+            return Some(if t.starts_with("Option<") { format!("if r.coin() {{ Some({held}) }} else {{ None }}") } else { held });
         }
         if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             let inner = inner.trim();
@@ -2629,6 +2639,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
         }
     }
     let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
+    let _ = writeln!(manifest, "{MEMORY_WRITE_LOGS_DEPENDENCY}\n{ATOMIC_INVARIANT_DEPENDENCY}\n{EXCLUSIVE_SLICE_DEPENDENCY}");
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     if lies_tested(spec.folder) {
@@ -2962,6 +2973,9 @@ use wcontainers_component_object_model_conformance as checks;
 
 use checks::{Change, Driven, NO_PLACE, Placement, answers_changed, changed, compare_limits, compare_received, equals_its_clone, every_not_called_line, failure_is_negative, limit_label, made, place_of, placement, received_line};
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+
 /// The caller's bytes: a buffer of ours, read and written in full.
 #[derive(Debug, Default)]
 struct SuiteBytes(std::sync::Mutex<Vec<u8>>);
@@ -2974,18 +2988,20 @@ fn bytes() -> SuiteBytes {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(&self, memory_writer: &mut MemoryWriter, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        wcontainers_volatile_bytes::VolatileBytes::read_at(self, offset, &mut bytes);
+        wcontainers_volatile_bytes::VolatileBytes::read_at(self, memory_writer, offset, &mut bytes);
         bytes
     }
 
     /// A read past the end, which the owner's requirement rules out, takes only the bytes inside.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
         let count = into.len().min(from.len());
@@ -2995,20 +3011,20 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
 
 /// A write or a copy past the end keeps only the bytes that land inside.
 impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(&mut self, memory_writer: &mut MemoryWriter, offset: u64, bytes: [u8; LENGTH]) {
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let mut held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let to = usize::try_from(offset).ok().and_then(|offset| held.get_mut(offset..)).unwrap_or_default();
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(&mut self, memory_writer: &mut MemoryWriter, offset: u64, source: &Self, source_offset: u64, length: usize) {
         let moved: Vec<u8> = source.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().skip(usize::try_from(source_offset).unwrap_or(usize::MAX)).take(length).copied().collect();
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved);
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &moved);
     }
 }
 
@@ -3561,11 +3577,18 @@ pub(super) fn write_bytes_tests(folder: &Path, bytes: &str, make: &str) -> Resul
     Ok("\n#[cfg(test)]\n#[path = \"bytes_tests.rs\"]\nmod bytes_tests;\n")
 }
 
+/// The manifest line of the owner's bytes of a slice held alone, which the hostile tests lend as the caller's bytes.
+const EXCLUSIVE_SLICE_DEPENDENCY: &str = "wcontainers-volatile-bytes-exclusive-slice = { path = \"../../../volatile-bytes/implementation/exclusive-slice\" }";
+
 /// The package of the checks every suite makes on its own results (templates/suite_checks.rs).
 const SUITE_CHECKS_PACKAGE: &str = "wcontainers-component-object-model-conformance";
 
 /// Its folder under crates/.
 const SUITE_CHECKS_FOLDER: &str = "component-object-model/conformance";
+/// The manifest line of the crate of the memory writer's trait, for a suite (under `conformance/`).
+const SUITE_MEMORY_WRITE_LOGS_DEPENDENCY: &str = "wcontainers-memory-write-logs = { path = \"../../memory-write-logs\" }";
+/// The manifest line of the crate of the memory writer the suite's bytes take, for a suite.
+const SUITE_ATOMIC_INVARIANT_DEPENDENCY: &str = "wcontainers-memory-write-logs-atomic-invariant = { path = \"../../memory-write-logs/implementation/atomic-invariant\" }";
 
 /// Writes the checks every suite makes on its own results, and their tests, as component-object-model's conformance crate
 /// under `crates`: one source for every COM API's suite.
@@ -3614,7 +3637,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
             let _ = writeln!(manifest, "{} = {{ path = \"{path}\" }}", package(other));
         }
     }
-    let _ = writeln!(manifest, "{SUITE_CHECKS_PACKAGE} = {{ path = \"../../{SUITE_CHECKS_FOLDER}\" }}\nwcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n\n[lints]\nworkspace = true");
+    let _ = writeln!(manifest, "{SUITE_CHECKS_PACKAGE} = {{ path = \"../../{SUITE_CHECKS_FOLDER}\" }}\nwcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n{SUITE_MEMORY_WRITE_LOGS_DEPENDENCY}\n{SUITE_ATOMIC_INVARIANT_DEPENDENCY}\n\n[lints]\nworkspace = true");
     std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     // Each implementation of this set runs the suite once.
     for implementation in ["hostile", "recorder"] {

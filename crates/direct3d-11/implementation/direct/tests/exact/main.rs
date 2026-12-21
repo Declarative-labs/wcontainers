@@ -15,6 +15,7 @@
 //! Run with one test thread: the stand-in's expectations are the process's.
 
 use std::cell::Cell;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
 #[path = "../../lengths_reference.rs"]
 mod reference;
@@ -1134,8 +1135,8 @@ fn the_calling_glue_passes_and_views_exactly_the_documented_bytes() {
                         // an AddressSanitizer report; then its length is the reference's.
                         let viewed = usize::try_from(mapped.data.len()).unwrap_or(0);
                         let mut bytes = vec![0_u8; viewed];
-                        mapped.data.read(&mut bytes);
-                        mapped.data.write(&bytes);
+                        mapped.data.read(&mut MemoryWriter::new(), &mut bytes);
+                        mapped.data.write(&mut MemoryWriter::new(), &bytes);
                         assert_eq!(
                             viewed, view,
                             "{resource:?} {index} pitches {row_pitch} {depth_pitch}: the view is the reference's"
@@ -1269,7 +1270,7 @@ fn data_not_yet_available_answers_not_ready_and_leaves_the_callers_bytes_as_they
     for ready in [false, true] {
         let mut bytes = wcontainers_direct3d_11_recorder::RecordedBytes::new();
         let length = usize::try_from(bytes.len()).expect("the bytes' length");
-        bytes.write(&vec![BEFORE; length]);
+        bytes.write(&mut MemoryWriter::new(), &vec![BEFORE; length]);
         #[expect(
             unsafe_code,
             reason = "exact.c's stand-in, told whether its data is ready"
@@ -1280,7 +1281,7 @@ fn data_not_yet_available_answers_not_ready_and_leaves_the_callers_bytes_as_they
         };
         let answer = context.get_data(d3d11::AsynchronousRef::Query(&query), Some(&mut bytes), 0);
         let mut held = vec![0_u8; length];
-        bytes.read(&mut held);
+        bytes.read(&mut MemoryWriter::new(), &mut held);
         answers.push((
             answer,
             held.iter().all(|byte| *byte == BEFORE),
@@ -3627,7 +3628,7 @@ fn a_subresource_mapped_twice_never_reaches_the_system() {
     let mut first = context
         .map(made.as_ref(), 0, Map(READ_WRITE), 0)
         .expect("the first Map");
-    first.data.write(&vec![7; view]);
+    first.data.write(&mut MemoryWriter::new(), &vec![7; view]);
     let second = context.map(made.as_ref(), 0, Map(READ_WRITE), 0);
     assert_eq!(
         second.err(),
@@ -3640,7 +3641,7 @@ fn a_subresource_mapped_twice_never_reaches_the_system() {
         "the second Map never reached the system"
     );
     let mut read = vec![0_u8; view];
-    first.data.read(&mut read);
+    first.data.read(&mut MemoryWriter::new(), &mut read);
     assert_eq!(
         read,
         vec![7; view],

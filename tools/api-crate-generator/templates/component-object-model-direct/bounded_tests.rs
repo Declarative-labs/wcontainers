@@ -3,6 +3,8 @@
 
 use core::cell::RefCell;
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
@@ -36,36 +38,38 @@ impl Strict {
 }
 
 impl VolatileBytes for Strict {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0.borrow().len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(&self, memory_writer: &mut MemoryWriter, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        self.read_at(offset, &mut bytes);
+        self.read_at(memory_writer, offset, &mut bytes);
         bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let start = self.kept(offset, into.len());
         into.copy_from_slice(&self.0.borrow()[start..start + into.len()]);
     }
 }
 
 impl VolatileBytesMut for Strict {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        self.write_at(offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(&mut self, memory_writer: &mut MemoryWriter, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let start = self.kept(offset, bytes.len());
         self.0.borrow_mut()[start..start + bytes.len()].copy_from_slice(bytes);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Strict, source_offset: u64, length: usize) {
+    fn copy_from(&mut self, memory_writer: &mut MemoryWriter, offset: u64, source: &Strict, source_offset: u64, length: usize) {
         let from = source.kept(source_offset, length);
         let moved = source.0.borrow()[from..from + length].to_vec();
-        self.write_at(offset, &moved);
+        self.write_at(memory_writer, offset, &moved);
     }
 }
 
@@ -98,11 +102,12 @@ fn inside_counts_the_bytes_of_a_request_that_lie_inside() {
 /// A buffer read takes the bytes inside into the buffer's start and leaves the rest of it as it was.
 #[test]
 fn a_read_takes_the_bytes_inside_and_leaves_the_rest_of_the_buffer() {
+    let mut writer = MemoryWriter::new();
     let bytes = Strict::holding(&numbered());
     for offset in OFFSETS {
         for wanted in [0, 1, 3, 8, 9, 20] {
             let mut into = vec![BEFORE; wanted];
-            bytes.read_at(offset, &mut into);
+            bytes.read_at(&mut writer, offset, &mut into);
             let mut expected = vec![BEFORE; wanted];
             for (step, at) in positions(offset, wanted).into_iter().enumerate() {
                 expected[step] = numbered()[at];
@@ -111,7 +116,7 @@ fn a_read_takes_the_bytes_inside_and_leaves_the_rest_of_the_buffer() {
         }
     }
     let mut whole = [BEFORE; SIDE + 1];
-    bytes.read(&mut whole);
+    bytes.read(&mut writer, &mut whole);
     assert_eq!(whole[..SIDE], numbered()[..]);
     assert_eq!(whole[SIDE], BEFORE);
 }
@@ -119,21 +124,23 @@ fn a_read_takes_the_bytes_inside_and_leaves_the_rest_of_the_buffer() {
 /// An array read gives the bytes inside and zero for each byte outside.
 #[test]
 fn an_array_read_gives_zero_for_each_byte_outside() {
+    let mut writer = MemoryWriter::new();
     let bytes = Strict::holding(&numbered());
-    assert_eq!(bytes.read_array_at::<3>(2), [3, 4, 5]);
-    assert_eq!(bytes.read_array_at::<3>(6), [7, 8, 0]);
-    assert_eq!(bytes.read_array_at::<2>(8), [0, 0]);
-    assert_eq!(bytes.read_array_at::<2>(u64::MAX), [0, 0]);
+    assert_eq!(bytes.read_array_at::<3>(&mut writer, 2), [3, 4, 5]);
+    assert_eq!(bytes.read_array_at::<3>(&mut writer, 6), [7, 8, 0]);
+    assert_eq!(bytes.read_array_at::<2>(&mut writer, 8), [0, 0]);
+    assert_eq!(bytes.read_array_at::<2>(&mut writer, u64::MAX), [0, 0]);
 }
 
 /// A write keeps the bytes that land inside and none of the others.
 #[test]
 fn a_write_keeps_the_bytes_that_land_inside() {
+    let mut writer = MemoryWriter::new();
     for offset in OFFSETS {
         for wanted in [0, 1, 3, 8, 9, 20] {
             let mut bytes = Strict::holding(&[BEFORE; SIDE]);
             let written: Vec<u8> = numbered().into_iter().cycle().take(wanted).collect();
-            bytes.write_at(offset, &written);
+            bytes.write_at(&mut writer, offset, &written);
             let mut expected = vec![BEFORE; SIDE];
             for (step, at) in positions(offset, wanted).into_iter().enumerate() {
                 expected[at] = written[step];
@@ -142,22 +149,23 @@ fn a_write_keeps_the_bytes_that_land_inside() {
         }
     }
     let mut bytes = Strict::holding(&[BEFORE; SIDE]);
-    bytes.write_array_at(6, [1, 2, 3]);
-    bytes.write(&[9; SIDE + 2]);
+    bytes.write_array_at(&mut writer, 6, [1, 2, 3]);
+    bytes.write(&mut writer, &[9; SIDE + 2]);
     assert_eq!(*bytes.0.0.borrow(), vec![9; SIDE]);
-    bytes.write_array_at(7, [1, 2, 3]);
+    bytes.write_array_at(&mut writer, 7, [1, 2, 3]);
     assert_eq!(bytes.0.0.borrow()[SIDE - 1], 1);
 }
 
 /// A copy moves as many bytes as the ask and both views hold from their offsets, and changes nothing else.
 #[test]
 fn a_copy_moves_as_many_bytes_as_the_ask_and_both_views_hold() {
+    let mut writer = MemoryWriter::new();
     for offset in OFFSETS {
         for source_offset in OFFSETS {
             for length in LENGTHS {
                 let source = Strict::holding(&numbered());
                 let mut target = Strict::holding(&[BEFORE; SIDE]);
-                target.copy_from(offset, &source, source_offset, length);
+                target.copy_from(&mut writer, offset, &source, source_offset, length);
                 let (to, from) = (positions(offset, length), positions(source_offset, length));
                 let mut expected = vec![BEFORE; SIDE];
                 for (at, read) in to.iter().zip(from.iter()) {
@@ -197,19 +205,20 @@ fn guards(address: usize) -> Vec<u8> {
 /// not check in a release build.
 #[test]
 fn no_request_through_a_pointer_view_reaches_past_its_end() {
+    let mut writer = MemoryWriter::new();
     let (mut view, address) = guarded();
     let (mut other, _) = guarded();
     assert_eq!(view.len(), SIDE as u64, "the length of the view under it");
     for offset in OFFSETS {
         for wanted in [0, 1, 3, 8, 9, 20] {
-            view.write_at(offset, &vec![0x11; wanted]);
+            view.write_at(&mut writer, offset, &vec![0x11; wanted]);
             let mut into = vec![BEFORE; wanted];
-            view.read_at(offset, &mut into);
-            view.copy_from(offset, &other, 0, wanted);
-            other.copy_from(0, &view, offset, wanted);
+            view.read_at(&mut writer, offset, &mut into);
+            view.copy_from(&mut writer, offset, &other, 0, wanted);
+            other.copy_from(&mut writer, 0, &view, offset, wanted);
         }
     }
-    view.write_array_at(SIDE as u64 - 1, [0x22; 4]);
-    assert_eq!(view.read_array_at::<4>(SIDE as u64 - 1), [0x22, 0, 0, 0]);
+    view.write_array_at(&mut writer, SIDE as u64 - 1, [0x22; 4]);
+    assert_eq!(view.read_array_at::<4>(&mut writer, SIDE as u64 - 1), [0x22, 0, 0, 0]);
     assert_eq!(guards(address), vec![GUARD; GUARDS]);
 }

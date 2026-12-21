@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
 /// Every call any object of this crate received, oldest first: the place, and the values passed by value.
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -243,16 +244,23 @@ mod known {
     /// Writes known bytes over all of the caller's bytes (the first `KNOWN_MOST` of them), as the system writes what it
     /// is told of; the conformance suite compares what reaches the caller through both glues with the same call made
     /// directly.
-    pub(super) fn known_fill<Bytes: wcontainers_volatile_bytes::VolatileBytesMut>(
-        bytes: &mut Bytes,
+    pub(super) fn known_fill(
+        held: wcontainers_component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         salt: usize,
     ) {
+        let wcontainers_component_object_model::structures::HeldBytesMut {
+            bytes,
+            memory_writer,
+        } = held;
         let length = usize::try_from(bytes.len())
             .unwrap_or(KNOWN_MOST)
             .min(KNOWN_MOST);
         let known: Vec<u8> = (0..length).map(|at| known_byte(salt, at)).collect();
         // No longer than the one length the bytes answered.
-        bytes.write(&known);
+        bytes.write(memory_writer, &known);
     }
 }
 
@@ -476,17 +484,23 @@ impl RecordedBytes {
 /// A read past the end, which the owner's requirement rules out, is counted and takes only the bytes inside: a buffer read
 /// leaves the rest of the buffer, an array read gives zero for each byte outside.
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        wcontainers_volatile_bytes::VolatileBytes::read_at(self, offset, &mut bytes);
+        wcontainers_volatile_bytes::VolatileBytes::read_at(self, memory_writer, offset, &mut bytes);
         bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         RecordedBytes::asked(held.len(), offset, into.len());
         let from = usize::try_from(offset)
@@ -500,11 +514,16 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
 
 /// A write or a copy past the end keeps only the bytes that land inside; a write is counted.
 impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         RecordedBytes::asked(
             self.0.lock().unwrap_or_else(PoisonError::into_inner).len(),
             offset,
@@ -513,7 +532,14 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
         self.put(offset, bytes);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) {
         let moved: Vec<u8> = source
             .0
             .lock()
@@ -3195,7 +3221,10 @@ impl<A: Recorded> direct3d_11::AuthenticatedChannel for RecordedAuthenticatedCha
     }
     fn get_certificate(
         &self,
-        certificate: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        certificate: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &certificate;
         record(called(
@@ -3236,7 +3265,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedAuthenticatedChannel<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -3407,7 +3441,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedAuthenticated
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -3505,7 +3542,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBlendState<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -3676,7 +3718,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBlendState<A>
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -3772,7 +3817,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBuffer<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -4051,7 +4101,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedBuffer<A> 
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -4548,7 +4603,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBuffer<A> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -4649,7 +4707,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassInstance<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -4820,7 +4883,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedClassInstance
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -4929,7 +4995,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassLinkage<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -5100,7 +5171,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedClassLinkage<
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -5161,7 +5235,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCommandList<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -5332,7 +5411,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCommandList<A
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -5382,7 +5464,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedComputeShader<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -5553,7 +5640,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedComputeShader
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -5626,7 +5716,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCounter<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -5797,7 +5892,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCounter<A> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -5873,7 +5971,10 @@ impl<A: Recorded> direct3d_11::CryptoSession for RecordedCryptoSession<A> {
     }
     fn get_certificate(
         &self,
-        certificate: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        certificate: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &certificate;
         record(called(
@@ -5914,7 +6015,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCryptoSession<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -6085,7 +6191,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCryptoSession
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -6250,7 +6359,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDebug<A> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -6330,7 +6442,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilState<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -6501,7 +6618,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDepthStencilS
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -6599,7 +6719,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilView<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -6770,7 +6895,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDepthStencilV
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -7813,7 +7941,10 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
         dst_resource: direct3d_11::ResourceRef<'_, Self::Api>,
         dst_subresource: u32,
         dst_box: Option<&direct3d_11::structures::Box>,
-        src_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        src_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         src_row_pitch: u32,
         src_depth_pitch: u32,
     ) {
@@ -7847,7 +7978,10 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
     }
     fn read_from_subresource(
         &self,
-        dst_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dst_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         dst_row_pitch: u32,
         dst_depth_pitch: u32,
         src_resource: direct3d_11::ResourceRef<'_, Self::Api>,
@@ -9880,7 +10014,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     fn check_feature_support(
         &self,
         feature: direct3d_11::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &feature;
         let _ = &feature_support_data;
@@ -9901,7 +10038,12 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -10235,7 +10377,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -10817,7 +10964,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDevice<A> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -11085,7 +11235,10 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
         dest_tiled_resource: direct3d_11::ResourceRef<'_, Self::Api>,
         dest_tile_region_start_coordinate: &direct3d_11::structures::TiledResourceCoordinate,
         dest_tile_region_size: &direct3d_11::structures::TileRegionSize,
-        source_tile_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        source_tile_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         flags: u32,
     ) {
         let _ = &dest_tiled_resource;
@@ -12611,7 +12764,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     fn get_data(
         &self,
         async_: direct3d_11::AsynchronousRef<'_, Self::Api>,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
         get_data_flags: u32,
     ) -> Result<bool, component_object_model::structures::HResult> {
         let _ = &async_;
@@ -14711,7 +14869,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContext<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -14962,7 +15125,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDeviceContext
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -15012,7 +15178,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDomainShader<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -15183,7 +15354,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDomainShader<
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -15285,7 +15459,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedFence<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -15456,7 +15635,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedFence<A> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -15506,7 +15688,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedGeometryShader<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -15677,7 +15864,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedGeometryShade
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -15727,7 +15917,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedHullShader<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -15898,7 +16093,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedHullShader<A>
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -15960,7 +16158,12 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     fn get_message(
         &self,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &message_index;
         let _ = &message;
@@ -16045,7 +16248,12 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     }
     fn get_storage_filter(
         &self,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &filter;
         record(called(
@@ -16135,7 +16343,12 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     }
     fn get_retrieval_filter(
         &self,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &filter;
         record(called(
@@ -16391,7 +16604,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedInfoQueue<A> 
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -16441,7 +16657,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedInputLayout<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -16612,7 +16833,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedInputLayout<A
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -16683,7 +16907,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedMultithread<A
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -16733,7 +16960,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPixelShader<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -16904,7 +17136,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedPixelShader<A
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -16979,7 +17214,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPredicate<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -17150,7 +17390,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedPredicate<A> 
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -17236,7 +17479,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedQuery<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -17407,7 +17655,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedQuery<A> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -17528,7 +17779,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRasterizerState<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -17699,7 +17955,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRasterizerSta
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -17760,7 +18019,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRefDefaultTra
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -17817,7 +18079,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRefTrackingOp
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -17987,7 +18252,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRenderTargetView<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -18158,7 +18428,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRenderTargetV
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -18226,7 +18499,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedSamplerState<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -18397,7 +18675,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSamplerState<
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -18603,7 +18884,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedShaderResourceView<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -18774,7 +19060,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderResourc
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -19043,7 +19332,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderTrace<A
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -19218,7 +19510,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderTraceFa
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -19277,7 +19572,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSwitchToRef<A
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -19375,7 +19673,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture1D<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -19654,7 +19957,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture1D<
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -20151,7 +20459,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture1D<A> 
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -20278,7 +20589,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture2D<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -20557,7 +20873,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture2D<
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -21332,7 +21653,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture2D<A> 
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -21451,7 +21775,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture3D<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -21730,7 +22059,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture3D<
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -22227,7 +22561,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture3D<A> 
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -22422,7 +22759,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTracingDevice
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -22568,7 +22908,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedUnorderedAccessView<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -22739,7 +23084,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedUnorderedAcce
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -22789,7 +23137,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVertexShader<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -22960,7 +23313,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVertexShader<
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -23079,7 +23435,12 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
     fn video_processor_get_output_hdr_meta_data(
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
-        meta_data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        meta_data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> directx_graphics_infrastructure::enumerations::HdrMetadataType {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
@@ -23135,7 +23496,12 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
-        meta_data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        meta_data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> directx_graphics_infrastructure::enumerations::HdrMetadataType {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
@@ -23502,7 +23868,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         &self,
         decoder: &<Self::Api as direct3d_11::Direct3D11>::VideoDecoder,
         type_: direct3d_11::enumerations::VideoDecoderBufferType,
-        buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &decoder;
         let _ = &type_;
@@ -23758,7 +24127,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         extension_guid: &component_object_model::structures::Guid,
         data_size: u32,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         let _ = &video_processor;
         let _ = &extension_guid;
@@ -23932,7 +24304,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         extension_guid: &component_object_model::structures::Guid,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
@@ -24315,7 +24690,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         stream_index: u32,
         extension_guid: &component_object_model::structures::Guid,
         data_size: u32,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         let _ = &video_processor;
         let _ = &stream_index;
@@ -24683,7 +25061,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
         extension_guid: &component_object_model::structures::Guid,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
@@ -24742,7 +25123,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     fn negotiate_crypto_session_key_exchange(
         &self,
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &crypto_session;
         let _ = &data;
@@ -24766,7 +25150,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
         src_surface: &<Self::Api as direct3d_11::Direct3D11>::Texture2D,
         dst_surface: &<Self::Api as direct3d_11::Direct3D11>::Texture2D,
-        iv: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        iv: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) {
         let _ = &crypto_session;
         let _ = &src_surface;
@@ -24798,7 +25187,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         dst_surface: &<Self::Api as direct3d_11::Direct3D11>::Texture2D,
         encrypted_block_info: Option<&direct3d_11::structures::EncryptedBlockInfo>,
         content_key: Option<&[u8]>,
-        iv: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        iv: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) {
         let _ = &crypto_session;
         let _ = &src_surface;
@@ -24830,7 +25224,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     fn start_session_key_refresh(
         &self,
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
-        random_number: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        random_number: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) {
         let _ = &crypto_session;
         let _ = &random_number;
@@ -24868,7 +25265,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     fn get_encryption_blt_key(
         &self,
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
-        readback_key: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        readback_key: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &crypto_session;
         let _ = &readback_key;
@@ -24890,7 +25290,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     fn negotiate_authenticated_channel_key_exchange(
         &self,
         channel: &<Self::Api as direct3d_11::Direct3D11>::AuthenticatedChannel,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &channel;
         let _ = &data;
@@ -24913,7 +25316,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         &self,
         channel: &<Self::Api as direct3d_11::Direct3D11>::AuthenticatedChannel,
         input: &[u8],
-        output: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        output: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &channel;
         let _ = &input;
@@ -25046,7 +25452,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoContext<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -25217,7 +25628,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoContext<
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -25347,7 +25761,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoder<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -25518,7 +25937,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDecoder<
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -25600,7 +26022,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoderOutputView<A>
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -25771,7 +26198,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDecoderO
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -25808,7 +26238,10 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
     fn check_feature_support(
         &self,
         feature: direct3d_11::enumerations::FeatureVideo,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &feature;
         let _ = &feature_support_data;
@@ -25830,7 +26263,10 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
         &self,
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
         flags: direct3d_11::enumerations::CryptoSessionKeyExchangeFlags,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &crypto_session;
         let _ = &flags;
@@ -26534,7 +26970,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDevice<A
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -26628,7 +27067,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessor<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -26799,7 +27243,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -27019,7 +27466,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorEnumerator<
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -27190,7 +27642,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -27268,7 +27723,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorInputView<A
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -27439,7 +27899,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -27520,7 +27983,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorOutputView<
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -27691,7 +28159,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -27741,7 +28212,12 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContextState<A> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
@@ -27912,7 +28388,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDeviceContext
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
@@ -27995,7 +28474,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedUserDefinedAn
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;

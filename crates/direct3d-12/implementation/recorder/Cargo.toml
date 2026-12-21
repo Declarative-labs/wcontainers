@@ -31,6 +31,8 @@ wcontainers-direct3d-common = { path = "../../../direct3d-common" }
 wcontainers-direct3d-common-recorder = { path = "../../../direct3d-common/implementation/recorder" }
 wcontainers-directx-graphics-infrastructure = { path = "../../../directx-graphics-infrastructure" }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
 
 [dev-dependencies]
 wcontainers-direct3d-12-conformance = { path = "../../conformance" }

@@ -160,7 +160,10 @@ pub trait AuthenticatedChannel: DeviceChild {
     /// The header's `GetCertificate`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11authenticatedchannel-getcertificate).
     fn get_certificate(
         &self,
-        certificate: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        certificate: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
     /// The header's `GetChannelHandle`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11authenticatedchannel-getchannelhandle).
     fn get_channel_handle(&self) -> component_object_model::structures::Handle;
@@ -249,7 +252,10 @@ pub trait CryptoSession: DeviceChild {
     /// The header's `GetCertificate`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11cryptosession-getcertificate).
     fn get_certificate(
         &self,
-        certificate: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        certificate: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
     /// The header's `GetCryptoSessionHandle`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11cryptosession-getcryptosessionhandle).
     fn get_crypto_session_handle(&self) -> component_object_model::structures::Handle;
@@ -484,13 +490,21 @@ pub trait Device: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
     fn check_feature_support(
         &self,
         feature: enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
     /// The header's `GetPrivateData`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11device-getprivatedata).
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `SetPrivateData`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11device-setprivatedata).
     fn set_private_data(
@@ -662,14 +676,20 @@ pub trait Device3: Device2 {
         dst_resource: ResourceRef<'_, Self::Api>,
         dst_subresource: u32,
         dst_box: Option<&structures::Box>,
-        src_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        src_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         src_row_pitch: u32,
         src_depth_pitch: u32,
     );
     /// The header's `ReadFromSubresource`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_3/nf-d3d11_3-id3d11device3-readfromsubresource).
     fn read_from_subresource(
         &self,
-        dst_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dst_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         dst_row_pitch: u32,
         dst_depth_pitch: u32,
         src_resource: ResourceRef<'_, Self::Api>,
@@ -724,7 +744,12 @@ pub trait DeviceChild: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `SetPrivateData`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11devicechild-setprivatedata).
     fn set_private_data(
@@ -866,7 +891,12 @@ pub trait DeviceContext: DeviceChild {
     fn get_data(
         &self,
         async_: AsynchronousRef<'_, Self::Api>,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
         get_data_flags: u32,
     ) -> Result<bool, HResult>;
     /// The header's `SetPredication`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-setpredication).
@@ -1569,7 +1599,10 @@ pub trait DeviceContext2: DeviceContext1 {
         dest_tiled_resource: ResourceRef<'_, Self::Api>,
         dest_tile_region_start_coordinate: &structures::TiledResourceCoordinate,
         dest_tile_region_size: &structures::TileRegionSize,
-        source_tile_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        source_tile_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         flags: u32,
     );
     /// The header's `ResizeTilePool`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_2/nf-d3d11_2-id3d11devicecontext2-resizetilepool).
@@ -1669,7 +1702,12 @@ pub trait InfoQueue: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
     fn get_message(
         &self,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `GetNumMessagesAllowedByStorageFilter`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11sdklayers/nf-d3d11sdklayers-id3d11infoqueue-getnummessagesallowedbystoragefilter).
     fn get_num_messages_allowed_by_storage_filter(&self) -> u64;
@@ -1691,7 +1729,12 @@ pub trait InfoQueue: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
     /// The header's `GetStorageFilter`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11sdklayers/nf-d3d11sdklayers-id3d11infoqueue-getstoragefilter).
     fn get_storage_filter(
         &self,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `ClearStorageFilter`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11sdklayers/nf-d3d11sdklayers-id3d11infoqueue-clearstoragefilter).
     fn clear_storage_filter(&self);
@@ -1713,7 +1756,12 @@ pub trait InfoQueue: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
     /// The header's `GetRetrievalFilter`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11sdklayers/nf-d3d11sdklayers-id3d11infoqueue-getretrievalfilter).
     fn get_retrieval_filter(
         &self,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `ClearRetrievalFilter`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11sdklayers/nf-d3d11sdklayers-id3d11infoqueue-clearretrievalfilter).
     fn clear_retrieval_filter(&self);
@@ -2015,7 +2063,10 @@ pub trait VideoContext: DeviceChild {
         &self,
         decoder: &<Self::Api as Direct3D11>::VideoDecoder,
         type_: enumerations::VideoDecoderBufferType,
-        buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `ReleaseDecoderBuffer`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-releasedecoderbuffer).
     fn release_decoder_buffer(
@@ -2093,7 +2144,10 @@ pub trait VideoContext: DeviceChild {
         video_processor: &<Self::Api as Direct3D11>::VideoProcessor,
         extension_guid: &component_object_model::structures::Guid,
         data_size: u32,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32;
     /// The header's `VideoProcessorGetOutputTargetRect`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-videoprocessorgetoutputtargetrect).
     fn video_processor_get_output_target_rect(
@@ -2130,7 +2184,10 @@ pub trait VideoContext: DeviceChild {
         &self,
         video_processor: &<Self::Api as Direct3D11>::VideoProcessor,
         extension_guid: &component_object_model::structures::Guid,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32;
     /// The header's `VideoProcessorSetStreamFrameFormat`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-videoprocessorsetstreamframeformat).
     fn video_processor_set_stream_frame_format(
@@ -2243,7 +2300,10 @@ pub trait VideoContext: DeviceChild {
         stream_index: u32,
         extension_guid: &component_object_model::structures::Guid,
         data_size: u32,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32;
     /// The header's `VideoProcessorGetStreamFrameFormat`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-videoprocessorgetstreamframeformat).
     fn video_processor_get_stream_frame_format(
@@ -2340,7 +2400,10 @@ pub trait VideoContext: DeviceChild {
         video_processor: &<Self::Api as Direct3D11>::VideoProcessor,
         stream_index: u32,
         extension_guid: &component_object_model::structures::Guid,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32;
     /// The header's `VideoProcessorBlt`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-videoprocessorblt).
     fn video_processor_blt(
@@ -2354,7 +2417,10 @@ pub trait VideoContext: DeviceChild {
     fn negotiate_crypto_session_key_exchange(
         &self,
         crypto_session: &<Self::Api as Direct3D11>::CryptoSession,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
     /// The header's `EncryptionBlt`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-encryptionblt).
     fn encryption_blt(
@@ -2362,7 +2428,12 @@ pub trait VideoContext: DeviceChild {
         crypto_session: &<Self::Api as Direct3D11>::CryptoSession,
         src_surface: &<Self::Api as Direct3D11>::Texture2D,
         dst_surface: &<Self::Api as Direct3D11>::Texture2D,
-        iv: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        iv: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     );
     /// The header's `DecryptionBlt`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-decryptionblt).
     fn decryption_blt(
@@ -2372,13 +2443,21 @@ pub trait VideoContext: DeviceChild {
         dst_surface: &<Self::Api as Direct3D11>::Texture2D,
         encrypted_block_info: Option<&structures::EncryptedBlockInfo>,
         content_key: Option<&[u8]>,
-        iv: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        iv: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     );
     /// The header's `StartSessionKeyRefresh`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-startsessionkeyrefresh).
     fn start_session_key_refresh(
         &self,
         crypto_session: &<Self::Api as Direct3D11>::CryptoSession,
-        random_number: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        random_number: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     );
     /// The header's `FinishSessionKeyRefresh`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-finishsessionkeyrefresh).
     fn finish_session_key_refresh(&self, crypto_session: &<Self::Api as Direct3D11>::CryptoSession);
@@ -2386,20 +2465,29 @@ pub trait VideoContext: DeviceChild {
     fn get_encryption_blt_key(
         &self,
         crypto_session: &<Self::Api as Direct3D11>::CryptoSession,
-        readback_key: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        readback_key: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
     /// The header's `NegotiateAuthenticatedChannelKeyExchange`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-negotiateauthenticatedchannelkeyexchange).
     fn negotiate_authenticated_channel_key_exchange(
         &self,
         channel: &<Self::Api as Direct3D11>::AuthenticatedChannel,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
     /// The header's `QueryAuthenticatedChannel`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-queryauthenticatedchannel).
     fn query_authenticated_channel(
         &self,
         channel: &<Self::Api as Direct3D11>::AuthenticatedChannel,
         input: &[u8],
-        output: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        output: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
     /// The header's `ConfigureAuthenticatedChannel`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-configureauthenticatedchannel).
     fn configure_authenticated_channel(
@@ -2534,7 +2622,12 @@ pub trait VideoContext2: VideoContext1 {
     fn video_processor_get_output_hdr_meta_data(
         &self,
         video_processor: &<Self::Api as Direct3D11>::VideoProcessor,
-        meta_data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        meta_data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> directx_graphics_infrastructure::enumerations::HdrMetadataType;
     /// The header's `VideoProcessorSetStreamHDRMetaData`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_4/nf-d3d11_4-id3d11videocontext2-videoprocessorsetstreamhdrmetadata).
     fn video_processor_set_stream_hdr_meta_data(
@@ -2549,7 +2642,12 @@ pub trait VideoContext2: VideoContext1 {
         &self,
         video_processor: &<Self::Api as Direct3D11>::VideoProcessor,
         stream_index: u32,
-        meta_data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        meta_data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> directx_graphics_infrastructure::enumerations::HdrMetadataType;
 }
 
@@ -2755,13 +2853,19 @@ pub trait VideoDevice2: VideoDevice1 {
     fn check_feature_support(
         &self,
         feature: enumerations::FeatureVideo,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
     fn negotiate_crypto_session_key_exchange_mt(
         &self,
         crypto_session: &<Self::Api as Direct3D11>::CryptoSession,
         flags: enumerations::CryptoSessionKeyExchangeFlags,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
 }
 

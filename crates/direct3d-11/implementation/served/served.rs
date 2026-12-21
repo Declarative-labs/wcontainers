@@ -174,7 +174,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `ID3D11AuthenticatedChannel::GetCertificate`: left out, it refuses.
     fn authenticated_channel_authenticated_channel_get_certificate(
         object: &Self::AuthenticatedChannel,
-        certificate: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        certificate: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -194,7 +197,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn authenticated_channel_device_child_get_private_data(
         object: &Self::AuthenticatedChannel,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -218,7 +226,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn authenticated_channel_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::AuthenticatedChannel,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -283,7 +294,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn blend_state_device_child_get_private_data(
         object: &Self::BlendState,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -307,7 +323,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn blend_state_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::BlendState,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -349,7 +368,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn buffer_device_child_get_private_data(
         object: &Self::Buffer,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -389,7 +413,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn buffer_directx_graphics_infrastructure_object_get_private_data(
         object: &Self::Buffer,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -473,7 +502,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn buffer_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Buffer,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -527,7 +559,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn class_instance_device_child_get_private_data(
         object: &Self::ClassInstance,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -551,7 +588,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn class_instance_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::ClassInstance,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -591,7 +631,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn class_linkage_device_child_get_private_data(
         object: &Self::ClassLinkage,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -615,7 +660,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn class_linkage_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::ClassLinkage,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -640,7 +688,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn command_list_device_child_get_private_data(
         object: &Self::CommandList,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -664,7 +717,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn command_list_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::CommandList,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -685,7 +741,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn compute_shader_device_child_get_private_data(
         object: &Self::ComputeShader,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -709,7 +770,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn compute_shader_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::ComputeShader,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -739,7 +803,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn counter_device_child_get_private_data(
         object: &Self::Counter,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -763,7 +832,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn counter_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Counter,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -795,7 +867,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `ID3D11CryptoSession::GetCertificate`: left out, it refuses.
     fn crypto_session_crypto_session_get_certificate(
         object: &Self::CryptoSession,
-        certificate: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        certificate: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -815,7 +890,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn crypto_session_device_child_get_private_data(
         object: &Self::CryptoSession,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -839,7 +919,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn crypto_session_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::CryptoSession,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -913,7 +996,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn debug_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Debug,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -959,7 +1045,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn depth_stencil_state_device_child_get_private_data(
         object: &Self::DepthStencilState,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -983,7 +1074,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn depth_stencil_state_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::DepthStencilState,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1045,7 +1139,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn depth_stencil_view_device_child_get_private_data(
         object: &Self::DepthStencilView,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1069,7 +1168,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn depth_stencil_view_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::DepthStencilView,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1181,7 +1283,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         dst_resource: direct3d_11::ResourceRef<'_, Served<Self>>,
         dst_subresource: u32,
         dst_box: Option<&direct3d_11::structures::Box>,
-        src_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        src_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         src_row_pitch: u32,
         src_depth_pitch: u32,
     ) {
@@ -1189,7 +1294,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `ID3D11Device3::ReadFromSubresource`: left out, it refuses.
     fn device_device3_read_from_subresource(
         object: &Self::Device,
-        dst_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dst_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         dst_row_pitch: u32,
         dst_depth_pitch: u32,
         src_resource: direct3d_11::ResourceRef<'_, Served<Self>>,
@@ -1553,7 +1661,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_device_check_feature_support(
         object: &Self::Device,
         feature: direct3d_11::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1561,7 +1672,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_device_get_private_data(
         object: &Self::Device,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1634,7 +1750,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_directx_graphics_infrastructure_object_get_private_data(
         object: &Self::Device,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1768,7 +1889,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Device,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1857,7 +1981,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         dest_tiled_resource: direct3d_11::ResourceRef<'_, Served<Self>>,
         dest_tile_region_start_coordinate: &direct3d_11::structures::TiledResourceCoordinate,
         dest_tile_region_size: &direct3d_11::structures::TileRegionSize,
-        source_tile_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        source_tile_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         flags: u32,
     ) {
     }
@@ -2231,7 +2358,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_context_device_context_get_data(
         object: &Self::DeviceContext,
         async_: direct3d_11::AsynchronousRef<'_, Served<Self>>,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
         get_data_flags: u32,
     ) -> Result<bool, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
@@ -2886,7 +3018,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_context_device_child_get_private_data(
         object: &Self::DeviceContext,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -2946,7 +3083,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_context_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::DeviceContext,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -2967,7 +3107,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn domain_shader_device_child_get_private_data(
         object: &Self::DomainShader,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -2991,7 +3136,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn domain_shader_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::DomainShader,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3034,7 +3182,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn fence_device_child_get_private_data(
         object: &Self::Fence,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3058,7 +3211,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn fence_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Fence,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3079,7 +3235,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn geometry_shader_device_child_get_private_data(
         object: &Self::GeometryShader,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3103,7 +3264,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn geometry_shader_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::GeometryShader,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3124,7 +3288,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn hull_shader_device_child_get_private_data(
         object: &Self::HullShader,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3148,7 +3317,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn hull_shader_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::HullShader,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3172,7 +3344,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn info_queue_info_queue_get_message(
         object: &Self::InfoQueue,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3218,7 +3395,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `ID3D11InfoQueue::GetStorageFilter`: left out, it refuses.
     fn info_queue_info_queue_get_storage_filter(
         object: &Self::InfoQueue,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3259,7 +3441,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `ID3D11InfoQueue::GetRetrievalFilter`: left out, it refuses.
     fn info_queue_info_queue_get_retrieval_filter(
         object: &Self::InfoQueue,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3363,7 +3550,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn info_queue_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::InfoQueue,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3384,7 +3574,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn input_layout_device_child_get_private_data(
         object: &Self::InputLayout,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3408,7 +3603,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn input_layout_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::InputLayout,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3438,7 +3636,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn multithread_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Multithread,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3459,7 +3660,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn pixel_shader_device_child_get_private_data(
         object: &Self::PixelShader,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3483,7 +3689,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn pixel_shader_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::PixelShader,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3513,7 +3722,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn predicate_device_child_get_private_data(
         object: &Self::Predicate,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3537,7 +3751,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn predicate_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Predicate,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3575,7 +3792,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn query_device_child_get_private_data(
         object: &Self::Query,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3599,7 +3821,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn query_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Query,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3674,7 +3899,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn rasterizer_state_device_child_get_private_data(
         object: &Self::RasterizerState,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3698,7 +3928,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn rasterizer_state_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::RasterizerState,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3721,7 +3954,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn ref_default_tracking_options_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::RefDefaultTrackingOptions,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3743,7 +3979,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn ref_tracking_options_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::RefTrackingOptions,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3870,7 +4109,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn render_target_view_device_child_get_private_data(
         object: &Self::RenderTargetView,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3894,7 +4138,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn render_target_view_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::RenderTargetView,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3932,7 +4179,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn sampler_state_device_child_get_private_data(
         object: &Self::SamplerState,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -3956,7 +4208,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn sampler_state_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::SamplerState,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4119,7 +4374,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn shader_resource_view_device_child_get_private_data(
         object: &Self::ShaderResourceView,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4143,7 +4403,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn shader_resource_view_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::ShaderResourceView,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4224,7 +4487,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn shader_trace_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::ShaderTrace,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4247,7 +4513,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn shader_trace_factory_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::ShaderTraceFactory,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4270,7 +4539,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn switch_to_ref_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::SwitchToRef,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4317,7 +4589,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn texture_1d_device_child_get_private_data(
         object: &Self::Texture1D,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4357,7 +4634,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn texture_1d_directx_graphics_infrastructure_object_get_private_data(
         object: &Self::Texture1D,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4441,7 +4723,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn texture_1d_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Texture1D,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4514,7 +4799,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn texture_2d_device_child_get_private_data(
         object: &Self::Texture2D,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4554,7 +4844,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn texture_2d_directx_graphics_infrastructure_object_get_private_data(
         object: &Self::Texture2D,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4691,7 +4986,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn texture_2d_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Texture2D,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4756,7 +5054,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn texture_3d_device_child_get_private_data(
         object: &Self::Texture3D,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4796,7 +5099,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn texture_3d_directx_graphics_infrastructure_object_get_private_data(
         object: &Self::Texture3D,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4880,7 +5188,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn texture_3d_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::Texture3D,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -4911,7 +5222,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn tracing_device_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::TracingDevice,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5014,7 +5328,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn unordered_access_view_device_child_get_private_data(
         object: &Self::UnorderedAccessView,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5038,7 +5357,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn unordered_access_view_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::UnorderedAccessView,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5059,7 +5381,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn vertex_shader_device_child_get_private_data(
         object: &Self::VertexShader,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5083,7 +5410,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn vertex_shader_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::VertexShader,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5125,7 +5455,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_context_video_context2_video_processor_get_output_hdr_meta_data(
         object: &Self::VideoContext,
         video_processor: &ServedVideoProcessor<Self>,
-        meta_data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        meta_data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> directx_graphics_infrastructure::enumerations::HdrMetadataType {
         Default::default()
     }
@@ -5143,7 +5478,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::VideoContext,
         video_processor: &ServedVideoProcessor<Self>,
         stream_index: u32,
-        meta_data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        meta_data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> directx_graphics_infrastructure::enumerations::HdrMetadataType {
         Default::default()
     }
@@ -5269,7 +5609,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::VideoContext,
         decoder: &ServedVideoDecoder<Self>,
         type_: direct3d_11::enumerations::VideoDecoderBufferType,
-        buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5365,7 +5708,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         video_processor: &ServedVideoProcessor<Self>,
         extension_guid: &component_object_model::structures::Guid,
         data_size: u32,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         Default::default()
     }
@@ -5450,7 +5796,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::VideoContext,
         video_processor: &ServedVideoProcessor<Self>,
         extension_guid: &component_object_model::structures::Guid,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         Default::default()
     }
@@ -5573,7 +5922,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         stream_index: u32,
         extension_guid: &component_object_model::structures::Guid,
         data_size: u32,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         Default::default()
     }
@@ -5738,7 +6090,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         video_processor: &ServedVideoProcessor<Self>,
         stream_index: u32,
         extension_guid: &component_object_model::structures::Guid,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         Default::default()
     }
@@ -5756,7 +6111,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_context_video_context_negotiate_crypto_session_key_exchange(
         object: &Self::VideoContext,
         crypto_session: &ServedCryptoSession<Self>,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5766,7 +6124,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
         crypto_session: &ServedCryptoSession<Self>,
         src_surface: &ServedTexture2D<Self>,
         dst_surface: &ServedTexture2D<Self>,
-        iv: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        iv: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) {
     }
     /// `ID3D11VideoContext::DecryptionBlt`: left out, it refuses.
@@ -5777,14 +6140,22 @@ pub trait Serve: Sized + Send + Sync + 'static {
         dst_surface: &ServedTexture2D<Self>,
         encrypted_block_info: Option<&direct3d_11::structures::EncryptedBlockInfo>,
         content_key: Option<&[u8]>,
-        iv: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        iv: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) {
     }
     /// `ID3D11VideoContext::StartSessionKeyRefresh`: left out, it refuses.
     fn video_context_video_context_start_session_key_refresh(
         object: &Self::VideoContext,
         crypto_session: &ServedCryptoSession<Self>,
-        random_number: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        random_number: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) {
     }
     /// `ID3D11VideoContext::FinishSessionKeyRefresh`: left out, it refuses.
@@ -5797,7 +6168,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_context_video_context_get_encryption_blt_key(
         object: &Self::VideoContext,
         crypto_session: &ServedCryptoSession<Self>,
-        readback_key: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        readback_key: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5805,7 +6179,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_context_video_context_negotiate_authenticated_channel_key_exchange(
         object: &Self::VideoContext,
         channel: &ServedAuthenticatedChannel<Self>,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5814,7 +6191,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::VideoContext,
         channel: &ServedAuthenticatedChannel<Self>,
         input: &[u8],
-        output: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        output: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5856,7 +6236,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_context_device_child_get_private_data(
         object: &Self::VideoContext,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5880,7 +6265,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_context_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::VideoContext,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5922,7 +6310,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_decoder_device_child_get_private_data(
         object: &Self::VideoDecoder,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5946,7 +6339,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_decoder_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::VideoDecoder,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -5987,7 +6383,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_decoder_output_view_device_child_get_private_data(
         object: &Self::VideoDecoderOutputView,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6011,7 +6412,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_decoder_output_view_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::VideoDecoderOutputView,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6026,7 +6430,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_device_video_device2_check_feature_support(
         object: &Self::VideoDevice,
         feature: direct3d_11::enumerations::FeatureVideo,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6035,7 +6442,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::VideoDevice,
         crypto_session: &ServedCryptoSession<Self>,
         flags: direct3d_11::enumerations::CryptoSessionKeyExchangeFlags,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6232,7 +6642,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_device_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::VideoDevice,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6286,7 +6699,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_device_child_get_private_data(
         object: &Self::VideoProcessor,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6310,7 +6728,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::VideoProcessor,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6397,7 +6818,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_enumerator_device_child_get_private_data(
         object: &Self::VideoProcessorEnumerator,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6421,7 +6847,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_enumerator_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::VideoProcessorEnumerator,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6463,7 +6892,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_input_view_device_child_get_private_data(
         object: &Self::VideoProcessorInputView,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6487,7 +6921,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_input_view_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::VideoProcessorInputView,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6532,7 +6969,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_output_view_device_child_get_private_data(
         object: &Self::VideoProcessorOutputView,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6556,7 +6998,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn video_processor_output_view_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::VideoProcessorOutputView,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6577,7 +7022,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_context_state_device_child_get_private_data(
         object: &Self::DeviceContextState,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6601,7 +7051,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_context_state_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::DeviceContextState,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6641,7 +7094,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn user_defined_annotation_direct3d_common_destruction_notifier_register_destruction_callback(
         object: &Self::UserDefinedAnnotation,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6664,7 +7120,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_3d_common_destruction_notifier_destruction_notifier_register_destruction_callback(
         object: &Self::Direct3DCommonDestructionNotifier,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -6794,7 +7253,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_adapter_object_get_private_data(
         object: &Self::DirectXGraphicsInfrastructureAdapter,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -7020,7 +7484,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_device_object_get_private_data(
         object: &Self::DirectXGraphicsInfrastructureDevice,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -7076,7 +7545,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_factory_factory5_check_feature_support(
         object: &Self::DirectXGraphicsInfrastructureFactory,
         feature: directx_graphics_infrastructure::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -7286,7 +7758,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_factory_object_get_private_data(
         object: &Self::DirectXGraphicsInfrastructureFactory,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -7346,7 +7823,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::DirectXGraphicsInfrastructureInfoQueue,
         producer: component_object_model::structures::Guid,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -7404,7 +7886,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_info_queue_info_queue_get_storage_filter(
         object: &Self::DirectXGraphicsInfrastructureInfoQueue,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -7468,7 +7955,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_info_queue_info_queue_get_retrieval_filter(
         object: &Self::DirectXGraphicsInfrastructureInfoQueue,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -7649,7 +8141,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_keyed_mutex_object_get_private_data(
         object: &Self::DirectXGraphicsInfrastructureKeyedMutex,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -7870,7 +8367,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_output_object_get_private_data(
         object: &Self::DirectXGraphicsInfrastructureOutput,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -7920,21 +8422,30 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `IDXGIOutputDuplication::GetFrameDirtyRects`: left out, it refuses.
     fn direct_x_graphics_infrastructure_output_duplication_output_duplication_get_frame_dirty_rects(
         object: &Self::DirectXGraphicsInfrastructureOutputDuplication,
-        dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dirty_rects_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
     /// `IDXGIOutputDuplication::GetFrameMoveRects`: left out, it refuses.
     fn direct_x_graphics_infrastructure_output_duplication_output_duplication_get_frame_move_rects(
         object: &Self::DirectXGraphicsInfrastructureOutputDuplication,
-        move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        move_rect_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
     /// `IDXGIOutputDuplication::GetFramePointerShape`: left out, it refuses.
     fn direct_x_graphics_infrastructure_output_duplication_output_duplication_get_frame_pointer_shape(
         object: &Self::DirectXGraphicsInfrastructureOutputDuplication,
-        pointer_shape_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        pointer_shape_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<
         (
             u32,
@@ -7985,7 +8496,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_output_duplication_object_get_private_data(
         object: &Self::DirectXGraphicsInfrastructureOutputDuplication,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -8085,7 +8601,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_resource_object_get_private_data(
         object: &Self::DirectXGraphicsInfrastructureResource,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -8182,7 +8703,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_surface_object_get_private_data(
         object: &Self::DirectXGraphicsInfrastructureSurface,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -8489,7 +9015,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn direct_x_graphics_infrastructure_swap_chain_object_get_private_data(
         object: &Self::DirectXGraphicsInfrastructureSwapChain,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -8661,7 +9192,10 @@ impl<S: Serve> direct3d_11::AuthenticatedChannel for ServedAuthenticatedChannel<
     }
     fn get_certificate(
         &self,
-        certificate: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        certificate: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::authenticated_channel_authenticated_channel_get_certificate(&self.0, certificate)
     }
@@ -8679,7 +9213,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedAuthenticatedChannel<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::authenticated_channel_device_child_get_private_data(&self.0, guid, data)
     }
@@ -8703,7 +9242,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedAuthenticatedChann
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::authenticated_channel_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -8763,7 +9305,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedBlendState<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::blend_state_device_child_get_private_data(&self.0, guid, data)
     }
@@ -8787,7 +9334,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedBlendState<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::blend_state_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -8856,7 +9406,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedBuffer<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::buffer_device_child_get_private_data(&self.0, guid, data)
     }
@@ -8898,7 +9453,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedBuffer<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::buffer_directx_graphics_infrastructure_object_get_private_data(&self.0, name, data)
     }
@@ -8992,7 +9552,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedBuffer<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::buffer_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9058,7 +9621,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedClassInstance<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::class_instance_device_child_get_private_data(&self.0, guid, data)
     }
@@ -9082,7 +9650,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedClassInstance<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::class_instance_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9170,7 +9741,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedClassLinkage<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::class_linkage_device_child_get_private_data(&self.0, guid, data)
     }
@@ -9194,7 +9770,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedClassLinkage<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::class_linkage_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9251,7 +9830,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedCommandList<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::command_list_device_child_get_private_data(&self.0, guid, data)
     }
@@ -9275,7 +9859,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedCommandList<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::command_list_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9328,7 +9915,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedComputeShader<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::compute_shader_device_child_get_private_data(&self.0, guid, data)
     }
@@ -9352,7 +9944,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedComputeShader<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::compute_shader_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9415,7 +10010,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedCounter<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::counter_device_child_get_private_data(&self.0, guid, data)
     }
@@ -9439,7 +10039,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedCounter<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::counter_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9493,7 +10096,10 @@ impl<S: Serve> direct3d_11::CryptoSession for ServedCryptoSession<S> {
     }
     fn get_certificate(
         &self,
-        certificate: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        certificate: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::crypto_session_crypto_session_get_certificate(&self.0, certificate)
     }
@@ -9511,7 +10117,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedCryptoSession<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::crypto_session_device_child_get_private_data(&self.0, guid, data)
     }
@@ -9535,7 +10146,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedCryptoSession<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::crypto_session_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9631,7 +10245,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedDebug<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::debug_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9688,7 +10305,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedDepthStencilState<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::depth_stencil_state_device_child_get_private_data(&self.0, guid, data)
     }
@@ -9712,7 +10334,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedDepthStencilState<
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::depth_stencil_state_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9775,7 +10400,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedDepthStencilView<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::depth_stencil_view_device_child_get_private_data(&self.0, guid, data)
     }
@@ -9799,7 +10429,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedDepthStencilView<S
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::depth_stencil_view_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -9961,7 +10594,10 @@ impl<S: Serve> direct3d_11::Device3 for ServedDevice<S> {
         dst_resource: direct3d_11::ResourceRef<'_, Self::Api>,
         dst_subresource: u32,
         dst_box: Option<&direct3d_11::structures::Box>,
-        src_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        src_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         src_row_pitch: u32,
         src_depth_pitch: u32,
     ) {
@@ -9977,7 +10613,10 @@ impl<S: Serve> direct3d_11::Device3 for ServedDevice<S> {
     }
     fn read_from_subresource(
         &self,
-        dst_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dst_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         dst_row_pitch: u32,
         dst_depth_pitch: u32,
         src_resource: direct3d_11::ResourceRef<'_, Self::Api>,
@@ -10409,14 +11048,22 @@ impl<S: Serve> direct3d_11::Device for ServedDevice<S> {
     fn check_feature_support(
         &self,
         feature: direct3d_11::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::device_device_check_feature_support(&self.0, feature, feature_support_data)
     }
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::device_device_get_private_data(&self.0, guid, data)
     }
@@ -10481,7 +11128,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedDevice<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::device_directx_graphics_infrastructure_object_get_private_data(&self.0, name, data)
     }
@@ -10624,7 +11276,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedDevice<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::device_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -10769,7 +11424,10 @@ impl<S: Serve> direct3d_11::DeviceContext2 for ServedDeviceContext<S> {
         dest_tiled_resource: direct3d_11::ResourceRef<'_, Self::Api>,
         dest_tile_region_start_coordinate: &direct3d_11::structures::TiledResourceCoordinate,
         dest_tile_region_size: &direct3d_11::structures::TileRegionSize,
-        source_tile_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        source_tile_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         flags: u32,
     ) {
         S::device_context_device_context2_update_tiles(
@@ -11246,7 +11904,12 @@ impl<S: Serve> direct3d_11::DeviceContext for ServedDeviceContext<S> {
     fn get_data(
         &self,
         async_: direct3d_11::AsynchronousRef<'_, Self::Api>,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
         get_data_flags: u32,
     ) -> Result<bool, component_object_model::structures::HResult> {
         S::device_context_device_context_get_data(&self.0, async_, data, get_data_flags)
@@ -11997,7 +12660,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedDeviceContext<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::device_context_device_child_get_private_data(&self.0, guid, data)
     }
@@ -12051,7 +12719,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedDeviceContext<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::device_context_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12104,7 +12775,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedDomainShader<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::domain_shader_device_child_get_private_data(&self.0, guid, data)
     }
@@ -12128,7 +12804,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedDomainShader<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::domain_shader_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12203,7 +12882,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedFence<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::fence_device_child_get_private_data(&self.0, guid, data)
     }
@@ -12227,7 +12911,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedFence<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::fence_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12280,7 +12967,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedGeometryShader<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::geometry_shader_device_child_get_private_data(&self.0, guid, data)
     }
@@ -12304,7 +12996,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedGeometryShader<S> 
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::geometry_shader_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12357,7 +13052,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedHullShader<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::hull_shader_device_child_get_private_data(&self.0, guid, data)
     }
@@ -12381,7 +13081,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedHullShader<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::hull_shader_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12436,7 +13139,12 @@ impl<S: Serve> direct3d_11::InfoQueue for ServedInfoQueue<S> {
     fn get_message(
         &self,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::info_queue_info_queue_get_message(&self.0, message_index, message)
     }
@@ -12466,7 +13174,12 @@ impl<S: Serve> direct3d_11::InfoQueue for ServedInfoQueue<S> {
     }
     fn get_storage_filter(
         &self,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::info_queue_info_queue_get_storage_filter(&self.0, filter)
     }
@@ -12501,7 +13214,12 @@ impl<S: Serve> direct3d_11::InfoQueue for ServedInfoQueue<S> {
     }
     fn get_retrieval_filter(
         &self,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::info_queue_info_queue_get_retrieval_filter(&self.0, filter)
     }
@@ -12588,7 +13306,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedInfoQueue<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::info_queue_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12641,7 +13362,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedInputLayout<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::input_layout_device_child_get_private_data(&self.0, guid, data)
     }
@@ -12665,7 +13391,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedInputLayout<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::input_layout_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12726,7 +13455,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedMultithread<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::multithread_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12779,7 +13511,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedPixelShader<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::pixel_shader_device_child_get_private_data(&self.0, guid, data)
     }
@@ -12803,7 +13540,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedPixelShader<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::pixel_shader_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12868,7 +13608,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedPredicate<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::predicate_device_child_get_private_data(&self.0, guid, data)
     }
@@ -12892,7 +13637,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedPredicate<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::predicate_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -12961,7 +13709,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedQuery<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::query_device_child_get_private_data(&self.0, guid, data)
     }
@@ -12985,7 +13738,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedQuery<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::query_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13054,7 +13810,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedRasterizerState<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::rasterizer_state_device_child_get_private_data(&self.0, guid, data)
     }
@@ -13078,7 +13839,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedRasterizerState<S>
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::rasterizer_state_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13138,7 +13902,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedRefDefaultTracking
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::ref_default_tracking_options_direct3d_common_destruction_notifier_register_destruction_callback(&self.0, callback_fn, data)
     }
@@ -13186,7 +13953,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedRefTrackingOptions
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::ref_tracking_options_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13255,7 +14025,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedRenderTargetView<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::render_target_view_device_child_get_private_data(&self.0, guid, data)
     }
@@ -13279,7 +14054,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedRenderTargetView<S
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::render_target_view_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13336,7 +14114,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedSamplerState<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::sampler_state_device_child_get_private_data(&self.0, guid, data)
     }
@@ -13360,7 +14143,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedSamplerState<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::sampler_state_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13429,7 +14215,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedShaderResourceView<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::shader_resource_view_device_child_get_private_data(&self.0, guid, data)
     }
@@ -13453,7 +14244,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedShaderResourceView
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::shader_resource_view_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13564,7 +14358,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedShaderTrace<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::shader_trace_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13627,7 +14424,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedShaderTraceFactory
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::shader_trace_factory_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13682,7 +14482,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedSwitchToRef<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::switch_to_ref_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13751,7 +14554,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedTexture1D<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::texture_1d_device_child_get_private_data(&self.0, guid, data)
     }
@@ -13793,7 +14601,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedTexture1D<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::texture_1d_directx_graphics_infrastructure_object_get_private_data(&self.0, name, data)
     }
@@ -13887,7 +14700,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedTexture1D<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::texture_1d_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -13962,7 +14778,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedTexture2D<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::texture_2d_device_child_get_private_data(&self.0, guid, data)
     }
@@ -14004,7 +14825,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedTexture2D<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::texture_2d_directx_graphics_infrastructure_object_get_private_data(&self.0, name, data)
     }
@@ -14152,7 +14978,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedTexture2D<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::texture_2d_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -14227,7 +15056,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedTexture3D<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::texture_3d_device_child_get_private_data(&self.0, guid, data)
     }
@@ -14269,7 +15103,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedTexture3D<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::texture_3d_directx_graphics_infrastructure_object_get_private_data(&self.0, name, data)
     }
@@ -14363,7 +15202,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedTexture3D<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::texture_3d_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -14432,7 +15274,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedTracingDevice<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::tracing_device_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -14501,7 +15346,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedUnorderedAccessView<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::unordered_access_view_device_child_get_private_data(&self.0, guid, data)
     }
@@ -14525,7 +15375,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedUnorderedAccessVie
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::unordered_access_view_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -14575,7 +15428,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedVertexShader<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::vertex_shader_device_child_get_private_data(&self.0, guid, data)
     }
@@ -14599,7 +15457,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedVertexShader<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::vertex_shader_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -14685,7 +15546,12 @@ impl<S: Serve> direct3d_11::VideoContext2 for ServedVideoContext<S> {
     fn video_processor_get_output_hdr_meta_data(
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
-        meta_data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        meta_data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> directx_graphics_infrastructure::enumerations::HdrMetadataType {
         S::video_context_video_context2_video_processor_get_output_hdr_meta_data(
             &self.0,
@@ -14712,7 +15578,12 @@ impl<S: Serve> direct3d_11::VideoContext2 for ServedVideoContext<S> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
-        meta_data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        meta_data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> directx_graphics_infrastructure::enumerations::HdrMetadataType {
         S::video_context_video_context2_video_processor_get_stream_hdr_meta_data(
             &self.0,
@@ -14889,7 +15760,10 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
         &self,
         decoder: &<Self::Api as direct3d_11::Direct3D11>::VideoDecoder,
         type_: direct3d_11::enumerations::VideoDecoderBufferType,
-        buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_context_video_context_get_decoder_buffer(&self.0, decoder, type_, buffer)
     }
@@ -15007,7 +15881,10 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         extension_guid: &component_object_model::structures::Guid,
         data_size: u32,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         S::video_context_video_context_video_processor_set_output_extension(
             &self.0,
@@ -15075,7 +15952,10 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
         &self,
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         extension_guid: &component_object_model::structures::Guid,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         S::video_context_video_context_video_processor_get_output_extension(
             &self.0,
@@ -15278,7 +16158,10 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
         stream_index: u32,
         extension_guid: &component_object_model::structures::Guid,
         data_size: u32,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         S::video_context_video_context_video_processor_set_stream_extension(
             &self.0,
@@ -15445,7 +16328,10 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         stream_index: u32,
         extension_guid: &component_object_model::structures::Guid,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> i32 {
         S::video_context_video_context_video_processor_get_stream_extension(
             &self.0,
@@ -15473,7 +16359,10 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
     fn negotiate_crypto_session_key_exchange(
         &self,
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::video_context_video_context_negotiate_crypto_session_key_exchange(
             &self.0,
@@ -15486,7 +16375,12 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
         src_surface: &<Self::Api as direct3d_11::Direct3D11>::Texture2D,
         dst_surface: &<Self::Api as direct3d_11::Direct3D11>::Texture2D,
-        iv: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        iv: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) {
         S::video_context_video_context_encryption_blt(
             &self.0,
@@ -15503,7 +16397,12 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
         dst_surface: &<Self::Api as direct3d_11::Direct3D11>::Texture2D,
         encrypted_block_info: Option<&direct3d_11::structures::EncryptedBlockInfo>,
         content_key: Option<&[u8]>,
-        iv: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        iv: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) {
         S::video_context_video_context_decryption_blt(
             &self.0,
@@ -15518,7 +16417,10 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
     fn start_session_key_refresh(
         &self,
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
-        random_number: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        random_number: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) {
         S::video_context_video_context_start_session_key_refresh(
             &self.0,
@@ -15535,14 +16437,20 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
     fn get_encryption_blt_key(
         &self,
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
-        readback_key: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        readback_key: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::video_context_video_context_get_encryption_blt_key(&self.0, crypto_session, readback_key)
     }
     fn negotiate_authenticated_channel_key_exchange(
         &self,
         channel: &<Self::Api as direct3d_11::Direct3D11>::AuthenticatedChannel,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::video_context_video_context_negotiate_authenticated_channel_key_exchange(
             &self.0, channel, data,
@@ -15552,7 +16460,10 @@ impl<S: Serve> direct3d_11::VideoContext for ServedVideoContext<S> {
         &self,
         channel: &<Self::Api as direct3d_11::Direct3D11>::AuthenticatedChannel,
         input: &[u8],
-        output: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        output: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::video_context_video_context_query_authenticated_channel(&self.0, channel, input, output)
     }
@@ -15603,7 +16514,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedVideoContext<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_context_device_child_get_private_data(&self.0, guid, data)
     }
@@ -15627,7 +16543,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedVideoContext<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_context_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -15700,7 +16619,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedVideoDecoder<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_decoder_device_child_get_private_data(&self.0, guid, data)
     }
@@ -15724,7 +16648,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedVideoDecoder<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_decoder_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -15787,7 +16714,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedVideoDecoderOutputView<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_decoder_output_view_device_child_get_private_data(&self.0, guid, data)
     }
@@ -15811,7 +16743,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedVideoDecoderOutput
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_decoder_output_view_direct3d_common_destruction_notifier_register_destruction_callback(&self.0, callback_fn, data)
     }
@@ -15850,7 +16785,10 @@ impl<S: Serve> direct3d_11::VideoDevice2 for ServedVideoDevice<S> {
     fn check_feature_support(
         &self,
         feature: direct3d_11::enumerations::FeatureVideo,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::video_device_video_device2_check_feature_support(&self.0, feature, feature_support_data)
     }
@@ -15858,7 +16796,10 @@ impl<S: Serve> direct3d_11::VideoDevice2 for ServedVideoDevice<S> {
         &self,
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
         flags: direct3d_11::enumerations::CryptoSessionKeyExchangeFlags,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::video_device_video_device2_negotiate_crypto_session_key_exchange_mt(
             &self.0,
@@ -16111,7 +17052,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedVideoDevice<S> {
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_device_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -16173,7 +17117,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedVideoProcessor<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_processor_device_child_get_private_data(&self.0, guid, data)
     }
@@ -16197,7 +17146,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedVideoProcessor<S> 
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_processor_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -16323,7 +17275,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedVideoProcessorEnumerator<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_processor_enumerator_device_child_get_private_data(&self.0, guid, data)
     }
@@ -16347,7 +17304,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedVideoProcessorEnum
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_processor_enumerator_direct3d_common_destruction_notifier_register_destruction_callback(&self.0, callback_fn, data)
     }
@@ -16403,7 +17363,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedVideoProcessorInputView<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_processor_input_view_device_child_get_private_data(&self.0, guid, data)
     }
@@ -16427,7 +17392,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedVideoProcessorInpu
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_processor_input_view_direct3d_common_destruction_notifier_register_destruction_callback(&self.0, callback_fn, data)
     }
@@ -16483,7 +17451,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedVideoProcessorOutputView<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_processor_output_view_device_child_get_private_data(&self.0, guid, data)
     }
@@ -16507,7 +17480,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedVideoProcessorOutp
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::video_processor_output_view_direct3d_common_destruction_notifier_register_destruction_callback(&self.0, callback_fn, data)
     }
@@ -16553,7 +17529,12 @@ impl<S: Serve> direct3d_11::DeviceChild for ServedDeviceContextState<S> {
     fn get_private_data(
         &self,
         guid: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::device_context_state_device_child_get_private_data(&self.0, guid, data)
     }
@@ -16577,7 +17558,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedDeviceContextState
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::device_context_state_direct3d_common_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -16638,7 +17622,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedUserDefinedAnnotat
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::user_defined_annotation_direct3d_common_destruction_notifier_register_destruction_callback(&self.0, callback_fn, data)
     }
@@ -16711,7 +17698,10 @@ impl<S: Serve> direct3d_common::DestructionNotifier for ServedDirect3DCommonDest
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_3d_common_destruction_notifier_destruction_notifier_register_destruction_callback(
             &self.0,
@@ -16896,7 +17886,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_adapter_object_get_private_data(&self.0, name, data)
     }
@@ -17237,7 +18232,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_device_object_get_private_data(&self.0, name, data)
     }
@@ -17365,7 +18365,10 @@ impl<S: Serve> directx_graphics_infrastructure::Factory5
     fn check_feature_support(
         &self,
         feature: directx_graphics_infrastructure::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_factory_factory5_check_feature_support(
             &self.0,
@@ -17631,7 +18634,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_factory_object_get_private_data(&self.0, name, data)
     }
@@ -17743,7 +18751,12 @@ impl<S: Serve> directx_graphics_infrastructure::InfoQueue
         &self,
         producer: component_object_model::structures::Guid,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_info_queue_info_queue_get_message(
             &self.0,
@@ -17798,7 +18811,12 @@ impl<S: Serve> directx_graphics_infrastructure::InfoQueue
     fn get_storage_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_info_queue_info_queue_get_storage_filter(
             &self.0, producer, filter,
@@ -17867,7 +18885,12 @@ impl<S: Serve> directx_graphics_infrastructure::InfoQueue
     fn get_retrieval_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_info_queue_info_queue_get_retrieval_filter(
             &self.0, producer, filter,
@@ -18103,7 +19126,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_keyed_mutex_object_get_private_data(&self.0, name, data)
     }
@@ -18389,7 +19417,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_output_object_get_private_data(&self.0, name, data)
     }
@@ -18452,19 +19485,28 @@ impl<S: Serve> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_dirty_rects(
         &self,
-        dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dirty_rects_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_output_duplication_output_duplication_get_frame_dirty_rects(&self.0, dirty_rects_buffer)
     }
     fn get_frame_move_rects(
         &self,
-        move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        move_rect_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_output_duplication_output_duplication_get_frame_move_rects(&self.0, move_rect_buffer)
     }
     fn get_frame_pointer_shape(
         &self,
-        pointer_shape_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        pointer_shape_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<
         (
             u32,
@@ -18518,7 +19560,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_output_duplication_object_get_private_data(
             &self.0, name, data,
@@ -18665,7 +19712,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_resource_object_get_private_data(&self.0, name, data)
     }
@@ -18803,7 +19855,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_surface_object_get_private_data(&self.0, name, data)
     }
@@ -19190,7 +20247,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::direct_x_graphics_infrastructure_swap_chain_object_get_private_data(&self.0, name, data)
     }

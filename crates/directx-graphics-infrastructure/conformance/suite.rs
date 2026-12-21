@@ -35,6 +35,9 @@ use checks::{
     made, place_of, placement, received_line,
 };
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+
 /// The caller's bytes: a buffer of ours, read and written in full.
 #[derive(Debug, Default)]
 struct SuiteBytes(std::sync::Mutex<Vec<u8>>);
@@ -47,6 +50,8 @@ fn bytes() -> SuiteBytes {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0
             .lock()
@@ -54,14 +59,18 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
             .len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        wcontainers_volatile_bytes::VolatileBytes::read_at(self, offset, &mut bytes);
+        wcontainers_volatile_bytes::VolatileBytes::read_at(self, memory_writer, offset, &mut bytes);
         bytes
     }
 
     /// A read past the end, which the owner's requirement rules out, takes only the bytes inside.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let held = self
             .0
             .lock()
@@ -77,11 +86,16 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
 
 /// A write or a copy past the end keeps only the bytes that land inside.
 impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let mut held = self
             .0
             .lock()
@@ -94,7 +108,14 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
         to[..count].copy_from_slice(&bytes[..count]);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) {
         let moved: Vec<u8> = source
             .0
             .lock()
@@ -104,7 +125,7 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
             .take(length)
             .copied()
             .collect();
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved);
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &moved);
     }
 }
 
@@ -9723,6 +9744,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -9732,7 +9754,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -10856,6 +10881,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -10865,7 +10891,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -11037,12 +11066,16 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Factory5::check_feature_support(
                         this,
                         directx_graphics_infrastructure::enumerations::Feature(1),
-                        &mut lying,
+                        component_object_model::structures::HeldBytesMut {
+                            bytes: &mut lying,
+                            memory_writer: &mut lying_writer,
+                        },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                     answer
@@ -11784,6 +11817,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -11793,7 +11827,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -11953,6 +11990,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::InfoQueue::get_message(
                     this,
@@ -11963,7 +12001,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     drawn.draw::<u64>(),
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -12102,6 +12143,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::InfoQueue::get_storage_filter(
                     this,
@@ -12111,7 +12153,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -12325,6 +12370,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::InfoQueue::get_retrieval_filter(
                     this,
@@ -12334,7 +12380,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -13048,6 +13097,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -13057,7 +13107,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -13960,6 +14013,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -13969,7 +14023,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -14086,7 +14143,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(this, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -14105,7 +14163,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(this, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -14120,7 +14179,8 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return Default::default(); };
         let mut lying = bytes();
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(this, &mut lying); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, &lying); answer })
+        let mut lying_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(this, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, &lying); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -14346,6 +14406,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -14355,7 +14416,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -14757,6 +14821,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -14766,7 +14831,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -15180,6 +15248,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -15189,7 +15258,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer
@@ -16460,6 +16532,7 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -16469,7 +16542,10 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
                         data3: drawn.draw::<u16>(),
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
-                    Some(&mut lying),
+                    Some(component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer

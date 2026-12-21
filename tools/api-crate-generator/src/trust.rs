@@ -315,6 +315,20 @@ fn alone(text: &str, at: usize, word: &str) -> bool {
     !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// Returns the first of the comma-separated arguments `text` holds, a comma inside brackets of its own not counting.
+fn first_argument(text: &str) -> &str {
+    let mut depth = 0_usize;
+    for (at, character) in text.char_indices() {
+        match character {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => return &text[..at],
+            _ => {}
+        }
+    }
+    text
+}
+
 /// Returns the trait's methods called on the value named at `at`.
 ///
 /// They are called directly (`name.len()`), on a closure's binding of it (`name.map_or(0, |bytes| bytes.len())`), or on
@@ -446,7 +460,7 @@ fn calls(function: &Function) -> BTreeMap<(String, &'static str), usize> {
         for (at, found) in body.match_indices(form.as_str()) {
             let open = at + found.len() - 1;
             let Some(close) = closing(bytes, open) else { continue };
-            let receiver = body[open + 1..close - 1].trim().trim_start_matches('&').trim().to_string();
+            let receiver = first_argument(&body[open + 1..close - 1]).trim().trim_start_matches('&').trim().to_string();
             *counted.entry((receiver, *method)).or_default() += 1;
         }
     }

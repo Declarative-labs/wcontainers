@@ -9,6 +9,8 @@
 
 use core::ffi::c_void;
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::VolatileBytesMut;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
@@ -143,7 +145,7 @@ pub unsafe fn write_bytes(pointer: *mut u8, bytes: &[u8]) -> bool {
             return false;
         };
         // The view is exactly `bytes.len()` long, so the write's requirement holds.
-        view.write(bytes);
+        view.write(&mut MemoryWriter::new(), bytes);
         true
     };
     body()

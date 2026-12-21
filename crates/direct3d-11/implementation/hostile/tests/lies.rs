@@ -14,6 +14,7 @@
 use std::sync::{Arc, Once};
 use std::thread;
 use std::time::{Duration, Instant};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
@@ -649,17 +650,19 @@ fn use_mapped(
         };
         mapped += 1;
         let length = usize::try_from(lent.data.len()).unwrap_or(0).min(1 << 20);
-        lent.data.write(&vec![0x5a; length]);
+        lent.data
+            .write(&mut MemoryWriter::new(), &vec![0x5a; length]);
         let mut back = vec![0; length];
-        lent.data.read(&mut back);
-        let _ = lent.data.read_array_at::<8>(0);
-        lent.data.write_array_at(0, [0x3c_u8; 8]);
+        lent.data.read(&mut MemoryWriter::new(), &mut back);
+        let _ = lent.data.read_array_at::<8>(&mut MemoryWriter::new(), 0);
+        lent.data
+            .write_array_at(&mut MemoryWriter::new(), 0, [0x3c_u8; 8]);
         context.unmap(ResourceRef::Buffer(buffer), 0);
         // After its Unmap the memory is gone: a write is kept nowhere and a read gives zeros (past a shorter end too,
         // where the view gives zero for each byte outside).
-        lent.data.write(&[1; 16]);
+        lent.data.write(&mut MemoryWriter::new(), &[1; 16]);
         assert_eq!(
-            lent.data.read_array_at::<16>(0),
+            lent.data.read_array_at::<16>(&mut MemoryWriter::new(), 0),
             [0; 16],
             "lent memory written after its Unmap"
         );
@@ -1003,10 +1006,16 @@ fn data_not_yet_available_crosses_both_glues_as_not_ready_and_leaves_the_callers
     let query = objects.query().expect("the hostile world's query");
     let mut held = [0x5a_u8; 8];
     let ready = {
-        let mut bytes = core::cell::RefCell::new(&mut held[..]);
+        let mut bytes =
+            wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(&mut held[..]);
         context.get_data(
             wcontainers_direct3d_11::AsynchronousRef::Query(query),
-            Some(&mut bytes),
+            Some(
+                wcontainers_component_object_model::structures::HeldBytesMut {
+                    bytes: &mut bytes,
+                    memory_writer: &mut MemoryWriter::new(),
+                },
+            ),
             0,
         )
     };

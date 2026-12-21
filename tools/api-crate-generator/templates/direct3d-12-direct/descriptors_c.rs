@@ -24,6 +24,7 @@
 //! generator opens every test with it, src/glue_write.rs `serialized`), so the tests run one at a time on any number of
 //! test threads.
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 use core::ptr::null_mut;
 
 use wcontainers_component_object_model::structures::Guid;
@@ -2924,7 +2925,7 @@ const UNREAD: u8 = 0xee;
 /// What a view reads at `at` into one byte that held `UNREAD`.
 fn view_byte(view: &impl wcontainers_volatile_bytes::VolatileBytes, at: u64) -> u8 {
     let mut byte = [UNREAD; 1];
-    view.read_at(at, &mut byte);
+    view.read_at(&mut MemoryWriter::new(), at, &mut byte);
     byte[0]
 }
 
@@ -2948,7 +2949,7 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
     system_writes(&buffer, 63, 0xab);
     assert_eq!(view_byte(&first, 63), 0xab, "what the GPU wrote, read in place: the last byte");
     assert_eq!(view_byte(&first, 64), UNREAD, "nothing past the width: the buffer's byte left as it was");
-    first.write_at(0, &[7, 8]);
+    first.write_at(&mut MemoryWriter::new(), 0, &[7, 8]);
     assert_eq!((system_byte(&buffer, 0), system_byte(&buffer, 1)), (7, 8), "what the view wrote, the GPU reads in place");
     buffer.unmap(1, None);
     assert_eq!((map_record().1, system_maps(&buffer)), (unmaps, 1), "an Unmap of another subresource, which no Map lent: refused");
@@ -2968,7 +2969,7 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
     // A revoked view reads zeros and keeps no write (component-object-model's `ForeignLent`): the memory holds 7 still.
     assert_eq!(view_byte(&first, 0), 0, "the last Unmap revoked the view first: zeros read, not the memory's 7");
     assert_eq!(view_byte(&second, 0), 0);
-    first.write_at(0, &[9]);
+    first.write_at(&mut MemoryWriter::new(), 0, &[9]);
     assert_eq!(system_byte(&buffer, 0), 7, "no write reaches the memory");
     assert_eq!(wcontainers_direct3d_12_direct::mapped_outstanding(), outstanding);
     buffer.unmap(0, None);

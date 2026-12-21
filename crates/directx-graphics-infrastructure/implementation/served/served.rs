@@ -175,7 +175,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn adapter_object_get_private_data(
         object: &Self::Adapter,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -384,7 +389,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn device_object_get_private_data(
         object: &Self::Device,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -438,7 +448,10 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn factory_factory5_check_feature_support(
         object: &Self::Factory,
         feature: directx_graphics_infrastructure::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -615,7 +628,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn factory_object_get_private_data(
         object: &Self::Factory,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -669,7 +687,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
         object: &Self::InfoQueue,
         producer: component_object_model::structures::Guid,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -727,7 +750,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn info_queue_info_queue_get_storage_filter(
         object: &Self::InfoQueue,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -791,7 +819,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn info_queue_info_queue_get_retrieval_filter(
         object: &Self::InfoQueue,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -972,7 +1005,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn keyed_mutex_object_get_private_data(
         object: &Self::KeyedMutex,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1182,7 +1220,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn output_object_get_private_data(
         object: &Self::Output,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1232,21 +1275,30 @@ pub trait Serve: Sized + Send + Sync + 'static {
     /// `IDXGIOutputDuplication::GetFrameDirtyRects`: left out, it refuses.
     fn output_duplication_output_duplication_get_frame_dirty_rects(
         object: &Self::OutputDuplication,
-        dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dirty_rects_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
     /// `IDXGIOutputDuplication::GetFrameMoveRects`: left out, it refuses.
     fn output_duplication_output_duplication_get_frame_move_rects(
         object: &Self::OutputDuplication,
-        move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        move_rect_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
     /// `IDXGIOutputDuplication::GetFramePointerShape`: left out, it refuses.
     fn output_duplication_output_duplication_get_frame_pointer_shape(
         object: &Self::OutputDuplication,
-        pointer_shape_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        pointer_shape_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<
         (
             u32,
@@ -1297,7 +1349,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn output_duplication_object_get_private_data(
         object: &Self::OutputDuplication,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1394,7 +1451,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn resource_object_get_private_data(
         object: &Self::Resource,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1491,7 +1553,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn surface_object_get_private_data(
         object: &Self::Surface,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -1785,7 +1852,12 @@ pub trait Serve: Sized + Send + Sync + 'static {
     fn swap_chain_object_get_private_data(
         object: &Self::SwapChain,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         Err(E_NOTIMPL)
     }
@@ -2032,7 +2104,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedAdapter<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::adapter_object_get_private_data(&self.0, name, data)
     }
@@ -2313,7 +2390,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedDevice<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::device_object_get_private_data(&self.0, name, data)
     }
@@ -2416,7 +2498,10 @@ impl<S: Serve> directx_graphics_infrastructure::Factory5 for ServedFactory<S> {
     fn check_feature_support(
         &self,
         feature: directx_graphics_infrastructure::enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), component_object_model::structures::HResult> {
         S::factory_factory5_check_feature_support(&self.0, feature, feature_support_data)
     }
@@ -2638,7 +2723,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedFactory<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::factory_object_get_private_data(&self.0, name, data)
     }
@@ -2749,7 +2839,12 @@ impl<S: Serve> directx_graphics_infrastructure::InfoQueue for ServedInfoQueue<S>
         &self,
         producer: component_object_model::structures::Guid,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::info_queue_info_queue_get_message(&self.0, producer, message_index, message)
     }
@@ -2797,7 +2892,12 @@ impl<S: Serve> directx_graphics_infrastructure::InfoQueue for ServedInfoQueue<S>
     fn get_storage_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::info_queue_info_queue_get_storage_filter(&self.0, producer, filter)
     }
@@ -2848,7 +2948,12 @@ impl<S: Serve> directx_graphics_infrastructure::InfoQueue for ServedInfoQueue<S>
     fn get_retrieval_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::info_queue_info_queue_get_retrieval_filter(&self.0, producer, filter)
     }
@@ -3027,7 +3132,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedKeyedMutex<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::keyed_mutex_object_get_private_data(&self.0, name, data)
     }
@@ -3257,7 +3367,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedOutput<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::output_object_get_private_data(&self.0, name, data)
     }
@@ -3316,19 +3431,28 @@ impl<S: Serve> directx_graphics_infrastructure::OutputDuplication for ServedOutp
     }
     fn get_frame_dirty_rects(
         &self,
-        dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dirty_rects_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::output_duplication_output_duplication_get_frame_dirty_rects(&self.0, dirty_rects_buffer)
     }
     fn get_frame_move_rects(
         &self,
-        move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        move_rect_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::output_duplication_output_duplication_get_frame_move_rects(&self.0, move_rect_buffer)
     }
     fn get_frame_pointer_shape(
         &self,
-        pointer_shape_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        pointer_shape_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<
         (
             u32,
@@ -3377,7 +3501,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedOutputDuplicati
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::output_duplication_object_get_private_data(&self.0, name, data)
     }
@@ -3503,7 +3632,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedResource<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::resource_object_get_private_data(&self.0, name, data)
     }
@@ -3627,7 +3761,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedSurface<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::surface_object_get_private_data(&self.0, name, data)
     }
@@ -3962,7 +4101,12 @@ impl<S: Serve> directx_graphics_infrastructure::Object for ServedSwapChain<S> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         S::swap_chain_object_get_private_data(&self.0, name, data)
     }

@@ -28,6 +28,7 @@ path = "refusals_through_glues.rs"
 wcontainers-directx-graphics-infrastructure = { path = "../.." }
 wcontainers-component-object-model = { path = "../../../component-object-model" }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
 
 [dev-dependencies]
 wcontainers-directx-graphics-infrastructure-conformance = { path = "../../conformance" }

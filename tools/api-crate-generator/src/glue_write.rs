@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{BYTES_HELPERS, Glued, MOST_ELEMENTS, Part, ValueForm, Writer, Writes, direct_alias, snake, upper};
+use super::{BYTES_HELPERS, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, MEMORY_WRITER_IMPORT, MOST_ELEMENTS, Part, ValueForm, Writer, Writes, direct_alias, snake, upper};
 use crate::api::Exception;
-use crate::emit::{HEADER, Key, alias, package};
+use crate::emit::{HEADER, HELD_BYTES_TYPE, Key, alias, package};
 use crate::metadata::Method;
 use crate::names;
 use crate::rust_types;
@@ -505,11 +505,13 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `MemorySize` names `{}` as the byte count of `{metadata}`, which is `Out`: that many bytes, writable for the call.", method.params[*count].name);
                     if *optional {
                         let _ = writeln!(inner, "            let mut {name} = unsafe {{ writable_at({name}, {name}_length) }};");
-                        args.push(format!("{name}.as_mut()"));
+                        let _ = writeln!(inner, "            let mut {name}_writer = MemoryWriter::new();");
+                        args.push(format!("match {name}.as_mut() {{ Some(bytes) => Some({HELD_BYTES_TYPE} {{ bytes, memory_writer: &mut {name}_writer }}), None => None }}"));
                     } else {
                         let _ = writeln!(inner, "            let {name} = unsafe {{ writable_at({name}, {name}_length) }};");
                         let _ = writeln!(inner, "            let mut {name} = {};", fail(name, "E_INVALIDARG"));
-                        args.push(format!("&mut {name}"));
+                        let _ = writeln!(inner, "            let mut {name}_writer = MemoryWriter::new();");
+                        args.push(format!("{HELD_BYTES_TYPE} {{ bytes: &mut {name}, memory_writer: &mut {name}_writer }}"));
                     }
                 }
                 Part::InitialData { desc, shape, per_subresource, size, bytes_at, pitch_at, slice_at, path, fields } => {
@@ -722,7 +724,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(inner, "                let mut data = Shield::new(data);");
             let _ = writeln!(inner, "                // Written back before the implementation's Unmap, which ends the memory it lent; memory lent for reading only");
             let _ = writeln!(inner, "                // has nothing to write back (an exception line of src/api.rs).");
-            let empty = model.ask("the Mapped lent at Map, ended here", "mapped", "write", "shadow.empty_into(data.get_mut());");
+            let empty = model.ask("the Mapped lent at Map, ended here", "mapped", "write", "shadow.empty_into(data.get_mut(), &mut MemoryWriter::new());");
             let _ = writeln!(inner, "                if written_back {{ {empty} }}");
             let _ = writeln!(inner, "                shadow.give_back();\n                data\n            }});");
         }
@@ -887,7 +889,7 @@ impl Writer<'_, '_> {
                         _ => None,
                     }).unwrap_or_default();
                     let _ = writeln!(inner, "            // Contents the API leaves undefined are cleared, not read; memory lent for reading only is not written back (an exception line of src/api.rs).");
-                    let fill = model.ask(&mapped, "mapped", "read", format!("shadow.fill_from(&{name}_value.get().{data});"));
+                    let fill = model.ask(&mapped, "mapped", "read", format!("shadow.fill_from(&{name}_value.get().{data}, &mut MemoryWriter::new());"));
                     let _ = writeln!(inner, "            if {how}.0 == {discard} || past_implementation {{ shadow.clear(); }}");
                     let _ = writeln!(inner, "            if {how}.0 != {discard} {{ {fill} }}");
                     let _ = writeln!(inner, "            let written_back = {how}.0 != {read_only};");
@@ -1964,6 +1966,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     serving.push_str(STATUS_IMPORTS);
     serving.push('\n');
     let _ = writeln!(serving, "use wcontainers_component_object_model::structures::Foreign;");
+    let _ = writeln!(serving, "{MEMORY_WRITER_IMPORT}");
     let _ = writeln!(serving, "use wcontainers_component_object_model_direct::{{IID_IUNKNOWN, MOST_TEXT_UNITS, ForeignUnknown, Found, Interfaces, Lendings, Raw, Recorded, Shadow, Shield, Table, counted, guarded, object, query, read_bytes, read_only_at, read_text, record, record_related, related_of, relate, relate_at, related, related_at, serve, status, unknown_table, writable_at, write_bytes}};\n");
     let _ = writeln!(serving, "use crate::KEY;\nuse crate::abi::*;\nuse crate::data::*;\n");
     let _ = writeln!(serving, "/// The tables of this API's interfaces, for objects of type `V`.\npub struct Tables<V>(PhantomData<V>);\n");
@@ -2070,6 +2073,9 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     }
     if all.contains("VolatileBytes") {
         let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
+    }
+    if all.contains(MEMORY_WRITER_IMPORT) {
+        let _ = writeln!(manifest, "{MEMORY_WRITE_LOGS_DEPENDENCY}");
     }
     // The descriptor line's C test (tests/descriptors): its C compiled by build.rs only under the `c-caller` feature, which
     // the suite's job turns on; the recorder is the serving glue's implementation there.

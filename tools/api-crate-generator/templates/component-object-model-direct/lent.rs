@@ -16,6 +16,8 @@
 
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
@@ -91,21 +93,23 @@ fn buffer(length: usize) -> Option<Vec<u8>> {
 /// The length is the one lent, also after a revoke; a revoked view reads zeros. A request past the end moves only the
 /// bytes inside, as `BoundedBytes` says.
 impl VolatileBytes for ForeignLent {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0.length as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(&self, memory_writer: &mut MemoryWriter, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        self.read_at(offset, &mut bytes);
+        self.read_at(memory_writer, offset, &mut bytes);
         bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let read = self.with_view(
             || false,
             |view| {
-                view.read_at(offset, &mut *into);
+                view.read_at(memory_writer, offset, &mut *into);
                 true
             },
         );
@@ -118,20 +122,20 @@ impl VolatileBytes for ForeignLent {
 
 /// A revoked view takes a write and keeps none of it.
 impl VolatileBytesMut for ForeignLent {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        self.write_at(offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(&mut self, memory_writer: &mut MemoryWriter, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
-        self.with_view_mut(|| (), |view| view.write_at(offset, bytes));
+    fn write_at(&mut self, memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
+        self.with_view_mut(|| (), |view| view.write_at(memory_writer, offset, bytes));
     }
 
     /// Reads into a buffer of ours, then writes it, so that no view's lock is held while another's is taken: a clone
     /// shares its view.
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(&mut self, memory_writer: &mut MemoryWriter, offset: u64, source: &Self, source_offset: u64, length: usize) {
         let mut moved = vec![u8::MIN; inside(source.len(), source_offset, length)];
-        source.read_at(source_offset, &mut moved);
-        self.write_at(offset, &moved);
+        source.read_at(memory_writer, source_offset, &mut moved);
+        self.write_at(memory_writer, offset, &moved);
     }
 }
 
@@ -221,19 +225,19 @@ impl Shadow {
         self.block.as_ref().map_or(0, |block| block.address)
     }
 
-    /// Copies the implementation's bytes in by `source`'s one `read`, of as many bytes as both hold: no more than the
-    /// one length the implementation answered, so the read's requirement holds.
-    pub fn fill_from(&mut self, source: &impl VolatileBytes) {
+    /// Copies the implementation's bytes in by `source`'s one `read` with `memory_writer`, of as many bytes as both
+    /// hold: no more than the one length the implementation answered, so the read's requirement holds.
+    pub fn fill_from<Writer>(&mut self, source: &impl VolatileBytes<MemoryWriter = Writer>, memory_writer: &mut Writer) {
         let Some(mut bytes) = buffer(self.implementation) else { return };
-        source.read(&mut bytes);
+        source.read(memory_writer, &mut bytes);
         self.fill(&bytes);
     }
 
-    /// Copies the bytes the C side left out to `target` by its one `write`, from a copy of ours: as many as both hold,
-    /// no more than the one length the implementation answered, so the write's requirement holds.
-    pub fn empty_into(&self, target: &mut impl VolatileBytesMut) {
+    /// Copies the bytes the C side left out to `target` by its one `write` with `memory_writer`, from a copy of ours: as
+    /// many as both hold, no more than the one length the implementation answered, so the write's requirement holds.
+    pub fn empty_into<Writer>(&self, target: &mut impl VolatileBytesMut<MemoryWriter = Writer>, memory_writer: &mut Writer) {
         let Some(bytes) = self.contents() else { return };
-        target.write(&bytes[..self.implementation]);
+        target.write(memory_writer, &bytes[..self.implementation]);
     }
 
     /// Writes zeros over the bytes lent, so that memory whose contents the API leaves undefined (a discarding Map)
@@ -245,7 +249,7 @@ impl Shadow {
         // One run from every multiple of 4096 below the length lent, each inside it (no longer than the block's view).
         for at in (0..end).step_by(ZEROS.len()) {
             let run = inside(end, at, ZEROS.len());
-            block.view.write_at(at, &ZEROS[..run]);
+            block.view.write_at(&mut MemoryWriter::new(), at, &ZEROS[..run]);
         }
     }
 
@@ -254,7 +258,7 @@ impl Shadow {
         let count = inside(self.length as u64, 0, bytes.len());
         let Some(block) = self.block.as_mut() else { return 0 };
         // The count lies inside the length lent, which is no longer than the block's view.
-        block.view.write(&bytes[..count]);
+        block.view.write(&mut MemoryWriter::new(), &bytes[..count]);
         count
     }
 
@@ -264,7 +268,7 @@ impl Shadow {
         let block = self.block.as_ref()?;
         let mut bytes = buffer(self.length)?;
         // The length lent is no longer than the block's view.
-        block.view.read(&mut bytes);
+        block.view.read(&mut MemoryWriter::new(), &mut bytes);
         Some(bytes)
     }
 }

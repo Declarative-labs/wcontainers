@@ -5,6 +5,8 @@
 //! leaves the rest of the buffer, an array read gives zero for each byte outside, a write or a copy keeps the bytes that
 //! land inside). Every expected value is worked out byte by byte here, sharing no code with the bytes.
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use super::RecordedBytes;
@@ -75,19 +77,20 @@ fn make(bytes: &[u8]) -> RecordedBytes {
 /// unchanged.
 #[test]
 fn a_copy_moves_as_many_bytes_as_the_ask_and_both_views_hold() {
+    let mut writer = MemoryWriter::new();
     let numbered = numbered();
     for &(offset, source_offset, length, count) in COPIES {
         let source = make(&numbered);
         let mut target = make(&[BEFORE; SIDE]);
-        target.copy_from(offset, &source, source_offset, length);
+        target.copy_from(&mut writer, offset, &source, source_offset, length);
         let mut expected = vec![BEFORE; SIDE];
         if count > 0 {
             let (at, from) = (offset as usize, source_offset as usize);
             expected[at..at + count].copy_from_slice(&numbered[from..from + count]);
         }
         let (mut held, mut kept) = (vec![0; SIDE], vec![0; SIDE]);
-        target.read(&mut held);
-        source.read(&mut kept);
+        target.read(&mut writer, &mut held);
+        source.read(&mut writer, &mut kept);
         assert_eq!(
             held, expected,
             "the target after copy_from({offset}, {source_offset}, {length})"
@@ -113,11 +116,12 @@ fn the_length_is_the_bytes_held() {
 /// every other keeps `BEFORE`.
 #[test]
 fn a_read_takes_the_bytes_inside_and_leaves_the_rest_of_the_buffer() {
+    let mut writer = MemoryWriter::new();
     let numbered = numbered();
     let bytes = make(&numbered);
     for &(offset, length) in ASKS {
         let mut into = vec![BEFORE; length];
-        bytes.read_at(offset, &mut into);
+        bytes.read_at(&mut writer, offset, &mut into);
         let expected: Vec<u8> = (0..length)
             .map(|at| place(offset, at).map_or(BEFORE, |place| numbered[place]))
             .collect();
@@ -128,10 +132,11 @@ fn a_read_takes_the_bytes_inside_and_leaves_the_rest_of_the_buffer() {
 /// An array read at each offset of `ASKS`: the byte there where it lies inside, zero where it does not.
 #[test]
 fn an_array_read_gives_zero_for_each_byte_outside() {
+    let mut writer = MemoryWriter::new();
     let numbered = numbered();
     let bytes = make(&numbered);
     for &(offset, _) in ASKS {
-        let got: [u8; 4] = bytes.read_array_at(offset);
+        let got: [u8; 4] = bytes.read_array_at(&mut writer, offset);
         let expected: Vec<u8> = (0..got.len())
             .map(|at| place(offset, at).map_or(u8::MIN, |place| numbered[place]))
             .collect();
@@ -143,10 +148,11 @@ fn an_array_read_gives_zero_for_each_byte_outside() {
 /// there; every other byte held keeps `BEFORE`.
 #[test]
 fn a_write_keeps_the_bytes_that_land_inside() {
+    let mut writer = MemoryWriter::new();
     let numbered = numbered();
     for &(offset, length) in ASKS {
         let mut bytes = make(&[BEFORE; SIDE]);
-        bytes.write_at(offset, &numbered[..length]);
+        bytes.write_at(&mut writer, offset, &numbered[..length]);
         let mut expected = vec![BEFORE; SIDE];
         for (at, byte) in numbered[..length].iter().enumerate() {
             if let Some(place) = place(offset, at) {
@@ -154,7 +160,7 @@ fn a_write_keeps_the_bytes_that_land_inside() {
             }
         }
         let mut held = vec![0; SIDE];
-        bytes.read(&mut held);
+        bytes.read(&mut writer, &mut held);
         assert_eq!(held, expected, "write_at({offset}) of {length} bytes");
     }
 }
@@ -162,10 +168,11 @@ fn a_write_keeps_the_bytes_that_land_inside() {
 /// An array write at each offset of `ASKS`: as `a_write_keeps_the_bytes_that_land_inside`.
 #[test]
 fn an_array_write_keeps_the_bytes_that_land_inside() {
+    let mut writer = MemoryWriter::new();
     let written = [0x11, 0x22, 0x33, 0x44];
     for &(offset, _) in ASKS {
         let mut bytes = make(&[BEFORE; SIDE]);
-        bytes.write_array_at(offset, written);
+        bytes.write_array_at(&mut writer, offset, written);
         let mut expected = vec![BEFORE; SIDE];
         for (at, byte) in written.iter().enumerate() {
             if let Some(place) = place(offset, at) {
@@ -173,7 +180,7 @@ fn an_array_write_keeps_the_bytes_that_land_inside() {
             }
         }
         let mut held = vec![0; SIDE];
-        bytes.read(&mut held);
+        bytes.read(&mut writer, &mut held);
         assert_eq!(held, expected, "write_array_at({offset})");
     }
 }

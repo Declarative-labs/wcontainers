@@ -443,7 +443,10 @@ pub trait Factory5: Factory4 {
     fn check_feature_support(
         &self,
         feature: enumerations::Feature,
-        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        feature_support_data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(), HResult>;
 }
 
@@ -524,7 +527,12 @@ pub trait InfoQueue: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
         &self,
         producer: component_object_model::structures::Guid,
         message_index: u64,
-        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        message: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `GetNumStoredMessagesAllowedByRetrievalFilters`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgidebug/nf-dxgidebug-idxgiinfoqueue-getnumstoredmessagesallowedbyretrievalfilters).
     fn get_num_stored_messages_allowed_by_retrieval_filters(
@@ -560,7 +568,12 @@ pub trait InfoQueue: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
     fn get_storage_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `ClearStorageFilter`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgidebug/nf-dxgidebug-idxgiinfoqueue-clearstoragefilter).
     fn clear_storage_filter(&self, producer: component_object_model::structures::Guid);
@@ -602,7 +615,12 @@ pub trait InfoQueue: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
     fn get_retrieval_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        filter: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `ClearRetrievalFilter`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgidebug/nf-dxgidebug-idxgiinfoqueue-clearretrievalfilter).
     fn clear_retrieval_filter(&self, producer: component_object_model::structures::Guid);
@@ -730,7 +748,12 @@ pub trait Object: Clone + Eq + core::hash::Hash + Send + Sync + 'static {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
+        data: Option<
+            component_object_model::structures::HeldBytesMut<
+                '_,
+                impl wcontainers_volatile_bytes::VolatileBytesMut,
+            >,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `GetParent`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi/nf-dxgi-idxgiobject-getparent).
     fn get_parent(
@@ -893,17 +916,26 @@ pub trait OutputDuplication: Object {
     /// The header's `GetFrameDirtyRects`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutputduplication-getframedirtyrects).
     fn get_frame_dirty_rects(
         &self,
-        dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        dirty_rects_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `GetFrameMoveRects`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutputduplication-getframemoverects).
     fn get_frame_move_rects(
         &self,
-        move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        move_rect_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, HResult>;
     /// The header's `GetFramePointerShape`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutputduplication-getframepointershape).
     fn get_frame_pointer_shape(
         &self,
-        pointer_shape_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        pointer_shape_buffer: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<(u32, structures::OutduplPointerShapeInfo), HResult>;
     /// The header's `MapDesktopSurface`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutputduplication-mapdesktopsurface).
     fn map_desktop_surface(&self) -> Result<structures::MappedRect, HResult>;

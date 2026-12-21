@@ -27,8 +27,12 @@ wcontainers-direct3d-common = { path = "../../../direct3d-common" }
 wcontainers-component-object-model = { path = "../../../component-object-model" }
 wcontainers-directx-graphics-infrastructure-interface = { path = "../../../directx-graphics-infrastructure", package = "wcontainers-directx-graphics-infrastructure" }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+# The memory writer of the bytes a Map lends (src/served.rs `MappedBytes`).
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
 
 [dev-dependencies]
+# The memory writer's trait, whose `new` the tests make their writers by.
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-direct3d-11-conformance = { path = "../../conformance" }
 # DXGI's suite, which drives the exports of DXGI this front's library answers too.
 wcontainers-directx-graphics-infrastructure-conformance = { path = "../../../directx-graphics-infrastructure/conformance" }

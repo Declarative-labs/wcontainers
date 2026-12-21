@@ -10,8 +10,11 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
-use wcontainers_component_object_model::structures::{Foreign, Guid, Handle, Hmodule, Hwnd};
+use wcontainers_component_object_model::structures::{
+    Foreign, Guid, Handle, HeldBytesMut, Hmodule, Hwnd,
+};
 use wcontainers_direct3d_11 as d3d11;
 use wcontainers_direct3d_11::constants::{
     IID_ID3D11_INFO_QUEUE, IID_ID3D11_MULTITHREAD, IID_ID3D11_SWITCH_TO_REF,
@@ -190,6 +193,8 @@ fn outcome(number: u32, name: &str, through: Option<String>) -> bool {
 struct Bytes(std::sync::Mutex<Vec<u8>>);
 
 impl VolatileBytes for Bytes {
+    type MemoryWriter = wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0
             .lock()
@@ -198,7 +203,12 @@ impl VolatileBytes for Bytes {
     }
 
     /// A read past the end, which the owner's requirement rules out, takes only the bytes inside.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(
+        &self,
+        _memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+        into: &mut [u8],
+    ) {
         let held = self
             .0
             .lock()
@@ -211,20 +221,34 @@ impl VolatileBytes for Bytes {
         into[..count].copy_from_slice(&from[..count]);
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        self.read_at(offset, &mut bytes);
+        self.read_at(memory_writer, offset, &mut bytes);
         bytes
     }
 }
 
 /// A write or a copy past the end keeps only the bytes that land inside.
 impl VolatileBytesMut for Bytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        self.write_at(offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        self.write_at(memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(
+        &mut self,
+        _memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+        bytes: &[u8],
+    ) {
         let mut held = self
             .0
             .lock()
@@ -237,7 +261,14 @@ impl VolatileBytesMut for Bytes {
         to[..count].copy_from_slice(&bytes[..count]);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) {
         let moved: Vec<u8> = source
             .0
             .lock()
@@ -247,7 +278,7 @@ impl VolatileBytesMut for Bytes {
             .take(length)
             .copied()
             .collect();
-        self.write_at(offset, &moved);
+        self.write_at(memory_writer, offset, &moved);
     }
 }
 
@@ -258,16 +289,27 @@ struct Lying {
 }
 
 impl VolatileBytes for Lying {
+    type MemoryWriter = wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+
     fn len(&self) -> u64 {
         self.length
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(
+        &self,
+        _memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+        into: &mut [u8],
+    ) {
         let _ = offset;
         self.touched.fetch_add(into.len(), Ordering::SeqCst);
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        _memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let _ = offset;
         self.touched.fetch_add(LENGTH, Ordering::SeqCst);
         [u8::MIN; LENGTH]
@@ -275,17 +317,34 @@ impl VolatileBytes for Lying {
 }
 
 impl VolatileBytesMut for Lying {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        _memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
         let _ = (offset, bytes);
         self.touched.fetch_add(LENGTH, Ordering::SeqCst);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(
+        &mut self,
+        _memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+        bytes: &[u8],
+    ) {
         let _ = offset;
         self.touched.fetch_add(bytes.len(), Ordering::SeqCst);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        _memory_writer: &mut wcontainers_memory_write_logs_atomic_invariant::MemoryWriter,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) {
         let _ = (offset, source, source_offset);
         self.touched.fetch_add(length, Ordering::SeqCst);
     }
@@ -1002,8 +1061,28 @@ fn probe_17_cpu_writes_through_a_raw_pointer() {
         length: 1 << 40,
         touched: AtomicUsize::new(0),
     };
-    device.write_to_subresource(ResourceRef::Buffer(&buffer), 0, None, &mut lying, 0, 0);
-    device.read_from_subresource(&mut lying, 0, 0, ResourceRef::Buffer(&buffer), 0, None);
+    device.write_to_subresource(
+        ResourceRef::Buffer(&buffer),
+        0,
+        None,
+        HeldBytesMut {
+            bytes: &mut lying,
+            memory_writer: &mut MemoryWriter::new(),
+        },
+        0,
+        0,
+    );
+    device.read_from_subresource(
+        HeldBytesMut {
+            bytes: &mut lying,
+            memory_writer: &mut MemoryWriter::new(),
+        },
+        0,
+        0,
+        ResourceRef::Buffer(&buffer),
+        0,
+        None,
+    );
     let reached = reached(ID3D11_DEVICE3_WRITE_TO_SUBRESOURCE)
         + reached(ID3D11_DEVICE3_READ_FROM_SUBRESOURCE);
     let touched = lying.touched.load(Ordering::SeqCst);
@@ -1086,7 +1165,14 @@ fn probe_31_create_query_hands_out_a_query_or_a_predicate() {
         d3d11::QueryObject::Predicate(_) => panic!("the recorder's query crossed as a predicate"),
     };
     let mut data = Bytes(std::sync::Mutex::new(vec![0x5a; 4]));
-    let ready = context.get_data(AsynchronousRef::Query(&query), Some(&mut data), 0);
+    let ready = context.get_data(
+        AsynchronousRef::Query(&query),
+        Some(HeldBytesMut {
+            bytes: &mut data,
+            memory_writer: &mut MemoryWriter::new(),
+        }),
+        0,
+    );
     assert_eq!(
         ready,
         Ok(true),
@@ -1151,7 +1237,14 @@ fn probe_19_get_data_into_bytes_that_lie() {
     };
     let before = reached(ID3D11_DEVICE_CONTEXT_GET_DATA);
     let refused = context
-        .get_data(AsynchronousRef::Query(&query), Some(&mut lying), 0)
+        .get_data(
+            AsynchronousRef::Query(&query),
+            Some(HeldBytesMut {
+                bytes: &mut lying,
+                memory_writer: &mut MemoryWriter::new(),
+            }),
+            0,
+        )
         .is_err();
     let reached = reached(ID3D11_DEVICE_CONTEXT_GET_DATA) - before;
     let touched = lying.touched.load(Ordering::SeqCst);
@@ -1317,9 +1410,11 @@ fn probe_27_lent_memory_after_its_unmap() {
     assert!(lent >= 256, "at least the description's bytes");
     // A write past the end, which the owner's requirement rules out, keeps only the bytes lent: a read of one more
     // leaves the buffer's last byte as it was.
-    mapped.data.write(&vec![5; lent + 44]);
+    mapped
+        .data
+        .write(&mut MemoryWriter::new(), &vec![5; lent + 44]);
     let mut back = vec![7_u8; lent + 1];
-    mapped.data.read(&mut back);
+    mapped.data.read(&mut MemoryWriter::new(), &mut back);
     assert_eq!(
         (back[..lent].iter().all(|&byte| byte == 5), back[lent]),
         (true, 7),
@@ -1327,9 +1422,9 @@ fn probe_27_lent_memory_after_its_unmap() {
     );
     context.unmap(ResourceRef::Buffer(&buffer), 0);
     // After it the view keeps its length and stands for nobody's memory: a write is kept nowhere, a read gives zeros.
-    mapped.data.write(&[9; 256]);
+    mapped.data.write(&mut MemoryWriter::new(), &[9; 256]);
     let mut read = [7_u8; 256];
-    mapped.data.read(&mut read);
+    mapped.data.read(&mut MemoryWriter::new(), &mut read);
     let length = mapped.data.len();
     let through = (length != lent as u64 || read != [0; 256])
         .then(|| format!("after Unmap: length {length}, bytes read {:?}", &read[..8]));
@@ -1354,9 +1449,9 @@ fn probe_28_lent_memory_outliving_every_object() {
     drop((buffer, context, device));
     // The view holds the context and the resource: the memory stays the system's, and lent, while it lives.
     // The 256 bytes of the description, which the memory lent holds whole.
-    mapped.data.write(&[3; 256]);
+    mapped.data.write(&mut MemoryWriter::new(), &[3; 256]);
     let mut read = [0_u8; 256];
-    mapped.data.read(&mut read);
+    mapped.data.read(&mut MemoryWriter::new(), &mut read);
     let still = recorder::live();
     println!(
         "PROBE 28 objects alive {live} before the drops, {still} after (the view holds the context and the buffer)"
@@ -1442,7 +1537,14 @@ fn probes_of_calls_never_made() {
     };
     assert!(
         video
-            .get_decoder_buffer(&decoder, VideoDecoderBufferType(0), &mut lying)
+            .get_decoder_buffer(
+                &decoder,
+                VideoDecoderBufferType(0),
+                HeldBytesMut {
+                    bytes: &mut lying,
+                    memory_writer: &mut MemoryWriter::new()
+                }
+            )
             .is_err()
     );
     let texture = device
@@ -1545,7 +1647,14 @@ fn decoder_buffers_are_never_lent() {
     };
     assert!(
         video
-            .get_decoder_buffer(&decoder, VideoDecoderBufferType(0), &mut lying)
+            .get_decoder_buffer(
+                &decoder,
+                VideoDecoderBufferType(0),
+                HeldBytesMut {
+                    bytes: &mut lying,
+                    memory_writer: &mut MemoryWriter::new()
+                }
+            )
             .is_err()
     );
     assert!(
@@ -1933,7 +2042,13 @@ fn a_video_devices_feature_and_key_exchange_flags_reach_the_system_as_given() {
     let mut data = Bytes(std::sync::Mutex::new(vec![0; 16]));
     assert!(
         video
-            .check_feature_support(FeatureVideo(1), &mut data)
+            .check_feature_support(
+                FeatureVideo(1),
+                HeldBytesMut {
+                    bytes: &mut data,
+                    memory_writer: &mut MemoryWriter::new()
+                }
+            )
             .is_ok()
     );
     assert_eq!(
@@ -1947,7 +2062,10 @@ fn a_video_devices_feature_and_key_exchange_flags_reach_the_system_as_given() {
             .negotiate_crypto_session_key_exchange_mt(
                 &session,
                 CryptoSessionKeyExchangeFlags(1),
-                &mut data
+                HeldBytesMut {
+                    bytes: &mut data,
+                    memory_writer: &mut MemoryWriter::new()
+                }
             )
             .is_ok()
     );

@@ -16,6 +16,7 @@ path = "interface_answers.rs"
 wcontainers-direct3d-common = { path = "../.." }
 wcontainers-component-object-model = { path = "../../../component-object-model" }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
 
 [dev-dependencies]
 wcontainers-component-object-model-direct = { path = "../../../component-object-model/implementation/direct" }

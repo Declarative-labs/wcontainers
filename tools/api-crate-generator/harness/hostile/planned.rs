@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 use std::sync::{Arc, Once};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
@@ -110,13 +111,13 @@ fn the_callers_bytes_lie_at_exactly_the_call_named() {
     let mut seen = Vec::new();
     let _ = bytes.len();
     seen.push(reentries.load(Ordering::SeqCst));
-    let _: [u8; 4] = bytes.read_array_at(0);
+    let _: [u8; 4] = bytes.read_array_at(&mut MemoryWriter::new(), 0);
     seen.push(reentries.load(Ordering::SeqCst));
-    bytes.write_at(0, &[1]);
+    bytes.write_at(&mut MemoryWriter::new(), 0, &[1]);
     seen.push(reentries.load(Ordering::SeqCst));
-    bytes.read_at(0, &mut [0; 2]);
+    bytes.read_at(&mut MemoryWriter::new(), 0, &mut [0; 2]);
     seen.push(reentries.load(Ordering::SeqCst));
-    bytes.write_array_at(0, [1_u8; 2]);
+    bytes.write_array_at(&mut MemoryWriter::new(), 0, [1_u8; 2]);
     seen.push(reentries.load(Ordering::SeqCst));
     assert_eq!(seen, [0, 0, 1, 1, 1], "one re-entry, at call 2 of any of the methods");
     assert_eq!((bytes.asked(), hostile::lies_told()), (5, 1), "five calls asked, one lie told");
@@ -146,7 +147,7 @@ fn the_bytes_a_map_lends_lie_at_exactly_the_calls_planned() {
                 if at % 2 == 0 {
                     let _ = bytes.len();
                 } else {
-                    bytes.write_at(0, &[1]);
+                    bytes.write_at(&mut MemoryWriter::new(), 0, &[1]);
                 }
                 reentries.load(Ordering::SeqCst)
             })
@@ -162,13 +163,13 @@ fn the_bytes_a_map_lends_lie_at_exactly_the_calls_planned() {
         let mut seen = [0; 5];
         let _ = bytes.len();
         seen[0] = reentries.load(Ordering::SeqCst);
-        let _: [u8; 4] = bytes.read_array_at(0);
+        let _: [u8; 4] = bytes.read_array_at(&mut MemoryWriter::new(), 0);
         seen[1] = reentries.load(Ordering::SeqCst);
-        bytes.read_at(0, &mut [0; 2]);
+        bytes.read_at(&mut MemoryWriter::new(), 0, &mut [0; 2]);
         seen[2] = reentries.load(Ordering::SeqCst);
-        bytes.write_array_at(0, [1_u8; 2]);
+        bytes.write_array_at(&mut MemoryWriter::new(), 0, [1_u8; 2]);
         seen[3] = reentries.load(Ordering::SeqCst);
-        bytes.write_at(0, &[1]);
+        bytes.write_at(&mut MemoryWriter::new(), 0, &[1]);
         seen[4] = reentries.load(Ordering::SeqCst);
         assert_eq!((seen, hostile::lies_told()), (wanted, 1), "At({at}): told inside len, read_array_at, read_at, write_array_at or write_at, in that order");
     }

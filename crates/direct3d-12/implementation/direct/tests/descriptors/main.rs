@@ -27,6 +27,7 @@
 //! test threads.
 
 use core::ptr::null_mut;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
 use wcontainers_component_object_model::structures::Guid;
 use wcontainers_component_object_model_direct::{Raw, guid_bytes};
@@ -6069,7 +6070,7 @@ const UNREAD: u8 = 0xee;
 /// What a view reads at `at` into one byte that held `UNREAD`.
 fn view_byte(view: &impl wcontainers_volatile_bytes::VolatileBytes, at: u64) -> u8 {
     let mut byte = [UNREAD; 1];
-    view.read_at(at, &mut byte);
+    view.read_at(&mut MemoryWriter::new(), at, &mut byte);
     byte[0]
 }
 
@@ -6109,7 +6110,7 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
         UNREAD,
         "nothing past the width: the buffer's byte left as it was"
     );
-    first.write_at(0, &[7, 8]);
+    first.write_at(&mut MemoryWriter::new(), 0, &[7, 8]);
     assert_eq!(
         (system_byte(&buffer, 0), system_byte(&buffer, 1)),
         (7, 8),
@@ -6164,7 +6165,7 @@ fn the_calling_glue_lends_a_buffers_own_memory_its_width_long_shared_by_nested_m
         "the last Unmap revoked the view first: zeros read, not the memory's 7"
     );
     assert_eq!(view_byte(&second, 0), 0);
-    first.write_at(0, &[9]);
+    first.write_at(&mut MemoryWriter::new(), 0, &[9]);
     assert_eq!(system_byte(&buffer, 0), 7, "no write reaches the memory");
     assert_eq!(
         wcontainers_direct3d_12_direct::mapped_outstanding(),

@@ -24,6 +24,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
 /// Every call any object of this crate received, oldest first: the place, and the values passed by value.
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -242,16 +243,23 @@ mod known {
     /// Writes known bytes over all of the caller's bytes (the first `KNOWN_MOST` of them), as the system writes what it
     /// is told of; the conformance suite compares what reaches the caller through both glues with the same call made
     /// directly.
-    pub(super) fn known_fill<Bytes: wcontainers_volatile_bytes::VolatileBytesMut>(
-        bytes: &mut Bytes,
+    pub(super) fn known_fill(
+        held: wcontainers_component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         salt: usize,
     ) {
+        let wcontainers_component_object_model::structures::HeldBytesMut {
+            bytes,
+            memory_writer,
+        } = held;
         let length = usize::try_from(bytes.len())
             .unwrap_or(KNOWN_MOST)
             .min(KNOWN_MOST);
         let known: Vec<u8> = (0..length).map(|at| known_byte(salt, at)).collect();
         // No longer than the one length the bytes answered.
-        bytes.write(&known);
+        bytes.write(memory_writer, &known);
     }
 }
 
@@ -453,17 +461,23 @@ impl Default for RecordedBytes {
 /// A read past the end, which the owner's requirement rules out, takes only the bytes inside: a buffer read
 /// leaves the rest of the buffer, an array read gives zero for each byte outside.
 impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        wcontainers_volatile_bytes::VolatileBytes::read_at(self, offset, &mut bytes);
+        wcontainers_volatile_bytes::VolatileBytes::read_at(self, memory_writer, offset, &mut bytes);
         bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let from = usize::try_from(offset)
             .ok()
@@ -476,15 +490,27 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
 
 /// A write or a copy past the end keeps only the bytes that land inside.
 impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         self.put(offset, bytes);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) {
         let moved: Vec<u8> = source
             .0
             .lock()

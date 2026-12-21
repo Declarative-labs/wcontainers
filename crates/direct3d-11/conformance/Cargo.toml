@@ -15,6 +15,8 @@ wcontainers-directx-graphics-infrastructure = { path = "../../directx-graphics-i
 wcontainers-direct3d-11 = { path = ".." }
 wcontainers-component-object-model-conformance = { path = "../../component-object-model/conformance" }
 wcontainers-volatile-bytes = { path = "../../volatile-bytes" }
+wcontainers-memory-write-logs = { path = "../../memory-write-logs" }
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../memory-write-logs/implementation/atomic-invariant" }
 
 [lints]
 workspace = true

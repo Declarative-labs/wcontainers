@@ -37,6 +37,9 @@ use checks::{
     made, place_of, placement, received_line,
 };
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+
 /// The caller's bytes: a buffer of ours, read and written in full.
 #[derive(Debug, Default)]
 struct SuiteBytes(std::sync::Mutex<Vec<u8>>);
@@ -49,6 +52,8 @@ fn bytes() -> SuiteBytes {
 }
 
 impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0
             .lock()
@@ -56,14 +61,18 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
             .len() as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        wcontainers_volatile_bytes::VolatileBytes::read_at(self, offset, &mut bytes);
+        wcontainers_volatile_bytes::VolatileBytes::read_at(self, memory_writer, offset, &mut bytes);
         bytes
     }
 
     /// A read past the end, which the owner's requirement rules out, takes only the bytes inside.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, _memory_writer: &mut MemoryWriter, offset: u64, into: &mut [u8]) {
         let held = self
             .0
             .lock()
@@ -79,11 +88,16 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
 
 /// A write or a copy past the end keeps only the bytes that land inside.
 impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, _memory_writer: &mut MemoryWriter, offset: u64, bytes: &[u8]) {
         let mut held = self
             .0
             .lock()
@@ -96,7 +110,14 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
         to[..count].copy_from_slice(&bytes[..count]);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) {
         let moved: Vec<u8> = source
             .0
             .lock()
@@ -106,7 +127,7 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
             .take(length)
             .copied()
             .collect();
-        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved);
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, memory_writer, offset, &moved);
     }
 }
 
@@ -8028,11 +8049,15 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 return Default::default();
             };
             let mut lying = bytes();
+            let mut lying_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
-                    &mut lying,
+                    component_object_model::structures::HeldBytesMut {
+                        bytes: &mut lying,
+                        memory_writer: &mut lying_writer,
+                    },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
                 answer

@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use super::{Glued, MOST_ELEMENTS, Part, Writer, direct_alias, snake};
 use crate::api::{Exception, Hold};
-use crate::emit::{At, HEADER, Key, alias};
+use crate::emit::{At, HEADER, HELD_BYTES_TYPE, Key, alias};
 use crate::metadata::Method;
 
 /// Marks, in a call's arguments, an array the system is asked for twice (how many, then that many), until the two
@@ -416,10 +416,16 @@ impl Writer<'_, '_> {
             let Part::BytesOut { optional, .. } = part else { continue };
             // The value is the method's parameter at this place in the metadata, whatever the text calls it.
             let value = format!("parameter {position} ({})", method.params.get(position).map_or("", |param| param.name.as_str()));
+            // The bytes and the memory writer that writes them, apart.
+            if *optional {
+                let _ = writeln!(body, "        let ({name}, {name}_writer) = match {name} {{ Some(held) => (Some(held.bytes), Some(held.memory_writer)), None => (None, None) }};");
+            } else {
+                let _ = writeln!(body, "        let {HELD_BYTES_TYPE} {{ bytes: {name}, memory_writer: {name}_writer }} = {name};");
+            }
             let length = model.ask(&value, "caller-bytes", "len", if *optional { format!("{name}.as_ref().map_or(0, |bytes| bytes.len())") } else { format!("{name}.len()") });
             let _ = writeln!(body, "        let Ok({name}_length) = usize::try_from({length}) else {{ {fail} }};");
             let _ = writeln!(body, "        let mut {name}_buffer = Vec::new();\n        if {name}_buffer.try_reserve_exact({name}_length).is_err() {{ {} }}\n        {name}_buffer.resize({name}_length, u8::MIN);", if status { "return Err(E_OUTOFMEMORY);" } else { &fail });
-            let write = model.ask(&value, "caller-bytes", "write", if *optional { format!("if let Some(bytes) = {name} {{ bytes.write(&{name}_buffer); }}") } else { format!("{name}.write(&{name}_buffer);") });
+            let write = model.ask(&value, "caller-bytes", "write", if *optional { format!("if let Some(bytes) = {name} {{ if let Some(memory_writer) = {name}_writer {{ bytes.write(memory_writer, &{name}_buffer); }} }}") } else { format!("{name}.write({name}_writer, &{name}_buffer);") });
             let _ = writeln!(writes_back, "        {write}");
         }
         let mut args: Vec<String> = Vec::new();

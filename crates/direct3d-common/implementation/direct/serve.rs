@@ -30,6 +30,7 @@ use wcontainers_component_object_model_direct::{
     record, record_related, relate, relate_at, related, related_at, related_of, serve, status,
     unknown_table, writable_at, write_bytes,
 };
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
 use crate::KEY;
 use crate::abi::*;

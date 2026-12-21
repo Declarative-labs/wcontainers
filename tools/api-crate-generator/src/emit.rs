@@ -31,6 +31,10 @@ pub const HEADER: &str = "Written by tools/api-crate-generator from the Win32 me
 /// The metadata's namespace and name of unknwn.h's `IUnknown`.
 pub(crate) const UNKNOWN: (&str, &str) = ("Windows.Win32.System.Com", "IUnknown");
 pub(crate) const FOUNDATION: &str = "Windows.Win32.Foundation";
+/// The type that passes bytes of the caller's with the memory writer that writes them.
+pub(crate) const HELD_BYTES_TYPE: &str = "component_object_model::structures::HeldBytesMut";
+/// The type of bytes of the caller's that a method writes, passed with the memory writer that writes them.
+pub(crate) const HELD_BYTES: &str = "component_object_model::structures::HeldBytesMut<'_, impl wcontainers_volatile_bytes::VolatileBytesMut>";
 const GUID: (&str, &str) = ("System", "Guid");
 /// COM's status codes the glue itself answers with, from Windows.Win32.Foundation.
 const STATUS_CODES: &[&str] =
@@ -1446,14 +1450,14 @@ impl<'a> Generator<'a> {
                 }
                 if depth != 1 {
                     self.unmapped(Row::Unmapped, format!("{place}: pointer of depth {depth} to {inner:?}"));
-                    return Passed::In("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string());
+                    return Passed::In(HELD_BYTES.to_string());
                 }
                 if let Some(array) = array {
                     if *inner == Type::Void {
                         // An array of void is bytes: the count is a byte count.
                         if is_out || (is_in_out && !is_const) {
                             self.count(Row::BytesOut);
-                            return Passed::In(optional("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string()));
+                            return Passed::In(optional(HELD_BYTES.to_string()));
                         }
                         self.count(Row::BytesIn);
                         return Passed::In(optional("&[u8]".to_string()));
@@ -1494,10 +1498,10 @@ impl<'a> Generator<'a> {
                     if is_out || (is_in_out && !is_const) {
                         if count.is_some_and(|c| returned_counts.contains(&c)) {
                             self.count(Row::BytesOutCounted);
-                            return Passed::InAndOut("Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>".to_string(), rust_types::U32.to_string());
+                            return Passed::InAndOut(format!("Option<{HELD_BYTES}>"), rust_types::U32.to_string());
                         }
                         self.count(Row::BytesOut);
-                        return Passed::In(optional("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string()));
+                        return Passed::In(optional(HELD_BYTES.to_string()));
                     }
                     self.count(Row::BytesIn);
                     return Passed::In(optional("&[u8]".to_string()));
@@ -1510,11 +1514,11 @@ impl<'a> Generator<'a> {
                         return Passed::Out(if made { owned } else { format!("Option<{owned}>") });
                     }
                     self.unmapped(Row::Unmapped, format!("{place}: interface pointer by pointer, not out"));
-                    return Passed::In("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string());
+                    return Passed::In(HELD_BYTES.to_string());
                 }
                 if *inner == Type::Void {
                     self.unmapped(Row::Unmapped, format!("{place}: void pointer with no size annotation"));
-                    return Passed::In(optional("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string()));
+                    return Passed::In(optional(HELD_BYTES.to_string()));
                 }
                 if let Some(named_key) = named(inner) {
                     if named_key == key(GUID.0, GUID.1) {
@@ -1526,7 +1530,7 @@ impl<'a> Generator<'a> {
                     }
                     if matches!(self.typedef_form(&named_key), Typedef::String | Typedef::WideString) {
                         self.unmapped(Row::Unmapped, format!("{place}: pointer to a string pointer"));
-                        return Passed::In("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string());
+                        return Passed::In(HELD_BYTES.to_string());
                     }
                 }
                 let value = self.value(inner, at, None, place);
@@ -2259,7 +2263,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
     // The COM crate's own two types.
     structures[0].insert_str(
         0,
-        "/// The header's `GUID`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/guiddef/ns-guiddef-guid).\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]\npub struct Guid {\n    pub data1: u32,\n    pub data2: u16,\n    pub data3: u16,\n    pub data4: [u8; crate::constants::GUID_DATA4_LENGTH],\n}\n\n/// The header's `HRESULT`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/com/structure-of-com-error-codes).\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]\npub struct HResult(pub i32);\n\n/// A COM object of no kind of these APIs, held by one counted reference while any clone lives; equal to another\n/// holding the same object (COM's identity, its `IUnknown` address).\n#[derive(Clone)]\npub struct Foreign {\n    identity: usize,\n    object: std::sync::Arc<dyn core::any::Any + Send + Sync>,\n}\n\nimpl Foreign {\n    /// Wraps the glue's own holder of an object, told apart by `identity`.\n    pub fn new(identity: usize, object: std::sync::Arc<dyn core::any::Any + Send + Sync>) -> Foreign {\n        Foreign { identity, object }\n    }\n\n    /// Returns the holder, which only the glue that made it can read back.\n    pub fn object(&self) -> &(dyn core::any::Any + Send + Sync) {\n        &*self.object\n    }\n\n    /// Returns the object's identity.\n    pub fn identity(&self) -> usize {\n        self.identity\n    }\n}\n\nimpl PartialEq for Foreign {\n    fn eq(&self, other: &Foreign) -> bool {\n        self.identity == other.identity\n    }\n}\n\nimpl Eq for Foreign {}\n\nimpl core::hash::Hash for Foreign {\n    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {\n        self.identity.hash(state);\n    }\n}\n\nimpl core::fmt::Debug for Foreign {\n    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {\n        formatter.debug_struct(\"Foreign\").field(\"identity\", &self.identity).finish_non_exhaustive()\n    }\n}\n\n",
+        "/// The header's `GUID`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/guiddef/ns-guiddef-guid).\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]\npub struct Guid {\n    pub data1: u32,\n    pub data2: u16,\n    pub data3: u16,\n    pub data4: [u8; crate::constants::GUID_DATA4_LENGTH],\n}\n\n/// The header's `HRESULT`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/com/structure-of-com-error-codes).\n#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]\npub struct HResult(pub i32);\n\n/// A COM object of no kind of these APIs, held by one counted reference while any clone lives; equal to another\n/// holding the same object (COM's identity, its `IUnknown` address).\n#[derive(Clone)]\npub struct Foreign {\n    identity: usize,\n    object: std::sync::Arc<dyn core::any::Any + Send + Sync>,\n}\n\nimpl Foreign {\n    /// Wraps the glue's own holder of an object, told apart by `identity`.\n    pub fn new(identity: usize, object: std::sync::Arc<dyn core::any::Any + Send + Sync>) -> Foreign {\n        Foreign { identity, object }\n    }\n\n    /// Returns the holder, which only the glue that made it can read back.\n    pub fn object(&self) -> &(dyn core::any::Any + Send + Sync) {\n        &*self.object\n    }\n\n    /// Returns the object's identity.\n    pub fn identity(&self) -> usize {\n        self.identity\n    }\n}\n\nimpl PartialEq for Foreign {\n    fn eq(&self, other: &Foreign) -> bool {\n        self.identity == other.identity\n    }\n}\n\nimpl Eq for Foreign {}\n\nimpl core::hash::Hash for Foreign {\n    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {\n        self.identity.hash(state);\n    }\n}\n\nimpl core::fmt::Debug for Foreign {\n    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {\n        formatter.debug_struct(\"Foreign\").field(\"identity\", &self.identity).finish_non_exhaustive()\n    }\n}\n\n/// Bytes another party holds and may change while they are written, with the memory writer that writes them.\npub struct HeldBytesMut<'a, Bytes: wcontainers_volatile_bytes::VolatileBytesMut> {\n    pub bytes: &'a mut Bytes,\n    pub memory_writer: &'a mut Bytes::MemoryWriter,\n}\n\n",
     );
     constants[0].insert_str(
         0,
@@ -3232,7 +3236,7 @@ mod direction_tests {
 
     /// Direct3D 11's place in the `direct3d-11` set.
     const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
-    const BYTES_OUT: &str = "&mut impl wcontainers_volatile_bytes::VolatileBytesMut";
+    const BYTES_OUT: &str = super::HELD_BYTES;
 
     /// The parameter `p` of type `ty` as the generator maps it, and the rows it counts but the pointee's own.
     ///

@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 
 /// Every call any object of this crate received, oldest first: the place, and the values passed by value.
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -239,16 +240,23 @@ mod known {
     /// Writes known bytes over all of the caller's bytes (the first `KNOWN_MOST` of them), as the system writes what it
     /// is told of; the conformance suite compares what reaches the caller through both glues with the same call made
     /// directly.
-    pub(super) fn known_fill<Bytes: wcontainers_volatile_bytes::VolatileBytesMut>(
-        bytes: &mut Bytes,
+    pub(super) fn known_fill(
+        held: wcontainers_component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
         salt: usize,
     ) {
+        let wcontainers_component_object_model::structures::HeldBytesMut {
+            bytes,
+            memory_writer,
+        } = held;
         let length = usize::try_from(bytes.len())
             .unwrap_or(KNOWN_MOST)
             .min(KNOWN_MOST);
         let known: Vec<u8> = (0..length).map(|at| known_byte(salt, at)).collect();
         // No longer than the one length the bytes answered.
-        bytes.write(&known);
+        bytes.write(memory_writer, &known);
     }
 }
 
@@ -451,7 +459,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDestructionNo
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
+        data: component_object_model::structures::HeldBytesMut<
+            '_,
+            impl wcontainers_volatile_bytes::VolatileBytesMut,
+        >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;

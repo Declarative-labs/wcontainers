@@ -27,44 +27,54 @@ pub fn inside(length: u64, offset: u64, wanted: usize) -> usize {
     usize::try_from(length.saturating_sub(offset)).unwrap_or(usize::MAX).min(wanted)
 }
 
+/// The memory writer is the one of the view under it, which every request is passed on with.
 impl<Bytes: VolatileBytes> VolatileBytes for BoundedBytes<Bytes> {
+    type MemoryWriter = Bytes::MemoryWriter;
+
     fn len(&self) -> u64 {
         self.0.len()
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(&self, memory_writer: &mut Bytes::MemoryWriter, offset: u64) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        self.read_at(offset, &mut bytes);
+        self.read_at(memory_writer, offset, &mut bytes);
         bytes
     }
 
     /// Asks the view under it for the bytes inside only, and nothing when none lie inside.
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(&self, memory_writer: &mut Bytes::MemoryWriter, offset: u64, into: &mut [u8]) {
         let count = inside(self.0.len(), offset, into.len());
         if count > usize::MIN {
-            self.0.read_at(offset, &mut into[..count]);
+            self.0.read_at(memory_writer, offset, &mut into[..count]);
         }
     }
 }
 
 impl<Bytes: VolatileBytesMut> VolatileBytesMut for BoundedBytes<Bytes> {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        self.write_at(offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(&mut self, memory_writer: &mut Bytes::MemoryWriter, offset: u64, bytes: [u8; LENGTH]) {
+        self.write_at(memory_writer, offset, &bytes);
     }
 
     /// Gives the view under it the bytes that land inside only, and nothing when none do.
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(&mut self, memory_writer: &mut Bytes::MemoryWriter, offset: u64, bytes: &[u8]) {
         let count = inside(self.0.len(), offset, bytes.len());
         if count > usize::MIN {
-            self.0.write_at(offset, &bytes[..count]);
+            self.0.write_at(memory_writer, offset, &bytes[..count]);
         }
     }
 
     /// Copies as many bytes as the ask and both views hold from their offsets, and nothing when that is none.
-    fn copy_from(&mut self, offset: u64, source: &BoundedBytes<Bytes>, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        memory_writer: &mut Bytes::MemoryWriter,
+        offset: u64,
+        source: &BoundedBytes<Bytes>,
+        source_offset: u64,
+        length: usize,
+    ) {
         let count = inside(self.0.len(), offset, inside(source.0.len(), source_offset, length));
         if count > usize::MIN {
-            self.0.copy_from(offset, &source.0, source_offset, count);
+            self.0.copy_from(memory_writer, offset, &source.0, source_offset, count);
         }
     }
 }
