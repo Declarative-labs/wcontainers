@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::cheader::LINE_COMMENT_START;
-use crate::rust_types::NONE;
+use crate::rust_types::NONE_TEXT;
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
 
 /// What a generated implementation's body may not hold: each panics when reached.
@@ -70,7 +70,7 @@ fn findings_in(name: &str, text: &str) -> Vec<String> {
             in_table = true;
         } else if in_table && trimmed.starts_with(VALUE_END) {
             in_table = false;
-        } else if in_table && value == Some(NONE) {
+        } else if in_table && value == Some(NONE_TEXT) {
             found.push(format!("NULL ENTRY {name}:{}: {trimmed}", number + 1));
         }
     }
