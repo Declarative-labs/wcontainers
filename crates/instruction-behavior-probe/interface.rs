@@ -1,13 +1,17 @@
 #![no_std]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
 use core::convert::Infallible;
 
+use serde::{Deserialize, Serialize};
 use vstd::prelude::*;
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_processor_architecture::{
-    ExecutionState, PreciseInstructionSimulator, ProcessorArchitecture,
+    ExecutionState, MemoryDelta, PreciseInstructionSimulator, ProcessorArchitecture,
 };
 
 verus! {
@@ -21,8 +25,8 @@ pub trait InstructionBehaviorProbe<
     /// The before state and the after state of each case of one recording.
     type Cases: InfallibleIterator<
         Item = (
-            ExecutionState<'static, Source::Architecture>,
-            ExecutionState<'static, Source::Architecture>,
+            ExecutionState<Source::Architecture, Vec<MemoryDelta<'static, Source::Architecture>>>,
+            ExecutionState<Source::Architecture, Vec<MemoryDelta<'static, Source::Architecture>>>,
         ),
     >;
 
@@ -64,10 +68,44 @@ pub enum Measurement<Architecture: ProcessorArchitecture, Cases> {
 }
 
 /// What a behavior source did with one instruction on each state it was given.
+#[derive(Serialize, Deserialize)]
+#[verifier::external_derive]
 pub struct Recording<Architecture: ProcessorArchitecture, Cases> {
     pub instruction: Architecture::Instruction,
     /// Each after holds the memory changes of its before followed by those the source made.
     pub cases: Cases,
+}
+
+/// What each core of one processor did with each instruction that was executed on it.
+#[derive(Serialize, Deserialize)]
+#[verifier::external_derive]
+#[serde(bound(
+    serialize = "ProcessorMetadata: Serialize, CoreMetadata: Serialize",
+    deserialize = "ProcessorMetadata: Deserialize<'de>, CoreMetadata: Deserialize<'de>",
+))]
+pub struct ProcessorSample<Architecture: ProcessorArchitecture, ProcessorMetadata, CoreMetadata> {
+    pub processor: ProcessorMetadata,
+    /// One sample for each core of the processor.
+    pub cores: Vec<CoreSample<Architecture, CoreMetadata>>,
+}
+
+/// What one core did with each instruction that was executed on it.
+#[derive(Serialize, Deserialize)]
+#[verifier::external_derive]
+#[serde(bound(serialize = "CoreMetadata: Serialize", deserialize = "CoreMetadata: Deserialize<'de>"))]
+pub struct CoreSample<Architecture: ProcessorArchitecture, CoreMetadata> {
+    pub core: CoreMetadata,
+    pub recordings: Vec<
+        Recording<
+            Architecture,
+            Vec<
+                (
+                    ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+                    ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+                ),
+            >,
+        >,
+    >,
 }
 
 /// Why one instruction could not be measured.
@@ -80,7 +118,7 @@ pub enum ProbeError<Architecture: ProcessorArchitecture, ExecutionError> {
     },
     ExecutionFailed {
         instruction: Architecture::Instruction,
-        before: ExecutionState<'static, Architecture>,
+        before: ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
         error: ExecutionError,
     },
 }

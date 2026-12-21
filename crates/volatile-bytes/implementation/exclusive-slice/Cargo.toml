@@ -1,0 +1,31 @@
+[package]
+name = "wcontainers-volatile-bytes-exclusive-slice"
+description = "A slice of bytes that one party has alone, as volatile bytes for a source or a sink to reach in place."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[[test]]
+name = "conformance"
+path = "conformance_run.rs"
+
+[dependencies]
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
+wcontainers-volatile-bytes = { path = "../.." }
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+wcontainers-volatile-bytes-conformance = { path = "../../conformance" }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

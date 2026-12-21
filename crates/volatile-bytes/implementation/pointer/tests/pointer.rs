@@ -6,7 +6,7 @@ use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The bytes each call of `owned` hands out, and the number of calls the tests make at most.
 const CHUNK: usize = 1 << 16;
-const CHUNKS: usize = 22;
+const CHUNKS: usize = 26;
 
 /// Memory no code here forms a reference over; each call of `owned` takes the next chunk of it.
 static mut MEMORY: [u8; CHUNK * CHUNKS] = [0; CHUNK * CHUNKS];
@@ -32,5 +32,6 @@ wcontainers_volatile_bytes_conformance::tests!(crate::owned(u16::MAX as usize); 
 #[should_panic(expected = "past the end of the view")]
 fn a_debug_build_stops_a_read_past_the_end() {
     use wcontainers_volatile_bytes::VolatileBytes;
-    owned(size_of::<u64>()).read_at(1, &mut [u8::MIN; size_of::<u64>()]);
+    let mut memory_writer = <wcontainers_memory_write_logs_atomic_invariant::MemoryWriter as wcontainers_memory_write_logs::memory_writer::MemoryWriter>::new();
+    owned(size_of::<u64>()).read_at(&mut memory_writer, 1, &mut [u8::MIN; size_of::<u64>()]);
 }

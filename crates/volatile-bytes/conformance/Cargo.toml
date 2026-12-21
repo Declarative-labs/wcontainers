@@ -7,14 +7,13 @@ publish = false
 [lib]
 path = "suite.rs"
 
-[[test]]
-name = "ref_cell"
-path = "../foreign_implementation/ref_cell/conformance_run.rs"
-
 [dependencies]
 wcontainers-byte-sink = { path = "../../byte-sink" }
 wcontainers-byte-source = { path = "../../byte-source" }
+wcontainers-memory-write-logs = { path = "../../memory-write-logs" }
 wcontainers-volatile-bytes = { path = ".." }
+# The proof-only wrapper that a writer policy is handed over in.
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 
 [lints]
 workspace = true

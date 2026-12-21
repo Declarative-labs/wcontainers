@@ -7,9 +7,9 @@ extern crate alloc;
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
 use core::ops::Range;
-use core::ptr;
 
-use rangemap::RangeMap;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_memory_shard::{Access, MemoryPermissions};
@@ -28,12 +28,12 @@ pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::Call
     type ProcessorStateExpectation: Clone + Eq;
 
     /// What a program may do with a page of memory.
-    type PagePermission: Copy + Eq;
+    type PagePermission: Copy + Eq + Serialize + DeserializeOwned;
 
     /// An instruction at its most granular division.
     ///
     /// On A64 this is an [instruction variant](https://developer.arm.com/documentation/ddi0487/mc/-Part-C-The-AArch64-Instruction-Set/-Chapter-C1-The-A64-Instruction-Set/-C1-1-About-the-A64-instruction-set#:~:text=each%20syntax%20is%20an%20instruction%20variant), on x86 an [instruction form](https://intelxed.github.io/ref-manual/group__IFORM.html).
-    type Instruction: Copy + Eq;
+    type Instruction: Copy + Eq + Serialize + DeserializeOwned;
 
     /// An instruction with a specific pinned behavior that should be expected of it.
     // VERUS: no trait that refers back to itself, so code that simulates states `PreciseInstructionSimulator` itself.
@@ -279,7 +279,7 @@ pub ghost enum NoInstruction {
 }
 
 /// All stateful components of one processor.
-pub trait ProcessorState: Clone + Eq {
+pub trait ProcessorState: Clone + Eq + Serialize + DeserializeOwned {
     /// The processor state as the bytes it has in memory.
     spec fn to_bytes(self) -> Seq<u8>;
 
@@ -332,15 +332,23 @@ pub ghost struct RelativeMachineState<Architecture: ProcessorArchitecture> {
 }
 
 /// All state that some instruction might mutate during execution.
-#[derive(Clone)]
-pub struct ExecutionState<'memory, Architecture: ProcessorArchitecture> {
+#[derive(Clone, Serialize, Deserialize)]
+#[verifier::external_derive]
+#[serde(bound(
+    serialize = "MemoryMutations: Serialize",
+    deserialize = "MemoryMutations: Deserialize<'de>",
+))]
+pub struct ExecutionState<Architecture: ProcessorArchitecture, MemoryMutations> {
     pub processor: Architecture::ProcessorState,
     /// The changes that have been applied to the memory (as if it started from a fully zeroed out state), in chronological order.
-    pub memory_mutations: Vec<MemoryDelta<'memory, Architecture>>,
+    pub memory_mutations: MemoryMutations,
 }
 
 // VERUS: a spec cannot build a `Vec`, so the state has this form for proofs, with the changes as a sequence.
-impl<Architecture: ProcessorArchitecture> View for ExecutionState<'static, Architecture> {
+impl<
+    Architecture: ProcessorArchitecture,
+    MemoryMutations: View<V = Seq<MemoryDelta<'static, Architecture>>>,
+> View for ExecutionState<Architecture, MemoryMutations> {
     type V = RelativeMachineState<Architecture>;
 
     open spec fn view(&self) -> RelativeMachineState<Architecture> {
@@ -348,7 +356,8 @@ impl<Architecture: ProcessorArchitecture> View for ExecutionState<'static, Archi
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[verifier::external_derive]
 pub enum MemoryDelta<'memory, Architecture: ProcessorArchitecture> {
     PermissionAssignment { addresses: Range<u64>, permission: Architecture::PagePermission },
     ValueAssignment { start: u64, bytes: Cow<'memory, [u8]> },
@@ -473,265 +482,3 @@ pub broadcast group group_processor_architecture_default {
 }
 
 } // verus!
-
-impl<Architecture: ProcessorArchitecture> MemorySnapshot<'_, '_, Architecture> {
-    /// Gives the memory sink each mutation that turns this snapshot into the new one, bytes before permissions.
-    pub fn diff<SinkError>(
-        &self,
-        new: &Self,
-        memory_sink: &mut impl for<'delta> Sink<MemoryDelta<'delta, Architecture>, Error = SinkError>,
-    ) -> Result<(), SinkError> {
-        let (old, new) = (self.mutations, new.mutations);
-        /// Returns whether the two mutations assign the same thing to the same addresses, the same slice of bytes first.
-        fn is_same_mutation<Architecture: ProcessorArchitecture>(
-            first: &MemoryDelta<'_, Architecture>,
-            second: &MemoryDelta<'_, Architecture>,
-        ) -> bool {
-            match (first, second) {
-                (
-                    MemoryDelta::PermissionAssignment {
-                        addresses: first_addresses,
-                        permission: first_permission,
-                    },
-                    MemoryDelta::PermissionAssignment {
-                        addresses: second_addresses,
-                        permission: second_permission,
-                    },
-                ) => first_addresses == second_addresses && first_permission == second_permission,
-                (
-                    MemoryDelta::ValueAssignment {
-                        start: first_start,
-                        bytes: first_bytes,
-                    },
-                    MemoryDelta::ValueAssignment {
-                        start: second_start,
-                        bytes: second_bytes,
-                    },
-                ) => {
-                    first_start == second_start
-                        && (ptr::eq(&**first_bytes, &**second_bytes) || first_bytes == second_bytes)
-                }
-                _ => false,
-            }
-        }
-
-        /// Records the addresses an unpaired mutation reaches: the bytes it writes, or that it assigns a permission.
-        // VERUS: no closure that captures a mutable reference, so what is recorded is passed in.
-        fn add_unpaired(
-            mutation: &MemoryDelta<'_, impl ProcessorArchitecture>,
-            written: &mut Vec<Range<u128>>,
-            has_unpaired_permission: &mut bool,
-        ) {
-            match mutation {
-                MemoryDelta::ValueAssignment { start, bytes } => {
-                    let end = u128::from(*start) + bytes.len() as u128;
-                    // A write that runs past the last address goes on from zero, in a second range.
-                    let ranges_around_wrap = [
-                        u128::from(*start)..end.min(ADDRESSES_END),
-                        0..end.saturating_sub(ADDRESSES_END),
-                    ];
-                    written.extend(
-                        ranges_around_wrap
-                            .into_iter()
-                            .filter(|addresses| !addresses.is_empty()),
-                    );
-                }
-                MemoryDelta::PermissionAssignment { addresses, .. } => {
-                    *has_unpaired_permission |= !addresses.is_empty();
-                }
-            }
-        }
-
-        /// Writes into `rendered` what the mutations leave at its addresses from `start` on, which is zero where none wrote.
-        fn resolve_bytes(
-            mutations: &[MemoryDelta<'_, impl ProcessorArchitecture>],
-            start: u64,
-            length: usize,
-            rendered: &mut Vec<u8>,
-        ) {
-            rendered.clear();
-            rendered.resize(length, u8::MIN);
-            for mutation in mutations {
-                if let MemoryDelta::ValueAssignment {
-                    start: mutation_start,
-                    bytes,
-                } = mutation
-                {
-                    // Addresses wrap after the last one, so the offsets are taken modulo 2^64.
-                    let rendered_start_in_bytes = start.wrapping_sub(*mutation_start);
-                    let bytes_start_in_rendered = mutation_start.wrapping_sub(start);
-                    if rendered_start_in_bytes < bytes.len() as u64 {
-                        let copied = (bytes.len() - rendered_start_in_bytes as usize).min(length);
-                        rendered[..copied]
-                            .copy_from_slice(&bytes[rendered_start_in_bytes as usize..][..copied]);
-                    } else if bytes_start_in_rendered < length as u64 {
-                        let copied = bytes.len().min(length - bytes_start_in_rendered as usize);
-                        rendered[bytes_start_in_rendered as usize..][..copied]
-                            .copy_from_slice(&bytes[..copied]);
-                    }
-                }
-            }
-        }
-
-        /// Returns the permission of every range of addresses once the mutations are applied, keyed by address range.
-        fn resolve_permissions<Architecture: ProcessorArchitecture>(
-            mutations: &[MemoryDelta<'_, Architecture>],
-        ) -> RangeMap<u64, Architecture::PagePermission> {
-            let mut rendered = RangeMap::new();
-            for mutation in mutations {
-                if let MemoryDelta::PermissionAssignment {
-                    addresses,
-                    permission,
-                } = mutation
-                    && !addresses.is_empty()
-                {
-                    rendered.insert(addresses.clone(), *permission);
-                }
-            }
-            rendered
-        }
-
-        // Mutations both lists make in the same order leave the same memory wherever no other mutation reaches, so only
-        // what the unpaired mutations reach can differ.
-        const ADDRESSES_END: u128 = 1 << u64::BITS;
-        let (mut written, mut has_unpaired_permission) = (Vec::new(), false);
-        let mut rest = new;
-        for mutation in old {
-            match rest
-                .iter()
-                .position(|other| is_same_mutation(mutation, other))
-            {
-                Some(index) => {
-                    for skipped in &rest[..index] {
-                        add_unpaired(skipped, &mut written, &mut has_unpaired_permission);
-                    }
-                    rest = &rest[index + 1..];
-                }
-                None => add_unpaired(mutation, &mut written, &mut has_unpaired_permission),
-            }
-        }
-        for unpaired in rest {
-            add_unpaired(unpaired, &mut written, &mut has_unpaired_permission);
-        }
-        written.sort_unstable_by_key(|addresses| addresses.start);
-        // Overlapping and touching ranges become one, so that each address is compared once.
-        written.dedup_by(|addresses, merged| {
-            let touching = addresses.start <= merged.end;
-            if touching {
-                merged.end = merged.end.max(addresses.end);
-            }
-            touching
-        });
-        let (mut old_bytes, mut new_bytes) = (Vec::new(), Vec::new());
-        for addresses in written {
-            let start = addresses.start as u64;
-            let length = (addresses.end - addresses.start) as usize;
-            resolve_bytes(old, start, length, &mut old_bytes);
-            resolve_bytes(new, start, length, &mut new_bytes);
-            let is_same_at = |offset: &usize| old_bytes[*offset] == new_bytes[*offset];
-            // Each run of bytes the two lists leave different is one mutation.
-            let mut run_end = usize::MIN;
-            while let Some(run_start) = (run_end..length).find(|offset| !is_same_at(offset)) {
-                run_end = (run_start..length).find(is_same_at).unwrap_or(length);
-                memory_sink.receive(MemoryDelta::ValueAssignment {
-                    start: start + run_start as u64,
-                    bytes: Cow::Borrowed(&new_bytes[run_start..run_end]),
-                })?;
-            }
-        }
-        if !has_unpaired_permission {
-            return Ok(());
-        }
-        let old_permissions = resolve_permissions(old);
-        let new_permissions = resolve_permissions(new);
-        let mut bounds: Vec<u64> = old_permissions
-            .iter()
-            .chain(new_permissions.iter())
-            .flat_map(|(addresses, _)| [addresses.start, addresses.end])
-            .collect();
-        bounds.sort_unstable();
-        bounds.dedup();
-        let read_permission = |permissions: &RangeMap<u64, Architecture::PagePermission>,
-                               address| {
-            *permissions
-                .get(&address)
-                .unwrap_or(&Architecture::DEFAULT_PERMISSION)
-        };
-        // Between two neighboring bounds each list leaves one permission.
-        let mut bounds = bounds.into_iter();
-        let Some(mut start) = bounds.next() else {
-            return Ok(());
-        };
-        for end in bounds {
-            let addresses = start..end;
-            start = end;
-            let permission = read_permission(&new_permissions, addresses.start);
-            if read_permission(&old_permissions, addresses.start) != permission {
-                memory_sink.receive(MemoryDelta::PermissionAssignment {
-                    addresses,
-                    permission,
-                })?;
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Two snapshots are equal when they hold the same memory, regardless of the order of mutations.
-impl<Architecture: ProcessorArchitecture> PartialEq for MemorySnapshot<'_, '_, Architecture> {
-    fn eq(&self, other: &Self) -> bool {
-        // The unit sink is closed, so `diff` fails on the first change, which means the two memories differ.
-        self.diff(other, &mut ()).is_ok()
-    }
-}
-
-impl<Architecture: ProcessorArchitecture> Eq for MemorySnapshot<'_, '_, Architecture> {}
-
-/// Two states are equal when they hold the same processor and the same memory.
-impl<Architecture: ProcessorArchitecture> PartialEq for ExecutionState<'_, Architecture> {
-    fn eq(&self, other: &Self) -> bool {
-        self.processor == other.processor && self.memory() == other.memory()
-    }
-}
-
-impl<Architecture: ProcessorArchitecture> Eq for ExecutionState<'_, Architecture> {}
-
-impl<'memory, Architecture: ProcessorArchitecture> ExecutionState<'memory, Architecture> {
-    /// Returns the memory of this state.
-    pub fn memory(&self) -> MemorySnapshot<'_, 'memory, Architecture> {
-        MemorySnapshot {
-            mutations: &self.memory_mutations,
-        }
-    }
-
-    /// Returns whether this observed state has the memory and every processor value the expectation holds.
-    pub fn meets_expectations(
-        &self,
-        expectation: &ExecutionStateExpectation<'_, Architecture>,
-    ) -> bool {
-        self.memory() == expectation.memory()
-            && Architecture::meets_expectations(&self.processor, &expectation.processor)
-    }
-}
-
-/// Two expectations are equal when they hold the same processor expectation and the same memory.
-impl<Architecture: ProcessorArchitecture> PartialEq
-    for ExecutionStateExpectation<'_, Architecture>
-{
-    fn eq(&self, other: &Self) -> bool {
-        self.processor == other.processor && self.memory() == other.memory()
-    }
-}
-
-impl<Architecture: ProcessorArchitecture> Eq for ExecutionStateExpectation<'_, Architecture> {}
-
-impl<'memory, Architecture: ProcessorArchitecture>
-    ExecutionStateExpectation<'memory, Architecture>
-{
-    /// Returns the memory this expectation holds.
-    pub fn memory(&self) -> MemorySnapshot<'_, 'memory, Architecture> {
-        MemorySnapshot {
-            mutations: &self.memory_mutations,
-        }
-    }
-}
