@@ -5,6 +5,7 @@
 
 use core::cell::RefCell;
 
+use vstd::prelude::Ghost;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
@@ -230,9 +231,9 @@ fn guarded() -> (BoundedBytes<PointerBytes>, usize) {
     #[expect(unsafe_code, reason = "the test's own block")]
     // SAFETY: `Box::into_raw` gave up the block, which is never freed and over which no reference is formed while the
     // view lives, so its first `SIDE` bytes are readable and writable from any thread for life.
-    let config = unsafe { PointerAndLength::new(block, SIDE) };
+    let config = unsafe { PointerAndLength::new(block, SIDE, Ghost::assume_new()) };
     (
-        BoundedBytes::new(PointerBytes::new(config)),
+        BoundedBytes::new(PointerBytes::new(config, &mut MemoryWriter::new())),
         block.expose_provenance(),
     )
 }

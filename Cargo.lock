@@ -3522,6 +3522,7 @@ name = "wcontainers-component-object-model-direct"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "vstd",
  "wcontainers-component-object-model",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
@@ -4926,6 +4927,7 @@ dependencies = [
  "blake3",
  "cc",
  "diffy",
+ "vstd",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-shader-converters",

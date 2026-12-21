@@ -583,7 +583,7 @@ mod touch_tests {
     #[test]
     fn touched_bytes_hold_the_pattern_then_the_last_word() {
         let mut held = [0_u8; 24];
-        let mut bytes = wcontainers_component_object_model_direct::BoundedBytes::new(wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(&mut held));
+        let mut bytes = wcontainers_component_object_model_direct::BoundedBytes::new(wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(&mut held, &mut MemoryWriter::new()));
         touch(wcontainers_component_object_model::structures::HeldBytesMut { bytes: &mut bytes, memory_writer: &mut MemoryWriter::new() });
         drop(bytes);
         let mut expected = [0xa5_u8; 24];

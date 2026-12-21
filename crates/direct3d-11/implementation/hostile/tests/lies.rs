@@ -1006,8 +1006,10 @@ fn data_not_yet_available_crosses_both_glues_as_not_ready_and_leaves_the_callers
     let query = objects.query().expect("the hostile world's query");
     let mut held = [0x5a_u8; 8];
     let ready = {
-        let mut bytes =
-            wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(&mut held[..]);
+        let mut bytes = wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(
+            &mut held[..],
+            &mut MemoryWriter::new(),
+        );
         context.get_data(
             wcontainers_direct3d_11::AsynchronousRef::Query(query),
             Some(

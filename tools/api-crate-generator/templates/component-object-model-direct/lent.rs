@@ -16,6 +16,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
+use vstd::prelude::Ghost;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
@@ -54,8 +55,8 @@ impl ForeignLent {
             let pointer = core::ptr::with_exposed_provenance_mut::<u8>(address);
             #[expect(unsafe_code, reason = "memory the system lends us")]
             // SAFETY: the caller's promise; `keep` goes into the block, so the objects live as long as any clone.
-            let config = unsafe { PointerAndLength::new(pointer, length) };
-            let view = BoundedBytes::new(PointerBytes::new(config));
+            let config = unsafe { PointerAndLength::new(pointer, length, Ghost::assume_new()) };
+            let view = BoundedBytes::new(PointerBytes::new(config, &mut MemoryWriter::new()));
             ForeignLent(Arc::new(ForeignBlock { view: RwLock::new(Some(view)), length, keep }))
         };
         body()
@@ -213,8 +214,8 @@ impl Shadow {
                 let block = Box::into_raw(bytes.into_boxed_slice()).cast::<u8>();
                 #[expect(unsafe_code, reason = "a block of ours whose Box was given up, never to be freed")]
                 // SAFETY: `Box::into_raw` gave up the block, so no reference covers it; the pool keeps it for life.
-                let config = unsafe { PointerAndLength::new(block, class) };
-                PoolBlock { view: PointerBytes::new(config), address: block.expose_provenance(), class }
+                let config = unsafe { PointerAndLength::new(block, class, Ghost::assume_new()) };
+                PoolBlock { view: PointerBytes::new(config, &mut MemoryWriter::new()), address: block.expose_provenance(), class }
             }
         };
         Some(Shadow { block: Some(block), length, implementation: inside(implementation_length, 0, length) })

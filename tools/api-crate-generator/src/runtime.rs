@@ -49,6 +49,8 @@ wcontainers-volatile-bytes-pointer = { path = "../../../volatile-bytes/implement
 # The memory writer that reads and writes the pointer view's bytes, and its trait.
 wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
+# The proof-only value a pointer view of memory is made with (its contents, known only to proofs).
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 # The C library's memcpy, which the copy out of C's read-only bytes calls, as the owner's pointer crate does.
 libc = { version = "0.2.191", default-features = false }
 

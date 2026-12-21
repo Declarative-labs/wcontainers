@@ -10,6 +10,7 @@ use wcontainers_shader_converters::{
     StandaloneShaderConverters,
 };
 use wcontainers_volatile_bytes::VolatileBytes;
+use vstd::prelude::Ghost;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
@@ -108,9 +109,11 @@ fn given(at: usize, length: usize) -> Vec<u8> {
     )]
     // SAFETY: the boundary allocated `length` bytes at `at` with malloc, which only this function reaches until it frees
     // them below, from this thread, and which no code forms a reference over.
-    let config = unsafe { PointerAndLength::new(at, length) };
+    let config = unsafe { PointerAndLength::new(at, length, Ghost::assume_new()) };
     let mut copied = vec![0; length];
-    PointerBytes::new(config).read(&mut MemoryWriter::new(), &mut copied);
+    // The view is a new allocation whose one memory writer is the one it is made with, which then reads it.
+    let mut memory_writer = MemoryWriter::new();
+    PointerBytes::new(config, &mut memory_writer).read(&mut memory_writer, &mut copied);
     #[expect(
         unsafe_code,
         reason = "the call that frees a buffer the converters allocated"

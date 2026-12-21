@@ -11,6 +11,7 @@
 
 use core::ffi::c_void;
 
+use vstd::prelude::Ghost;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::VolatileBytesMut;
@@ -137,8 +138,11 @@ pub unsafe fn writable_at(pointer: *mut u8, length: usize) -> Option<BoundedByte
         }
         #[expect(unsafe_code, reason = "an output pointer and a length from the C side")]
         // SAFETY: the caller's promise, which is the promise `PointerAndLength::new` asks for.
-        let config = unsafe { PointerAndLength::new(pointer, length) };
-        Some(BoundedBytes::new(PointerBytes::new(config)))
+        let config = unsafe { PointerAndLength::new(pointer, length, Ghost::assume_new()) };
+        Some(BoundedBytes::new(PointerBytes::new(
+            config,
+            &mut MemoryWriter::new(),
+        )))
     };
     body()
 }
