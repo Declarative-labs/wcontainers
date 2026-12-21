@@ -940,3 +940,345 @@ fn a_moved_position_is_stored_into_the_positions_own_variable() {
     assert_eq!(moved.len(), 1, "{stores:?}");
     assert!(taken.contains(&moved[0]), "{taken:?} {moved:?} {stores:?}");
 }
+
+/// A domain program's input as the describer gives it: (side, register and component, built-in,
+/// counts innermost first, member, per control point).
+type DomainValue = (
+    geometry::Side,
+    Option<(u32, u32)>,
+    Option<u64>,
+    Vec<u32>,
+    Basic,
+    bool,
+);
+
+const DOMAIN_F32X4: Basic = Basic {
+    scalar: crate::ir::scalar::F32,
+    size: 4,
+};
+
+/// A domain program's input function made for `domain` from `values`: the result and the module.
+fn domain_inputs(domain: u8, values: Vec<DomainValue>) -> (Result<Handle<Function>>, Module) {
+    let mut m = Module::default();
+    let ty = crate::build::scalar(&mut m, Scalar::U32);
+    let values: Vec<hull::TessellationValue> = values
+        .into_iter()
+        .map(
+            |(side, location, builtin, dims, member, per_point)| hull::TessellationValue {
+                var: m.global_variables.append(
+                    GlobalVariable {
+                        name: None,
+                        space: AddressSpace::Private,
+                        binding: None,
+                        ty,
+                        init: None,
+                        memory_decorations: Default::default(),
+                    },
+                    Span::UNDEFINED,
+                ),
+                side,
+                location,
+                builtin,
+                ty: Ty {
+                    dims,
+                    members: vec![member],
+                },
+                per_point,
+            },
+        )
+        .collect();
+    let mut pass = hull::DomainPass {
+        module: &mut m,
+        tessellation: hull::Tessellation {
+            domain,
+            points_in: 3,
+            ..hull::Tessellation::default()
+        },
+        values: &values,
+    };
+    let made = pass.inputs().map(|(f, _)| f);
+    (made, m)
+}
+
+/// The statements of `f`, nested ones too.
+fn every_statement(f: &Function) -> Vec<&Statement> {
+    let mut found = Vec::new();
+    let mut stack = vec![&f.body];
+    while let Some(b) = stack.pop() {
+        for s in b.iter() {
+            found.push(s);
+            match *s {
+                Statement::Block(ref b) => stack.push(b),
+                Statement::If {
+                    ref accept,
+                    ref reject,
+                    ..
+                } => stack.extend([accept, reject]),
+                Statement::Loop {
+                    ref body,
+                    ref continuing,
+                    ..
+                } => stack.extend([body, continuing]),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// The values stored into global `g`, directly or into an element of it.
+fn stored_into(f: &Function, g: Handle<GlobalVariable>) -> Vec<Handle<Expression>> {
+    every_statement(f)
+        .into_iter()
+        .filter_map(|s| match *s {
+            Statement::Store { pointer, value } => {
+                let base = match f.expressions[pointer] {
+                    Expression::AccessIndex { base, .. } => base,
+                    _ => pointer,
+                };
+                (f.expressions[base] == Expression::GlobalVariable(g)).then_some(value)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The input control point count a domain program reads is the control point data's count (3
+/// here), not the four of a tessellation factor array listed first; without control point data
+/// there is none to read.
+#[test]
+fn a_domain_programs_point_count_is_its_control_point_datas() {
+    use geometry::Side::Input;
+    let factor = (
+        Input,
+        None,
+        Some(builtin::TESS_FACTOR_OUTER),
+        vec![4],
+        Basic {
+            scalar: crate::ir::scalar::F32,
+            size: 1,
+        },
+        true,
+    );
+    let data = (Input, Some((0, 0)), None, vec![3], DOMAIN_F32X4, true);
+    let count = (
+        Input,
+        None,
+        Some(builtin::TESS_CONTROL_POINT_COUNT_IN),
+        Vec::new(),
+        Basic {
+            scalar: crate::ir::scalar::U32,
+            size: 1,
+        },
+        false,
+    );
+    let (made, m) = domain_inputs(
+        hull::DOMAIN_TRIANGLE,
+        vec![factor.clone(), data, count.clone()],
+    );
+    let f = &m.functions[made.unwrap_or_else(|e| panic!("{e}"))];
+    let var = m.global_variables.iter().nth(2).expect("the count").0;
+    let values: Vec<_> = stored_into(f, var)
+        .into_iter()
+        .map(|v| f.expressions[v].clone())
+        .collect();
+    assert_eq!(values, [Expression::Literal(Literal::U32(3))]);
+    let (made, _) = domain_inputs(hull::DOMAIN_TRIANGLE, vec![factor, count]);
+    assert_eq!(
+        made.err(),
+        Some(unsupported(crate::refusal::DOMAIN_POINT_COUNT))
+    );
+}
+
+/// A domain input at registers takes registers below 32 (the hull program's locations): one at
+/// 31 is read, rows from 31 to 32 and the position as a location of its own are not refused for
+/// the position and refused otherwise; three rows from 16 fit.
+#[test]
+fn a_domain_inputs_registers_end_by_thirty_two() {
+    use geometry::Side::Input;
+    let refused = Some(unsupported(crate::refusal::DOMAIN_INPUT_LOCATION));
+    for (name, value, err) in [
+        (
+            "register 31",
+            (Input, Some((31, 0)), None, vec![3], DOMAIN_F32X4, true),
+            None,
+        ),
+        (
+            "rows 31 and 32",
+            (Input, Some((31, 0)), None, vec![2, 3], DOMAIN_F32X4, true),
+            refused.clone(),
+        ),
+        (
+            "rows 16 to 18",
+            (Input, Some((16, 0)), None, vec![3, 3], DOMAIN_F32X4, true),
+            None,
+        ),
+        (
+            "position",
+            (
+                Input,
+                None,
+                Some(builtin::POSITION),
+                vec![3],
+                DOMAIN_F32X4,
+                true,
+            ),
+            None,
+        ),
+    ] {
+        let (made, _) = domain_inputs(hull::DOMAIN_TRIANGLE, vec![value]);
+        assert_eq!(made.err(), err, "{name}");
+    }
+}
+
+/// Each row of a domain input of rows takes its own slot from the header: rows at registers 2 and
+/// 3 read header words `SLOTS` + 2 and + 3.
+#[test]
+fn each_row_of_a_domain_input_reads_its_own_slot() {
+    use geometry::Side::Input;
+    let (made, m) = domain_inputs(
+        hull::DOMAIN_TRIANGLE,
+        vec![(Input, Some((2, 0)), None, vec![2, 3], DOMAIN_F32X4, true)],
+    );
+    let f = &m.functions[made.unwrap_or_else(|e| panic!("{e}"))];
+    let patches = m
+        .global_variables
+        .iter()
+        .find(|(_, g)| {
+            g.binding
+                .is_some_and(|b| b.binding == wcontainers_gpu::reflect::DOMAIN_PATCHES_BINDING)
+        })
+        .expect("the records")
+        .0;
+    let mut read: Vec<u32> = f
+        .expressions
+        .iter()
+        .filter_map(|(_, e)| match *e {
+            Expression::Access { base, index }
+                if f.expressions[base] == Expression::GlobalVariable(patches) =>
+            {
+                match f.expressions[index] {
+                    Expression::Literal(Literal::U32(w)) => Some(w),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .filter(|&w| w >= crate::stage::tess::SLOTS)
+        .collect();
+    read.sort_unstable();
+    read.dedup();
+    let slots = crate::stage::tess::SLOTS;
+    assert_eq!(read, [slots + 2, slots + 3]);
+}
+
+/// The tessellation coordinate is three f32 components, never an array: (u, v, 1 - u - v) in the
+/// triangle domain, (u, v, 0) in the others.
+#[test]
+fn the_tessellation_coordinate_is_three_floats_with_w_by_the_domain() {
+    use geometry::Side::Input;
+    let coordinate = |dims: Vec<u32>, scalar, size| {
+        (
+            Input,
+            None,
+            Some(builtin::TESS_COORD),
+            dims,
+            Basic { scalar, size },
+            false,
+        )
+    };
+    let f32 = crate::ir::scalar::F32;
+    let refused = Some(unsupported(crate::refusal::DOMAIN_INPUT_SHAPE));
+    for (name, value) in [
+        ("pair", coordinate(Vec::new(), f32, 2)),
+        (
+            "unsigned",
+            coordinate(Vec::new(), crate::ir::scalar::U32, 3),
+        ),
+        ("array", coordinate(vec![1], f32, 3)),
+    ] {
+        let (made, _) = domain_inputs(hull::DOMAIN_TRIANGLE, vec![value]);
+        assert_eq!(made.err(), refused, "{name}");
+    }
+    for (domain, triangle) in [(hull::DOMAIN_TRIANGLE, true), (hull::DOMAIN_QUAD, false)] {
+        let (made, m) = domain_inputs(domain, vec![coordinate(Vec::new(), f32, 3)]);
+        let f = &m.functions[made.unwrap_or_else(|e| panic!("{e}"))];
+        let var = m.global_variables.iter().next().expect("the coordinate").0;
+        let stored = stored_into(f, var);
+        let [value] = stored[..] else {
+            panic!("{stored:?}");
+        };
+        let Expression::Compose { ref components, .. } = f.expressions[value] else {
+            panic!("{:?}", f.expressions[value]);
+        };
+        let w = &f.expressions[components[2]];
+        match triangle {
+            true => assert!(
+                matches!(*w, Expression::Binary { op: BinaryOperator::Subtract, left, .. }
+                    if matches!(f.expressions[left], Expression::Binary {
+                        op: BinaryOperator::Subtract, left, .. }
+                        if f.expressions[left] == Expression::Literal(Literal::F32(1.0)))),
+                "{w:?}"
+            ),
+            false => assert_eq!(*w, Expression::Literal(Literal::F32(0.0))),
+        }
+    }
+}
+
+/// A built-in input other than those a domain program takes is refused by name; the inner
+/// tessellation factors are read from the record's words 4 and 5 past the factors' base.
+#[test]
+fn domain_factors_are_read_from_their_words_and_other_built_ins_refused() {
+    use geometry::Side::Input;
+    let scalar = Basic {
+        scalar: crate::ir::scalar::F32,
+        size: 1,
+    };
+    let (made, _) = domain_inputs(
+        hull::DOMAIN_TRIANGLE,
+        vec![(
+            Input,
+            None,
+            Some(builtin::VERTEX_ID),
+            Vec::new(),
+            scalar,
+            false,
+        )],
+    );
+    assert_eq!(made.err(), Some(unsupported(crate::refusal::DOMAIN_INPUT)));
+    let (made, m) = domain_inputs(
+        hull::DOMAIN_QUAD,
+        vec![(
+            Input,
+            None,
+            Some(builtin::TESS_FACTOR_INNER),
+            vec![2],
+            scalar,
+            false,
+        )],
+    );
+    let f = &m.functions[made.unwrap_or_else(|e| panic!("{e}"))];
+    let var = m.global_variables.iter().next().expect("the factors").0;
+    let words: Vec<u32> = stored_into(f, var)
+        .into_iter()
+        .map(|v| {
+            let Expression::As { expr, .. } = f.expressions[v] else {
+                panic!("{:?}", f.expressions[v]);
+            };
+            let Expression::Load { pointer } = f.expressions[expr] else {
+                panic!("{:?}", f.expressions[expr]);
+            };
+            let Expression::Access { index, .. } = f.expressions[pointer] else {
+                panic!("{:?}", f.expressions[pointer]);
+            };
+            let Expression::Binary { right, .. } = f.expressions[index] else {
+                panic!("{:?}", f.expressions[index]);
+            };
+            match f.expressions[right] {
+                Expression::Literal(Literal::U32(w)) => w,
+                ref other => panic!("{other:?}"),
+            }
+        })
+        .collect();
+    assert_eq!(words, [4, 5]);
+}
