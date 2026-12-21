@@ -1512,3 +1512,51 @@ fn an_input_read_takes_the_components_asked_within_the_input() {
         ))
     );
 }
+
+/// The IR of the fixture `name`, with `edit` made to the first instruction `pick` takes, lowered at
+/// four samples.
+fn lowered_with(name: &str, pick: impl Fn(&Op) -> bool, edit: impl Fn(&mut Op)) -> Result<Module> {
+    extern crate std;
+    let path = format!("{}/tests/own/{name}.dxbc", env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(&path).expect("the fixture");
+    let mut ir = crate::dxbc::to_ir(&bytes).expect("its IR");
+    edit(
+        ir.ops
+            .iter_mut()
+            .find(|op| pick(op))
+            .expect("the instruction"),
+    );
+    let variant = VariantKey {
+        samples: 4,
+        ..VariantKey::default()
+    };
+    lower(&ir, &variant).map(|(m, ..)| m)
+}
+
+/// A declaration without a type is malformed, and memory taken by atomic operations is one 32-bit
+/// integer per element: group-shared words of two components (`cs_atomics`' `shared_words`) are
+/// refused by name.
+#[test]
+fn a_declaration_needs_a_type_and_atomic_memory_single_words() {
+    let untyped = lowered_with(
+        "ps_eval_exact",
+        |op| op.code == code::DCL_INPUT,
+        |op| op.ty.members.clear(),
+    );
+    assert_eq!(
+        untyped.err(),
+        Some(ConvertError::Malformed(
+            "a declaration without a type".into()
+        ))
+    );
+    let paired = lowered_with(
+        "cs_atomics",
+        |op| op.code == code::DCL_LDS,
+        |op| op.ty.members[0].size = 2,
+    );
+    assert_eq!(
+        paired.err(),
+        Some(ConvertError::Unsupported(crate::refusal::ATOMIC_TYPE))
+    );
+    assert!(lowered_with("cs_atomics", |op| op.code == code::DCL_LDS, |_| ()).is_ok());
+}
