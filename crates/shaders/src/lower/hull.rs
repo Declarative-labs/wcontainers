@@ -147,6 +147,8 @@ pub(crate) struct DomainPass<'a> {
     pub values: &'a [TessellationValue],
 }
 
+/// The registers `v` names, in order, each once: values packed in one register (each with its own
+/// declaration of it) name it more than once, and it takes one slot.
 fn sorted(mut v: Vec<u32>) -> Vec<u32> {
     v.sort_unstable();
     v.dedup();
@@ -932,5 +934,16 @@ impl DomainPass<'_> {
             self.module.functions.append(b.finish(), Span::UNDEFINED),
             extras,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Registers named more than once, as by values packed in one register, are kept once, in
+    /// order.
+    #[test]
+    fn the_registers_named_are_kept_in_order_each_once() {
+        assert_eq!(super::sorted(alloc::vec![3, 1, 3, 0, 1]), [0, 1, 3]);
+        assert_eq!(super::sorted(alloc::vec![2, 2]), [2]);
     }
 }
