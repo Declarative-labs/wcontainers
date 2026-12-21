@@ -1824,7 +1824,8 @@ mod tests {
         }
     }
 
-    /// Each use of an image counts as what it is, in a nested block too: a size query as a size, a
+    /// Each use of an image counts as what it is, in any nested block too (a block, either arm of an
+    /// `if`, a loop's body or its continuing, a switch case): a size query as a size, a
     /// level count, a sample, an atomic operation or passing it to a function as another use, a
     /// store as a store. The order is (load, store, size, atomic, other) for the storage image, the
     /// sampled one and the written one.
@@ -1867,10 +1868,21 @@ mod tests {
             flags("textureAtomicAdd(image, vec2i(), 1u);"),
             [other, none, none]
         );
-        assert_eq!(
-            flags("{ textureStore(written, vec2i(), vec4u()); }"),
-            [none, none, (false, true, false, false, false)]
-        );
+        let store = "textureStore(written, vec2i(), vec4u());";
+        for body in [
+            alloc::format!("{{ {store} }}"),
+            alloc::format!("if true {{ {store} }}"),
+            alloc::format!("if false {{ }} else {{ {store} }}"),
+            alloc::format!("loop {{ {store} break; }}"),
+            alloc::format!("loop {{ continuing {{ {store} break if true; }} }}"),
+            alloc::format!("switch 1 {{ default {{ {store} }} }}"),
+        ] {
+            assert_eq!(
+                flags(body.as_str()),
+                [none, none, (false, true, false, false, false)],
+                "{body}"
+            );
+        }
     }
 
     /// A typed view's words are atomic where atomic operations use them (signed for a signed view,

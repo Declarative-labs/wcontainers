@@ -1528,6 +1528,31 @@ mod tests {
         assert_eq!(error(&format!("{sum} {position}")), not_loaded);
     }
 
+    /// Of two calls of stand-ins that pass the search for evaluations but cannot be evaluated, the
+    /// first met is the error given: a call at the centroid with a place, and one at an offset
+    /// without its value, in either order.
+    #[test]
+    fn the_first_call_that_cannot_be_evaluated_is_the_error() {
+        let centroid = "r = interpolate_at_centroid(v, 0u);";
+        let offset = "r = interpolate_at_offset();";
+        let error = |body: &str| {
+            let text = format!(
+                "fn interpolate_at_centroid(x: vec4f, at: u32) -> vec4f {{ return x; }}
+                 fn interpolate_at_offset() -> vec4f {{ return vec4f(); }}
+                 var<private> v: vec4f; var<private> r: vec4f;
+                 fn shader() {{ {body} }}
+                 @fragment fn main(@location(0) a: vec4f) -> @location(0) vec4f {{
+                     v = a; shader(); return r; }}"
+            );
+            run(&text, 1).map(|_| ())
+        };
+        let (no_place, no_value) = (Err(malformed(NO_PLACE)), Err(malformed(NO_VALUE)));
+        assert_eq!(error(centroid), no_place);
+        assert_eq!(error(offset), no_value);
+        assert_eq!(error(&format!("{centroid} {offset}")), no_place);
+        assert_eq!(error(&format!("{offset} {centroid}")), no_value);
+    }
+
     /// A program declaring an invariant position is taken as declaring the position.
     #[test]
     fn an_invariant_position_is_the_position() {
