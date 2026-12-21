@@ -1851,7 +1851,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(found_enums, "pub fn mapped_length<A: {top}>(resource: &{path}<'_, A>, subresource: u32, row_pitch: u32, depth_pitch: u32) -> Option<usize> {{\n    match resource {{");
         for kind in g.kinds_deriving(&resource_key) {
             let kind_name = &g.kinds[kind].name;
-            let shape = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D].into_iter().find(|shape| shape.kind() == kind_name);
+            let shape = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D].into_iter().find(|shape| shape.kind() == **kind_name);
             match shape {
                 Some(shape) => {
                     let trait_path = writer.trait_path(&g.kinds[kind].root);
@@ -1869,7 +1869,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(found_enums, "pub fn mapped_length_found<A: {top}>(resource: &{found_path}<A>, subresource: u32, row_pitch: u32, depth_pitch: u32) -> Option<usize> {{\n    match resource {{");
         for kind in g.kinds_deriving(&resource_key) {
             let kind_name = &g.kinds[kind].name;
-            let shape = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D].into_iter().find(|shape| shape.kind() == kind_name);
+            let shape = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D].into_iter().find(|shape| shape.kind() == **kind_name);
             match shape {
                 Some(shape) => {
                     let root = &g.kinds[kind].root;
@@ -1899,7 +1899,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(found_enums, "pub fn upload_length<A: {top}>(resource: &{path}<'_, A>, subresource: u32, region: Option<&{region_path}>, row_pitch: u32, depth_pitch: u32) -> Option<usize> {{\n    match resource {{");
         for kind in g.kinds_deriving(&resource_key) {
             let kind_name = &g.kinds[kind].name;
-            let shape = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D].into_iter().find(|shape| shape.kind() == kind_name);
+            let shape = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D].into_iter().find(|shape| shape.kind() == **kind_name);
             match shape {
                 Some(shape) => {
                     let trait_path = writer.trait_path(&g.kinds[kind].root);
@@ -1915,7 +1915,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(found_enums, "pub fn upload_length_found<A: {top}>(resource: &{found_path}<A>, subresource: u32, region: Option<&{region_path}>, row_pitch: u32, depth_pitch: u32) -> Option<usize> {{\n    match resource {{");
         for kind in g.kinds_deriving(&resource_key) {
             let kind_name = &g.kinds[kind].name;
-            let shape = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D].into_iter().find(|shape| shape.kind() == kind_name);
+            let shape = [crate::api::Shape::Buffer, crate::api::Shape::Texture1D, crate::api::Shape::Texture2D, crate::api::Shape::Texture3D].into_iter().find(|shape| shape.kind() == **kind_name);
             match shape {
                 Some(shape) => {
                     let root = &g.kinds[kind].root;

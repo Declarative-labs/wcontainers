@@ -173,24 +173,16 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// The suffix of the rule's functions in lengths.rs.
-    pub fn suffix(self) -> &'static str {
-        match self {
-            Shape::Buffer => "buffer",
-            Shape::Texture1D => "texture_1d",
-            Shape::Texture2D => "texture_2d",
-            Shape::Texture3D => "texture_3d",
-        }
+    /// The suffix of the rule's functions in lengths.rs: its kind in snake case.
+    pub fn suffix(self) -> String {
+        crate::names::snake_case(&self.kind())
     }
 
     /// The object kind of a resource of this shape, by its root interface's name without the API's prefix.
-    pub fn kind(self) -> &'static str {
-        match self {
-            Shape::Buffer => "Buffer",
-            Shape::Texture1D => "Texture1D",
-            Shape::Texture2D => "Texture2D",
-            Shape::Texture3D => "Texture3D",
-        }
+    ///
+    /// Each shape's name is that name.
+    pub fn kind(self) -> String {
+        format!("{self:?}")
     }
 }
 

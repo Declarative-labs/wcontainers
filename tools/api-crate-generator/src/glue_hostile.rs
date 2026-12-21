@@ -2373,7 +2373,7 @@ impl Shapes {
             return Some(format!("Some({KNOWN_TEXT:?})"));
         }
         if ty.starts_with("Option<") {
-            return Some(NONE_TEXT.to_string());
+            return Some(rust_types::NONE.to_string());
         }
         if let Some((element, length)) = self.array_of(ty) {
             let items: Option<Vec<String>> = (0..length).map(|_| self.known_text(element, drawn)).collect();
@@ -2412,7 +2412,7 @@ impl Shapes {
             return Some("false".to_string());
         }
         if ty.starts_with("Option<") {
-            return Some(NONE_TEXT.to_string());
+            return Some(rust_types::NONE.to_string());
         }
         if ty.starts_with("Vec<") {
             return Some("[]".to_string());
@@ -2435,9 +2435,6 @@ impl Shapes {
 
 /// The text of every known C string the recorder answers (`known`); `known_text` shows its `Debug`, the text quoted.
 const KNOWN_TEXT: &str = "known";
-
-/// What an answer's line shows of no value (`NONE` of the suite): Rust's own `Debug` of none.
-pub(super) const NONE_TEXT: &str = "None";
 
 /// What an answer's line shows of an object (`AN_OBJECT` of the suite): its identity is no value to compare.
 pub(super) const AN_OBJECT_TEXT: &str = "an object";
@@ -3809,7 +3806,7 @@ fn refused_answer(ty: &str) -> Option<String> {
         return Some("[]".to_string());
     }
     if ty.starts_with("Option<") {
-        return Some(NONE_TEXT.to_string());
+        return Some(rust_types::NONE.to_string());
     }
     None
 }
@@ -3824,7 +3821,7 @@ fn refused_debug(ty: &str) -> Option<String> {
         return Some("[]".to_string());
     }
     if ty.starts_with("Option<") {
-        return Some(NONE_TEXT.to_string());
+        return Some(rust_types::NONE.to_string());
     }
     if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
         let parts: Option<Vec<String>> = super::record::split_types(inner).iter().map(|part| refused_debug(part)).collect();

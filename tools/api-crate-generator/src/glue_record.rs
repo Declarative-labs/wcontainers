@@ -604,7 +604,7 @@ impl Writer<'_, '_> {
             return Some("[]".to_string());
         }
         if ty.starts_with("Option<") {
-            return Some(super::hostile::NONE_TEXT.to_string());
+            return Some(crate::rust_types::NONE.to_string());
         }
         if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
             let parts: Option<Vec<String>> = split_types(inner).iter().map(|part| self.made_text(part)).collect();

@@ -1,4 +1,4 @@
-//! The names of Rust's number types and `bool`, as the generator writes them in Rust code.
+//! The names of Rust's number types, `bool` and `None`, as the generator writes them in Rust code.
 
 /// The 8-bit unsigned integer.
 pub(crate) const U8: &str = "u8";
@@ -26,6 +26,8 @@ pub(crate) const BOOL: &str = "bool";
 pub(crate) const F32: &str = "f32";
 /// The 64-bit floating-point number.
 pub(crate) const F64: &str = "f64";
+/// No value, as code writes it and as its own `Debug` shows it.
+pub(crate) const NONE: &str = "None";
 
 /// Rust's integer types: the unsigned ones by width, then the signed ones.
 pub(crate) const INTEGERS: [&str; 10] = [U8, U16, U32, U64, USIZE, I8, I16, I32, I64, ISIZE];
@@ -57,6 +59,7 @@ mod tests {
         assert_eq!(INTEGERS, integers);
         assert_eq!(FLOATS, [type_name::<f32>(), type_name::<f64>()]);
         assert_eq!(super::BOOL, type_name::<bool>());
+        assert_eq!(super::NONE, format!("{:?}", None::<u8>));
     }
 
     /// Checks that each number type's layout is the one Rust gives it on this 64-bit machine.

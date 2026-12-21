@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::cheader::LINE_COMMENT_START;
+use crate::rust_types::NONE;
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
 
 /// What a generated implementation's body may not hold: each panics when reached.
@@ -21,21 +22,30 @@ const RUST_FILE: &str = ".rs";
 /// The end of the name of a file of tests only.
 const TESTS_FILE: &str = "_tests.rs";
 
-/// What ends a written table field the glue left null.
-const ABSENT_FIELD: &str = ": Absent,";
+/// What a written table field the glue left null holds.
+const ABSENT_VALUE: &str = "Absent";
+/// What separates a written field's name from its value.
+const FIELD_SEPARATOR: &str = ": ";
+/// What ends a written field.
+const FIELD_END: char = ',';
 /// What starts a written constant.
 const CONSTANT_START: &str = "pub const ";
 /// What a constant that is a function table holds after its name.
 const TABLE_TYPE: &str = "Table = &";
+/// What separates the findings of a failed check, and the failures of a failed generation: one to a line.
+pub(crate) const FINDING_SEPARATOR: &str = "\n";
 /// What ends a written constant's value.
 const VALUE_END: &str = "};";
-/// What ends a table field that holds no function.
-const NONE_FIELD: &str = ": None,";
 
 /// The implementations whose bodies are checked: the glue and the recorder.
 ///
 /// The hostile implementation panics on purpose (its lies), and tests assert.
 const CHECKED: [&str; 2] = [DIRECT_FOLDER, "recorder"];
+
+/// Returns the value of a line that is one written field, or of its last field; none for any other line.
+fn field_value(line: &str) -> Option<&str> {
+    line.strip_suffix(FIELD_END)?.rsplit_once(FIELD_SEPARATOR).map(|(_, value)| value)
+}
 
 /// Returns the findings in a file's text: each a null entry or a panicking body.
 fn findings_in(name: &str, text: &str) -> Vec<String> {
@@ -51,7 +61,8 @@ fn findings_in(name: &str, text: &str) -> Vec<String> {
                 found.push(format!("PANIC BODY {name}:{}: {trimmed}", number + 1));
             }
         }
-        if trimmed.ends_with(ABSENT_FIELD) {
+        let value = field_value(trimmed);
+        if value == Some(ABSENT_VALUE) {
             found.push(format!("NULL ENTRY {name}:{}: {trimmed}", number + 1));
         }
         // A table's constant: every field a function, none `None`.
@@ -59,7 +70,7 @@ fn findings_in(name: &str, text: &str) -> Vec<String> {
             in_table = true;
         } else if in_table && trimmed.starts_with(VALUE_END) {
             in_table = false;
-        } else if in_table && trimmed.ends_with(NONE_FIELD) {
+        } else if in_table && value == Some(NONE) {
             found.push(format!("NULL ENTRY {name}:{}: {trimmed}", number + 1));
         }
     }
@@ -103,7 +114,7 @@ pub fn check(out: &Path, failures: &[String]) -> Result<String, String> {
     if found.is_empty() {
         Ok(format!("COMPLETE: {} files of the direct and recorder crates; null entries 0, panicking bodies 0\n", files.len()))
     } else {
-        Err(format!("COMPLETE FAILED: {} findings\n{}\n", found.len(), found.join("\n")))
+        Err(format!("COMPLETE FAILED: {} findings\n{}\n", found.len(), found.join(FINDING_SEPARATOR)))
     }
 }
 
@@ -116,6 +127,15 @@ mod tests {
         let table = "impl<V: Device> Tables<V> {\n    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        unknown: unknown_table::<V>(),\n        device_get_private_data: None,\n    };\n}\n";
         assert_eq!(findings_in("serve.rs", table), ["NULL ENTRY serve.rs:4: device_get_private_data: None,"]);
         assert_eq!(findings_in("abi.rs", "pub struct DeviceTable {\n    pub device_get_private_data: Absent,\n}\n"), ["NULL ENTRY abi.rs:2: pub device_get_private_data: Absent,"]);
+    }
+
+    /// Checks that only a field's own value decides, and that of a line of several fields only the last one's does.
+    #[test]
+    fn a_fields_own_value_decides() {
+        let table = "    pub const DEVICE: &'static DeviceTable = &DeviceTable {\n        a: Some(a_refused), b: None,\n        c: None, d: Some(d_refused),\n        e: NoneLeft,\n        j: IsNone,\n        f: Option::None,\n        g: None ,\n        h:None,\n        i: None\n    };\n";
+        assert_eq!(findings_in("serve.rs", table), ["NULL ENTRY serve.rs:2: a: Some(a_refused), b: None,"]);
+        let absent = "pub struct T {\n    pub a: AbsentLike,\n    pub z: NotAbsent,\n    pub b: u8, c: Absent,\n    pub d: Absent\n    pub e: Absent;\n}\n";
+        assert_eq!(findings_in("abi.rs", absent), ["NULL ENTRY abi.rs:4: pub b: u8, c: Absent,"]);
     }
 
     #[test]

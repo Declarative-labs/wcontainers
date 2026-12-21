@@ -36,20 +36,27 @@ fn read(set: &sets::Set, path: &str, more: &[&str]) -> Result<registry::Registry
     Ok(registry)
 }
 
+/// Returns each set with its registry files: the one read whole, then the ones added.
+///
+/// EGL reads egl.xml alone; OpenGL ES reads gl.xml and adds ANGLE's file, whose extensions are OpenGL ES's.
+fn files_of<'a>(gl: &'a str, egl: &'a str, angle: &'a str) -> [(&'static sets::Set, &'a str, Vec<&'a str>); 2] {
+    [(&sets::EGL, egl, Vec::new()), (&sets::OPENGL_ES, gl, vec![angle])]
+}
+
 /// Writes the OpenGL ES and EGL crates into `out/crates`, and returns the report.
 pub fn generate(gl: &str, egl: &str, angle: &str, out: &std::path::Path) -> Result<String, String> {
     let mut report = String::new();
     let mut failures = Vec::new();
     let mut written = Vec::new();
-    for (set, path, more) in [(&sets::EGL, egl, &[][..]), (&sets::OPENGL_ES, gl, &[angle][..])] {
-        let registry = read(set, path, more)?;
+    for (set, path, more) in files_of(gl, egl, angle) {
+        let registry = read(set, path, &more)?;
         match classify::classify(&registry, set) {
             Ok(classified) => written.push((set, registry, classified)),
             Err(failure) => failures.push(failure),
         }
     }
     if !failures.is_empty() {
-        return Err(format!("CLASSIFY FAILED:\n{}", failures.join("\n")));
+        return Err(format!("CLASSIFY FAILED:\n{}", failures.join(crate::complete::FINDING_SEPARATOR)));
     }
     for (set, registry, classified) in &written {
         report.push_str(&write::write(registry, &[set], std::slice::from_ref(classified), out, &TEMPLATES)?);
@@ -59,7 +66,32 @@ pub fn generate(gl: &str, egl: &str, angle: &str, out: &std::path::Path) -> Resu
 
 #[cfg(test)]
 mod made_up_files {
-    use super::{read, sets};
+    use super::{classify, files_of, generate, read, sets};
+
+    /// Checks that a generation whose sets fail to classify fails with every set's failures, EGL's first, one to a line.
+    #[test]
+    fn every_sets_classify_failures_fail_the_generation() {
+        let folder = std::env::temp_dir().join(format!("gac-khronos-fail-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let empty = folder.join("empty.xml");
+        std::fs::write(&empty, "<registry></registry>").expect("the empty file is written");
+        let empty = empty.to_str().expect("a path of text");
+        let failures = |set: &sets::Set| classify::classify(&read(set, empty, &[]).expect("the empty file reads"), set).expect_err("an empty registry has none of the set's commands");
+        let (egl, gl) = (failures(&sets::EGL), failures(&sets::OPENGL_ES));
+        assert!(egl.starts_with("eglBindAPI: not in the registry") && gl.starts_with("glActiveTexture: not in the registry"), "{egl}\n{gl}");
+        let answer = generate(empty, empty, empty, &folder.join("out"));
+        let written = folder.join("out").exists();
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
+        assert_eq!(answer, Err(format!("CLASSIFY FAILED:\n{egl}\n{gl}")));
+        assert!(!written, "nothing is written when a set fails");
+    }
+
+    /// Checks that EGL reads its own file alone, and OpenGL ES its own file with ANGLE's added.
+    #[test]
+    fn each_set_reads_its_own_files() {
+        let files: Vec<(&str, &str, Vec<&str>)> = files_of("gl.xml", "egl.xml", "angle.xml").into_iter().map(|(set, path, more)| (set.folder, path, more)).collect();
+        assert_eq!(files, [("egl", "egl.xml", vec![]), ("opengl-es", "gl.xml", vec!["angle.xml"])]);
+    }
 
     /// Returns a registry text of one extension and one value, both named by the caller.
     ///
