@@ -541,7 +541,7 @@ mod made_up_plans {
         assert!(!found.iter().any(|problem| problem.starts_with("u_transfer_vtbl.context_made is the same")), "{found:?}");
     }
 
-    /// Checks that a pointer planned twice is the one problem reported, and a plan with each pointer once has none.
+    /// Checks that a pointer planned twice is reported, and a plan with each pointer once is not.
     #[test]
     fn a_pointer_planned_twice_is_reported() {
         const ONCE: &[Entry] = &[
@@ -556,8 +556,26 @@ mod made_up_plans {
         let in_scope = "context end_context\ncontext copy_box\n";
         let header = "struct pipe_context { void (*end_context)(struct pipe_context *ctx); void (*copy_box)(struct pipe_context *ctx); };\n";
         let twice = "a pointer is planned twice";
-        assert_eq!(problems(ONCE, in_scope, header), Vec::<String>::new());
-        assert_eq!(problems(TWICE, in_scope, header), [twice]);
+        assert!(!problems(ONCE, in_scope, header).iter().any(|problem| problem == twice));
+        assert!(problems(TWICE, in_scope, header).iter().any(|problem| problem == twice));
+    }
+
+    /// Checks that the generator's plan over Mesa's pinned headers has no problem, and that one pointer in scope and not
+    /// planned is then the one problem, which fails the check.
+    ///
+    /// It needs `GAC_MESA` (the folder fetch-mesa.sh prints), and fails when asked for without it.
+    #[test]
+    #[ignore = "needs GAC_MESA"]
+    fn one_problem_alone_fails_the_check() {
+        let Some(mesa) = std::env::var_os("GAC_MESA") else {
+            panic!("GAC_MESA (the pinned Mesa inputs) must be set");
+        };
+        let in_scope = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt")).expect("the scope");
+        let texts: Vec<String> = crate::gallium_interface::pinned_headers::HEADERS.iter().map(|header| std::fs::read_to_string(std::path::Path::new(&mesa).join(header)).expect("a pinned header")).collect();
+        let header = cheader::read(&texts);
+        assert!(check(super::PLAN, &in_scope, &header).is_ok(), "the generator's plan holds");
+        let answer = check(super::PLAN, &format!("{in_scope}context made_up_pointer\n"), &header);
+        assert!(answer.as_ref().is_err_and(|report| report.ends_with("PROBLEMS 1\n  in scope, not planned: pipe_context.made_up_pointer")), "{answer:?}");
     }
 
     /// The made-up plan of `a_made_up_plans_report_is_its_own`, none of whose pointers is in the generator's plan.

@@ -703,10 +703,10 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
 
 /// The generation over Mesa's pinned headers with one field no rule maps added.
 #[cfg(test)]
-mod pinned_headers {
+pub(crate) mod pinned_headers {
     /// Mesa's headers the generation reads, in the order the generator is given them, under the folder fetch-mesa.sh
     /// prints.
-    const HEADERS: [&str; 10] = [
+    pub(crate) const HEADERS: [&str; 10] = [
         "source/src/compiler/shader_enums.h",
         "build/src/util/format/u_format_gen.h",
         "source/src/util/format/u_formats.h",

@@ -608,13 +608,13 @@ fn data_not_yet_available_answers_not_ready_and_leaves_the_callers_bytes_as_they
         #[expect(unsafe_code, reason = "exact.c's stand-in, told whether its data is ready")]
         // SAFETY: a plain store of the stand-in's.
         unsafe { exact_system_data_ready(i32::from(ready)) };
-        let answer = context.get_data(d3d11::AsynchronousRef::Query(&query), Some(&mut bytes), 0);
+        let answer = context.get_data(d3d11::AsynchronousRef::Query(&query), Some(wcontainers_component_object_model::structures::HeldBytesMut { bytes: &mut bytes, memory_writer: &mut MemoryWriter::new() }), 0);
         let mut held = vec![0_u8; length];
         bytes.read(&mut MemoryWriter::new(), &mut held);
         answers.push((answer, held.iter().all(|byte| *byte == BEFORE), held.iter().all(|byte| *byte == DATA_BYTE)));
     }
     // No bytes (the page: "If NULL, GetData will be used only to check status"): the system is given a null pData.
-    let status_only = context.get_data(d3d11::AsynchronousRef::Query(&query), None::<&mut wcontainers_direct3d_11_recorder::RecordedBytes>, 0);
+    let status_only = context.get_data(d3d11::AsynchronousRef::Query(&query), None::<wcontainers_component_object_model::structures::HeldBytesMut<'_, wcontainers_direct3d_11_recorder::RecordedBytes>>, 0);
     #[expect(unsafe_code, reason = "exact.c's stand-in, asked what it saw and told its data is not ready")]
     // SAFETY: plain loads and a store of the stand-in's.
     let null_given = unsafe { exact_system_data_null() };

@@ -4700,7 +4700,8 @@ mod argument_guard_tests {
         Codecs { decoders: Default::default(), defaults: defaults.iter().map(|path| path.to_string()).collect(), modules: Vec::new(), shapes: Shapes::default() }
     }
 
-    /// A call's caller's bytes are `lying`, then `lying<n>`, each bound once in its prelude.
+    /// A call's caller's bytes are `lying`, then `lying<n>`, each bound once in its prelude with a memory writer of its
+    /// own, and passed with that writer; an optional one is passed as some.
     ///
     /// `n` is the call's next number.
     #[test]
@@ -4708,9 +4709,11 @@ mod argument_guard_tests {
     fn each_further_bytes_argument_is_bound_to_its_own_name() {
         with_writer_of_no_api(|writer| {
             let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&[]));
-            let mut bytes = |name: &str| writer.argument("A::Copy", name, "&mut dyn VolatileBytesMut", &[], &codecs, &mut prelude, &mut counter);
-            assert_eq!((bytes("into").as_deref(), bytes("from").as_deref()), (Some("&mut lying"), Some("&mut lying1")));
-            assert_eq!(prelude, "        let mut lying = bytes();\n        let mut lying1 = bytes();\n");
+            let mut bytes = |name: &str, ty: &str| writer.argument("A::Copy", name, ty, &[], &codecs, &mut prelude, &mut counter);
+            let (into, from) = (bytes("into", "&mut dyn VolatileBytesMut"), bytes("from", "Option<&mut dyn VolatileBytesMut>"));
+            let held = |var: &str| format!("component_object_model::structures::HeldBytesMut {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
+            assert_eq!((into, from), (Some(held("lying")), Some(format!("Some({})", held("lying1")))));
+            assert_eq!(prelude, "        let mut lying = bytes();\n        let mut lying_writer = MemoryWriter::new();\n        let mut lying1 = bytes();\n        let mut lying1_writer = MemoryWriter::new();\n");
         });
     }
 

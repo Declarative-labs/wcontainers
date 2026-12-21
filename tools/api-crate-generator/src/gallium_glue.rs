@@ -220,7 +220,6 @@ struct Writer<'h> {
     done: BTreeSet<String>,
     c_types: String,
     rust: String,
-    failures: Vec<String>,
 }
 
 impl Writer<'_> {
@@ -228,13 +227,9 @@ impl Writer<'_> {
         if !self.done.insert(name.to_string()) {
             return;
         }
-        let fields = match fields(name, self.header) {
-            Ok(fields) => fields,
-            Err(error) => {
-                self.failures.push(error);
-                return;
-            }
-        };
+        // A structure `fields` refuses is left in `done` and written nowhere: the generation's own `fields` of it fails,
+        // named.
+        let Ok(fields) = fields(name, self.header) else { return };
         for field in &fields {
             if let Kind::Nested(inner) = &field.kind {
                 self.structure(inner);
@@ -406,7 +401,7 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
 
 /// Writes flat.h, flat.c (the flattening functions) and flat.rs for the structures the trait layer wrote.
 pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gallium_values::Values, crate_folder: &Path) -> Result<String, String> {
-    let mut writer = Writer { header, done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
+    let mut writer = Writer { header, done: BTreeSet::new(), c_types: String::new(), rust: String::new() };
     for name in written {
         writer.structure(name);
     }
@@ -428,10 +423,8 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
         }
         let _ = writeln!(functions, "void {}_from(const struct {name} *in, struct {} *out)\n{{\n    memset(out, 0, sizeof *out);\n{body}}}\n", c_flat(name), c_flat(name));
     }
+    // A structure the writer could not write is in `done` and fails `fields` here, named, before anything is written.
     let (layout_cases, field_rows, left_rows, field_count) = field_layouts(header, &writer.done)?;
-    if !writer.failures.is_empty() {
-        return Err(format!("GALLIUM GLUE FAILED {}:\n  {}", writer.failures.len(), writer.failures.join("\n  ")));
-    }
     let direct = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     std::fs::create_dir_all(&direct).map_err(|error| error.to_string())?;
     let write = |path: std::path::PathBuf, text: &str| std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()));
@@ -711,9 +704,8 @@ mod made_up_fields {
     #[test]
     fn held_is_named_only_where_it_is_read() {
         let header = read(&["struct pipe_inner2 { unsigned a; };\nstruct pipe_outer { struct pipe_inner2 in; };\n".to_string()]);
-        let mut writer = Writer { header: &header, done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
+        let mut writer = Writer { header: &header, done: BTreeSet::new(), c_types: String::new(), rust: String::new() };
         writer.structure("pipe_outer");
-        assert!(writer.failures.is_empty(), "{:?}", writer.failures);
         let owned: Vec<&str> = writer.rust.lines().filter(|line| line.contains("pub fn owned")).collect();
         assert_eq!(owned, ["    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::Inner2> {", "    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::Outer> {"]);
     }
@@ -722,23 +714,25 @@ mod made_up_fields {
     #[test]
     fn client_memory_borrows_from_held() {
         let header = read(&["struct pipe_constant_buffer { unsigned buffer_offset; unsigned buffer_size; const void *user_buffer; };\n".to_string()]);
-        let mut writer = Writer { header: &header, done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
+        let mut writer = Writer { header: &header, done: BTreeSet::new(), c_types: String::new(), rust: String::new() };
         writer.structure("pipe_constant_buffer");
         let owned: Vec<&str> = writer.rust.lines().filter(|line| line.contains("pub fn owned")).collect();
         assert_eq!(owned, ["    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ConstantBuffer> {"]);
     }
 
-    /// Checks that a structure with a field of no kind is recorded as a failure and written nowhere.
+    /// Checks that a structure with a field of no kind is recorded as done and written nowhere, and `fields` names its
+    /// field.
     #[test]
     fn a_field_of_no_kind_fails_its_structure() {
         let header = read(&["struct pipe_bad { unsigned a; struct wc_thing *thing; };\n".to_string()]);
-        let mut writer = Writer { header: &header, done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
+        let mut writer = Writer { header: &header, done: BTreeSet::new(), c_types: String::new(), rust: String::new() };
         writer.structure("pipe_bad");
-        assert_eq!((writer.failures, writer.rust, writer.c_types), (vec!["pipe_bad.thing: struct wc_thing*".to_string()], String::new(), String::new()));
+        assert_eq!((writer.done.contains("pipe_bad"), writer.rust, writer.c_types), (true, String::new(), String::new()));
+        assert_eq!(fields("pipe_bad", &header).err(), Some("pipe_bad.thing: struct wc_thing*".to_string()));
     }
 
-    /// Checks that one structure with a field of no kind fails the generation alone, beside one that is written, and
-    /// that nothing is written.
+    /// Checks that a structure with a field of no kind fails the generation, named by that field, beside one that is
+    /// written, and that nothing is written.
     #[test]
     fn one_failing_structure_fails_the_generation() {
         let header = read(&["struct pipe_good { unsigned a; };\nstruct pipe_bad { unsigned a; struct wc_thing *thing; };\n".to_string()]);
@@ -748,7 +742,7 @@ mod made_up_fields {
         let answer = super::generate(&header, &written, &values, &folder);
         let made = folder.exists();
         let _ = std::fs::remove_dir_all(&folder);
-        assert_eq!(answer, Err("GALLIUM GLUE FAILED 1:\n  pipe_bad.thing: struct wc_thing*".to_string()));
+        assert_eq!(answer, Err("pipe_bad.thing: struct wc_thing*".to_string()));
         assert!(!made, "nothing is written when a structure fails");
     }
 

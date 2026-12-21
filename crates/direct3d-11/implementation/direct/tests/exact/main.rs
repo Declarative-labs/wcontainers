@@ -1279,7 +1279,16 @@ fn data_not_yet_available_answers_not_ready_and_leaves_the_callers_bytes_as_they
         unsafe {
             exact_system_data_ready(i32::from(ready))
         };
-        let answer = context.get_data(d3d11::AsynchronousRef::Query(&query), Some(&mut bytes), 0);
+        let answer = context.get_data(
+            d3d11::AsynchronousRef::Query(&query),
+            Some(
+                wcontainers_component_object_model::structures::HeldBytesMut {
+                    bytes: &mut bytes,
+                    memory_writer: &mut MemoryWriter::new(),
+                },
+            ),
+            0,
+        );
         let mut held = vec![0_u8; length];
         bytes.read(&mut MemoryWriter::new(), &mut held);
         answers.push((
@@ -1291,7 +1300,12 @@ fn data_not_yet_available_answers_not_ready_and_leaves_the_callers_bytes_as_they
     // No bytes (the page: "If NULL, GetData will be used only to check status"): the system is given a null pData.
     let status_only = context.get_data(
         d3d11::AsynchronousRef::Query(&query),
-        None::<&mut wcontainers_direct3d_11_recorder::RecordedBytes>,
+        None::<
+            wcontainers_component_object_model::structures::HeldBytesMut<
+                '_,
+                wcontainers_direct3d_11_recorder::RecordedBytes,
+            >,
+        >,
         0,
     );
     #[expect(
