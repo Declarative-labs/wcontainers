@@ -5546,3 +5546,11 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
 - cargo-mutants 27.1.0 at 9cdd72dc7, whole files: images.rs 282 (143 caught, 13 missed, 126 unviable); registers.rs
   146 (81, 0, 65); ir.rs 84 (69, 2, 12, 1 timeout); arrays.rs 163 (114, 0, 49); targets.rs 118 (55, 18, 45);
   dxil/evaluate.rs 209 (98, 1, 110); lower/hull.rs 232 (139, 39, 54); lower/evaluate.rs 138 (60, 43, 35).
+- Later, his main moved to 0ddeae523 (the new volatile-bytes interface: every read and write takes a memory writer;
+  the RefCell bytes are gone, `ExclusiveSlice` replaces them). Merged as 3eb0e25ac (Cargo.toml and Cargo.lock
+  conflicts resolved by keeping both sides). 8e63cccbc follows it: `HeldBytes` and `HeldBytesMut` carry guest bytes
+  with their memory writer through `write_buffer_from`, `write_texture_from` and `finish_read_into`; webgpu's held
+  write source is an `FnMut`; the tests use `ExclusiveSlice`; the suite's `Drifting` takes the new signatures. NOT
+  BUILT: the rented machine stopped answering at about 11:00 UTC and had not returned at 14:08 UTC. The fronts'
+  own volatile-bytes calls (direct3d-11, direct3d-12, directx-graphics-infrastructure, component-object-model) are
+  the API track's and were not changed.
