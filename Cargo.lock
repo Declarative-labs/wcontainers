@@ -3339,6 +3339,7 @@ dependencies = [
 name = "wcontainers-behavior-source"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "vstd",
  "wcontainers-processor-architecture",
  "wcontainers-sink",
@@ -3853,6 +3854,7 @@ dependencies = [
 name = "wcontainers-instruction-behavior-probe"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "vstd",
  "wcontainers-behavior-source",
  "wcontainers-distinguishing-state-generator",
@@ -4199,7 +4201,7 @@ dependencies = [
 name = "wcontainers-processor-architecture"
 version = "0.1.0"
 dependencies = [
- "rangemap",
+ "serde",
  "thiserror",
  "vstd",
  "wcontainers-memory-shard",
@@ -4224,6 +4226,15 @@ name = "wcontainers-processor-architecture-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-processor-architecture",
+]
+
+[[package]]
+name = "wcontainers-processor-architecture-memory-comparison"
+version = "0.1.0"
+dependencies = [
+ "rangemap",
+ "wcontainers-processor-architecture",
+ "wcontainers-sink",
 ]
 
 [[package]]
@@ -4331,6 +4342,7 @@ dependencies = [
 name = "wcontainers-standard-library-assumptions"
 version = "0.1.0"
 dependencies = [
+ "serde_core",
  "vstd",
 ]
 
