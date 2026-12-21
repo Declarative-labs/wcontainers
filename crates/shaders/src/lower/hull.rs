@@ -939,11 +939,380 @@ impl DomainPass<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::geometry::{Reflected, Side};
+    use super::{HullPass, PATCHES_VARIABLE, POINT_COUNTS, Tessellation, TessellationValue};
+    use crate::ConvertError;
+    use crate::ir::{Basic, Ty, builtin, scalar};
+    use crate::stage::tess;
+    use alloc::vec::Vec;
+    use naga::{BinaryOperator, Block, Expression, Literal, Module, Span, Statement};
+    use wcontainers_gpu::reflect::{StageExtras, SystemValue};
+
     /// Registers named more than once, as by values packed in one register, are kept once, in
     /// order.
     #[test]
     fn the_registers_named_are_kept_in_order_each_once() {
         assert_eq!(super::sorted(alloc::vec![3, 1, 3, 0, 1]), [0, 1, 3]);
         assert_eq!(super::sorted(alloc::vec![2, 2]), [2]);
+    }
+
+    /// A stage value of a hull shader, as its describer gives it.
+    struct Value {
+        side: Side,
+        location: Option<(u32, u32)>,
+        builtin: Option<u64>,
+        dims: Vec<u32>,
+        member: Basic,
+        per_point: bool,
+    }
+
+    const F32X4: Basic = Basic {
+        scalar: scalar::F32,
+        size: 4,
+    };
+    const U32: Basic = Basic {
+        scalar: scalar::U32,
+        size: 1,
+    };
+    const BOOL: Basic = Basic {
+        scalar: scalar::BOOL,
+        size: 1,
+    };
+
+    /// An input at `location` (register, component).
+    fn input(location: (u32, u32), dims: &[u32], member: Basic) -> Value {
+        Value {
+            side: Side::Input,
+            location: Some(location),
+            builtin: None,
+            dims: dims.to_vec(),
+            member,
+            per_point: true,
+        }
+    }
+
+    /// A built-in input.
+    fn built_in(which: u64, dims: &[u32], member: Basic, per_point: bool) -> Value {
+        Value {
+            side: Side::Input,
+            location: None,
+            builtin: Some(which),
+            dims: dims.to_vec(),
+            member,
+            per_point,
+        }
+    }
+
+    /// A hull shader's entry point made for `points` (in, out) control points and `values`: the
+    /// result, the module and what it reflects.
+    fn hull(
+        points: (u32, u32),
+        values: Vec<Value>,
+    ) -> (Result<StageExtras, ConvertError>, Module, Vec<Reflected>) {
+        let mut m = Module::default();
+        let main = m
+            .functions
+            .append(naga::Function::default(), Span::UNDEFINED);
+        let ty = crate::build::scalar(&mut m, naga::Scalar::U32);
+        let values: Vec<TessellationValue> = values
+            .into_iter()
+            .map(|v| TessellationValue {
+                var: m.global_variables.append(
+                    naga::GlobalVariable {
+                        name: None,
+                        space: naga::AddressSpace::Private,
+                        binding: None,
+                        ty,
+                        init: None,
+                        memory_decorations: Default::default(),
+                    },
+                    Span::UNDEFINED,
+                ),
+                side: v.side,
+                location: v.location,
+                builtin: v.builtin,
+                ty: Ty {
+                    dims: v.dims,
+                    members: alloc::vec![v.member],
+                },
+                per_point: v.per_point,
+            })
+            .collect();
+        let mut pass = HullPass {
+            module: &mut m,
+            tessellation: Tessellation {
+                points_in: points.0,
+                points_out: points.1,
+                ..Tessellation::default()
+            },
+            values: &values,
+            reflected: Vec::new(),
+        };
+        let done = pass.entry_point(main, None);
+        let reflected = core::mem::take(&mut pass.reflected);
+        (done, m, reflected)
+    }
+
+    /// Every statement of `block`, nested ones too.
+    fn statements(block: &Block) -> Vec<&Statement> {
+        let mut found = Vec::new();
+        let mut stack = alloc::vec![block];
+        while let Some(b) = stack.pop() {
+            for s in b.iter() {
+                found.push(s);
+                match *s {
+                    Statement::Block(ref b) => stack.push(b),
+                    Statement::If {
+                        ref accept,
+                        ref reject,
+                        ..
+                    } => stack.extend([accept, reject]),
+                    Statement::Loop {
+                        ref body,
+                        ref continuing,
+                        ..
+                    } => stack.extend([body, continuing]),
+                    _ => {}
+                }
+            }
+        }
+        found
+    }
+
+    /// A patch takes 1 to 32 control points in, and up to 32 out (Direct3D's
+    /// `D3D11_IA_PATCH_MAX_CONTROL_POINT_COUNT`); any other count is malformed.
+    #[test]
+    fn a_patch_takes_one_to_thirty_two_points_in_and_up_to_thirty_two_out() {
+        for (points, ok) in [
+            ((0, 1), false),
+            ((33, 1), false),
+            ((1, 33), false),
+            ((33, 33), false),
+            ((32, 32), true),
+            ((1, 0), true),
+            ((1, 1), true),
+        ] {
+            let (done, ..) = hull(points, Vec::new());
+            match ok {
+                true => assert!(done.is_ok(), "{points:?}"),
+                false => assert_eq!(
+                    done.err(),
+                    Some(super::malformed(POINT_COUNTS.into())),
+                    "{points:?}"
+                ),
+            }
+        }
+    }
+
+    /// A hull shader's input is read from every input control point: one at a register holds a
+    /// value per point (not fewer), one row or an array of rows, of a type other than bool; the
+    /// position a four-component value per point, never rows; a built-in one value of one
+    /// component, not bool. The control point count is taken, read as the patch's count.
+    #[test]
+    fn a_hull_inputs_shape_is_one_value_per_input_point() {
+        let refused = Err(ConvertError::Unsupported(crate::refusal::HULL_INPUT_SHAPE));
+        let vec3 = Basic {
+            scalar: scalar::F32,
+            size: 3,
+        };
+        let pair = Basic {
+            scalar: scalar::U32,
+            size: 2,
+        };
+        for (name, value, ok) in [
+            ("one row", input((0, 0), &[3], F32X4), true),
+            ("rows", input((0, 0), &[2, 3], F32X4), true),
+            ("short", input((0, 0), &[2], F32X4), false),
+            ("rows of rows", input((0, 0), &[2, 2, 3], F32X4), false),
+            ("bool", input((0, 0), &[3], BOOL), false),
+            (
+                "position",
+                built_in(builtin::POSITION, &[3], F32X4, true),
+                true,
+            ),
+            (
+                "short position",
+                built_in(builtin::POSITION, &[2], F32X4, true),
+                false,
+            ),
+            (
+                "rowed position",
+                built_in(builtin::POSITION, &[2, 3], F32X4, true),
+                false,
+            ),
+            (
+                "narrow position",
+                built_in(builtin::POSITION, &[3], vec3, true),
+                false,
+            ),
+            (
+                "primitive",
+                built_in(builtin::PRIMITIVE_ID, &[], U32, false),
+                true,
+            ),
+            (
+                "primitive array",
+                built_in(builtin::PRIMITIVE_ID, &[1], U32, false),
+                false,
+            ),
+            (
+                "primitive pair",
+                built_in(builtin::PRIMITIVE_ID, &[], pair, false),
+                false,
+            ),
+            (
+                "primitive bool",
+                built_in(builtin::PRIMITIVE_ID, &[], BOOL, false),
+                false,
+            ),
+            (
+                "point count",
+                built_in(builtin::TESS_CONTROL_POINT_COUNT_IN, &[], U32, false),
+                true,
+            ),
+        ] {
+            let (done, m, reflected) = hull((3, 1), alloc::vec![value]);
+            match ok {
+                true => assert!(done.is_ok(), "{name}: {:?}", done.err()),
+                false => assert_eq!(done.map(|_| ()), refused, "{name}"),
+            }
+            let systems: Vec<Option<SystemValue>> = reflected.iter().map(|r| r.system).collect();
+            match name {
+                "primitive" => assert_eq!(systems, [Some(SystemValue::PrimitiveId)]),
+                "point count" => {
+                    assert!(systems.is_empty());
+                    let f = &m.entry_points[0].function;
+                    let var = m.global_variables.iter().next().expect("its variable").0;
+                    let stored: Vec<_> = statements(&f.body)
+                        .into_iter()
+                        .filter_map(|s| match *s {
+                            Statement::Store { pointer, value }
+                                if f.expressions[pointer] == Expression::GlobalVariable(var) =>
+                            {
+                                Some(f.expressions[value].clone())
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    assert_eq!(stored, [Expression::Literal(Literal::U32(3))]);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Inputs at registers are read from their slots of the vertex records, slot 0 being the
+    /// position's: one at register 0 from slot 1, one of two rows at registers 2 and 3 from slots 2
+    /// and 3, each row reflected at its own register.
+    #[test]
+    fn hull_inputs_are_read_from_their_registers_slots() {
+        let (done, m, reflected) = hull(
+            (3, 1),
+            alloc::vec![input((0, 0), &[3], F32X4), input((2, 0), &[2, 3], F32X4)],
+        );
+        assert!(done.is_ok(), "{:?}", done.err());
+        let locations: Vec<Option<u32>> = reflected.iter().map(|r| r.location).collect();
+        assert_eq!(locations, [Some(0), Some(2), Some(3)]);
+        let f = &m.entry_points[0].function;
+        let mut slots: Vec<u32> = f
+            .expressions
+            .iter()
+            .filter_map(|(_, e)| match *e {
+                Expression::Binary {
+                    op: BinaryOperator::Add,
+                    left,
+                    right,
+                } => match (&f.expressions[left], &f.expressions[right]) {
+                    (
+                        &Expression::Binary {
+                            op: BinaryOperator::Multiply,
+                            right: words,
+                            ..
+                        },
+                        &Expression::Literal(Literal::U32(slot)),
+                    ) if matches!(f.expressions[words], Expression::Literal(_)) => Some(slot),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        slots.sort_unstable();
+        slots.dedup();
+        assert_eq!(slots, [1, 2, 3]);
+    }
+
+    /// A patch constant output of two components at component 2 of its register fills words 2 and
+    /// 3 of its slot from its own components 0 and 1; the position output's slot is named in the
+    /// header's position word (slot 0, the only per-point slot).
+    #[test]
+    fn hull_outputs_fill_their_slots_words_and_the_header_names_the_positions() {
+        let pair = Basic {
+            scalar: scalar::F32,
+            size: 2,
+        };
+        let (done, m, _) = hull(
+            (1, 1),
+            alloc::vec![
+                Value {
+                    side: Side::Output,
+                    location: Some((0, 2)),
+                    builtin: None,
+                    dims: Vec::new(),
+                    member: pair,
+                    per_point: false,
+                },
+                Value {
+                    side: Side::Output,
+                    location: None,
+                    builtin: Some(builtin::POSITION),
+                    dims: alloc::vec![1],
+                    member: F32X4,
+                    per_point: true,
+                },
+            ],
+        );
+        assert!(done.is_ok(), "{:?}", done.err());
+        let f = &m.entry_points[0].function;
+        let constant = m.global_variables.iter().next().expect("the constant").0;
+        let mut taken: Vec<u32> = f
+            .expressions
+            .iter()
+            .filter_map(|(_, e)| match *e {
+                Expression::AccessIndex { base, index } => match f.expressions[base] {
+                    Expression::Load { pointer }
+                        if f.expressions[pointer] == Expression::GlobalVariable(constant) =>
+                    {
+                        Some(index)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        taken.sort_unstable();
+        assert_eq!(taken, [0, 1]);
+        let patches = m
+            .global_variables
+            .iter()
+            .find(|(_, g)| g.name.as_deref() == Some(PATCHES_VARIABLE))
+            .expect("the records")
+            .0;
+        let position_word: Vec<_> = statements(&f.body)
+            .into_iter()
+            .filter_map(|s| match *s {
+                Statement::Store { pointer, value } => match f.expressions[pointer] {
+                    Expression::Access { base, index }
+                        if f.expressions[base] == Expression::GlobalVariable(patches)
+                            && f.expressions[index]
+                                == Expression::Literal(Literal::U32(tess::POSITION_SLOT)) =>
+                    {
+                        Some(f.expressions[value].clone())
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(position_word, [Expression::Literal(Literal::U32(0))]);
     }
 }

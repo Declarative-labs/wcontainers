@@ -596,3 +596,271 @@ fn dot(
 ) -> Handle<Expression> {
     math(f, body, e, MathFunction::Dot, &[a, b])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CENTROID, PLACE, SAMPLE_POSITIONS, SLOPE_X};
+    use alloc::vec::Vec;
+    use naga::{BinaryOperator, Block, Expression, Function, Handle, Literal, Module, Statement};
+    use wcontainers_gpu::reflect::VariantKey;
+
+    /// `tests/own/ps_evaluate.dxbc` (its inputs: a colour, a uv without perspective and a value
+    /// interpolated per sample, each evaluated elsewhere; the position, read in a program run per
+    /// sample) converted by the DXBC route into `samples` samples.
+    fn evaluate(samples: u8) -> Module {
+        converted(
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/own/ps_evaluate.dxbc"
+            )),
+            samples,
+        )
+    }
+
+    /// `dxbc` converted by the DXBC route into `samples` samples.
+    fn converted(dxbc: &[u8], samples: u8) -> Module {
+        let key = VariantKey {
+            samples,
+            ..VariantKey::default()
+        };
+        crate::convert(crate::Source::Dxbc(dxbc), &key, None)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .modules
+            .swap_remove(0)
+            .module
+    }
+
+    /// Every function of `m`, entry points last.
+    fn functions(m: &Module) -> Vec<&Function> {
+        m.functions
+            .iter()
+            .map(|(_, f)| f)
+            .chain(m.entry_points.iter().map(|ep| &ep.function))
+            .collect()
+    }
+
+    /// Every statement of `block`, nested ones too.
+    fn statements(block: &Block) -> Vec<&Statement> {
+        let mut found = Vec::new();
+        let mut stack = alloc::vec![block];
+        while let Some(b) = stack.pop() {
+            for s in b.iter() {
+                found.push(s);
+                match *s {
+                    Statement::Block(ref b) => stack.push(b),
+                    Statement::If {
+                        ref accept,
+                        ref reject,
+                        ..
+                    } => stack.extend([accept, reject]),
+                    Statement::Loop {
+                        ref body,
+                        ref continuing,
+                        ..
+                    } => stack.extend([body, continuing]),
+                    Statement::Switch { ref cases, .. } => {
+                        stack.extend(cases.iter().map(|c| &c.body));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        found
+    }
+
+    /// The values stored into the globals whose names start with `prefix`, with their function.
+    fn stored<'a>(m: &'a Module, prefix: &str) -> Vec<(&'a Function, Handle<Expression>)> {
+        let mut found = Vec::new();
+        for f in functions(m) {
+            for s in statements(&f.body) {
+                if let Statement::Store { pointer, value } = *s
+                    && let Expression::GlobalVariable(g) = f.expressions[pointer]
+                    && m.global_variables[g]
+                        .name
+                        .as_deref()
+                        .is_some_and(|n| n.starts_with(prefix))
+                {
+                    found.push((f, value));
+                }
+            }
+        }
+        found
+    }
+
+    /// The entry point's arguments bound to the sample mask.
+    fn sample_masks(m: &Module) -> usize {
+        m.entry_points[0]
+            .function
+            .arguments
+            .iter()
+            .filter(|a| a.binding == Some(naga::Binding::BuiltIn(naga::BuiltIn::SampleMask)))
+            .count()
+    }
+
+    /// Into four samples, Direct3D's centroid is the centre where all four samples are covered: the
+    /// coverage is compared with 0b1111; into one sample the coverage is not read.
+    #[test]
+    fn the_centroid_is_the_centre_where_all_four_samples_are_covered() {
+        let m = evaluate(4);
+        assert_eq!(sample_masks(&m), 1);
+        let full = functions(&m).iter().any(|f| {
+            f.expressions.iter().any(|(_, e)| {
+                matches!(*e, Expression::Binary { op: BinaryOperator::Equal, right, .. }
+                    if f.expressions[right] == Expression::Literal(Literal::U32(0b1111)))
+            })
+        });
+        assert!(full);
+        assert_eq!(sample_masks(&evaluate(1)), 0);
+    }
+
+    /// The sample positions are Direct3D's standard four, in sixteenths of a pixel from the centre:
+    /// (-2, -6), (6, -2), (-6, 2), (2, 6).
+    #[test]
+    fn the_sample_positions_are_direct3ds_standard_four() {
+        let m = evaluate(4);
+        let (_, table) = m
+            .global_variables
+            .iter()
+            .find(|(_, g)| g.name.as_deref() == Some(SAMPLE_POSITIONS))
+            .expect("the table");
+        let e = &m.global_expressions;
+        let Expression::Compose { ref components, .. } = e[table.init.expect("its values")] else {
+            panic!("{:?}", table.init);
+        };
+        let positions: Vec<[f32; 2]> = components
+            .iter()
+            .map(|&c| {
+                let Expression::Compose { ref components, .. } = e[c] else {
+                    panic!("{:?}", e[c]);
+                };
+                [0, 1].map(|i| match e[components[i]] {
+                    Expression::Literal(Literal::F32(v)) => v,
+                    ref other => panic!("{other:?}"),
+                })
+            })
+            .collect();
+        assert_eq!(
+            positions,
+            [
+                [-0.125, -0.375],
+                [0.375, -0.125],
+                [-0.375, 0.125],
+                [0.125, 0.375]
+            ]
+        );
+    }
+
+    /// Each of the three inputs evaluated elsewhere has its place stored once: the one interpolated
+    /// per sample at the sample's position (read from the table), the others at the centre (zero).
+    /// Its slopes are taken of the value times w, but of the value alone for the one without
+    /// perspective. No place nor the position is moved to the centroid: none is declared there.
+    #[test]
+    fn each_evaluated_input_is_placed_where_it_was_interpolated() {
+        for samples in [1, 4] {
+            let m = evaluate(samples);
+            let places = stored(&m, PLACE);
+            let kinds: Vec<&str> = places
+                .iter()
+                .map(|&(f, v)| match f.expressions[v] {
+                    Expression::ZeroValue(_) => "centre",
+                    Expression::Load { .. } => "sample",
+                    _ => "other",
+                })
+                .collect();
+            let count = |k: &str| kinds.iter().filter(|&&x| x == k).count();
+            assert_eq!((count("centre"), count("sample")), (2, 1), "{kinds:?}");
+            let slopes: Vec<&str> = stored(&m, SLOPE_X)
+                .iter()
+                .map(|&(f, v)| match f.expressions[v] {
+                    Expression::Derivative { expr, .. } => match f.expressions[expr] {
+                        Expression::Load { .. } => "value",
+                        Expression::Binary {
+                            op: BinaryOperator::Multiply,
+                            ..
+                        } => "times w",
+                        _ => "other",
+                    },
+                    _ => "other",
+                })
+                .collect();
+            let count = |k: &str| slopes.iter().filter(|&&x| x == k).count();
+            assert_eq!((count("value"), count("times w")), (1, 2), "{slopes:?}");
+            let centroid: Vec<_> = stored(&m, CENTROID).iter().map(|&(_, v)| v).collect();
+            assert_eq!(centroid.len(), 1);
+            // Into one sample the centroid is the centre, the same zero every centre place takes.
+            if samples == 1 {
+                continue;
+            }
+            let from_centroid = functions(&m)
+                .iter()
+                .flat_map(|f| f.expressions.iter())
+                .filter(|&(_, e)| {
+                    matches!(*e, Expression::Binary { op: BinaryOperator::Subtract, left, .. }
+                        if left == centroid[0])
+                })
+                .count();
+            assert_eq!(from_centroid, 0);
+        }
+    }
+
+    /// An evaluation of a perspective-correct input divides by w where it moved, and gives the
+    /// value itself where it did not (a select on the move being zero); one without perspective
+    /// (the uv's) adds its slopes alone. The colour is evaluated three times and the value
+    /// interpolated per sample once.
+    #[test]
+    fn only_perspective_correct_evaluations_divide_by_w() {
+        let m = evaluate(4);
+        let selects = functions(&m)
+            .iter()
+            .map(|f| {
+                f.expressions
+                    .iter()
+                    .filter(|&(_, e)| {
+                        matches!(*e, Expression::Select { condition, .. }
+                            if matches!(f.expressions[condition], Expression::Relational {
+                                fun: naga::RelationalFunction::All, .. }))
+                    })
+                    .count()
+            })
+            .sum::<usize>();
+        assert_eq!(selects, 4);
+    }
+
+    /// The derivatives taken of the position argument itself, which only moving the position takes.
+    fn position_slopes(m: &Module) -> usize {
+        let f = &m.entry_points[0].function;
+        f.expressions
+            .iter()
+            .filter(|&(_, e)| {
+                matches!(*e, Expression::Derivative { expr, .. }
+                    if matches!(f.expressions[expr], Expression::FunctionArgument(i)
+                        if f.arguments[i as usize].binding
+                            == Some(naga::Binding::BuiltIn(naga::BuiltIn::Position { invariant: false }))))
+            })
+            .count()
+    }
+
+    /// The position is moved to the centre (by its slopes along x and y) in a program run per sample
+    /// into four samples, where WGSL gives the sample's place; into one sample every place is the
+    /// centre, and in a program run once a pixel WGSL's place is Direct3D's: neither moves it, nor
+    /// takes w's slopes.
+    #[test]
+    fn the_position_moves_only_in_a_program_run_per_sample_into_several() {
+        assert_eq!(position_slopes(&evaluate(4)), 2);
+        assert_eq!(position_slopes(&evaluate(1)), 0);
+        let early = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/own/ps_early.dxbc"
+        ));
+        for samples in [1, 4] {
+            let m = converted(early, samples);
+            assert_eq!(position_slopes(&m), 0, "{samples}");
+            assert!(
+                !m.global_variables
+                    .iter()
+                    .any(|(_, g)| g.name.as_deref() == Some(super::W_SLOPE)),
+                "{samples}"
+            );
+        }
+    }
+}
