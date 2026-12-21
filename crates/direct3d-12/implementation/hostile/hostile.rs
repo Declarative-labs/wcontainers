@@ -10898,6 +10898,33 @@ const REMAKE_EVERY: u64 = 4096;
 const DROP_ONE_IN: usize = 4;
 
 #[cfg(test)]
+mod touch_tests {
+    use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+    use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+
+    use super::touch;
+
+    /// `touch` leaves bytes lent through the glue's bounded view holding its pattern, 0xa5, in all but their last eight,
+    /// which hold 0x5a: what it writes past their end the view cuts.
+    #[test]
+    fn touched_bytes_hold_the_pattern_then_the_last_word() {
+        let mut held = [0_u8; 24];
+        let mut bytes = wcontainers_component_object_model_direct::BoundedBytes::new(
+            wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice::new(&mut held),
+        );
+        touch(
+            wcontainers_component_object_model::structures::HeldBytesMut {
+                bytes: &mut bytes,
+                memory_writer: &mut MemoryWriter::new(),
+            },
+        );
+        drop(bytes);
+        let mut expected = [0xa5_u8; 24];
+        expected[16..].fill(0x5a);
+        assert_eq!(held, expected);
+    }
+}
+#[cfg(test)]
 mod when_tests {
     use super::{When, due};
 

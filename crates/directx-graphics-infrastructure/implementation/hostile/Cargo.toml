@@ -27,6 +27,7 @@ wcontainers-direct3d-12 = { path = "../../../direct3d-12" }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
+wcontainers-volatile-bytes-exclusive-slice = { path = "../../../volatile-bytes/implementation/exclusive-slice" }
 
 [dev-dependencies]
 wcontainers-directx-graphics-infrastructure-conformance = { path = "../../conformance" }

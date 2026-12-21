@@ -3777,6 +3777,7 @@ dependencies = [
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
@@ -3864,6 +3865,7 @@ dependencies = [
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
@@ -3960,6 +3962,7 @@ dependencies = [
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
 ]
 
 [[package]]
