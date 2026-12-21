@@ -1,6 +1,7 @@
 use core::convert::Infallible;
 
 use vstd::prelude::*;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_volatile_bytes::VolatileBytes;
 
 use wcontainers_sink::BoundedSinkError;
@@ -36,10 +37,11 @@ impl ByteSink for Slice<&mut [u8]> {
         Ok(count)
     }
 
-    fn write_volatile(&mut self, bytes: &impl VolatileBytes) -> Result<
-        usize,
-        BoundedSinkError<Infallible>,
-    > {
+    fn write_volatile<Bytes: VolatileBytes>(
+        &mut self,
+        bytes: &Bytes,
+        memory_writer: &mut Bytes::MemoryWriter,
+    ) -> Result<usize, BoundedSinkError<Infallible>> {
         if self.1.start >= self.1.end || self.1.end > self.0.len() as u64 {
             return Err(BoundedSinkError::Closed);
         }
@@ -52,7 +54,7 @@ impl ByteSink for Slice<&mut [u8]> {
         let start = self.1.start as usize;
         let (_, rest) = self.0.split_at_mut(start);
         let (room, _) = rest.split_at_mut(count);
-        bytes.read(room);
+        bytes.read(memory_writer, room);
         self.1.start = self.1.start + count as u64;
         Ok(count)
     }
@@ -94,7 +96,8 @@ fn copy_into(into: &mut [u8], bytes: &[u8])
 } // verus!
 #[cfg(test)]
 mod tests {
-    use core::cell::RefCell;
+    use wcontainers_volatile_bytes::VolatileBytes;
+    use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
     use super::*;
 
@@ -107,7 +110,10 @@ mod tests {
         let mut slice = Slice(&mut room[..], u64::MIN..end);
         let mut written = *bytes;
         assert_eq!(
-            slice.write_volatile(&RefCell::new(&mut written[..])),
+            slice.write_volatile(
+                &ExclusiveSlice::new(&mut written[..]),
+                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+            ),
             Ok(bytes.len())
         );
         assert_eq!(slice.1, bytes.len() as u64..end);
@@ -124,7 +130,10 @@ mod tests {
         let mut slice = Slice(&mut room[..], start..end);
         let mut written = *bytes;
         assert_eq!(
-            slice.write_volatile(&RefCell::new(&mut written[..])),
+            slice.write_volatile(
+                &ExclusiveSlice::new(&mut written[..]),
+                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+            ),
             Ok(size_of::<u64>())
         );
         assert_eq!(slice.1, end..end);
@@ -143,7 +152,10 @@ mod tests {
         let mut slice = Slice(&mut room[..], end..end);
         let mut written = *b"written";
         assert_eq!(
-            slice.write_volatile(&RefCell::new(&mut written[..])),
+            slice.write_volatile(
+                &ExclusiveSlice::new(&mut written[..]),
+                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+            ),
             Err(BoundedSinkError::Closed)
         );
     }
@@ -155,7 +167,10 @@ mod tests {
         let mut slice = Slice(&mut room[..], u64::MIN..end);
         let mut written = *b"written";
         assert_eq!(
-            slice.write_volatile(&RefCell::new(&mut written[..])),
+            slice.write_volatile(
+                &ExclusiveSlice::new(&mut written[..]),
+                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+            ),
             Err(BoundedSinkError::Closed)
         );
         assert!(room.iter().all(|&byte| byte == u8::MIN));

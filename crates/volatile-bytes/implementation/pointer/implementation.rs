@@ -7,6 +7,9 @@ mod proofs;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering::Relaxed};
 
+use vstd::prelude::Ghost;
+use wcontainers_memory_write_logs::writer_policy::WriterPolicy;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 
 // TODO: the copies call the C library's memmove because Rust has no copy that tolerates a source another party changes. Check on https://github.com/rust-lang/rust/issues/158947 (volatile atomics), https://github.com/rust-lang/rfcs/pull/3301 (a per-byte atomic copy) and https://github.com/rust-lang/rfcs/pull/2728 (volatile atomics); replace the call with Rust's own copy when one is stable.
@@ -23,7 +26,7 @@ pub struct PointerAndLength {
 
 impl PointerAndLength {
     /// # Safety
-    /// For as long as this value, the `PointerBytes` made from it and every part of that live: the `length` bytes from
+    /// For as long as this value and every view made from it live: the `length` bytes from
     /// `pointer` are valid for reads and writes from any thread, reaching them never traps, and no one forms a reference
     /// or a slice over any of them.
     #[expect(unsafe_code, reason = "the promise each pointer and length makes, on which every copy relies")]
@@ -62,17 +65,28 @@ impl PointerBytes {
 
 /// Reads exactly the bytes the caller asks for, which the caller's requirement keeps inside the view.
 impl VolatileBytes for PointerBytes {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.length as u64
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
         let mut bytes = [u8::MIN; LENGTH];
-        self.read_at(offset, &mut bytes);
+        self.read_at(memory_writer, offset, &mut bytes);
         bytes
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
+    fn read_at(
+        &self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+        into: &mut [u8],
+    ) {
         let from = self.at(offset, into.len());
         #[expect(unsafe_code, reason = "the copy out of the bytes")]
         // SAFETY: the requirement of `read_at`, which its caller keeps and a debug build checks in `at`, puts the
@@ -87,11 +101,21 @@ impl VolatileBytes for PointerBytes {
 
 /// Writes exactly the bytes the caller gives, which the caller's requirement keeps inside the view.
 impl VolatileBytesMut for PointerBytes {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        self.write_at(offset, &bytes);
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        self.write_at(memory_writer, offset, &bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
+    fn write_at(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: &[u8],
+    ) {
         let to = self.at(offset, bytes.len());
         #[expect(unsafe_code, reason = "the copy into the bytes")]
         // SAFETY: the requirement of `write_at`, which its caller keeps and a debug build checks in `at`, puts the
@@ -103,7 +127,14 @@ impl VolatileBytesMut for PointerBytes {
         }
     }
 
-    fn copy_from(&mut self, offset: u64, source: &PointerBytes, source_offset: u64, length: usize) {
+    fn copy_from(
+        &mut self,
+        _memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &PointerBytes,
+        source_offset: u64,
+        length: usize,
+    ) {
         let (to, from) = (self.at(offset, length), source.at(source_offset, length));
         #[expect(unsafe_code, reason = "the copy from one view of the bytes to another")]
         // SAFETY: the requirements of `copy_from`, which its caller keeps and a debug build checks in `at`, put the
@@ -141,6 +172,19 @@ impl SharedVolatileBytesMut for PointerBytes {
             "the rest does not start where these bytes end"
         );
         self.length = self.length.saturating_add(rest.length);
+    }
+
+    // An attachment and its fraction of the ownership are proof data alone, so this does nothing at run time.
+    fn destroy_attachment_into(&mut self, _other: PointerBytes) {}
+
+    // The writer policy is proof data alone, so this does nothing at run time.
+    #[allow(reviewable::proof_only_argument, reason = "a writer policy exists only in proofs")]
+    fn replace_policy(
+        self,
+        _memory_writer: &MemoryWriter,
+        _policy: Ghost<WriterPolicy>,
+    ) -> PointerBytes {
+        self
     }
 }
 

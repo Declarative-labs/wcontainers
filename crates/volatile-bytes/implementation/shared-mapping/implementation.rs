@@ -8,6 +8,9 @@ use std::sync::Arc;
 
 use memmap2::{MmapOptions, MmapRaw};
 use thiserror::Error;
+use vstd::prelude::Ghost;
+use wcontainers_memory_write_logs::writer_policy::WriterPolicy;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
@@ -93,31 +96,59 @@ impl SharedMapping {
 
 /// Forwards to the base type.
 impl VolatileBytes for SharedMapping {
+    type MemoryWriter = MemoryWriter;
+
     fn len(&self) -> u64 {
         self.bytes.len()
     }
 
-    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
-        self.bytes.read_array_at(offset)
+    fn read_array_at<const LENGTH: usize>(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+    ) -> [u8; LENGTH] {
+        self.bytes.read_array_at(memory_writer, offset)
     }
 
-    fn read_at(&self, offset: u64, into: &mut [u8]) {
-        self.bytes.read_at(offset, into);
+    fn read_at(
+        &self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        into: &mut [u8],
+    ) {
+        self.bytes.read_at(memory_writer, offset, into);
     }
 }
 
 /// Forwards to the base type.
 impl VolatileBytesMut for SharedMapping {
-    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-        self.bytes.write_array_at(offset, bytes);
+    fn write_array_at<const LENGTH: usize>(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: [u8; LENGTH],
+    ) {
+        self.bytes.write_array_at(memory_writer, offset, bytes);
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) {
-        self.bytes.write_at(offset, bytes);
+    fn write_at(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        bytes: &[u8],
+    ) {
+        self.bytes.write_at(memory_writer, offset, bytes);
     }
 
-    fn copy_from(&mut self, offset: u64, source: &SharedMapping, source_offset: u64, length: usize) {
-        self.bytes.copy_from(offset, &source.bytes, source_offset, length);
+    fn copy_from(
+        &mut self,
+        memory_writer: &mut MemoryWriter,
+        offset: u64,
+        source: &SharedMapping,
+        source_offset: u64,
+        length: usize,
+    ) {
+        self.bytes.copy_from(memory_writer, offset, &source.bytes, source_offset, length);
     }
 }
 
@@ -135,5 +166,21 @@ impl SharedVolatileBytesMut for SharedMapping {
 
     fn rejoin(&mut self, rest: SharedMapping) {
         self.bytes.rejoin(rest.bytes);
+    }
+
+    fn destroy_attachment_into(&mut self, other: SharedMapping) {
+        self.bytes.destroy_attachment_into(other.bytes);
+    }
+
+    #[allow(reviewable::proof_only_argument, reason = "a writer policy exists only in proofs")]
+    fn replace_policy(
+        self,
+        memory_writer: &MemoryWriter,
+        policy: Ghost<WriterPolicy>,
+    ) -> SharedMapping {
+        SharedMapping {
+            bytes: self.bytes.replace_policy(memory_writer, policy),
+            _map: self._map,
+        }
     }
 }

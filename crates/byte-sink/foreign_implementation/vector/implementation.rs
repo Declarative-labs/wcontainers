@@ -3,6 +3,7 @@ use alloc::vec::Vec;
 
 use vstd::prelude::*;
 use wcontainers_standard_library_assumptions::try_resize_byte_vector;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_volatile_bytes::VolatileBytes;
 
 use crate::ByteSink;
@@ -34,7 +35,11 @@ impl ByteSink for Vec<u8> {
         }
     }
 
-    fn write_volatile(&mut self, bytes: &impl VolatileBytes) -> Result<usize, TryReserveError> {
+    fn write_volatile<Bytes: VolatileBytes>(
+        &mut self,
+        bytes: &Bytes,
+        memory_writer: &mut Bytes::MemoryWriter,
+    ) -> Result<usize, TryReserveError> {
         let held = self.len();
         let free = usize::MAX - held;
         let length = if bytes.len() <= free as u64 {
@@ -46,7 +51,7 @@ impl ByteSink for Vec<u8> {
         match try_resize_byte_vector(self, held + length, u8::MIN) {
             Ok(()) => {
                 let (_, room) = self.as_mut_slice().split_at_mut(held);
-                bytes.read(room);
+                bytes.read(memory_writer, room);
                 Ok(length)
             },
             Err(error) => Err(error),
@@ -90,7 +95,8 @@ fn copy_into(into: &mut [u8], bytes: &[u8])
 } // verus!
 #[cfg(test)]
 mod tests {
-    use core::cell::RefCell;
+    use wcontainers_volatile_bytes::VolatileBytes;
+    use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
     use super::*;
 
@@ -100,7 +106,10 @@ mod tests {
         let mut vector = bytes.to_vec();
         let mut appended = *bytes;
         assert_eq!(
-            vector.write_volatile(&RefCell::new(&mut appended[..])),
+            vector.write_volatile(
+                &ExclusiveSlice::new(&mut appended[..]),
+                &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new()
+            ),
             Ok(bytes.len())
         );
         assert_eq!(vector, [bytes.as_slice(), bytes].concat());

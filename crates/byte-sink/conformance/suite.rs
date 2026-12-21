@@ -1,8 +1,10 @@
 //! The tests every implementation of wcontainers-byte-sink runs, written against its traits alone.
 
-use core::cell::RefCell;
 
 use wcontainers_byte_sink::ByteSink;
+use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 /// The bytes written, as many as the size of a `u16`: fewer than each tested sink has room for.
 const BYTES: [u8; size_of::<u16>()] = [u8::MAX; size_of::<u16>()];
@@ -27,7 +29,10 @@ pub fn writes_nothing_from_no_bytes<T: ByteSink>(mut subject: T) {
 
 pub fn writes_at_most_the_volatile_bytes_given<T: ByteSink>(mut subject: T) {
     let mut bytes = BYTES;
-    if let Ok(count) = subject.write_volatile(&RefCell::new(&mut bytes[..])) {
+    if let Ok(count) = subject.write_volatile(
+        &ExclusiveSlice::new(&mut bytes[..]),
+        &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+    ) {
         assert!(
             count <= BYTES.len(),
             "a write took {count} of {} bytes",
@@ -37,7 +42,10 @@ pub fn writes_at_most_the_volatile_bytes_given<T: ByteSink>(mut subject: T) {
 }
 
 pub fn writes_nothing_from_no_volatile_bytes<T: ByteSink>(mut subject: T) {
-    if let Ok(count) = subject.write_volatile(&RefCell::new(&mut [][..])) {
+    if let Ok(count) = subject.write_volatile(
+        &ExclusiveSlice::new(&mut [][..]),
+        &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+    ) {
         assert_eq!(count, usize::MIN);
     }
 }

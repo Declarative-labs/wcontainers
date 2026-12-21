@@ -1,8 +1,10 @@
 //! The tests every implementation of wcontainers-byte-source runs, written against its traits alone.
 
-use core::cell::RefCell;
 
 use wcontainers_byte_source::ByteSource;
+use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 /// The length of the buffer read into, the size of a `u16`: shorter than what each tested source holds.
 const BUFFER_LENGTH: usize = size_of::<u16>();
@@ -28,7 +30,11 @@ pub fn reads_nothing_into_an_empty_buffer<T: ByteSource>(mut subject: T) {
 
 pub fn reads_at_most_the_volatile_buffer<T: ByteSource>(mut subject: T) {
     let mut buffer = [u8::MIN; BUFFER_LENGTH];
-    if let Ok(count) = subject.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN) {
+    if let Ok(count) = subject.read_volatile(
+        &mut ExclusiveSlice::new(&mut buffer[..]),
+        &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+        u64::MIN,
+    ) {
         assert!(
             count <= buffer.len() as u64,
             "a read returned {count} bytes for a buffer of {}",
@@ -38,7 +44,11 @@ pub fn reads_at_most_the_volatile_buffer<T: ByteSource>(mut subject: T) {
 }
 
 pub fn reads_nothing_into_an_empty_volatile_buffer<T: ByteSource>(mut subject: T) {
-    if let Ok(count) = subject.read_volatile(&mut RefCell::new(&mut [][..]), u64::MIN) {
+    if let Ok(count) = subject.read_volatile(
+        &mut ExclusiveSlice::new(&mut [][..]),
+        &mut <ExclusiveSlice as VolatileBytes>::MemoryWriter::new(),
+        u64::MIN,
+    ) {
         assert_eq!(count, u64::MIN);
     }
 }
