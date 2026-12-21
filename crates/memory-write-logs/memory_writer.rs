@@ -1,4 +1,3 @@
-use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
 
 use crate::allocation_ownership::*;
@@ -444,36 +443,40 @@ pub trait MemoryWriter: Sized {
             made.1.membership() == membership_of_new_address_space(),
     ;
 
-    /// Makes the write logs of a new allocation with its writer policy, and returns all of the allocation's ownership.
+    /// Makes a new allocation with the given writer policy, and returns all of its ownership and its logs.
     proof fn new_allocation(
         allocation: MemoryAllocationIdentifier,
         policy: WriterPolicy,
-    ) -> (tracked ownership: Self::AllocationOwnershipFractionToken)
+    ) -> (tracked made: (Self::AllocationOwnershipFractionToken, Self::MemoryWriteLogs))
         requires
             allocation.initial_contents.len() == allocation.length,
         ensures
-            ownership.ownership().ownership_fraction == 1real,
-            ownership.ownership().allocation.identifier == (MemoryAllocationIdentifier {
-                location: ownership.ownership().allocation.identifier.location,
+            made.1.allocation_location() == made.0.ownership().allocation.identifier.location,
+            made.1.logs() == WriterEventLogs::empty(),
+            made.0.ownership().ownership_fraction == 1real,
+            made.0.ownership().allocation.identifier == (MemoryAllocationIdentifier {
+                location: made.0.ownership().allocation.identifier.location,
                 ..allocation
             }),
-            ownership.ownership().attachments == ISet::<AllocationAttachment>::empty(),
-            ownership.ownership().destroyed == ISet::<AllocationAttachment>::empty(),
-            ownership.ownership().allocation.policy_epoch == 0,
-            ownership.ownership().allocation.policy == policy,
-            ownership.ownership().allocation.policy_starting_values == allocation.initial_values(),
+            made.0.ownership().attachments == ISet::<AllocationAttachment>::empty(),
+            made.0.ownership().destroyed == ISet::<AllocationAttachment>::empty(),
+            made.0.ownership().allocation.policy_epoch == 0,
+            made.0.ownership().allocation.policy == policy,
+            made.0.ownership().allocation.policy_starting_values == allocation.initial_values(),
     ;
 
     /// Attaches an allocation that was attached before to another address space, which makes every memory writer of that address space a writer of it.
     proof fn attach_subsequent(
-        tracked credit: OpenInvariantCredit,
+        tracked logs: &mut Self::MemoryWriteLogs,
         tracked ownership: Self::AllocationOwnershipFractionToken,
         tracked address_space: &Self::AddressSpaceEvidence,
         coherence: Coherence,
     ) -> (tracked attachment: Self::AllocationAttachmentFractionToken)
         requires
+            old(logs).allocation_location() == ownership.ownership().allocation.identifier.location,
             !ownership.ownership().is_whole_and_never_attached(),
         ensures
+            final(logs).allocation_location() == old(logs).allocation_location(),
             attachment.attachment().attachment_fraction == 1real,
             attachment.attachment().identifier.allocation
                 == ownership.ownership().allocation.identifier,
@@ -486,25 +489,26 @@ pub trait MemoryWriter: Sized {
                 ),
                 ..ownership.ownership()
             }),
-        opens_invariants [allocation_write_logs_namespace()]
     ;
 
     /// Destroys the attachment, which takes all of it, and returns the ownership that was inside.
     proof fn destroy_attachment(
-        tracked credit: OpenInvariantCredit,
+        tracked logs: &mut Self::MemoryWriteLogs,
         tracked attachment: Self::AllocationAttachmentFractionToken,
     ) -> (tracked ownership: Self::AllocationOwnershipFractionToken)
         requires
+            old(logs).allocation_location()
+                == attachment.attachment().ownership.allocation.identifier.location,
             attachment.attachment().owns_its_allocation(),
             attachment.attachment().attachment_fraction == 1real,
         ensures
+            final(logs).allocation_location() == old(logs).allocation_location(),
             ownership.ownership() == (AllocationOwnershipFraction {
                 destroyed: attachment.attachment().ownership.destroyed.insert(
                     attachment.attachment().identifier,
                 ),
                 ..attachment.attachment().ownership
             }),
-        opens_invariants [allocation_write_logs_namespace()]
     ;
 
     /// Splits off a positive part of this memory writer's fraction of the address space's membership, for a memory writer that starts there.
@@ -576,15 +580,17 @@ pub trait MemoryWriter: Sized {
     /// Attaches an allocation for the first time and begins this memory writer's log in it, which is the first log of the allocation.
     proof fn attach_first(
         tracked &mut self,
-        tracked credit: OpenInvariantCredit,
+        tracked logs: &mut Self::MemoryWriteLogs,
         tracked ownership: Self::AllocationOwnershipFractionToken,
         tracked address_space: &Self::AddressSpaceEvidence,
         coherence: Coherence,
     ) -> (tracked attachment: Self::AllocationAttachmentFractionToken)
         requires
+            old(logs).allocation_location() == ownership.ownership().allocation.identifier.location,
             ownership.ownership().is_whole_and_never_attached(),
             old(self).writer_state().belongs_to(address_space.identity()),
         ensures
+            final(logs).allocation_location() == old(logs).allocation_location(),
             attachment.attachment().attachment_fraction == 1real,
             attachment.attachment().identifier.allocation
                 == ownership.ownership().allocation.identifier,
@@ -613,23 +619,25 @@ pub trait MemoryWriter: Sized {
                     ).counts(),
                     other,
                 ) == 0,
-        opens_invariants [allocation_write_logs_namespace()]
     ;
 
     /// Seals the log that an ended membership left behind in this allocation.
     proof fn observe_seal(
         tracked &mut self,
-        tracked credit: OpenInvariantCredit,
+        tracked logs: &mut Self::MemoryWriteLogs,
         tracked attachment: &Self::AllocationAttachmentFractionToken,
         tracked token: &Self::AddressSpaceMembershipToken,
     )
         requires
+            old(logs).allocation_location()
+                == attachment.attachment().ownership.allocation.identifier.location,
             attachment.attachment().owns_its_allocation(),
             may_access(old(self).writer_state(), attachment.attachment()),
             token.membership().logs.contains_key(
                 attachment.attachment().ownership.allocation.identifier.location,
             ),
         ensures
+            final(logs).allocation_location() == old(logs).allocation_location(),
             ({
                 let address_space = attachment.attachment().identifier.address_space;
                 let allocation = attachment.attachment().ownership.allocation.identifier.location;
@@ -663,7 +671,6 @@ pub trait MemoryWriter: Sized {
                         )
                     }
             }),
-        opens_invariants [allocation_write_logs_namespace()]
     ;
 
     /// Records in the memory writer's log how far every other log of this allocation has come.
@@ -804,15 +811,18 @@ pub trait MemoryWriter: Sized {
     /// Replaces the allocation's writer policy, which requires exclusive access to the allocation.
     proof fn replace_policy(
         tracked &self,
-        tracked credit: OpenInvariantCredit,
+        tracked logs: &mut Self::MemoryWriteLogs,
         tracked attachment: Self::AllocationAttachmentFractionToken,
         policy: WriterPolicy,
     ) -> (tracked replaced: Self::AllocationAttachmentFractionToken)
         requires
+            old(logs).allocation_location()
+                == attachment.attachment().ownership.allocation.identifier.location,
             attachment.attachment().owns_its_allocation(),
             attachment.attachment().attachment_fraction == 1real,
             may_replace_policy(self.writer_state(), attachment.attachment()),
         ensures
+            final(logs).allocation_location() == old(logs).allocation_location(),
             exists|logs: WriterEventLogs| #[trigger]
                 is_policy_replaced(
                     replaced.attachment(),
@@ -821,32 +831,34 @@ pub trait MemoryWriter: Sized {
                     policy,
                     logs,
                 ),
-        opens_invariants [allocation_write_logs_namespace()]
     ;
 
-    /// Returns all the logs of an allocation that the memory writer has exclusive access to.
-    proof fn find_logs_with_exclusive_access(
+    /// Shows that the logs of an allocation the memory writer has exclusive access to are its own log and sealed ones.
+    proof fn lemma_exclusive_access_knows_the_logs(
         tracked &self,
-        tracked credit: OpenInvariantCredit,
+        tracked logs: &Self::MemoryWriteLogs,
         tracked attachment: &Self::AllocationAttachmentFractionToken,
-    ) -> (logs: WriterEventLogs)
+    )
         requires
+            logs.allocation_location()
+                == attachment.attachment().ownership.allocation.identifier.location,
             attachment.attachment().owns_its_allocation(),
             has_exclusive_access_since_checkpoint(self.writer_state(), attachment.attachment()),
         ensures
-            are_logs_of_exclusive_writer(logs, self.writer_state(), attachment.attachment()),
-        opens_invariants [allocation_write_logs_namespace()]
+            are_logs_of_exclusive_writer(logs.logs(), self.writer_state(), attachment.attachment()),
     ;
 
     /// Shows that no other memory writer can access an allocation that this one has exclusive access to.
     proof fn lemma_exclusive_access_excludes_other_writers(
         tracked &mut self,
-        tracked credit: OpenInvariantCredit,
+        tracked logs: &Self::MemoryWriteLogs,
         tracked attachment: &Self::AllocationAttachmentFractionToken,
         tracked other: &Self,
         tracked other_attachment: &Self::AllocationAttachmentFractionToken,
     )
         requires
+            logs.allocation_location()
+                == attachment.attachment().ownership.allocation.identifier.location,
             attachment.attachment().owns_its_allocation(),
             other_attachment.attachment().owns_its_allocation(),
             has_exclusive_access(old(self).writer_state(), attachment.attachment()),
@@ -855,7 +867,6 @@ pub trait MemoryWriter: Sized {
             may_access(other.writer_state(), other_attachment.attachment()),
         ensures
             false,
-        opens_invariants [allocation_write_logs_namespace()]
     ;
 
     /// Shows that after writes of values from the offset on, the memory writer may still write any values to the bytes after them.
