@@ -2361,11 +2361,22 @@ mod tests {
         body: &str,
         edit: impl FnOnce(&mut Module, Handle<GlobalVariable>),
     ) -> Module {
+        through_a_buffer_as("2d", texel, format, body, edit)
+    }
+
+    /// As [`through_a_buffer`], the image of the WGSL `shape` (`2d`, `2d_array`).
+    fn through_a_buffer_as(
+        shape: &str,
+        texel: &str,
+        format: wcontainers_gpu::format::Format,
+        body: &str,
+        edit: impl FnOnce(&mut Module, Handle<GlobalVariable>),
+    ) -> Module {
         use super::{Declared, finish, texel_atomics};
         use wcontainers_gpu::reflect::{Reflection, SourceStage, StageExtras, VariantKey};
         use wcontainers_gpu::shader::ShaderStage;
         let (mut m, g) = parsed(&alloc::format!(
-            "@group(0) @binding(160) var image: texture_storage_2d<{texel}, read_write>;
+            "@group(0) @binding(160) var image: texture_storage_{shape}<{texel}, read_write>;
              @compute @workgroup_size(1) fn main() {{ {body} }}"
         ));
         edit(&mut m, g);
@@ -2604,5 +2615,132 @@ mod tests {
                 .count();
             assert_eq!(bitcasts, usize::from(signed), "{signed}");
         }
+    }
+
+    /// The function of `m` named `name`.
+    fn named<'a>(m: &'a Module, name: &str) -> &'a Function {
+        m.functions
+            .iter()
+            .map(|(_, f)| f)
+            .find(|f| f.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    /// The index of `e` into the result of the function's one call, if it is one.
+    fn field_of_call(f: &Function, e: Handle<Expression>) -> Option<u32> {
+        match f.expressions[e] {
+            Expression::AccessIndex { base, index }
+                if matches!(f.expressions[base], Expression::CallResult(_)) =>
+            {
+                Some(index)
+            }
+            _ => None,
+        }
+    }
+
+    /// The size of a 2D image read through a buffer is the buffer's size's width and height (its
+    /// fields 0 and 1); an array's layer count is its field 2.
+    #[test]
+    fn a_size_through_a_buffer_takes_width_height_and_layers_in_order() {
+        use wcontainers_gpu::format::Format;
+        let m = through_a_buffer(
+            "r32uint",
+            Format::R32Uint,
+            "_ = textureDimensions(image);",
+            |_, _| {},
+        );
+        let g = m.global_variables.iter().next().expect("the image").0;
+        let size = named(&m, &alloc::format!("texels_{}_size", g.index()));
+        let returned = size
+            .body
+            .iter()
+            .find_map(|s| match *s {
+                Statement::Return { value } => value,
+                _ => None,
+            })
+            .expect("a value");
+        let Expression::Compose { ref components, .. } = size.expressions[returned] else {
+            panic!("{:?}", size.expressions[returned]);
+        };
+        let fields: Vec<_> = components.iter().map(|&c| field_of_call(size, c)).collect();
+        assert_eq!(fields, [Some(0), Some(1)]);
+        let m = through_a_buffer_as(
+            "2d_array",
+            "r32uint",
+            Format::R32Uint,
+            "_ = textureNumLayers(image);",
+            |_, _| {},
+        );
+        let g = m.global_variables.iter().next().expect("the image").0;
+        let layers = named(&m, &alloc::format!("texels_{}_layers", g.index()));
+        let returned = layers
+            .body
+            .iter()
+            .find_map(|s| match *s {
+                Statement::Return { value } => value,
+                _ => None,
+            })
+            .expect("a value");
+        assert_eq!(field_of_call(layers, returned), Some(2));
+    }
+
+    /// A texel atomic on an array image takes its layer from the coordinate's third component
+    /// (after x and y) and passes it third to the texel's index.
+    #[test]
+    fn an_arrayed_texel_atomics_layer_is_its_third_component() {
+        use naga::VectorSize;
+        use wcontainers_gpu::format::Format;
+        let m = through_a_buffer_as("2d_array", "r32uint", Format::R32Uint, "", |m, g| {
+            let f = &mut m.entry_points[0].function;
+            let image = f
+                .expressions
+                .append(Expression::GlobalVariable(g), Span::UNDEFINED);
+            let one = f
+                .expressions
+                .append(Expression::Literal(Literal::U32(1)), Span::UNDEFINED);
+            let coordinate = f.expressions.append(
+                Expression::Splat {
+                    size: VectorSize::Tri,
+                    value: one,
+                },
+                Span::UNDEFINED,
+            );
+            let pointer = f.expressions.append(
+                Expression::Access {
+                    base: image,
+                    index: coordinate,
+                },
+                Span::UNDEFINED,
+            );
+            f.body.push(
+                Statement::Atomic {
+                    pointer,
+                    fun: naga::AtomicFunction::Add,
+                    value: one,
+                    result: None,
+                },
+                Span::UNDEFINED,
+            );
+        });
+        let stand_in = named(&m, "texel_atomic_0");
+        let index_call = stand_in
+            .body
+            .iter()
+            .find_map(|s| match *s {
+                Statement::Call { ref arguments, .. } if arguments.len() == 3 => {
+                    Some(arguments.clone())
+                }
+                _ => None,
+            })
+            .expect("the texel's index");
+        let from_coordinate = |e: Handle<Expression>| match stand_in.expressions[e] {
+            Expression::AccessIndex { base, index }
+                if matches!(stand_in.expressions[base], Expression::FunctionArgument(0)) =>
+            {
+                Some(index)
+            }
+            _ => None,
+        };
+        assert_eq!(from_coordinate(index_call[2]), Some(2));
     }
 }
