@@ -58,16 +58,15 @@ pub(crate) struct Placed {
     pub(crate) ty: Handle<Type>,
 }
 
-/// A value at a location before the rewrite.
-struct Value {
+/// A value at a location before the rewrite; an output's carries the value it takes (`E`).
+struct Value<E = ()> {
     register: u32,
     component: u32,
     /// Its element type and the registers it takes (more than one for an array).
     element: Handle<Type>,
     rows: u32,
     binding: Binding,
-    /// The value an output takes (none for an input).
-    expression: Option<Handle<Expression>>,
+    expression: E,
 }
 
 fn element_of(module: &Module, ty: Handle<Type>) -> Result<(Handle<Type>, u32), ConvertError> {
@@ -132,7 +131,7 @@ fn with_location(binding: &Binding, register: u32) -> Binding {
 /// array's unset: WGSL's default then), its sampling (the reader leaves a non-perspective one's unset:
 /// the centre then, as WGSL's default, which WebGPU matches between stages only when written), flat for
 /// integers.
-fn register_binding(values: &[&Value], register: u32, scalar: Scalar) -> Binding {
+fn register_binding(values: &[&Value<impl Sized>], register: u32, scalar: Scalar) -> Binding {
     let mut binding = with_location(&values[0].binding, register);
     if let Binding::Location {
         interpolation,
@@ -155,7 +154,10 @@ fn register_binding(values: &[&Value], register: u32, scalar: Scalar) -> Binding
 /// The type of a register's value between stages: a value alone at its first component keeps its
 /// own (as the other stage reads it alone too), else four components of [`register_scalar`].
 /// Whether the value is kept whole is the third.
-fn register_type(module: &mut Module, values: &[&Value]) -> (Handle<Type>, Scalar, bool) {
+fn register_type(
+    module: &mut Module,
+    values: &[&Value<impl Sized>],
+) -> (Handle<Type>, Scalar, bool) {
     if let [v] = values
         && v.component == 0
     {
@@ -166,7 +168,7 @@ fn register_type(module: &mut Module, values: &[&Value]) -> (Handle<Type>, Scala
 }
 
 /// The scalar one register holds: its values' own where they agree, else 32-bit words read as each.
-fn register_scalar(module: &Module, values: &[&Value]) -> Scalar {
+fn register_scalar(module: &Module, values: &[&Value<impl Sized>]) -> Scalar {
     let first = shape(module, values[0].element).0;
     if values.iter().all(|v| shape(module, v.element).0 == first) {
         first
@@ -176,7 +178,7 @@ fn register_scalar(module: &Module, values: &[&Value]) -> Scalar {
 }
 
 /// The values of `values` that take `register`, with the row each takes it at.
-fn at_register(values: &[Value], register: u32) -> Vec<(&Value, u32)> {
+fn at_register<E>(values: &[Value<E>], register: u32) -> Vec<(&Value<E>, u32)> {
     values
         .iter()
         .filter(|v| (v.register..v.register + v.rows).contains(&register))
@@ -184,7 +186,7 @@ fn at_register(values: &[Value], register: u32) -> Vec<(&Value, u32)> {
         .collect()
 }
 
-fn registers(values: &[Value]) -> Vec<u32> {
+fn registers(values: &[Value<impl Sized>]) -> Vec<u32> {
     let mut all: Vec<u32> = values
         .iter()
         .flat_map(|v| v.register..v.register + v.rows)
@@ -227,7 +229,7 @@ pub(crate) fn lay_out(module: &mut Module) -> Result<Vec<Placed>, ConvertError> 
                 element,
                 rows,
                 binding: binding.clone(),
-                expression: None,
+                expression: (),
             },
         ));
     }
@@ -341,18 +343,18 @@ pub(crate) fn lay_out(module: &mut Module) -> Result<Vec<Placed>, ConvertError> 
             element,
             rows,
             binding: o.binding,
-            expression: Some(o.value),
+            expression: o.value,
         });
     }
     w.changed |= !values.is_empty();
     if stage == ShaderStage::Vertex {
         for register in registers(&values) {
             let sharing = at_register(&values, register);
-            let all: Vec<&Value> = sharing.iter().map(|(v, _)| *v).collect();
+            let all: Vec<&Value<_>> = sharing.iter().map(|(v, _)| *v).collect();
             let (ty, scalar, whole) = register_type(module, &all);
             if whole {
                 let (v, row) = sharing[0];
-                let mut value = v.expression.expect("outputs have values");
+                let mut value = v.expression;
                 if v.rows > 1 {
                     value = index(&mut w, value, row);
                 }
@@ -373,7 +375,7 @@ pub(crate) fn lay_out(module: &mut Module) -> Result<Vec<Placed>, ConvertError> 
                 let value = match covering {
                     Some(&(v, row)) => {
                         let (own, width) = shape(module, v.element);
-                        let mut e = v.expression.expect("outputs have values");
+                        let mut e = v.expression;
                         if v.rows > 1 {
                             e = index(&mut w, e, row);
                         }
@@ -412,7 +414,7 @@ pub(crate) fn lay_out(module: &mut Module) -> Result<Vec<Placed>, ConvertError> 
                 ));
             }
             for row in 0..v.rows {
-                let whole = v.expression.expect("outputs have values");
+                let whole = v.expression;
                 let value = if v.rows > 1 {
                     index(&mut w, whole, row)
                 } else {

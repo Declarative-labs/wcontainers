@@ -445,8 +445,10 @@ fn storage_textures_convert_through_buffers() {
 }
 
 /// Only the storage textures whose slots `texels_through_buffer` names go through buffers: of
-/// cs_images' four (u0 to u3), u1 alone, then u2 alone, gives the texel layout of that slot alone
-/// on both routes, its neighbours' bits clear.
+/// cs_images' four (u0 to u3), each alone gives the texel layout of that slot alone on both routes,
+/// its neighbours' bits clear, and all four give all four. The program reads back each time: its
+/// loads, stores of one, two and four components (a float, a signed pair, an unsigned four) and
+/// size queries, of a plain and an arrayed texture, typed as the buffers' texels.
 #[test]
 fn only_the_named_slots_storage_textures_go_through_buffers() {
     let formats = vec![
@@ -458,18 +460,18 @@ fn only_the_named_slots_storage_textures_go_through_buffers() {
     for dxil in [false, true] {
         let file = format!("cs_images.{}", if dxil { "dxil" } else { "dxbc" });
         let bytes = own(&file);
-        for slot in [1, 2] {
+        for slots in [&[0][..], &[1], &[2], &[3], &[0, 1, 2, 3]] {
             let key = VariantKey {
                 storage_formats: formats.clone(),
-                texels_through_buffer: 1 << slot,
+                texels_through_buffer: slots.iter().map(|s| 1 << s).sum(),
                 ..Default::default()
             };
             let source = match dxil {
                 true => Source::Dxil(&bytes),
                 false => Source::Dxbc(&bytes),
             };
-            let c = convert(source, &key, None).unwrap_or_else(|e| panic!("{file} {slot}: {e}"));
-            let layouts: Vec<u32> = c
+            let c = convert(source, &key, None).unwrap_or_else(|e| panic!("{file} {slots:?}: {e}"));
+            let mut layouts: Vec<u32> = c
                 .reflection
                 .helpers
                 .iter()
@@ -478,7 +480,9 @@ fn only_the_named_slots_storage_textures_go_through_buffers() {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(layouts, [slot], "{file}");
+            layouts.sort();
+            assert_eq!(layouts, slots, "{file}");
+            reads_back(&format!("{file} {slots:?}"), &c.modules[0]);
         }
     }
 }

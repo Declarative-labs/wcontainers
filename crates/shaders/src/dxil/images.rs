@@ -231,13 +231,13 @@ pub(crate) struct TexelAtomic {
     fun: AtomicFunction,
 }
 
-/// The image global a texel pointer from the reader indexes, if `e` is one.
+/// The image global a texel pointer from the reader indexes and its coordinate, if `e` is one.
 fn texel_pointer(
     module: &Module,
     f: &Function,
     e: Handle<Expression>,
-) -> Option<Handle<GlobalVariable>> {
-    let Expression::Access { base, .. } = f.expressions[e] else {
+) -> Option<(Handle<GlobalVariable>, Handle<Expression>)> {
+    let Expression::Access { base, index } = f.expressions[e] else {
         return None;
     };
     match f.expressions[base] {
@@ -247,7 +247,7 @@ fn texel_pointer(
                 TypeInner::Image { .. }
             ) =>
         {
-            Some(g)
+            Some((g, index))
         }
         _ => None,
     }
@@ -281,10 +281,7 @@ fn found_in(module: &Module, f: &Function) -> Result<Vec<Found>> {
                     value,
                     result,
                 } => {
-                    if let Some(g) = texel_pointer(module, f, pointer) {
-                        let Expression::Access { index, .. } = f.expressions[pointer] else {
-                            unreachable!("a texel pointer is an access");
-                        };
+                    if let Some((g, index)) = texel_pointer(module, f, pointer) {
                         found.push((pointer, g, index, fun, value, result));
                     }
                 }
@@ -640,7 +637,8 @@ struct Texels {
     buffer: TexelBuffer,
     /// `vec4` of the texel's scalar, which stores take.
     vec4: Handle<Type>,
-    /// A storage image's dimension and whether it is an array; `None` for a typed buffer.
+    /// A storage image's dimension (2D or 3D: [`super::one_d`] makes 1D ones 2D first) and whether
+    /// it is an array; `None` for a typed buffer.
     image: Option<(ImageDimension, bool)>,
     /// Typed buffers: (index) -> vec4. Images: (coordinate, layer if an array) -> vec4.
     load: Option<Handle<Function>>,
@@ -1120,7 +1118,6 @@ impl Texels {
             });
             let s = b.call(size, Vec::new(), true).expect("returns");
             let v = match n {
-                1 => b.field(s, 0),
                 2 => {
                     let x = b.field(s, 0);
                     let y = b.field(s, 1);
@@ -1177,15 +1174,9 @@ impl Texels {
         let index = match (self.image, at) {
             (Some((dim, arrayed)), Some(at)) => {
                 let n = components(dim);
-                let all = n + arrayed as u32;
-                let (xyz, layer) = match (arrayed, all) {
-                    (false, _) => (c, None),
-                    (true, 2) => {
-                        let x = b.field(c, 0);
-                        let l = b.field(c, 1);
-                        (x, Some(l))
-                    }
-                    (true, _) => {
+                let (xyz, layer) = match arrayed {
+                    false => (c, None),
+                    true => {
                         let ty = uints(module, n);
                         let parts = (0..n).map(|i| b.field(c, i)).collect();
                         let xy = b.compose(ty, parts);
@@ -1541,6 +1532,12 @@ pub(super) fn remap(atomics: &mut [TexelAtomic], moved: &[Handle<Function>]) {
     }
 }
 
+/// Whether a storage image (never a typed buffer, `buffer`) at `slot` is read through a buffer of
+/// its texels: its bit of `through` is set. A slot past the mask's 64 never is.
+fn through_buffer(buffer: bool, slot: u32, through: u64) -> bool {
+    !buffer && slot < 64 && through >> slot & 1 != 0
+}
+
 /// Brings the reader's typed buffers and storage images to their final forms: typed buffers by the
 /// variant's route, storage images read through buffers where the variant says, other storage
 /// images of the bound views' formats, and the stand-ins of `atomics` written. Atomic operations on a
@@ -1559,8 +1556,11 @@ pub(crate) fn finish(
     }
     let through = |module: &Module, i: usize| {
         let (var, d) = &globals[i];
-        let slot = d.slot(module, *var);
-        !d.buffer && slot < 64 && variant.texels_through_buffer >> slot & 1 != 0
+        through_buffer(
+            d.buffer,
+            d.slot(module, *var),
+            variant.texels_through_buffer,
+        )
     };
     let casts: Vec<_> = globals
         .iter()
@@ -2249,7 +2249,7 @@ mod tests {
             assert!(
                 pointers
                     .iter()
-                    .all(|&p| texel_pointer(&m, &f, p) == Some(g))
+                    .all(|&p| texel_pointer(&m, &f, p) == Some((g, one)))
             );
             f
         };
@@ -2269,5 +2269,75 @@ mod tests {
         assert_eq!(found(&[2, 0], false), refused);
         assert_eq!(found(&[0, 2], false), refused);
         assert_eq!(found(&[1, 2], false), refused);
+    }
+
+    /// A storage image is read through a buffer exactly where its slot's bit of the variant's mask is
+    /// set; a typed buffer never is, and a slot past the mask's 64 never is.
+    #[test]
+    fn a_storage_image_goes_through_a_buffer_where_its_bit_says() {
+        use super::through_buffer;
+        assert!(through_buffer(false, 3, 1 << 3));
+        assert!(through_buffer(false, 63, 1 << 63));
+        assert!(through_buffer(false, 0, u64::MAX));
+        assert!(!through_buffer(true, 3, 1 << 3));
+        assert!(!through_buffer(false, 3, 1 << 4));
+        assert!(!through_buffer(false, 3, !(1 << 3)));
+        assert!(!through_buffer(false, 64, u64::MAX));
+        assert!(!through_buffer(false, u32::MAX, u64::MAX));
+    }
+
+    /// A storage image loaded as another kind is loaded through a function of its own: one per
+    /// image however often it is loaded, each loading its own image, and each load calls its
+    /// image's.
+    #[test]
+    fn each_cast_image_is_loaded_by_a_function_of_its_own() {
+        use super::{CAST_LOAD_FUNCTION, cast_kinds};
+        let mut m = naga::front::wgsl::parse_str(
+            "@group(0) @binding(0) var a: texture_storage_2d<r32uint, read_write>;
+             @group(0) @binding(1) var b: texture_storage_2d<r32uint, read_write>;
+             @compute @workgroup_size(1) fn main() {
+                 let x = textureLoad(a, vec2<u32>(0u, 0u));
+                 let y = textureLoad(a, vec2<u32>(1u, 0u));
+                 let z = textureLoad(b, vec2<u32>(0u, 1u));
+             }",
+        )
+        .expect("parses");
+        let globals: Vec<_> = m.global_variables.iter().map(|(g, _)| g).collect();
+        let casts: Vec<_> = globals
+            .iter()
+            .map(|&g| (g, (ScalarKind::Sint, ScalarKind::Uint)))
+            .collect();
+        cast_kinds(&mut m, &casts, &mut []).expect("converted");
+        let name = |g: Handle<GlobalVariable>| alloc::format!("{CAST_LOAD_FUNCTION}{}", g.index());
+        let mut made = Vec::new();
+        for (_, f) in m.functions.iter() {
+            let loaded: Vec<_> = f
+                .expressions
+                .iter()
+                .filter_map(|(_, e)| match *e {
+                    Expression::ImageLoad { image, .. } => Some(f.expressions[image].clone()),
+                    _ => None,
+                })
+                .collect();
+            let [Expression::GlobalVariable(g)] = loaded[..] else {
+                panic!("{loaded:?}");
+            };
+            assert_eq!(f.name.as_deref(), Some(name(g).as_str()));
+            made.push(g);
+        }
+        assert_eq!(made, globals);
+        let called: Vec<_> = m.entry_points[0]
+            .function
+            .body
+            .iter()
+            .filter_map(|s| match *s {
+                Statement::Call { function, .. } => m.functions[function].name.clone(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            called,
+            [name(globals[0]), name(globals[0]), name(globals[1])]
+        );
     }
 }
