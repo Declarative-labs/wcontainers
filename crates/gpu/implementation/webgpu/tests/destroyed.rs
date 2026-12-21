@@ -73,8 +73,28 @@ fn a_texture_written_ahead_and_destroyed_before_the_submit_leaves_the_device_wor
     let mut bytes: Vec<u8> = (0..64u8).map(|i| i.wrapping_mul(37) ^ 0x5a).collect();
     let expected = bytes.clone();
     let guest = ExclusiveSlice::new(bytes.as_mut_slice());
-    b.write_texture_from(&whole(&gone), EXTENT, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, 16, 4, WriteMode::Ordered);
-    b.write_texture_from(&whole(&kept), EXTENT, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, 16, 4, WriteMode::Ordered);
+    b.write_texture_from(
+        &whole(&gone),
+        EXTENT,
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut MemoryWriter::new(),
+        },
+        16,
+        4,
+        WriteMode::Ordered,
+    );
+    b.write_texture_from(
+        &whole(&kept),
+        EXTENT,
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut MemoryWriter::new(),
+        },
+        16,
+        4,
+        WriteMode::Ordered,
+    );
     b.destroy(Object::Texture(gone));
     let fence = b.submit();
     b.wait_fence(&fence);

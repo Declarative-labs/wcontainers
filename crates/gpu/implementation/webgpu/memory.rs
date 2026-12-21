@@ -17,10 +17,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use wcontainers_gpu::{
-    Gpu, HeldBytes, HeldBytesMut, error::GpuError, format::FORMAT_FACTS, format::Format, format::FormatKind,
-    resource::CopyBufferTexture, resource::Extent, resource::Origin, resource::ReadSource,
-    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
-    resource::TextureUsage, resource::WriteMode, slow::SlowPath,
+    Gpu, HeldBytes, HeldBytesMut, error::GpuError, format::FORMAT_FACTS, format::Format,
+    format::FormatKind, resource::CopyBufferTexture, resource::Extent, resource::Origin,
+    resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
+    resource::TextureRegion, resource::TextureUsage, resource::WriteMode, slow::SlowPath,
 };
 
 use crate::fill::{AspectRead, DepthSource};
@@ -795,7 +795,15 @@ pub(crate) fn write_texture_impl(
         write_packed(gpu, region, extent, data, row_pitch, rows_per_layer, mode);
     } else {
         let mut src = WriteSource::Owned(data);
-        write_texels(gpu, region, extent, &mut src, row_pitch, rows_per_layer, mode);
+        write_texels(
+            gpu,
+            region,
+            extent,
+            &mut src,
+            row_pitch,
+            rows_per_layer,
+            mode,
+        );
     }
 }
 
@@ -828,7 +836,15 @@ pub(crate) fn write_texture_from_impl(
     }
     let mut read = |from: u64, into: &mut [u8]| held.read_at(memory_writer, from, into);
     let mut src = WriteSource::Held(held.len(), &mut read);
-    write_texels(gpu, region, extent, &mut src, row_pitch, rows_per_layer, mode);
+    write_texels(
+        gpu,
+        region,
+        extent,
+        &mut src,
+        row_pitch,
+        rows_per_layer,
+        mode,
+    );
 }
 
 /// The bytes rows of blocks cover from the first: `rows` rows of `row` bytes in each of `layers`

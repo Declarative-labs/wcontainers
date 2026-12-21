@@ -3,11 +3,11 @@
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
+use super::{allowance, clears, draw, scene};
 use wcontainers_gpu::HeldBytes;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
-use super::{allowance, clears, draw, scene};
 
 use wcontainers_gpu::{
     Gpu, Object, draw::ColorAttachment, draw::LoadOp, draw::PassDesc, draw::StoreOp,
@@ -327,7 +327,15 @@ fn arena_buffers_take_writes_from_held_bytes_in_place() {
     let mut held = words(30)[..8].to_vec();
     let guest = ExclusiveSlice::new(held.as_mut_slice());
     let before = b.counters().buffer_bytes;
-    b.write_buffer_from(&second, 4, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, WriteMode::Ordered);
+    b.write_buffer_from(
+        &second,
+        4,
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut MemoryWriter::new(),
+        },
+        WriteMode::Ordered,
+    );
     assert_eq!(b.counters().buffer_bytes - before, 8);
     let reads = [first, second].map(|buffer| read_buffer_back(&mut b, &buffer, 16));
     b.submit();
@@ -1126,7 +1134,17 @@ fn texture_bytes_add_up_over_each_write() {
     for k in 1..=3u32 {
         let mut held = vec![k as u8; 16 * k as usize];
         let guest = ExclusiveSlice::new(held.as_mut_slice());
-        b.write_texture_from(&region, extent(k), HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, 16, k, WriteMode::Ordered);
+        b.write_texture_from(
+            &region,
+            extent(k),
+            HeldBytes {
+                bytes: &guest,
+                memory_writer: &mut MemoryWriter::new(),
+            },
+            16,
+            k,
+            WriteMode::Ordered,
+        );
         assert_eq!(
             b.counters().texture_bytes - before,
             u64::from(16 * k * (k + 1) / 2),

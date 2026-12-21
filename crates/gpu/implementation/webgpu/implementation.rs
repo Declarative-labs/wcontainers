@@ -48,13 +48,14 @@ use std::sync::{Arc, Mutex};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use wcontainers_gpu::{
-    Gpu, HeldBytes, HeldBytesMut, MAX_BINDING_SETS, Object, StandaloneGpu, caps::Caps, caps::Features, caps::FormatCaps,
-    caps::FormatUse, caps::Limits, draw::PassDesc, error::DeviceStatus, error::GpuError,
-    error::LossReason, format::FORMAT_COUNT, format::FORMAT_FACTS, format::Format,
-    format::FormatKind, helpers::Helpers, resource::BindingEntry, resource::BindingLayoutKey,
-    resource::BufferDesc, resource::BufferUsage, resource::CopyBufferTexture, resource::Extent,
-    resource::Filter, resource::MapIntent, resource::QueryKind, resource::ReadSource,
-    resource::ReadState, resource::SamplerDesc, resource::TextureDesc, resource::TextureDimension,
+    Gpu, HeldBytes, HeldBytesMut, MAX_BINDING_SETS, Object, StandaloneGpu, caps::Caps,
+    caps::Features, caps::FormatCaps, caps::FormatUse, caps::Limits, draw::PassDesc,
+    error::DeviceStatus, error::GpuError, error::LossReason, format::FORMAT_COUNT,
+    format::FORMAT_FACTS, format::Format, format::FormatKind, helpers::Helpers,
+    resource::BindingEntry, resource::BindingLayoutKey, resource::BufferDesc,
+    resource::BufferUsage, resource::CopyBufferTexture, resource::Extent, resource::Filter,
+    resource::MapIntent, resource::QueryKind, resource::ReadSource, resource::ReadState,
+    resource::SamplerDesc, resource::TextureDesc, resource::TextureDimension,
     resource::TextureRegion, resource::TextureUsage, resource::TextureViewDesc,
     resource::WriteMode, shader::Program, shader::ShaderModule, shader::ShaderStage,
     slow::SLOW_PATHS, slow::SlowPaths, state::BlendDesc, state::DepthStencilDesc, state::FillMode,
@@ -2313,7 +2314,11 @@ impl Gpu for WebGpu {
         finish_read_impl(self, readback, dst);
     }
 
-    fn finish_read_into(&mut self, readback: Readback, dst: HeldBytesMut<'_, impl VolatileBytesMut>) {
+    fn finish_read_into(
+        &mut self,
+        readback: Readback,
+        dst: HeldBytesMut<'_, impl VolatileBytesMut>,
+    ) {
         finish_read_into_impl(self, readback, dst);
     }
 

@@ -26,9 +26,6 @@
 use super::{draw, scene};
 
 use wcontainers_gpu::HeldBytes;
-use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
-use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
-use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 use wcontainers_gpu::{
     Gpu, caps::FormatUse, draw::ColorAttachment, draw::LoadOp, draw::PassDesc, draw::StoreOp,
     error::DeviceStatus, error::GpuError, error::LossReason, format::FORMAT_COUNT, format::Format,
@@ -39,6 +36,9 @@ use wcontainers_gpu::{
     resource::WriteMode, shader::StageSet,
 };
 use wcontainers_gpu_webgpu::WebGpu;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 type Buf = <WebGpu as Gpu>::Buffer;
 type Tex = <WebGpu as Gpu>::Texture;
@@ -510,7 +510,15 @@ fn call(
         Path::WriteFrom(n) => {
             let mut bytes = vec![NEW; n as usize];
             let guest = ExclusiveSlice::new(bytes.as_mut_slice());
-            b.write_buffer_from(middle, offset, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, WriteMode::Ordered);
+            b.write_buffer_from(
+                middle,
+                offset,
+                HeldBytes {
+                    bytes: &guest,
+                    memory_writer: &mut MemoryWriter::new(),
+                },
+                WriteMode::Ordered,
+            );
             Ok(Landed::Middle(with(offset, &vec![NEW; n as usize])))
         }
         Path::ReadBack(n) => {
@@ -598,7 +606,10 @@ fn call(
                     b.write_texture_from(
                         &at,
                         extent,
-                        HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() },
+                        HeldBytes {
+                            bytes: &guest,
+                            memory_writer: &mut MemoryWriter::new(),
+                        },
                         pitch,
                         rows_per_layer,
                         WriteMode::Ordered,

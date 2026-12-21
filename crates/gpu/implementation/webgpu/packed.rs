@@ -479,7 +479,7 @@ pub(crate) fn write_packed(
         gpu,
         region,
         extent,
-        &WriteSource::Owned(&texels),
+        &mut WriteSource::Owned(&texels),
         extent.width * texel,
         extent.height,
         mode,

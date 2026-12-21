@@ -2,11 +2,11 @@
 //! (the interface's defaults): run with `--ignored --nocapture`; it prints nanoseconds per MiB.
 #![cfg(not(target_arch = "wasm32"))]
 
+use std::time::Instant;
 use wcontainers_gpu::{HeldBytes, HeldBytesMut};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
-use std::time::Instant;
 
 use wcontainers_gpu::{
     Gpu, StandaloneGpu,
@@ -109,7 +109,15 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
     let mut held: Vec<u8> = (0..PART).map(|i| i as u8).collect();
     let mut guest = ExclusiveSlice::new(held.as_mut_slice());
     // Warm both routes up once.
-    b.write_buffer_from(&dst, 0, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, WriteMode::Ordered);
+    b.write_buffer_from(
+        &dst,
+        0,
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut MemoryWriter::new(),
+        },
+        WriteMode::Ordered,
+    );
     let fence = b.submit();
     b.wait_fence(&fence);
 
@@ -124,7 +132,15 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
     let copied_out = per_mib(start);
     let start = Instant::now();
     for _ in 0..ROUNDS {
-        b.write_buffer_from(&dst, 0, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, WriteMode::Ordered);
+        b.write_buffer_from(
+            &dst,
+            0,
+            HeldBytes {
+                bytes: &guest,
+                memory_writer: &mut MemoryWriter::new(),
+            },
+            WriteMode::Ordered,
+        );
         let fence = b.submit();
         b.wait_fence(&fence);
     }
@@ -159,7 +175,13 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
     for _ in 0..ROUNDS {
         let rb = read_back(&mut b);
         let start = Instant::now();
-        b.finish_read_into(rb, HeldBytesMut { bytes: &mut guest, memory_writer: &mut MemoryWriter::new() });
+        b.finish_read_into(
+            rb,
+            HeldBytesMut {
+                bytes: &mut guest,
+                memory_writer: &mut MemoryWriter::new(),
+            },
+        );
         once_time += start.elapsed().as_nanos();
     }
     let mibs = (PART * ROUNDS) as f64 / MIB;
@@ -194,7 +216,13 @@ fn a_read_back_finished_into_shorter_bytes_fills_them_and_drops_the_rest() {
         b.submit();
         b.wait_read(&rb);
         let mut held = vec![0xee; length];
-        b.finish_read_into(rb, HeldBytesMut { bytes: &mut ExclusiveSlice::new(held.as_mut_slice()), memory_writer: &mut MemoryWriter::new() });
+        b.finish_read_into(
+            rb,
+            HeldBytesMut {
+                bytes: &mut ExclusiveSlice::new(held.as_mut_slice()),
+                memory_writer: &mut MemoryWriter::new(),
+            },
+        );
         assert_eq!(held, data[..length], "into {length} bytes");
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
@@ -213,7 +241,10 @@ fn a_texture_write_from_held_bytes_short_of_its_rows_is_refused() {
     b.write_texture_from(
         &whole(&t),
         ALL,
-        HeldBytes { bytes: &ExclusiveSlice::new(whole_bytes.as_mut_slice()), memory_writer: &mut MemoryWriter::new() },
+        HeldBytes {
+            bytes: &ExclusiveSlice::new(whole_bytes.as_mut_slice()),
+            memory_writer: &mut MemoryWriter::new(),
+        },
         PITCH,
         SIDE,
         WriteMode::Ordered,
@@ -234,7 +265,10 @@ fn a_texture_write_from_held_bytes_short_of_its_rows_is_refused() {
     b.write_texture_from(
         &whole(&t),
         ALL,
-        HeldBytes { bytes: &ExclusiveSlice::new(short.as_mut_slice()), memory_writer: &mut MemoryWriter::new() },
+        HeldBytes {
+            bytes: &ExclusiveSlice::new(short.as_mut_slice()),
+            memory_writer: &mut MemoryWriter::new(),
+        },
         PITCH,
         SIDE,
         WriteMode::Ordered,

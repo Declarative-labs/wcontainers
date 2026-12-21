@@ -13,9 +13,6 @@
 use super::{draw, scene};
 
 use wcontainers_gpu::HeldBytes;
-use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
-use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
-use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 use wcontainers_gpu::{
     Gpu, draw::ColorAttachment, draw::LoadOp, draw::PassDesc, draw::StoreOp, error::DeviceStatus,
     error::LossReason, format::Format, resource::BufferDesc, resource::BufferUsage,
@@ -24,6 +21,9 @@ use wcontainers_gpu::{
     resource::TextureRegion, resource::TextureUsage, resource::WriteMode, slow::SlowPath,
 };
 use wcontainers_gpu_webgpu::WebGpu;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 type Buf = <WebGpu as Gpu>::Buffer;
 type Tex = <WebGpu as Gpu>::Texture;
@@ -270,7 +270,15 @@ fn every_write_into_a_buffer_counts_for_its_shadows() {
     step(&mut b, "a write from held bytes", 1, &|b| {
         let mut bytes = [4u8; 4];
         let guest = ExclusiveSlice::new(&mut bytes[..]);
-        b.write_buffer_from(&x, 8, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, WriteMode::Ordered)
+        b.write_buffer_from(
+            &x,
+            8,
+            HeldBytes {
+                bytes: &guest,
+                memory_writer: &mut MemoryWriter::new(),
+            },
+            WriteMode::Ordered,
+        )
     });
     step(&mut b, "a copy into it", 1, &|b| {
         b.copy_buffer(&other, 0, &x, 0, 8)
@@ -345,7 +353,10 @@ fn writes_staged_through_a_buffer_are_counted() {
     b.write_texture_from(
         &region(&t, 0, 0, 0),
         extent(4, 1, 1),
-        HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() },
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut MemoryWriter::new(),
+        },
         4,
         1,
         WriteMode::Ordered,

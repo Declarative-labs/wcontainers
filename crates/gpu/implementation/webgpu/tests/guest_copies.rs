@@ -94,11 +94,29 @@ fn guest_bytes_reach_staging_memory_with_no_host_copy_of_the_whole() {
     // Each route once first, so what it keeps from call to call is not counted.
     b.write_buffer(&target, 0, &owned, WriteMode::Ordered);
     settle(&mut b);
-    b.write_buffer_from(&target, 0, HeldBytes { bytes: &guest, memory_writer: &mut memory_writer }, WriteMode::Ordered);
+    b.write_buffer_from(
+        &target,
+        0,
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut memory_writer,
+        },
+        WriteMode::Ordered,
+    );
     settle(&mut b);
     let reference = peak_rise(|| b.write_buffer(&target, 0, &owned, WriteMode::Ordered));
     settle(&mut b);
-    let from = peak_rise(|| b.write_buffer_from(&target, 0, HeldBytes { bytes: &guest, memory_writer: &mut memory_writer }, WriteMode::Ordered));
+    let from = peak_rise(|| {
+        b.write_buffer_from(
+            &target,
+            0,
+            HeldBytes {
+                bytes: &guest,
+                memory_writer: &mut memory_writer,
+            },
+            WriteMode::Ordered,
+        )
+    });
     settle(&mut b);
     assert!(
         from <= reference + SLACK_KIB,
@@ -121,11 +139,25 @@ fn guest_bytes_reach_staging_memory_with_no_host_copy_of_the_whole() {
     let rb = read_back(&mut b);
     b.finish_read(rb, &mut plain);
     let rb = read_back(&mut b);
-    b.finish_read_into(rb, HeldBytesMut { bytes: &mut guest, memory_writer: &mut memory_writer });
+    b.finish_read_into(
+        rb,
+        HeldBytesMut {
+            bytes: &mut guest,
+            memory_writer: &mut memory_writer,
+        },
+    );
     let rb = read_back(&mut b);
     let reference = peak_rise(|| b.finish_read(rb, &mut plain));
     let rb = read_back(&mut b);
-    let into = peak_rise(|| b.finish_read_into(rb, HeldBytesMut { bytes: &mut guest, memory_writer: &mut memory_writer }));
+    let into = peak_rise(|| {
+        b.finish_read_into(
+            rb,
+            HeldBytesMut {
+                bytes: &mut guest,
+                memory_writer: &mut memory_writer,
+            },
+        )
+    });
     assert!(
         into <= reference + SLACK_KIB,
         "finish_read_into raised the peak by {into} KiB, finish_read by {reference}"
@@ -197,7 +229,17 @@ fn guest_texels_reach_staging_memory_with_no_host_copy_of_the_whole() {
     // Each route once first, so what it keeps from call to call is not counted.
     b.write_texture(&region, extent, &owned, pitch, rows, WriteMode::Ordered);
     settle(&mut b);
-    b.write_texture_from(&region, extent, HeldBytes { bytes: &guest, memory_writer: &mut memory_writer }, pitch, rows, WriteMode::Ordered);
+    b.write_texture_from(
+        &region,
+        extent,
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut memory_writer,
+        },
+        pitch,
+        rows,
+        WriteMode::Ordered,
+    );
     settle(&mut b);
     let reference =
         peak_rise(|| b.write_texture(&region, extent, &owned, pitch, rows, WriteMode::Ordered));
@@ -207,7 +249,17 @@ fn guest_texels_reach_staging_memory_with_no_host_copy_of_the_whole() {
         "write_texture lands what it was given"
     );
     let from = peak_rise(|| {
-        b.write_texture_from(&region, extent, HeldBytes { bytes: &guest, memory_writer: &mut memory_writer }, pitch, rows, WriteMode::Ordered)
+        b.write_texture_from(
+            &region,
+            extent,
+            HeldBytes {
+                bytes: &guest,
+                memory_writer: &mut memory_writer,
+            },
+            pitch,
+            rows,
+            WriteMode::Ordered,
+        )
     });
     settle(&mut b);
     assert!(

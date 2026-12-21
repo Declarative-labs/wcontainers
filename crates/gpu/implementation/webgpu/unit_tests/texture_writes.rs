@@ -7,15 +7,15 @@
 use super::draw;
 
 use wcontainers_gpu::HeldBytes;
-use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
-use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
-use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 use wcontainers_gpu::{
     Gpu, error::DeviceStatus, error::LossReason, format::Format, resource::Extent,
     resource::Origin, resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
     resource::TextureRegion, resource::TextureUsage, resource::WriteMode, slow::SlowPath,
 };
 use wcontainers_gpu_webgpu::WebGpu;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 type Tex = <WebGpu as Gpu>::Texture;
 
@@ -103,7 +103,17 @@ fn read(b: &mut WebGpu, texture: &Tex) -> Vec<u8> {
 
 fn write_held(b: &mut WebGpu, texture: &Tex, bytes: &mut [u8], mode: WriteMode) {
     let guest = ExclusiveSlice::new(bytes);
-    b.write_texture_from(&whole(texture), EXTENT, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, PITCH, ROWS, mode);
+    b.write_texture_from(
+        &whole(texture),
+        EXTENT,
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut MemoryWriter::new(),
+        },
+        PITCH,
+        ROWS,
+        mode,
+    );
 }
 
 /// Ahead of recorded commands, from the lead encoder: the texels land at their rows and layers,
@@ -239,7 +249,17 @@ fn held_texels_of_a_converted_format_read_back_as_written() {
         }
     }
     let guest = ExclusiveSlice::new(bytes.as_mut_slice());
-    b.write_texture_from(&whole(&t), extent, HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() }, 10, 2, WriteMode::Ordered);
+    b.write_texture_from(
+        &whole(&t),
+        extent,
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut MemoryWriter::new(),
+        },
+        10,
+        2,
+        WriteMode::Ordered,
+    );
     let rb = b
         .read_back(&ReadSource::Texture {
             region: whole(&t),
@@ -293,7 +313,10 @@ fn held_rows_longer_than_a_part_land_whole() {
     b.write_texture_from(
         &whole(&t),
         extent,
-        HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() },
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut MemoryWriter::new(),
+        },
         ROW_PITCH as u32,
         2,
         WriteMode::Ordered,

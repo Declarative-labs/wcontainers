@@ -9,10 +9,10 @@
 //! makes per format (default 1).
 
 use wcontainers_gpu::HeldBytes;
+use wcontainers_graphics_test::scene;
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
 use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
-use wcontainers_graphics_test::scene;
 
 #[allow(dead_code)]
 #[path = "scenes/draw.rs"]
@@ -617,7 +617,10 @@ fn held_blocks_read_back_as_written() {
         b.write_texture_from(
             &region(&t, 0),
             blocks_extent(0),
-            HeldBytes { bytes: &guest, memory_writer: &mut MemoryWriter::new() },
+            HeldBytes {
+                bytes: &guest,
+                memory_writer: &mut MemoryWriter::new(),
+            },
             blocks_extent(0).width / 4 * FORMAT_FACTS[format as usize].block.2,
             blocks_extent(0).height / 4,
             WriteMode::Ordered,
