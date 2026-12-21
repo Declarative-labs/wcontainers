@@ -27,8 +27,9 @@ const CONTEXT_DESTROY: &str = "context_destroy";
 const VERTEX_ELEMENT: &str = "pipe_vertex_element";
 const MAX_SAMPLERS: &str = "PIPE_MAX_SAMPLERS";
 const MAX_ATTRIBUTES: &str = "PIPE_MAX_ATTRIBS";
-/// The registry's maps of the contexts and the states Mesa holds.
-const CONTEXTS: &str = "contexts";
+/// The trait's kind of a context, whose map of the registry serve.rs declares by itself.
+const CONTEXT_KIND: &str = "Context";
+/// The registry's maps of the states Mesa holds.
 const BLEND: &str = "blend";
 const DEPTH_STENCIL_ALPHA: &str = "depth_stencil_alpha";
 const RASTERIZER: &str = "rasterizer";
@@ -110,9 +111,9 @@ const SLICE: &[(&str, &str, Served)] = &[
     (CONTEXT, "delete_vertex_elements_state", Served::Delete(VERTEX_ELEMENTS)),
 ];
 
-/// The kinds the slice holds, each a map of the registry: (kind, field).
+/// The kinds of state the slice holds, each a map of the registry: (kind, field). A context is held too, in a map
+/// serve.rs declares by itself.
 const HELD: &[(&str, &str)] = &[
-    ("Context", CONTEXTS),
     ("Blend", BLEND),
     ("DepthStencilAlpha", DEPTH_STENCIL_ALPHA),
     ("Rasterizer", RASTERIZER),
@@ -247,9 +248,9 @@ pub fn generate(header: &Header) -> Result<(String, String, String), String> {
         let _ = writeln!(filled, "            {name}: {name}::<G>,");
         let _ = writeln!(rust, "{}", rust_function(structure, pointer, *how));
     }
-    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| format!("{kind}: Send + Sync")).collect();
-    let maps: String = HELD.iter().skip(1).map(|(kind, field)| format!("    /// Each {kind} Mesa holds, by key.\n    pub {field}: Map<G::{kind}>,\n")).collect();
-    let new_maps: String = HELD.iter().skip(1).map(|(_, field)| format!("            {field}: Map::default(),\n")).collect();
+    let kinds_bound: Vec<String> = std::iter::once(CONTEXT_KIND).chain(HELD.iter().map(|(kind, _)| *kind)).map(|kind| format!("{kind}: Send + Sync")).collect();
+    let maps: String = HELD.iter().map(|(kind, field)| format!("    /// Each {kind} Mesa holds, by key.\n    pub {field}: Map<G::{kind}>,\n")).collect();
+    let new_maps: String = HELD.iter().map(|(_, field)| format!("            {field}: Map::default(),\n")).collect();
     let header_rust = HEADER_RUST;
     let rust_file = format!(
         "{header_rust}//! The serving glue's first slice: the screen's and the context's life and the five states. Each entry of `Table` is\n//! called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,\n//! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.\n\nuse wcontainers_gallium::{{Gallium, GalliumContext, values}};\n\nuse crate::flat::*;\nuse crate::held::Held;\nuse crate::registry::{{self, Map}};\n\n/// An implementation the glue can serve: its objects may be used from Mesa's threads.\npub trait Servable: Gallium<{}> + Send + Sync + 'static {{}}\n\nimpl<G: Gallium<{}> + Send + Sync + 'static> Servable for G {{}}\n\n/// A bounded list of keys (states at slots), as serve.c's `struct wc_keys`: `count` of them, at most {samplers}.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct KeysList {{\n    /// How many keys are given.\n    pub count: u32,\n    /// The keys (zero names none).\n    pub keys: [usize; {samplers}],\n}}\n\n/// A bounded list of vertex elements, as serve.c's `struct wc_vertex_elements`: `count` of them, at most {attributes}.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct VertexElementsList {{\n    /// How many elements are given.\n    pub count: u32,\n    /// The elements.\n    pub elements: [{}; {attributes}],\n}}\n\n/// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).\n#[repr(C)]\npub struct Table {{\n{table}}}\n\n/// A screen being served: the implementation, the objects Mesa holds by key, and the table its trampolines call.\npub struct Served<G: Servable> {{\n    /// The implementation.\n    pub screen: G,\n    /// Each context Mesa holds, by key.\n    pub contexts: Map<G::Context>,\n{maps}    /// The table serve.c's trampolines call; it lives as long as the screen is served.\n    pub table: Table,\n}}\n\nimpl<G: Servable> Served<G> {{\n    /// A screen of the implementation, with nothing held yet.\n    pub fn new(screen: G) -> Served<G> {{\n        Served {{\n            screen,\n            contexts: Map::default(),\n{new_maps}            table: Table {{\n{filled}            }},\n        }}\n    }}\n}}\n\n#[cfg(mesa)]\n#[expect(unsafe_code, reason = \"serve.c defines wc_screen_create as declared here\")]\nunsafe extern \"C\" {{\n    fn wc_screen_create(key: usize, table: *const Table) -> usize;\n}}\n\n/// Serves an implementation: the address of the `struct pipe_screen` Mesa calls (a number Rust never follows), or None\n/// where C could not allocate it.\n#[cfg(mesa)]\npub fn serve<G: Servable>(screen: G) -> Option<usize> {{\n    let served = std::sync::Arc::new(Served::new(screen));\n    let key = registry::keep_screen(std::sync::Arc::clone(&served));\n    #[expect(unsafe_code, reason = \"serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen\")]\n    // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.\n    let address = unsafe {{ wc_screen_create(key, &raw const served.table) }};\n    if address == 0 {{\n        let _ = registry::take_screen::<Served<G>>(key);\n        return None;\n    }}\n    Some(address)\n}}\n\n{rust}",
