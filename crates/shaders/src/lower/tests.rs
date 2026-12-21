@@ -868,3 +868,75 @@ fn f32tof16_is_clamped_to_the_halfs_range_then_packed() {
         .count();
     assert!(half_clamps >= 1, "{half_clamps}");
 }
+
+/// The position moved to its declared place is stored into the position's own variable, the one
+/// the entry point stores the position argument into: in `ps_evaluate` (run per sample) into four
+/// samples.
+#[test]
+fn a_moved_position_is_stored_into_the_positions_own_variable() {
+    let m = crate::convert(
+        crate::Source::Dxbc(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/own/ps_evaluate.dxbc"
+        ))),
+        &VariantKey {
+            samples: 4,
+            ..VariantKey::default()
+        },
+        None,
+    )
+    .unwrap_or_else(|e| panic!("{e}"))
+    .modules
+    .swap_remove(0)
+    .module;
+    let f = &m.entry_points[0].function;
+    let position = Some(naga::Binding::BuiltIn(naga::BuiltIn::Position {
+        invariant: false,
+    }));
+    let is_position = |e: Handle<Expression>| {
+        matches!(f.expressions[e], Expression::FunctionArgument(i)
+            if f.arguments[i as usize].binding == position)
+    };
+    // (the stored global, the value)
+    let mut stores = Vec::new();
+    let mut stack = vec![&f.body];
+    while let Some(b) = stack.pop() {
+        for s in b.iter() {
+            match *s {
+                Statement::Store { pointer, value } => {
+                    if let Expression::GlobalVariable(g) = f.expressions[pointer] {
+                        stores.push((g, value));
+                    }
+                }
+                Statement::Block(ref b) => stack.push(b),
+                Statement::If {
+                    ref accept,
+                    ref reject,
+                    ..
+                } => stack.extend([accept, reject]),
+                _ => {}
+            }
+        }
+    }
+    let taken: Vec<_> = stores
+        .iter()
+        .filter(|&&(_, v)| is_position(v))
+        .map(|&(g, _)| g)
+        .collect();
+    // The move: the position plus its slopes along x, plus along y.
+    let moved: Vec<_> = stores
+        .iter()
+        .filter(|&&(_, v)| match f.expressions[v] {
+            Expression::Binary {
+                op: BinaryOperator::Add,
+                left,
+                ..
+            } => matches!(f.expressions[left], Expression::Binary {
+                op: BinaryOperator::Add, left, .. } if is_position(left)),
+            _ => false,
+        })
+        .map(|&(g, _)| g)
+        .collect();
+    assert_eq!(moved.len(), 1, "{stores:?}");
+    assert!(taken.contains(&moved[0]), "{taken:?} {moved:?} {stores:?}");
+}
