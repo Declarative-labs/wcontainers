@@ -44,10 +44,10 @@ pub trait Interrupter: Sized + Send + Sync {
     ;
 }
 
-// VERUS: a closure cannot say `no_unwind`, so the callback is a trait whose `call` says it.
+// VERUS: what an `InfallibleClosure` ensures is prophetic, which an invariant cannot hold, so the callback is a trait of its own.
 #[allow(
     reviewable::independent_trait,
-    reason = "it is the callback that `Interrupter::new` is given, it would be an inline closure type, but that cannot say `no_unwind`"
+    reason = "it is the callback that `Interrupter::new` is given, whose promise the interrupter keeps in an invariant"
 )]
 pub trait InterruptRequestedCallback: Send + Sync + 'static {
     spec fn call_requirements(&self) -> bool;
