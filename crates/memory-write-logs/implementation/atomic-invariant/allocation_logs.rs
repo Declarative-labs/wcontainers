@@ -346,6 +346,50 @@ pub(crate) closed spec fn evidence_is_of_logs(
         }
 }
 
+/// The one anchor of an address space's membership, which there is once for each address space.
+#[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
+pub(crate) tracked struct AddressSpaceAnchor {
+    pub(crate) tracked anchor: Resource<MembershipShares>,
+}
+
+impl AddressSpaceAnchor {
+    /// What the anchor is in the membership: no fraction, and the one that no other holder has.
+    pub(crate) open spec fn anchor_value() -> MembershipShares {
+        MembershipShares::Value {
+            fraction: 0real,
+            names: Set::empty(),
+            known: Set::empty(),
+            data: None,
+            anchor: true,
+        }
+    }
+
+    /// The address space whose membership the anchor is of.
+    pub(crate) closed spec fn address_space(&self) -> Loc {
+        self.anchor.loc()
+    }
+
+    /// Whether the proof values agree with each other; an implementation keeps this as a type invariant.
+    pub(crate) closed spec fn is_kept(&self) -> bool {
+        self.anchor.value() == Self::anchor_value()
+    }
+
+    /// Shows that two anchors are of two address spaces.
+    pub(crate) proof fn lemma_anchors_are_two(tracked &mut self, tracked other: &Self)
+        requires
+            old(self).is_kept(),
+            other.is_kept(),
+        ensures
+            *final(self) == *old(self),
+            old(self).address_space() != other.address_space(),
+    {
+        if self.anchor.loc() == other.anchor.loc() {
+            self.anchor.validate_2(&other.anchor);
+            assert(false);
+        }
+    }
+}
+
 /// Memory writers of one address space that ended, with their fraction of its membership and their own logs as they left them.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) tracked struct EndedMemoryWriters {
@@ -395,20 +439,34 @@ impl EndedMemoryWriters {
         }
     }
 
-    /// Makes all the membership of a new address space, which no memory writer holds yet.
-    pub(crate) proof fn of_new_address_space() -> (tracked made: Self)
+    /// Makes the evidence of a new address space with all of its membership, which no memory writer holds yet.
+    pub(crate) proof fn of_new_address_space() -> (tracked made: (AddressSpaceAnchor, Self))
         ensures
-            made.is_kept(),
-            made.fraction() == 1real,
+            made.0.is_kept(),
+            made.1.is_kept(),
+            made.1.address_space() == made.0.address_space(),
+            made.1.fraction() == 1real,
     {
-        let value = MembershipShares::Value {
+        let membership = MembershipShares::Value {
             fraction: 1real,
             names: Set::empty(),
             known: Set::empty(),
             data: None,
             anchor: false,
         };
-        let tracked piece = Resource::alloc(value);
+        let anchor = AddressSpaceAnchor::anchor_value();
+        let whole = MembershipShares::Value {
+            fraction: 1real,
+            names: Set::empty(),
+            known: Set::empty(),
+            data: None,
+            anchor: true,
+        };
+        assert(anchor.is_sound());
+        assert(membership.is_sound());
+        assert(Set::<WriterName>::empty().union(Set::empty()) =~= Set::<WriterName>::empty());
+        assert(MembershipShares::op(anchor, membership) == whole);
+        let tracked (anchor, piece) = Resource::alloc(whole).split(anchor, membership);
         let tracked made = EndedMemoryWriters {
             piece,
             ended: Map::tracked_empty(),
@@ -416,7 +474,7 @@ impl EndedMemoryWriters {
         };
         assert(made.ended_present.dom() =~= made.ended.dom());
         assert(made.piece.value()->names =~= made.ended.dom().union(Set::<WriterName>::empty()));
-        made
+        (AddressSpaceAnchor { anchor }, made)
     }
 
     /// Shows that the fraction of the address space's membership that these memory writers held is positive.

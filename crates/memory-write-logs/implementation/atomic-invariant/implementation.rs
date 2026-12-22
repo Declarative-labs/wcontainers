@@ -13,6 +13,7 @@ mod writer_state;
 
 use vstd::prelude::*;
 
+use crate::allocation_logs::AddressSpaceAnchor;
 use crate::allocation_tokens::{
     AllocationRecord, AttachmentToken, EndedState, OwnershipToken, TurnToken,
 };
@@ -59,10 +60,23 @@ pub tracked struct AttachmentFractionToken {
     tracked token: AttachmentToken,
 }
 
-/// The evidence of one address space's identity.
+/// The evidence of one address space's identity, which is the one anchor of its membership.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
-pub tracked struct AddressSpaceEvidence {
-    ghost identity: vstd::resource::Loc,
+pub tracked struct AddressSpaceToken {
+    tracked kept: KeptAddressSpaceAnchor,
+}
+
+/// The anchor of an address space's membership, kept as the anchor that it is.
+#[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
+pub(crate) tracked struct KeptAddressSpaceAnchor {
+    pub(crate) tracked anchor: AddressSpaceAnchor,
+}
+
+impl KeptAddressSpaceAnchor {
+    #[verifier::type_invariant]
+    spec fn is_consistent(self) -> bool {
+        self.anchor.is_kept()
+    }
 }
 
 /// A fraction of one allocation's ownership, with the entry at the allocation's identity.

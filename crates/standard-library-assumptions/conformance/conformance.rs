@@ -459,6 +459,13 @@ pub fn check_new_atomic<Atomic>(make: impl Fn(bool) -> Atomic, load: impl Fn(&At
     }
 }
 
+/// Checks that a new 64-bit atomic holds the value it was made with.
+pub fn check_new_atomic_u64<Atomic>(make: impl Fn(u64) -> Atomic, load: impl Fn(&Atomic) -> u64) {
+    for value in STORED_VALUES {
+        assert_eq!(load(&make(value)), value, "the atomic holds another value");
+    }
+}
+
 /// Checks that a fallible shared atomic is the atomic it was made from.
 pub fn check_try_new_arc<Atomic, Error>(
     make: impl Fn(bool) -> Atomic,

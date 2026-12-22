@@ -1,0 +1,32 @@
+[package]
+name = "wcontainers-memory-capability-table-btree-map"
+description = "A task's memory capabilities in a B-tree map: any number of address spaces, which the tables of other tasks can have too."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-address-space = { path = "../../../address-space" }
+wcontainers-core-account = { path = "../../../core-account" }
+wcontainers-capability-table = { path = "../../../capability-table" }
+wcontainers-capability-table-btree-map = { path = "../../../capability-table/implementation/btree-map" }
+wcontainers-infallible-clone = { path = "../../../infallible-clone" }
+wcontainers-machine-owned = { path = "../../../machine-owned" }
+wcontainers-memory = { path = "../../../memory" }
+wcontainers-memory-capability-table = { path = "../.." }
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
+wcontainers-standard-library-assumptions = { path = "../../../standard-library-assumptions" }
+thiserror = { version = "2.0.21", default-features = false }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

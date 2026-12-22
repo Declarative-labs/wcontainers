@@ -6,6 +6,7 @@ use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_byte_array_ref::ByteArrayRef;
 use wcontainers_memory_shard::{DataPermission, MemoryPermissions};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
 use wcontainers_precise_instruction_set::distinct_precise_instructions::DistinctPreciseInstructions;
 use wcontainers_processor_architecture::{
@@ -283,11 +284,12 @@ pub trait GuestCodeTranslator<
     /// Translates whole guest instructions into the host code region, and returns the new code's range and the next starting guest address.
     ///
     /// The code is written right after the region's range, which grows to include it.
-    fn translate<DirectExits: Sink<Self::DirectExit>>(
+    fn translate<GuestCode: VolatileBytes, DirectExits: Sink<Self::DirectExit>>(
         &self,
         guest_precise_instruction_set: &impl PreciseInstructionSet<GuestArchitecture>,
         host_precise_instruction_set: &impl PreciseInstructionSet<HostArchitecture>,
-        guest_code: &impl VolatileBytes,
+        guest_code: &GuestCode,
+        memory_writer: &mut GuestCode::MemoryWriter,
         guest_code_address: u64,
         starting_guest_address: u64,
         limit: TranslationLimit,
@@ -327,6 +329,10 @@ pub trait GuestCodeTranslator<
                 host_code_address,
                 old(host_code_region).0@.len(),
             ),
+            wcontainers_memory_write_logs::may_access(
+                old(memory_writer).writer_state(),
+                guest_code.spec_view_target().attachment,
+            ),
         ensures
             final(host_code_region).0@.len() == old(host_code_region).0@.len(),
             final(host_code_region).0@.take(old(host_code_region).1.end as int) == old(
@@ -337,6 +343,14 @@ pub trait GuestCodeTranslator<
             final(host_code_region).1.end <= final(host_code_region).0@.len(),
             old(direct_exits).received().is_prefix_of(final(direct_exits).received()),
             translated is Err ==> final(host_code_region).1.end == old(host_code_region).1.end,
+            translated is Err ==> exists|guest_bytes: Seq<u8>| #[trigger]
+                wcontainers_memory_write_logs::reads_are_logged(
+                    final(memory_writer).writer_state(),
+                    old(memory_writer).writer_state(),
+                    guest_code.spec_view_target(),
+                    (starting_guest_address - guest_code_address) as u64,
+                    guest_bytes,
+                ),
             translated matches Ok(output) ==> {
                 &&& output.newly_written.start == old(host_code_region).1.end
                 &&& output.newly_written.end == final(host_code_region).1.end
@@ -366,7 +380,9 @@ pub trait GuestCodeTranslator<
                     + guest_code.spec_view_target().length
                 &&& exists|guest_bytes: Seq<u8>|
                     {
-                        &&& #[trigger] wcontainers_volatile_bytes::ever_holds(
+                        &&& #[trigger] wcontainers_memory_write_logs::reads_are_logged(
+                            final(memory_writer).writer_state(),
+                            old(memory_writer).writer_state(),
                             guest_code.spec_view_target(),
                             (starting_guest_address - guest_code_address) as u64,
                             guest_bytes,

@@ -7,12 +7,14 @@ edition = "2024"
 path = "interface.rs"
 
 [dependencies]
+wcontainers-core-account = { path = "../core-account" }
 wcontainers-capability-table = { path = "../capability-table" }
 wcontainers-infallible-clone = { path = "../infallible-clone" }
 wcontainers-infallible-partial-eq = { path = "../infallible-partial-eq" }
 wcontainers-machine-owned = { path = "../machine-owned" }
 wcontainers-memory = { path = "../memory" }
 wcontainers-memory-shard = { path = "../memory-shard" }
+wcontainers-memory-write-logs = { path = "../memory-write-logs" }
 wcontainers-volatile-bytes = { path = "../volatile-bytes" }
 thiserror = { version = "2.0.21", default-features = false }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }

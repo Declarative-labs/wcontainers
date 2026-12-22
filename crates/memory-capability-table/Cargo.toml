@@ -8,9 +8,11 @@ path = "interface.rs"
 
 [dependencies]
 wcontainers-address-space = { path = "../address-space" }
+wcontainers-core-account = { path = "../core-account" }
 wcontainers-capability-table = { path = "../capability-table" }
 wcontainers-machine-owned = { path = "../machine-owned" }
 wcontainers-memory = { path = "../memory" }
+wcontainers-memory-write-logs = { path = "../memory-write-logs" }
 thiserror = { version = "2.0.21", default-features = false }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 

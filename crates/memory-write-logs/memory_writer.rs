@@ -489,7 +489,7 @@ pub trait MemoryWriter: Sized {
         AllocationOwnershipFractionToken = Self::AllocationOwnershipFractionToken,
     >;
 
-    type AddressSpaceEvidence: AddressSpaceEvidence;
+    type AddressSpaceToken: AddressSpaceToken;
 
     type MemoryWriteLogs: MemoryWriteLogs;
 
@@ -516,9 +516,9 @@ pub trait MemoryWriter: Sized {
             old(self).writer_state().identity != other.writer_state().identity,
     ;
 
-    /// Makes the evidence of an address space's identity with all of its membership, which no memory writer holds yet.
+    /// Makes the token of a new address space with all of its membership, which no memory writer holds yet.
     proof fn new_address_space() -> (tracked made: (
-        Self::AddressSpaceEvidence,
+        Self::AddressSpaceToken,
         Self::AddressSpaceMembershipToken,
     ))
         ensures
@@ -558,7 +558,7 @@ pub trait MemoryWriter: Sized {
         tracked &self,
         tracked logs: &mut Self::MemoryWriteLogs,
         tracked ownership: Self::AllocationOwnershipFractionToken,
-        tracked address_space: &Self::AddressSpaceEvidence,
+        tracked address_space: &Self::AddressSpaceToken,
         coherence: Coherence,
     ) -> (tracked attachment: Self::AllocationAttachmentFractionToken)
         requires
@@ -721,7 +721,7 @@ pub trait MemoryWriter: Sized {
         tracked &mut self,
         tracked logs: &mut Self::MemoryWriteLogs,
         tracked ownership: Self::AllocationOwnershipFractionToken,
-        tracked address_space: &Self::AddressSpaceEvidence,
+        tracked address_space: &Self::AddressSpaceToken,
         coherence: Coherence,
     ) -> (tracked attachment: Self::AllocationAttachmentFractionToken)
         requires

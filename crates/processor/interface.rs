@@ -5,7 +5,7 @@ extern crate alloc;
 use alloc::vec::Vec;
 use vstd::prelude::*;
 use wcontainers_logical_core::LogicalCore;
-use wcontainers_machine_owned::MachineOwned;
+use wcontainers_machine_owned::{CoreIndex, MachineOwned};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 
 verus! {
@@ -19,7 +19,7 @@ pub trait Processor<
 
     type IntoCoresError;
 
-    spec fn core_indices(&self) -> Set<wcontainers_address_space::CoreIndex>;
+    spec fn core_indices(&self) -> Set<CoreIndex>;
 
     fn into_cores(self) -> (cores: Result<Vec<Self::Core>, Self::IntoCoresError>)
         ensures

@@ -306,7 +306,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
         tracked copy: &mut Self,
         tracked credit: vstd::invariant::OpenInvariantCredit,
         tracked memory_writer: &Self::MemoryWriter,
-        tracked address_space: &<Self::MemoryWriter as MemoryWriter>::AddressSpaceEvidence,
+        tracked address_space: &<Self::MemoryWriter as MemoryWriter>::AddressSpaceToken,
         ownership_fraction: real,
     )
         requires
