@@ -72,9 +72,7 @@ fn moved(reflection: &Reflection, rb: naga::ResourceBinding) -> bool {
         HelperValue::TexelBufferView { set, binding } => set == rb.group && binding == rb.binding,
         HelperValue::TexelLayout { slot } => {
             kind == SlotKind::Storage
-                && (slot < SLOT_KINDS[kind as usize].slots)
-                    .then(|| SLOT_KINDS[kind as usize].first_binding + slot)
-                    == Some(rb.binding)
+                && SLOT_KINDS[kind as usize].first_binding + slot == rb.binding
         }
         _ => false,
     })
@@ -173,15 +171,7 @@ fn offset_function(module: &Module, f: &mut Function, buffers: &[Buffer]) {
             Expression::Access { base, .. } | Expression::AccessIndex { base, .. } => {
                 array_of(f, base)
             }
-            Expression::ArrayLength(pointer) => array_of(f, pointer).or_else(|| {
-                // A length taken of the block holding the array.
-                match f.expressions[pointer] {
-                    Expression::GlobalVariable(g) => {
-                        buffers.iter().find(|b| b.var == g && b.member.is_some())
-                    }
-                    _ => None,
-                }
-            }),
+            Expression::ArrayLength(pointer) => array_of(f, pointer),
             _ => None,
         };
         if let Some(b) = site {

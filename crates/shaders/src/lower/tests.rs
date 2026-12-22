@@ -2,6 +2,8 @@
 
 use super::*;
 
+pub(crate) mod programs;
+
 /// A shader of `stage` with no instruction but its entry point.
 fn entry_only(stage: u64) -> Ir {
     Ir {
@@ -1374,38 +1376,6 @@ fn an_input_evaluated_at_its_own_sample_is_taken_there_only_where_alone_and_move
     );
 }
 
-/// A moved position of fewer than four components (Direct3D allows a `float2 : SV_Position`) is
-/// stored as its own components, so that the module is valid.
-#[test]
-fn a_moved_position_of_two_components_is_stored_as_two() {
-    extern crate std;
-    let bytes = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/own/ps_evaluate.dxbc"
-    ))
-    .expect("ps_evaluate.dxbc");
-    let mut ir = crate::dxbc::to_ir(&bytes).expect("its IR");
-    let position = ir
-        .ops
-        .iter_mut()
-        .find(|op| {
-            op.code == code::DCL_INPUT_BUILT_IN && op.lits.first() == Some(&builtin::POSITION)
-        })
-        .expect("the position input");
-    position.ty.members[0].size = 2;
-    let variant = VariantKey {
-        samples: 4,
-        ..VariantKey::default()
-    };
-    let (m, ..) = lower(&ir, &variant).unwrap_or_else(|e| panic!("{e}"));
-    let checked = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::all(),
-    )
-    .validate(&m);
-    assert!(checked.is_ok(), "{checked:?}");
-}
-
 /// A hull program handing on no control points (`hs_tri_none`) has its control point function
 /// emptied, as it never runs; that function keeps its name, as every function of the module has one.
 #[test]
@@ -1429,134 +1399,4 @@ fn an_emptied_control_point_function_keeps_its_name() {
     for (_, f) in m.functions.iter() {
         assert!(f.name.is_some(), "{f:?}");
     }
-}
-
-/// `ps_eval_exact` with its plain read of one component of the input interpolated at the sample
-/// (`at_sample`, two floats) edited to ask for `size` components from `component`, or from the
-/// whole input where `None`.
-fn input_read(component: Option<u64>, size: u8) -> Result<Module> {
-    extern crate std;
-    let bytes = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/own/ps_eval_exact.dxbc"
-    ))
-    .expect("ps_eval_exact.dxbc");
-    let mut ir = crate::dxbc::to_ir(&bytes).expect("its IR");
-    let input = ir
-        .ops
-        .iter()
-        .position(|op| {
-            op.code == code::DCL_INPUT && op.lits.get(2).is_some_and(|m| m & interp::SAMPLE != 0)
-        })
-        .expect("the input taken at the sample") as u32
-        + 1;
-    let read = (0..ir.ops.len())
-        .find(|&i| {
-            let op = &ir.ops[i];
-            op.code == code::INPUT_LOAD
-                && op.refs.first() == Some(&input)
-                && op.refs.get(1).is_some_and(|&a| {
-                    ir.op(a).is_ok_and(|a| {
-                        a.code == code::CONSTANT && a.lits == [component.unwrap_or(0)]
-                    })
-                })
-        })
-        .expect("a read of the component");
-    ir.ops[read].ty.members[0].size = size;
-    if component.is_none() {
-        ir.ops[read].refs.truncate(1);
-    }
-    let variant = VariantKey {
-        samples: 4,
-        ..VariantKey::default()
-    };
-    lower(&ir, &variant).map(|(m, ..)| m)
-}
-
-/// A read of an input takes the components asked of it: all of it, its first ones, or a run of
-/// them from one component, as far as the input reaches; a run past its end is refused by name.
-#[test]
-fn an_input_read_takes_the_components_asked_within_the_input() {
-    let valid = |m: Result<Module>| {
-        let m = m.unwrap_or_else(|e| panic!("{e}"));
-        naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::all(),
-        )
-        .validate(&m)
-        .map_err(|e| format!("{e:?}"))
-        .map(|_| ())
-    };
-    // The first of two components, read as the one float the program reads there.
-    assert_eq!(valid(input_read(None, 1)), Ok(()), "None, 1");
-    assert_eq!(valid(input_read(Some(0), 1)), Ok(()), "Some(0), 1");
-    assert_eq!(valid(input_read(Some(1), 1)), Ok(()), "Some(1), 1");
-    // Both components, from the whole input and from its first: lowered (the program then uses
-    // them as one float, which the module's checks refuse, so only the lowering is looked at).
-    assert!(input_read(None, 2).is_ok());
-    assert!(input_read(Some(0), 2).is_ok());
-    // Past the end: two from the second, three from the first.
-    for (component, size) in [(1, 2), (0, 3)] {
-        assert_eq!(
-            input_read(Some(component), size).err(),
-            Some(ConvertError::Unsupported(
-                crate::refusal::VECTOR_LOAD_ACROSS_ELEMENTS
-            )),
-            "{size} from {component}"
-        );
-    }
-    assert_eq!(
-        input_read(None, 3).err(),
-        Some(ConvertError::Unsupported(
-            crate::refusal::VECTOR_LOAD_ACROSS_ELEMENTS
-        ))
-    );
-}
-
-/// The IR of the fixture `name`, with `edit` made to the first instruction `pick` takes, lowered at
-/// four samples.
-fn lowered_with(name: &str, pick: impl Fn(&Op) -> bool, edit: impl Fn(&mut Op)) -> Result<Module> {
-    extern crate std;
-    let path = format!("{}/tests/own/{name}.dxbc", env!("CARGO_MANIFEST_DIR"));
-    let bytes = std::fs::read(&path).expect("the fixture");
-    let mut ir = crate::dxbc::to_ir(&bytes).expect("its IR");
-    edit(
-        ir.ops
-            .iter_mut()
-            .find(|op| pick(op))
-            .expect("the instruction"),
-    );
-    let variant = VariantKey {
-        samples: 4,
-        ..VariantKey::default()
-    };
-    lower(&ir, &variant).map(|(m, ..)| m)
-}
-
-/// A declaration without a type is malformed, and memory taken by atomic operations is one 32-bit
-/// integer per element: group-shared words of two components (`cs_atomics`' `shared_words`) are
-/// refused by name.
-#[test]
-fn a_declaration_needs_a_type_and_atomic_memory_single_words() {
-    let untyped = lowered_with(
-        "ps_eval_exact",
-        |op| op.code == code::DCL_INPUT,
-        |op| op.ty.members.clear(),
-    );
-    assert_eq!(
-        untyped.err(),
-        Some(ConvertError::Malformed(
-            "a declaration without a type".into()
-        ))
-    );
-    let paired = lowered_with(
-        "cs_atomics",
-        |op| op.code == code::DCL_LDS,
-        |op| op.ty.members[0].size = 2,
-    );
-    assert_eq!(
-        paired.err(),
-        Some(ConvertError::Unsupported(crate::refusal::ATOMIC_TYPE))
-    );
-    assert!(lowered_with("cs_atomics", |op| op.code == code::DCL_LDS, |_| ()).is_ok());
 }

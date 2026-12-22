@@ -235,7 +235,7 @@ pub(crate) fn call(
         },
     );
     let i = inputs(module, reflection, f, body, q);
-    let clamped = q.texture < u128::BITS && variant.min_lod_clamped & (1 << q.texture) != 0;
+    let clamped = super::in_set(variant.min_lod_clamped, q.texture);
     let min_lod = match clamped {
         true => {
             let pair = super::vector(module, VectorSize::Bi as u8, Scalar::U32);

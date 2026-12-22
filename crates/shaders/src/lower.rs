@@ -38,7 +38,7 @@ pub(crate) mod evaluate;
 pub(crate) mod geometry;
 pub(crate) mod hull;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 type Result<T> = core::result::Result<T, ConvertError>;
 
@@ -51,6 +51,8 @@ const UNSIGNED_EXTREMES: u8 = SIGNED_EXTREMES << 1;
 /// The component counts of three- and four-component vectors.
 const VEC3_SIZE: u8 = naga::VectorSize::Tri as u8;
 const VEC4_SIZE: u8 = naga::VectorSize::Quad as u8;
+/// A storage view both read and written.
+const READ_WRITE: naga::StorageAccess = naga::StorageAccess::LOAD.union(naga::StorageAccess::STORE);
 /// The refusal of clip distances of a type the common form's array cannot hold.
 pub(super) const CLIP_DISTANCE_TYPE: &str = "ClipDistanceType";
 
@@ -222,15 +224,7 @@ pub(crate) fn lower(ir: &Ir, variant: &VariantKey) -> Result<(Module, Reflection
     let mut l = Lowering::new(ir, variant)?;
     l.declare()?;
     l.functions()?;
-    let stage = match l.stage {
-        SourceStage::Vertex => ShaderStage::Vertex,
-        SourceStage::Pixel => ShaderStage::Fragment,
-        SourceStage::Geometry if variant.flags.contains(VariantFlags::GEOMETRY_REPLAY) => {
-            ShaderStage::Vertex
-        }
-        SourceStage::Compute | SourceStage::Geometry | SourceStage::Hull => ShaderStage::Compute,
-        SourceStage::Domain => ShaderStage::Vertex,
-    };
+    let stage = l.shader_stage();
     match l.stage {
         SourceStage::Geometry => l.geometry_entry_point()?,
         SourceStage::Hull => l.hull_entry_point()?,
@@ -381,6 +375,20 @@ impl<'a> Lowering<'a> {
             spaces,
             evaluated: evaluate::Evaluated::default(),
         })
+    }
+
+    /// The stage the program runs in.
+    fn shader_stage(&self) -> ShaderStage {
+        match self.stage {
+            SourceStage::Vertex | SourceStage::Domain => ShaderStage::Vertex,
+            SourceStage::Pixel => ShaderStage::Fragment,
+            SourceStage::Geometry if self.variant.flags.contains(VariantFlags::GEOMETRY_REPLAY) => {
+                ShaderStage::Vertex
+            }
+            SourceStage::Compute | SourceStage::Geometry | SourceStage::Hull => {
+                ShaderStage::Compute
+            }
+        }
     }
 
     /// The slot of a resource of `kind` at `space` and `register`: the register under Direct3D 11's
@@ -682,9 +690,7 @@ impl<'a> Lowering<'a> {
                     return Err(unsupported(crate::refusal::RESOURCE_ARRAY));
                 }
                 let ty = self.ty(TypeInner::Atomic(Scalar::U32));
-                let space = AddressSpace::Storage {
-                    access: naga::StorageAccess::LOAD | naga::StorageAccess::STORE,
-                };
+                let space = AddressSpace::Storage { access: READ_WRITE };
                 self.resource_in(id, uav, SlotKind::Counter, ty, space, None, false)?;
             }
             code::DCL_LDS => {
@@ -780,14 +786,14 @@ impl<'a> Lowering<'a> {
                         let access = if read_only {
                             naga::StorageAccess::LOAD
                         } else {
-                            naga::StorageAccess::LOAD | naga::StorageAccess::STORE
+                            READ_WRITE
                         };
                         let space = AddressSpace::Storage { access };
                         self.resource_in(id, op, slot, ty, space, None, false)?;
                     }
                     _ if storage
                         && self.declared_slot(SlotKind::Storage, op).is_ok_and(|r| {
-                            r < u64::BITS && self.variant.texels_through_buffer >> r & 1 != 0
+                            crate::variant::in_set(self.variant.texels_through_buffer.into(), r)
                         }) =>
                     {
                         self.texel_image(id, op, k)?
@@ -888,7 +894,7 @@ impl<'a> Lowering<'a> {
         let access = if read_only {
             naga::StorageAccess::LOAD
         } else {
-            naga::StorageAccess::LOAD | naga::StorageAccess::STORE
+            READ_WRITE
         };
         let slot = if storage {
             SlotKind::Storage
@@ -903,11 +909,7 @@ impl<'a> Lowering<'a> {
         self.resource_in(id, op, slot, ty, space, None, false)?;
         let var = self.resources[&self.place(id)].var;
         let binding = self.module.global_variables[var].binding.unwrap().binding;
-        let stage = match self.stage {
-            SourceStage::Vertex => ShaderStage::Vertex,
-            SourceStage::Pixel => ShaderStage::Fragment,
-            _ => ShaderStage::Compute,
-        };
+        let stage = self.shader_stage();
         let place = if texture {
             TexelPlace::Texture
         } else {
@@ -983,7 +985,7 @@ impl<'a> Lowering<'a> {
         {
             naga::StorageAccess::LOAD
         } else {
-            naga::StorageAccess::LOAD | naga::StorageAccess::STORE
+            READ_WRITE
         };
         let space = AddressSpace::Storage { access };
         self.resource_in(
@@ -997,11 +999,7 @@ impl<'a> Lowering<'a> {
         )?;
         let var = self.resources[&self.place(id)].var;
         let binding = self.module.global_variables[var].binding.unwrap().binding;
-        let stage = match self.stage {
-            SourceStage::Vertex => ShaderStage::Vertex,
-            SourceStage::Pixel => ShaderStage::Fragment,
-            _ => ShaderStage::Compute,
-        };
+        let stage = self.shader_stage();
         let place = TexelPlace::Image(register);
         let buffer = TexelBuffer::declared(
             var,
@@ -1049,7 +1047,7 @@ impl<'a> Lowering<'a> {
             if !matches!(format, S::R32Float | S::R32Uint | S::R32Sint) {
                 return Err(unsupported(crate::refusal::READ_WRITE_STORAGE_FORMAT));
             }
-            naga::StorageAccess::LOAD | naga::StorageAccess::STORE
+            READ_WRITE
         };
         Ok(self.ty(TypeInner::Image {
             dim,
@@ -1417,15 +1415,13 @@ impl<'a> Lowering<'a> {
         if !seen.insert(f) {
             return Ok(());
         }
-        let mut id = f + 1;
-        loop {
+        for id in f.. {
             let op = self.ir.op(id)?;
             match op.code {
                 code::FUNCTION_END => break,
                 code::FUNCTION_CALL => self.call_order(op.refs[0], order, seen)?,
                 _ => {}
             }
-            id += 1;
         }
         order.push(f);
         Ok(())
@@ -1939,19 +1935,6 @@ impl<'a> Lowering<'a> {
             );
         }
         let want = Self::scalar(member.scalar)?;
-        if s == Scalar::BOOL && want != Scalar::BOOL {
-            let one = e.add(f, body, Expression::Literal(ones(want)));
-            let zero = e.add(f, body, Expression::Literal(zero(want)));
-            return Ok(e.add(
-                f,
-                body,
-                Expression::Select {
-                    condition: v,
-                    accept: one,
-                    reject: zero,
-                },
-            ));
-        }
         let v = if member.size < size {
             e.swizzle(f, body, v, 0, member.size)?
         } else {
@@ -2706,10 +2689,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                     },
                     Span::UNDEFINED,
                 );
-                let bits = self
-                    .f
-                    .expressions
-                    .append(Expression::Constant(c), Span::UNDEFINED);
+                let bits = self.add(b, Expression::Constant(c));
                 let var = self.f.local_variables.append(
                     LocalVariable {
                         name: Some(format!("bits{id}")),
@@ -2781,7 +2761,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             let lop = self.l.ir.op(label)?;
             if lop.lits.last() == Some(&construct::STRUCTURED_LOOP) && t.header != Some(label) {
                 let merge = lop.refs[0];
-                self.lower_loop(label, t, out)?;
+                self.lower_loop(label, out)?;
                 label = merge;
                 continue;
             }
@@ -2792,7 +2772,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         }
     }
 
-    fn lower_loop(&mut self, header: u32, outer: Targets, out: &mut Block) -> Result<()> {
+    fn lower_loop(&mut self, header: u32, out: &mut Block) -> Result<()> {
         let lop = self.l.ir.op(header)?;
         let (merge, cont) = (lop.refs[0], lop.refs[1]);
         let t = Targets {
@@ -2801,7 +2781,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             header: Some(header),
             switch_exit: None,
         };
-        let _ = outer;
         self.e.flush(&self.f, out);
         let mut body = Block::new();
         let mut continuing = Block::new();
@@ -2941,7 +2920,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                     self.cur = label;
                     self.store_phis(label, target, arm)?;
                     let end = merge.or(stop);
-                    if Some(target) != end && !self.jump(target, t, end, arm)? {
+                    if !self.jump(target, t, end, arm)? {
                         self.region(target, end, t, arm)?;
                     }
                     self.e.flush(&self.f, arm);
@@ -2997,9 +2976,13 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             self.stmt(out, Statement::Break);
             return Ok(true);
         }
-        if Some(target) == t.cont || Some(target) == t.header {
+        if Some(target) == t.cont {
             self.stmt(out, Statement::Continue);
             return Ok(true);
+        }
+        if Some(target) == t.header {
+            // Only the last block of a continue construct goes back to the loop's header.
+            return Err(unsupported(crate::refusal::CONTINUE_CONSTRUCT));
         }
         Ok(false)
     }
@@ -3123,8 +3106,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         let end = self.l.ir.op(b.last)?;
         Ok(end.code == code::BRANCH
             && end.refs[0] != merge
-            && term.refs[1..].contains(&end.refs[0])
-            && self.l.ir.op(end.refs[0])?.code == code::LABEL)
+            && term.refs[1..].contains(&end.refs[0]))
     }
 
     /// Stores the values the phis of `to` take when coming from `from`.
@@ -3166,7 +3148,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         }
         let r = &op.refs;
         let v: Handle<Expression> = match op.code {
-            c::DEBUG_NAME | c::DEBUG_MEMBER_NAME | c::SEMANTIC => return Ok(()),
             // Each use finds its element (`place_of`).
             c::DESCRIPTOR_LOAD => return Ok(()),
             c::PARAM_LOAD => {
@@ -3256,10 +3237,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                 let mut parts = Vec::new();
                 for &m in r {
                     parts.push(self.get(b, m)?);
-                }
-                if op.ty.members.len() > 1 {
-                    self.define(b, id, Val::Tuple(parts));
-                    return Ok(());
                 }
                 let ty = self.l.ir_ty(&op.ty)?;
                 self.add(
@@ -3561,10 +3538,11 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                 (res.var, ty)
             };
             match self.walk(b, var, &ty, r[1], 1)? {
-                Place::Element(p, element, None | Some(Index::Const(0))) if element.size == 1 => {
+                // Memory atomic operations take is declared of single words (`ir_ty_of`).
+                Place::Element(p, element, None | Some(Index::Const(0))) => {
                     (p, Lowering::scalar(element.scalar)?)
                 }
-                _ => return Err(malformed("atomic on a vector".into())),
+                _ => return Err(malformed("an atomic operation's address".into())),
             }
         };
         let want = op
@@ -3937,7 +3915,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                 };
                 let locals = match carried.take() {
                     Some(locals) => locals,
-                    None => self.carriers(id, parts.len())?,
+                    None => self.carriers(id)?,
                 };
                 for (&value, &local) in parts.iter().zip(&locals) {
                     let pointer = self.add(&mut body, Expression::LocalVariable(local));
@@ -3972,20 +3950,13 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         Ok(())
     }
 
-    /// Locals carrying the `n` parts of value `id` out of a switch's cases.
-    fn carriers(&mut self, id: u32, n: usize) -> Result<Vec<Handle<LocalVariable>>> {
-        let ty = &self.l.ir.op(id)?.ty;
-        let types: Vec<Handle<Type>> = match n {
-            1 => vec![self.l.ir_ty(ty)?],
-            _ => {
-                let mut types = Vec::new();
-                for &m in &ty.members {
-                    let inner = Lowering::basic_inner(m)?;
-                    types.push(self.l.ty(inner));
-                }
-                types
-            }
-        };
+    /// Locals carrying the parts of value `id`, one for each member of its type, out of a switch's
+    /// cases.
+    fn carriers(&mut self, id: u32) -> Result<Vec<Handle<LocalVariable>>> {
+        let mut types = Vec::new();
+        for &m in &self.l.ir.op(id)?.ty.members {
+            types.push(self.l.basic(m)?);
+        }
         Ok(types
             .into_iter()
             .map(|ty| {
@@ -4707,7 +4678,8 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             let c = op.lits.first().copied().unwrap_or(0) as usize;
             // A depth texture's other components are resolved by `variant::swizzle`, through the
             // view's mapping.
-            Some(SwizzleComponent::XYZW[c.min(SwizzleComponent::XYZW.len() - 1)])
+            let c = SwizzleComponent::XYZW.get(c);
+            Some(*c.ok_or_else(|| malformed("a gather's component".into()))?)
         } else {
             None
         };
@@ -4726,36 +4698,23 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             },
         );
         if res.depth && depth_ref.is_none() && !gather {
-            return self.depth_vec4(b, v, op);
+            return self.depth_vec4(b, v);
         }
         Ok(v)
     }
 
     /// A depth texture read as a color one gives (depth, 0, 0, 1).
-    fn depth_vec4(
-        &mut self,
-        b: &mut Block,
-        v: Handle<Expression>,
-        op: &Op,
-    ) -> Result<Handle<Expression>> {
-        let want = op.ty.basic().map_or(4, |m| m.size);
-        if want == 1 {
-            return Ok(v);
-        }
+    fn depth_vec4(&mut self, b: &mut Block, v: Handle<Expression>) -> Result<Handle<Expression>> {
         let z = self.lit(b, Literal::F32(0.0));
         let one = self.lit(b, Literal::F32(1.0));
         let ty = self.l.vec_ty(4, Scalar::F32)?;
-        let v4 = self.add(
+        Ok(self.add(
             b,
             Expression::Compose {
                 ty,
                 components: vec![v, z, z, one],
             },
-        );
-        if want == 4 {
-            return Ok(v4);
-        }
-        self.e.swizzle(&mut self.f, b, v4, 0, want)
+        ))
     }
 
     fn offset_constant(&mut self, b: &mut Block, k: u64, id: u32) -> Result<Handle<Expression>> {
@@ -4890,7 +4849,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             },
         );
         if res.depth {
-            return self.depth_vec4(b, v, op);
+            return self.depth_vec4(b, v);
         }
         if res.storage {
             // A view of another kind than the declaration's is read by its bits, as Direct3D does.
@@ -5091,7 +5050,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             c::F_ADD | c::I_ADD => bin(self, b, B::Add, rs)?,
             c::F_SUB | c::I_SUB => bin(self, b, B::Subtract, rs)?,
             c::F_MUL | c::I_MUL => bin(self, b, B::Multiply, rs)?,
-            c::F_DIV if rs == Scalar::F32 => {
+            c::F_DIV => {
                 // Direct3D's `div` as WARP gives it: the device's quotient refined once by its
                 // fused remainder, kept where it or the refined one is zero, infinite or NaN.
                 // Correctly rounded except where the remainder is below the normal range and
@@ -5132,7 +5091,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                     },
                 )
             }
-            c::F_DIV | c::U_DIV => bin(self, b, B::Divide, rs)?,
+            c::U_DIV => bin(self, b, B::Divide, rs)?,
             c::U_MOD => bin(self, b, B::Modulo, rs)?,
             // Direct3D's `mad` may be fused; `fma` leaves the device the same choice it has for it.
             c::F_MAD => math(self, b, M::Fma, rs)?,
@@ -5306,20 +5265,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             c::CONVERT_FTO_F | c::CONVERT_ITO_I | c::CAST => {
                 let from = operand(self)?;
                 let x = self.get(b, r[0])?;
-                if from.kind == rs.kind {
-                    x
-                } else if from.kind == ScalarKind::Bool || rs.kind == ScalarKind::Bool {
-                    self.e.bitcast(&mut self.f, b, x, from, rs)
-                } else {
-                    self.add(
-                        b,
-                        Expression::As {
-                            expr: x,
-                            kind: rs.kind,
-                            convert: None,
-                        },
-                    )
-                }
+                self.e.bitcast(&mut self.f, b, x, from, rs)
             }
             c::CONVERT_F32TO_PACKED_F16 => {
                 // Direct3D rounds toward zero, so only infinities convert to infinities: finite

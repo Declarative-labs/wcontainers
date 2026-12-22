@@ -11,6 +11,8 @@ pub mod container;
 mod converters;
 mod dxbc;
 mod dxil;
+#[cfg(test)]
+mod evaluator;
 pub mod front;
 mod ir;
 mod lower;

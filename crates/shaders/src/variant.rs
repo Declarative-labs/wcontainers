@@ -13,9 +13,9 @@ use naga::{
 use wcontainers_gpu::{
     format::Format, reflect::AddedBinding, reflect::CLAMPED_SAMPLER_BINDING,
     reflect::DRAW_ARGUMENTS_BINDING, reflect::DrawBaseSource, reflect::HELPER_SET,
-    reflect::HelperSlot, reflect::HelperValue, reflect::LinkedValues, reflect::Reflection,
-    reflect::SLOT_KINDS, reflect::SlotKind, reflect::StageExtras, reflect::VariantFlags,
-    reflect::VariantKey, shader::ShaderStage,
+    reflect::HelperSlot, reflect::HelperValue, reflect::LinkedValues, reflect::ReflectedBinding,
+    reflect::Reflection, reflect::SLOT_KINDS, reflect::SlotKind, reflect::StageExtras,
+    reflect::VariantFlags, reflect::VariantKey, shader::ShaderStage,
 };
 
 use crate::ConvertError;
@@ -32,6 +32,8 @@ pub(crate) mod offset;
 pub(crate) mod pull;
 mod swizzle;
 mod targets;
+#[cfg(test)]
+mod tests;
 pub(crate) mod texel;
 mod view_kind;
 
@@ -65,7 +67,6 @@ pub(crate) fn apply(
     if variant.draw_base == DrawBaseSource::Arguments {
         draw_arguments(module, reflection, &mut outlined)?;
     }
-    let mut clamps = Vec::new();
     let viewed = view_kind::viewed(module, variant, reflection)?;
     if variant.lod_bias != 0
         || variant.min_lod_clamped != 0
@@ -74,25 +75,10 @@ pub(crate) fn apply(
         || variant.border_in_shader != 0
         || !variant.decoded.is_empty()
     {
-        samples(
-            module,
-            stage,
-            variant,
-            reflection,
-            &mut outlined,
-            &mut clamps,
-        )?;
+        samples(module, stage, variant, reflection, &mut outlined)?;
     }
     if variant.min_lod_clamped != 0 || !variant.decoded.is_empty() || !viewed.is_empty() {
-        loads(
-            module,
-            stage,
-            variant,
-            &viewed,
-            reflection,
-            &mut outlined,
-            &mut clamps,
-        )?;
+        loads(module, stage, variant, &viewed, reflection, &mut outlined)?;
     }
     if variant.flags.contains(VariantFlags::TEXTURE_INFO) {
         // Slots whose texture's type changes below are queried through their variable.
@@ -1644,9 +1630,10 @@ fn without_storage_writes(module: &mut Module) {
                     Statement::Store { pointer, .. } if written(f, pointer) => {}
                     Statement::ImageStore { image, .. } if written(f, image) => {}
                     Statement::ImageAtomic { image, .. } if written(f, image) => {}
+                    // A pixel program has no memory but storage that atomics are done on.
                     Statement::Atomic {
                         pointer, result, ..
-                    } if written(f, pointer) => {
+                    } => {
                         if let Some(r) = result {
                             loads.push((r, pointer));
                             block.push(Statement::Emit(Range::new_from_bounds(r, r)), span);
@@ -1685,9 +1672,7 @@ fn constants_as_storage(
         .max()
         .unwrap_or(SLOT_KINDS[SlotKind::Storage as usize].first_binding);
     for b in &mut reflection.bindings {
-        if b.kind != SlotKind::Uniform
-            || b.added.is_some()
-            || slots & (1 << (b.binding - SLOT_KINDS[b.kind as usize].first_binding)) == 0
+        if b.kind != SlotKind::Uniform || b.added.is_some() || !in_set(slots.into(), slot_number(b))
         {
             continue;
         }
@@ -1720,9 +1705,7 @@ fn constants_as_storage(
             group: b.set,
             binding: next,
         });
-        b.added = Some(AddedBinding::ConstantsAsStorage(
-            b.binding - SLOT_KINDS[b.kind as usize].first_binding,
-        ));
+        b.added = Some(AddedBinding::ConstantsAsStorage(slot_number(b)));
         b.kind = SlotKind::Storage;
         b.binding = next;
         next += 1;
@@ -2138,7 +2121,17 @@ fn slot_of(
         .find(|b| {
             b.kind == kind && b.added.is_none() && b.set == rb.group && b.binding == rb.binding
         })
-        .map(|b| b.binding - SLOT_KINDS[b.kind as usize].first_binding)
+        .map(slot_number)
+}
+
+/// The slot of binding `b` of its kind.
+fn slot_number(b: &ReflectedBinding) -> u32 {
+    b.binding - SLOT_KINDS[b.kind as usize].first_binding
+}
+
+/// Whether slot `slot` is in `set`, a bit a slot.
+pub(crate) fn in_set(set: u128, slot: u32) -> bool {
+    set.checked_shr(slot).is_some_and(|rest| rest & 1 != 0)
 }
 
 /// Samplings the variant changes, each replaced by one callee that applies every change it asks for.
@@ -2153,7 +2146,6 @@ fn samples(
     variant: &VariantKey,
     reflection: &mut Reflection,
     outlined: &mut Outlined,
-    clamps: &mut Vec<(u32, (Handle<GlobalVariable>, u32))>,
 ) -> Result<()> {
     struct Site {
         owner: usize,
@@ -2193,10 +2185,9 @@ fn samples(
             let t = global_of(f, image)
                 .ok_or(ConvertError::Unsupported(crate::refusal::TEXTURE_ARGUMENT))?;
             let texture = slot_of(module, reflection, t, SlotKind::Texture);
-            let in_texture_set = |set: u128, r: u32| r < u128::BITS && set & (1 << r) != 0;
-            let in_sampler_set = |set: u16| s < u16::BITS && set & (1 << s) != 0;
+            let in_sampler_set = |set: u16| in_set(set.into(), s);
             let clamped = texture
-                .filter(|&r| in_texture_set(variant.min_lod_clamped, r))
+                .filter(|&r| in_set(variant.min_lod_clamped, r))
                 .map(|r| (r, module.global_variables[g].ty));
             let biased = gather.is_none() && in_sampler_set(variant.lod_bias);
             let mirrored = in_sampler_set(variant.mirror_once_in_shader);
@@ -2211,8 +2202,7 @@ fn samples(
                 );
             let decoded = decoded::format_of(&variant.decoded, texture);
             let by_texture = decoded.is_some()
-                || !compared_depth
-                    && texture.is_some_and(|r| in_texture_set(variant.filter_in_shader, r));
+                || !compared_depth && texture.is_some_and(|r| in_set(variant.filter_in_shader, r));
             let by_sampler = in_sampler_set(variant.border_in_shader);
             let filtered = (by_texture || by_sampler).then_some(by_texture);
             if let Some(r) = texture {
@@ -2241,29 +2231,20 @@ fn samples(
     reflection
         .sampled_pairs
         .retain(|p| native.contains(p) || !unpaired.contains(p));
-    let mut biases: Vec<(u32, (Handle<GlobalVariable>, u32))> = Vec::new();
-    let mut states: Vec<(u32, HelperMember)> = Vec::new();
     let mut merged: Vec<(usize, Handle<GlobalVariable>)> = Vec::new();
     for site in sites {
-        let bias_at = site
-            .biased
-            .then(|| match biases.iter().find(|(s, _)| *s == site.sampler) {
-                Some((_, h)) => *h,
-                None => {
-                    let f32_ty = scalar(module, Scalar::F32);
-                    let value = HelperValue::LodBias {
-                        sampler: site.sampler,
-                    };
-                    let h = helper_once(module, reflection, stage, value, f32_ty);
-                    biases.push((site.sampler, h));
-                    h
-                }
-            });
+        let bias_at = site.biased.then(|| {
+            let f32_ty = scalar(module, Scalar::F32);
+            let value = HelperValue::LodBias {
+                sampler: site.sampler,
+            };
+            helper_once(module, reflection, stage, value, f32_ty)
+        });
         if let Some(by_texture) = site.filtered {
-            let state = sampler_state_helper(module, reflection, stage, site.sampler, &mut states);
+            let state = sampler_state(module, reflection, stage, site.sampler);
             let clamp = site
                 .clamped
-                .map(|(texture, _)| min_lod_helper(module, reflection, stage, texture, clamps));
+                .map(|(texture, _)| min_lod_helper(module, reflection, stage, texture));
             filter::sample(
                 module,
                 stage,
@@ -2324,7 +2305,7 @@ fn samples(
         }
         let state_at = site
             .mirrored
-            .then(|| sampler_state_helper(module, reflection, stage, site.sampler, &mut states));
+            .then(|| sampler_state(module, reflection, stage, site.sampler));
         // The merged sampler of the pair, made on first use; gathers read level 0 whatever the
         // sampler's range, so they keep their own.
         let merged_sampler = match site.clamped {
@@ -2362,7 +2343,7 @@ fn samples(
         };
         let clamp_at = site
             .clamped
-            .map(|(texture, _)| min_lod_helper(module, reflection, stage, texture, clamps));
+            .map(|(texture, _)| min_lod_helper(module, reflection, stage, texture));
         // The callee's arguments: the image, the sampler unless the merged one replaces it, the
         // coordinate, the array index and the level's operands; the last operand only types the result.
         let mut operands = alloc::vec![image];
@@ -2511,28 +2492,12 @@ fn samples(
     Ok(())
 }
 
-/// The helper member holding sampler `sampler`'s state (`HelperValue::SamplerState`, nine words, read as
-/// three four-word vectors), made on first use.
-fn sampler_state_helper(
-    module: &mut Module,
-    reflection: &mut Reflection,
-    stage: ShaderStage,
-    sampler: u32,
-    states: &mut Vec<(u32, HelperMember)>,
-) -> HelperMember {
-    if let Some((_, h)) = states.iter().find(|(s, _)| *s == sampler) {
-        return *h;
-    }
-    let h = sampler_state(module, reflection, stage, sampler);
-    states.push((sampler, h));
-    h
-}
-
 /// The rows of four words `HelperValue::SamplerState` is read as.
 pub(crate) const SAMPLER_STATE_ROWS: u32 = 3;
 type SamplerStateRow = [u32; VectorSize::Quad as usize];
 
-/// The helper member holding sampler `sampler`'s state, made when it is not there yet.
+/// The helper member holding sampler `sampler`'s state (`HelperValue::SamplerState`, nine words, read as
+/// three four-word vectors), made when it is not there yet.
 pub(crate) fn sampler_state(
     module: &mut Module,
     reflection: &mut Reflection,
@@ -2660,27 +2625,21 @@ fn mirror_once(
 }
 
 /// The helper member holding texture `texture`'s clamp and level count (two u32, the clamp's f32 bits
-/// first), made on first use.
+/// first), made when it is not there yet.
 fn min_lod_helper(
     module: &mut Module,
     reflection: &mut Reflection,
     stage: ShaderStage,
     texture: u32,
-    made: &mut Vec<(u32, (Handle<GlobalVariable>, u32))>,
-) -> (Handle<GlobalVariable>, u32) {
-    if let Some((_, at)) = made.iter().find(|(t, _)| *t == texture) {
-        return *at;
-    }
+) -> HelperMember {
     let vec2 = vector(module, 2, Scalar::U32);
-    let at = helper_once(
+    helper_once(
         module,
         reflection,
         stage,
         HelperValue::MinLod { texture },
         vec2,
-    );
-    made.push((texture, at));
-    at
+    )
 }
 
 /// `value`, or zero (Direct3D's out-of-bounds result) where the per-resource clamp leaves the access no
@@ -2747,7 +2706,6 @@ fn loads(
     viewed: &[view_kind::Viewed],
     reflection: &mut Reflection,
     outlined: &mut Outlined,
-    clamps: &mut Vec<(u32, (Handle<GlobalVariable>, u32))>,
 ) -> Result<()> {
     let mut sites = Vec::new();
     for (owner, f) in owners(module) {
@@ -2760,7 +2718,7 @@ fn loads(
             let Some(r) = slot_of(module, reflection, g, SlotKind::Texture) else {
                 continue;
             };
-            let clamped = r < u128::BITS && variant.min_lod_clamped & (1 << r) != 0;
+            let clamped = in_set(variant.min_lod_clamped, r);
             let decoded = decoded::format_of(&variant.decoded, Some(r));
             let view = view_kind::kind_of(viewed, g);
             if clamped || decoded.is_some() || view.is_some() {
@@ -2769,7 +2727,7 @@ fn loads(
         }
     }
     for (owner, h, texture, g, clamped, decoded, view) in sites {
-        let clamp_at = clamped.then(|| min_lod_helper(module, reflection, stage, texture, clamps));
+        let clamp_at = clamped.then(|| min_lod_helper(module, reflection, stage, texture));
         let f = function(module, owner).clone();
         let Expression::ImageLoad {
             image,

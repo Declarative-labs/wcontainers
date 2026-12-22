@@ -127,14 +127,6 @@ pub(super) fn split(
                     image,
                     query: ImageQuery::NumLayers,
                 } => (image, None),
-                Expression::ImageLoad { image, .. } => {
-                    if global_of(f, image).is_some_and(|g| split.iter().any(|v| v[0] == g)) {
-                        return Err(ConvertError::Malformed(
-                            "a multisampled array load without a layer and sample".into(),
-                        ));
-                    }
-                    continue;
-                }
                 _ => continue,
             };
             let Some(g) = global_of(f, image) else {
