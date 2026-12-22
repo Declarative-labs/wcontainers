@@ -1,4 +1,4 @@
-//! The rewrites of plan 15.4 on a program another route brought into the common form: arrays of
+//! The rewrites made on a program another route brought into the common form: arrays of
 //! textures, storage textures and samplers split into their elements, gathers whose offset is known
 //! only at run time, and storage textures given the bound view's format.
 

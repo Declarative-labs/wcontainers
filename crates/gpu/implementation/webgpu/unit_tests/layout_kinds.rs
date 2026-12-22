@@ -548,7 +548,7 @@ fn a_sampler_paired_only_with_filterable_textures_is_filtering() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A layout key holds one bit for each texture binding from 32 (plan section 6.4) to the last its
+/// A layout key holds one bit for each texture binding from 32 to the last its
 /// 128 bits reach: binding 32 is bit 0 and 159 bit 127; 31 and 160 have none.
 #[test]
 fn texture_bindings_32_to_159_have_a_layout_key_bit() {

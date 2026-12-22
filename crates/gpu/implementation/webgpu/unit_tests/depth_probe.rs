@@ -1,4 +1,4 @@
-//! How 24-bit depth is stored: the depth probe of plan 4.11.
+//! How 24-bit depth is stored: the depth probe.
 //!
 //! The back end runs it when it is made; no call of the interface reports it but `DEPTH24_UNORM`.
 //!

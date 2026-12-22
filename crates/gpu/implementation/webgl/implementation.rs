@@ -1199,7 +1199,7 @@ fn blit_keeps<O: OpenGlEs>(gpu: &mut Gl<O>, format: Format, twin: Format, bytes:
     kept
 }
 
-/// The 24-bit depth probe (plan section 4.11): a triangle at depth 0.1 drawn into a 1 by 1
+/// The 24-bit depth probe: a triangle at depth 0.1 drawn into a 1 by 1
 /// `depth24plus` texture without and with a constant bias of one unit, each depth then fetched as
 /// float bits. A unit is the smallest difference the storage resolves, which GL ES 3.0 section 3.6.5
 /// leaves to the implementation: a whole number of 24-bit steps between them (llvmpipe's is one

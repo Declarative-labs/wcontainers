@@ -1479,7 +1479,7 @@ fn only_formats_a_depth_copy_reads_are_made_bindable_for_copies() {
 
 /// The 24-bit words that sample as another word's float, where a device samples by the product
 /// with 1 / (2^24 - 1) rounded up (`fill::PRODUCT_RECIPROCAL`): 0xfffffe alone, which samples to
-/// 1.0 as 0xffffff does (MEASURED on lavapipe, docs/status-graphics-webgpu.md); none where it
+/// 1.0 as 0xffffff does (MEASURED on lavapipe); none where it
 /// samples each word as its nearest float.
 #[test]
 fn only_0xfffffe_collides_where_words_sample_by_the_product() {

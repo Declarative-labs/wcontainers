@@ -1,4 +1,4 @@
-//! The stage helper of plan section 7: the vertex and geometry stages run as compute work before the
+//! The stage helper: the vertex and geometry stages run as compute work before the
 //! draw, on back ends with compute shaders, and a pass-through vertex program draws what they made.
 //!
 //! The data between them, in buffers the helper owns:

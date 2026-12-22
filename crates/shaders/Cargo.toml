@@ -30,8 +30,8 @@ wcontainers-shader-converters-contained = { path = "../shader-converters/impleme
 [features]
 # Natively, runs the converters as their own WebAssembly module under wasmtime instead of linking
 # their C++ into the process: what a shader makes them do ends in a trap or a bound of their instance,
-# refused by name, instead of ending, exhausting or stalling the host; at the cost measured in
-# docs/status-graphics-shaders.md. No effect in the crate's own WebAssembly build.
+# refused by name, instead of ending, exhausting or stalling the host, at a cost in time. No effect in
+# the crate's own WebAssembly build.
 contained-converters = ["dep:wcontainers-shader-converters-contained"]
 
 [build-dependencies]

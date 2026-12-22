@@ -1,4 +1,4 @@
-//! The cache file (plan section 8): entries keyed by 32-byte BLAKE3 hashes of their content, appended
+//! The cache file: entries keyed by 32-byte BLAKE3 hashes of their content, appended
 //! to one file that loads into an index, merges by union and survives a cut-off last entry.
 //!
 //! The file is a header (`Header`: the magic, the format version, reserved zero bytes) and then

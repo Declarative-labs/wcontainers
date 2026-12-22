@@ -1,5 +1,5 @@
 //! The present-or-absent operations on the recording back end: dispatches, vertex capture and
-//! timestamps run and give exact results, and each of their rules (plan 4.3, 4.7) broken once is
+//! timestamps run and give exact results, and each of their rules broken once is
 //! refused, as a violation that loses the device and `GpuError::Invalid`, or as `GpuError::Absent`.
 
 use crate::recorder::{full, with_caps};

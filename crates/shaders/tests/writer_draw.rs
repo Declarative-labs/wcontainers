@@ -313,7 +313,7 @@ fn signs(backends: wgpu::Backends, inputs: &[f32]) -> Vec<u32> {
 }
 
 /// A seeded float: a zero or an infinity of either sign, or a normal number. Subnormals are left
-/// out (the devices may flush them, plan 4.12) and NaN too (its sign is not defined).
+/// out (the devices may flush them) and NaN too (its sign is not defined).
 fn sign_input(rng: &mut fastrand::Rng) -> f32 {
     let negative = if rng.bool() { -1.0 } else { 1.0 };
     let magnitude = match rng.u8(..4) {

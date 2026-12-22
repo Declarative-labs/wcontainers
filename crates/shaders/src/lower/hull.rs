@@ -1,4 +1,4 @@
-//! Hull shaders as compute programs and domain shaders as vertex programs (plan section 7). A hull
+//! Hull shaders as compute programs and domain shaders as vertex programs. A hull
 //! invocation runs one patch: its control point function once per output control point, then its patch
 //! constant function, and writes the patch's record in `crate::stage::tess`'s layout (and, for patch
 //! 0, the header naming each location's slot). The domain program draws the tessellator's points: its

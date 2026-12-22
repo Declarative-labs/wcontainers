@@ -61,7 +61,7 @@ pub enum ConvertError {
     /// The shader uses something this conversion does not provide yet, named.
     #[error("the shader uses what this conversion does not provide yet: {0}")]
     Unsupported(&'static str),
-    /// naga's SPIR-V reader cannot read what dxil-spirv wrote: one of the reader's gaps (plan 6.2).
+    /// naga's SPIR-V reader cannot read what dxil-spirv wrote: one of the reader's gaps.
     #[error("naga's SPIR-V reader cannot read the converted module: {0}")]
     Reader(String),
     /// The converter's output is not what this crate understands.
@@ -139,7 +139,7 @@ pub fn convert(
 }
 
 /// The rewrites a variant asks of a program in the common form, its stage's form already made: a
-/// vertex program without a position given one outside every clip volume, then the rewrites of 6.4.
+/// vertex program without a position given one outside every clip volume, then the variant's rewrites.
 fn varied(
     module: &mut naga::Module,
     reflection: &mut Reflection,
@@ -219,10 +219,10 @@ fn finished(
     })
 }
 
-/// Makes the rewrites `variant` asks for (plan 6.4, and 15.4's: arrays of textures, storage textures
+/// Makes the rewrites `variant` asks for (and with them arrays of textures, storage textures
 /// and samplers split into their elements, gathers whose offset is known only at run time, storage
 /// textures of the bound view's format) on a program another route brought into the common form:
-/// `module` with one entry point named [`ENTRY_POINT`], bound by 6.4's rule with an array's elements
+/// `module` with one entry point named [`ENTRY_POINT`], bound by the interface's rule with an array's elements
 /// at consecutive bindings from the array's, and `reflection` its reflection. A storage texture keeps
 /// the module's format unless `storage_formats` names its slot, so a route that read one without a
 /// format refuses it where the key does not name it. The reflection's sampled pairs are taken from the
@@ -282,7 +282,7 @@ fn early_tests(module: &mut naga::Module, reflection: &mut Reflection) -> Result
     }
 }
 
-/// The rewrites of 15.4 that [`rewrite`] makes, before the variant's: arrays of textures, storage
+/// The rewrites that [`rewrite`] makes before the variant's: arrays of textures, storage
 /// textures and samplers split (the sampled pairs taken again from the module), gathers at run-time
 /// offsets moved, storage textures given the key's format.
 fn route_rewrites(

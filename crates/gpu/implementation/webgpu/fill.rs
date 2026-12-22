@@ -1,7 +1,7 @@
 //! Programs of the back end's own: draws where WebGPU has no command for the job (integer colour
 //! clears the API would round through a float, `IntegerClearByDraw`; depth and stencil written from
 //! a texture, `DepthWrittenByDraw` and `StencilWrittenByDraw`; depth and stencil drawn into a colour
-//! texture to be copied out, `DepthReadByDraw`; plan section 4.2; a frame drawn into the window's
+//! texture to be copied out, `DepthReadByDraw`; a frame drawn into the window's
 //! format, `PresentConverted`, 4.9), and the empty fragment stage of programs without one.
 
 use std::{collections::HashMap, ops::Range, sync::OnceLock};
@@ -19,10 +19,10 @@ pub(crate) const COVER_VERTICES: Range<u32> = 0..3;
 /// Bits of a stencil value: the stencil draw's programs, one a bit.
 const STENCIL_BITS: usize = u8::BITS as usize;
 
-/// Returns WGSL for the depth a draw writes from the float whose bits `bits` gives: a NaN becomes zero, as
-/// plan 4.12 lists, whatever a device's depth clamp does with it (lavapipe makes it one). Bits above
+/// Returns WGSL for the depth a draw writes from the float whose bits `bits` gives: a NaN becomes zero,
+/// whatever a device's depth clamp does with it (lavapipe makes it one). Bits above
 /// infinity's are a NaN of either sign or a negative value; a negative value becomes zero too, as the
-/// draw's clamp makes it (and -0 zero, which 4.12 allows).
+/// draw's clamp makes it (and -0 zero, a listed loss).
 fn depth_of_float_bits(bits: &str) -> String {
     let infinity = f32::INFINITY.to_bits();
     format!("select(bitcast<f32>({bits}), 0.0, {bits} > {infinity}u)")

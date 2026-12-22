@@ -3,7 +3,7 @@
 //! only it has the feature), or against real Direct3D 11's picture where neither has it. Both routes
 //! (fxc's and dxc's builds) are drawn.
 //!
-//! Windows only, and needs a GPU: run as a GPU job (docs/status-graphics-shaders.md).
+//! Windows only, and needs a GPU: run as a GPU job.
 
 #![cfg(windows)]
 

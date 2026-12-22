@@ -1,4 +1,4 @@
-//! Writes in their three modes keep the order plan section 4.6 promises: exact answers through
+//! Writes in their three modes keep the order the interface promises: exact answers through
 //! copies and read backs, and an ordered write inside a pass splits it without losing what it drew.
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.

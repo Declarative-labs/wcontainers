@@ -1,5 +1,5 @@
 Patches to this copy of naga 30.0.2 made by the Metal track (branch graphics-metal). None is sent upstream.
-The other tracks' changes to this copy are listed in docs/status-graphics-shaders.md.
+The other tracks' changes to this copy are in the repository's history.
 
 1. Instance step rates in the MSL writer's vertex pulling (2026-11-25).
 

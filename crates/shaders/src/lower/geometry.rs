@@ -1,4 +1,4 @@
-//! A geometry shader as a compute program (plan section 7): one invocation per input primitive and
+//! A geometry shader as a compute program: one invocation per input primitive and
 //! geometry instance, reading its input vertices from the vertex stage's records and writing the
 //! vertices it emits, with the strip indices that join them, at slots of its own, so the output keeps
 //! Direct3D's order without counting across invocations. The layout is `crate::stage`'s. Both routes

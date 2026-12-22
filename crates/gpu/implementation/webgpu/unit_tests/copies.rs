@@ -409,7 +409,7 @@ fn group_textures_copy_into_part_of_depth_exactly() {
     }
 }
 
-/// Whether 32-bit float depth copied in holds what the loss plan 4.12 lists: a draw writes it, so
+/// Whether 32-bit float depth copied in holds what the listed loss leaves: a draw writes it, so
 /// values in 0 to 1 keep their bits, values outside are clamped and NaN becomes zero; denormals and
 /// -0 are kept or become zero (the RTX 3080 keeps -0 and flushes denormals, Metal on Apple M5 the
 /// opposite). Direct3D's `CopyResource` keeps every bit.
@@ -1156,7 +1156,7 @@ fn buffer_copies_take_each_layer_from_its_rows() {
 }
 
 /// A surface handle the back end never made is refused by each call naming it, with the reason every
-/// such handle is refused for (plan 4.10, `GpuError::GONE`).
+/// such handle is refused for (`GpuError::GONE`).
 #[test]
 fn a_surface_never_made_is_refused_by_configure_and_present() {
     let mut b = device();

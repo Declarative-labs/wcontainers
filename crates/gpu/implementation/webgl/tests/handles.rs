@@ -1,5 +1,5 @@
 //! A handle naming an object the back end no longer holds is refused with the reason every such
-//! handle gets (plan 4.10, `GpuError::GONE`), before any other check of the call.
+//! handle gets (`GpuError::GONE`), before any other check of the call.
 
 use wcontainers_gpu::{Gpu, Object, StandaloneGpu, error::GpuError, resource::QueryKind};
 

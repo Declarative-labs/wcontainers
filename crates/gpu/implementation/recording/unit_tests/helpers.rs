@@ -566,7 +566,7 @@ fn colour_targets_of_different_sizes_are_fitted() {
 
 /// A multisampled colour target larger than the pass, its common area loaded into and stored from a
 /// temporary by draws: each sample read and written where the back end reads samples in programs,
-/// otherwise through the resolved value (the listed loss of plan 4.7). Each sample of the larger
+/// otherwise through the resolved value (a listed loss). Each sample of the larger
 /// target is read afterwards by a program loading it.
 fn multisampled_targets_fitted(direct: bool) {
     let mut k = if direct {

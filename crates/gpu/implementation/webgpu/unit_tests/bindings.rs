@@ -1,4 +1,4 @@
-//! Bind groups as plan section 4.5 asks: constants rewritten before every draw make no bind group
+//! Bind groups are made as seldom as they can be: constants rewritten before every draw make no bind group
 //! per draw, sets differing only in a dynamic offset share one, and blending into float targets is
 //! done or refused, never dropped. Every picture is checked.
 //!
@@ -249,7 +249,7 @@ fn float_targets_blend_or_fail_loudly() {
     assert_eq!(got, [0.75, 0.125, 0.5, 0.5]);
 }
 
-/// A texture the program only loads from is unfilterable whatever is bound (plan 4.5): drawing it
+/// A texture the program only loads from is unfilterable whatever is bound: drawing it
 /// with a filterable view and then a depth view, which never filters, keeps one pipeline.
 #[test]
 fn load_only_textures_keep_one_pipeline_for_any_view() {
@@ -568,7 +568,7 @@ const VERTEX_ONLY_WGSL: &str = r#"
 }
 "#;
 
-/// Each stage's helper constants in set 3 (plan 6.4: binding 0 the vertex stage's, 12 the
+/// Each stage's helper constants in set 3 (binding 0 the vertex stage's, 12 the
 /// fragment stage's): the vertex block moves the triangle onto the right pixel, the fragment
 /// block colours it.
 const HELPERS_WGSL: &str = r#"
@@ -843,7 +843,7 @@ fn halfway(v: f32) -> bool {
     (v - 0.5).abs() < 1.0 / 256.0
 }
 
-/// Layouts follow plan 4.5: a filterable view takes a filtering sampler slot, which also takes a
+/// Layouts follow the views bound: a filterable view takes a filtering sampler slot, which also takes a
 /// point sampler, so one program bound with a point and then a linear sampler is one pipeline; a
 /// depth view and an `r32float` view on a device made without `float32-filterable` take
 /// unfilterable slots and are sampled at points, and refuse a linear sampler loudly; with
@@ -975,7 +975,7 @@ fn tier1_formats_are_declared_only_with_it() {
     }
 }
 
-/// Programs are validated with what WebGPU's core language gives (plan 6.3), never with nothing: a
+/// Programs are validated with what WebGPU's core language gives, never with nothing: a
 /// fragment program reading its sample index is taken, one using 64-bit floats is refused, even
 /// where the front validated it with every capability.
 #[test]

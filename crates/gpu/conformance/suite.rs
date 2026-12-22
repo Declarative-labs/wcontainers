@@ -3539,7 +3539,7 @@ pub fn multisampled_targets_cover_their_samples_and_resolve<B: Gpu>(mut b: B) {
 /// twin in linear light (pixel 1's colour of a quarter, half and three quarters of white gives 137,
 /// 188 and 225; alpha is linear in both). The bytes follow the format named, not the destination's,
 /// so an `rgba8unorm` and an `rgba8unorm-srgb` destination hold the same. Where a back end averages
-/// the stored values instead it counts `ResolveInStoredFormat`, a listed loss (plan 4.12), and the
+/// the stored values instead it counts `ResolveInStoredFormat`, a listed loss, and the
 /// stored averages are what it must give.
 pub fn resolves_average_in_the_format_named<B: Gpu>(mut b: B) {
     const N: u32 = 4;

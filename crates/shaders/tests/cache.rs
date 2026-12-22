@@ -1,4 +1,4 @@
-//! The cache file (plan section 8): it round-trips, merges by union in either order, loads every
+//! The cache file: it round-trips, merges by union in either order, loads every
 //! whole entry before a cut or a damaged entry, and a damaged record decodes without a panic. Cuts and
 //! damage are seeded: `WCONTAINERS_CACHE_SEED` (default 1), `WCONTAINERS_CACHE_CUTS` (how many places,
 //! default 10) and `WCONTAINERS_CACHE_DAMAGES` (damaged copies of each record, default 20).

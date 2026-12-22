@@ -1,5 +1,5 @@
 //! A constant, slope-scaled and clamped depth bias on `depth24plus-stencil8` against real Direct3D
-//! 11's picture of the rig's depth-bias scene (the probe of plan 4.11, how 24-bit depth is stored,
+//! 11's picture of the rig's depth-bias scene (the probe of how 24-bit depth is stored
 //! is a unit test: unit_tests/depth_probe.rs).
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs. Its own harness reports the bias picture
