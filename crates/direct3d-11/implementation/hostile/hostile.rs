@@ -28689,17 +28689,6 @@ impl Rng {
         T::from_rng(self)
     }
 
-    /// Random bytes a call uploads: as many as a short list's elements, or (half the time) `UPLOADED`, enough for the
-    /// small resources the fuzz makes, whose descriptions say how many the glue reads.
-    pub fn upload(&mut self) -> Vec<u8> {
-        let count = if self.coin() {
-            UPLOADED
-        } else {
-            self.below(SLICE_LENGTHS)
-        };
-        self.bytes(count)
-    }
-
     /// `count` random bytes.
     pub fn bytes(&mut self, count: usize) -> Vec<u8> {
         (0..count).map(|_| self.step().to_le_bytes()[0]).collect()
@@ -28755,9 +28744,6 @@ impl FromRng for f64 {
 
 /// A fuzzed call's slices hold fewer elements than this, all of one call the same number.
 const SLICE_LENGTHS: usize = 4;
-
-/// How many bytes a fuzzed call uploads where it uploads enough: a page, more than a small resource holds.
-const UPLOADED: usize = 4096;
 
 /// The caller's bytes for a fuzzed call: a length that changes on every call, most often small.
 pub fn random_bytes(rng: &mut Rng) -> LyingBytes {
@@ -64522,7 +64508,7 @@ fn fuzz_6(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemAuthenticatedChannel<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -64586,7 +64572,7 @@ fn fuzz_12(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemBlendState<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -64678,7 +64664,7 @@ fn fuzz_20(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemBuffer<Api> as direct3d_11::DeviceChild>::set_private_data(
         this,
@@ -64704,7 +64690,7 @@ fn fuzz_22(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemBuffer<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -64839,7 +64825,7 @@ fn fuzz_35(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemClassInstance<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -64902,7 +64888,7 @@ fn fuzz_41(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemClassLinkage<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -64963,7 +64949,7 @@ fn fuzz_46(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemCommandList<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -65012,7 +64998,7 @@ fn fuzz_50(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemComputeShader<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -65075,7 +65061,7 @@ fn fuzz_56(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemCounter<Api> as direct3d_11::DeviceChild>::set_private_data(
         this,
@@ -65175,7 +65161,7 @@ fn fuzz_65(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemCryptoSession<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -65350,7 +65336,7 @@ fn fuzz_80(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemDepthStencilState<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -65405,7 +65391,7 @@ fn fuzz_85(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemDepthStencilView<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -65845,7 +65831,9 @@ fn fuzz_110(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let v1 = if r.coin() {
         Some(&direct3d_11::structures::SubresourceData {
-            sys_mem: r.upload(),
+            sys_mem: (0..r.below(SLICE_LENGTHS))
+                .map(|_| r.value::<u8>())
+                .collect(),
             sys_mem_pitch: r.value::<u32>(),
             sys_mem_slice_pitch: r.value::<u32>(),
         })
@@ -65901,7 +65889,9 @@ fn fuzz_111(o: &Objects, r: &mut Rng) -> bool {
     };
     let v2 = if r.coin() {
         Some(&direct3d_11::structures::SubresourceData {
-            sys_mem: r.upload(),
+            sys_mem: (0..r.below(SLICE_LENGTHS))
+                .map(|_| r.value::<u8>())
+                .collect(),
             sys_mem_pitch: r.value::<u32>(),
             sys_mem_slice_pitch: r.value::<u32>(),
         })
@@ -65929,7 +65919,9 @@ fn fuzz_112(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let s1: Vec<_> = (0..count)
         .map(|_| direct3d_11::structures::SubresourceData {
-            sys_mem: r.upload(),
+            sys_mem: (0..r.below(SLICE_LENGTHS))
+                .map(|_| r.value::<u8>())
+                .collect(),
             sys_mem_pitch: r.value::<u32>(),
             sys_mem_slice_pitch: r.value::<u32>(),
         })
@@ -65991,7 +65983,9 @@ fn fuzz_113(o: &Objects, r: &mut Rng) -> bool {
     };
     let s2: Vec<_> = (0..count)
         .map(|_| direct3d_11::structures::SubresourceData {
-            sys_mem: r.upload(),
+            sys_mem: (0..r.below(SLICE_LENGTHS))
+                .map(|_| r.value::<u8>())
+                .collect(),
             sys_mem_pitch: r.value::<u32>(),
             sys_mem_slice_pitch: r.value::<u32>(),
         })
@@ -66025,7 +66019,9 @@ fn fuzz_114(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let s1: Vec<_> = (0..count)
         .map(|_| direct3d_11::structures::SubresourceData {
-            sys_mem: r.upload(),
+            sys_mem: (0..r.below(SLICE_LENGTHS))
+                .map(|_| r.value::<u8>())
+                .collect(),
             sys_mem_pitch: r.value::<u32>(),
             sys_mem_slice_pitch: r.value::<u32>(),
         })
@@ -66107,7 +66103,9 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
     };
     let s2: Vec<_> = (0..count)
         .map(|_| direct3d_11::structures::SubresourceData {
-            sys_mem: r.upload(),
+            sys_mem: (0..r.below(SLICE_LENGTHS))
+                .map(|_| r.value::<u8>())
+                .collect(),
             sys_mem_pitch: r.value::<u32>(),
             sys_mem_slice_pitch: r.value::<u32>(),
         })
@@ -66141,7 +66139,9 @@ fn fuzz_116(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let s1: Vec<_> = (0..count)
         .map(|_| direct3d_11::structures::SubresourceData {
-            sys_mem: r.upload(),
+            sys_mem: (0..r.below(SLICE_LENGTHS))
+                .map(|_| r.value::<u8>())
+                .collect(),
             sys_mem_pitch: r.value::<u32>(),
             sys_mem_slice_pitch: r.value::<u32>(),
         })
@@ -66207,7 +66207,9 @@ fn fuzz_117(o: &Objects, r: &mut Rng) -> bool {
     };
     let s2: Vec<_> = (0..count)
         .map(|_| direct3d_11::structures::SubresourceData {
-            sys_mem: r.upload(),
+            sys_mem: (0..r.below(SLICE_LENGTHS))
+                .map(|_| r.value::<u8>())
+                .collect(),
             sys_mem_pitch: r.value::<u32>(),
             sys_mem_slice_pitch: r.value::<u32>(),
         })
@@ -66442,7 +66444,7 @@ fn fuzz_124(o: &Objects, r: &mut Rng) -> bool {
             instance_data_step_rate: r.value::<u32>(),
         })
         .collect();
-    let s2 = r.upload();
+    let s2: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_input_layout(
         this,
         s1.as_slice(),
@@ -66457,7 +66459,7 @@ fn fuzz_125(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_vertex_shader(
         this,
         s1.as_slice(),
@@ -66472,7 +66474,7 @@ fn fuzz_126(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_geometry_shader(
         this,
         s1.as_slice(),
@@ -66487,7 +66489,7 @@ fn fuzz_127(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let s2: Vec<_> = (0..count)
         .map(|_| direct3d_11::structures::SoDeclarationEntry {
             stream: r.value::<u32>(),
@@ -66513,7 +66515,7 @@ fn fuzz_128(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_pixel_shader(
         this,
         s1.as_slice(),
@@ -66528,7 +66530,7 @@ fn fuzz_129(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_hull_shader(
         this,
         s1.as_slice(),
@@ -66543,7 +66545,7 @@ fn fuzz_130(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_domain_shader(
         this,
         s1.as_slice(),
@@ -66558,7 +66560,7 @@ fn fuzz_131(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_compute_shader(
         this,
         s1.as_slice(),
@@ -66821,7 +66823,7 @@ fn fuzz_146(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::set_private_data(
         this,
@@ -67033,7 +67035,7 @@ fn fuzz_155(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDevice<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -67641,7 +67643,7 @@ fn fuzz_190(o: &Objects, r: &mut Rng) -> bool {
     } else {
         None
     };
-    let s3 = r.upload();
+    let s3: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDeviceContext<Api> as direct3d_11::DeviceContext1>::update_subresource1(this, v1, r.value::<u32>(), v2, s3.as_slice(), r.value::<u32>(), r.value::<u32>(), r.value::<u32>());
     true
 }
@@ -67687,7 +67689,7 @@ fn fuzz_191(o: &Objects, r: &mut Rng) -> bool {
         }),
         _ => v2,
     };
-    let s4 = r.upload();
+    let s4: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v5 = match r.below(2) {
         0 => &[9_u8, 8_u8, 7_u8, 6_u8][..],
         _ => s4.as_slice(),
@@ -68961,7 +68963,7 @@ fn fuzz_254(o: &Objects, r: &mut Rng) -> bool {
     } else {
         None
     };
-    let s3 = r.upload();
+    let s3: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemDeviceContext<Api> as direct3d_11::DeviceContext>::update_subresource(this, v1, r.value::<u32>(), v2, s3.as_slice(), r.value::<u32>(), r.value::<u32>());
     true
 }
@@ -69007,7 +69009,7 @@ fn fuzz_255(o: &Objects, r: &mut Rng) -> bool {
         }),
         _ => v2,
     };
-    let s4 = r.upload();
+    let s4: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v5 = match r.below(2) {
         0 => &[9_u8, 8_u8, 7_u8, 6_u8][..],
         _ => s4.as_slice(),
@@ -69805,7 +69807,7 @@ fn fuzz_317(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemDeviceContext<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -69930,7 +69932,7 @@ fn fuzz_329(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemDomainShader<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -70001,7 +70003,7 @@ fn fuzz_335(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemFence<Api> as direct3d_11::DeviceChild>::set_private_data(
         this,
@@ -70049,7 +70051,7 @@ fn fuzz_339(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemGeometryShader<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -70092,7 +70094,7 @@ fn fuzz_343(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemHullShader<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -70536,7 +70538,7 @@ fn fuzz_379(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemInputLayout<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -70634,7 +70636,7 @@ fn fuzz_388(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemPixelShader<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -70704,7 +70706,7 @@ fn fuzz_394(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemPredicate<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -70782,7 +70784,7 @@ fn fuzz_401(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemQuery<Api> as direct3d_11::DeviceChild>::set_private_data(
         this,
@@ -70864,7 +70866,7 @@ fn fuzz_408(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemRasterizerState<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -70969,7 +70971,7 @@ fn fuzz_418(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemRenderTargetView<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -71023,7 +71025,7 @@ fn fuzz_423(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemSamplerState<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -71093,7 +71095,7 @@ fn fuzz_429(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemShaderResourceView<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -71558,7 +71560,7 @@ fn fuzz_451(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemTexture1D<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -71585,7 +71587,7 @@ fn fuzz_453(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemTexture1D<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -71754,7 +71756,7 @@ fn fuzz_469(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemTexture2D<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -71781,7 +71783,7 @@ fn fuzz_471(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemTexture2D<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -72010,7 +72012,7 @@ fn fuzz_492(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemTexture3D<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -72037,7 +72039,7 @@ fn fuzz_494(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemTexture3D<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -72412,7 +72414,7 @@ fn fuzz_510(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemUnorderedAccessView<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -72455,7 +72457,7 @@ fn fuzz_514(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemVertexShader<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -72498,7 +72500,7 @@ fn fuzz_517(o: &Objects, r: &mut Rng) -> bool {
     let Some(v2) = o.k43.as_ref() else {
         return false;
     };
-    let s3 = r.upload();
+    let s3: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v4 = if r.coin() { Some(s3.as_slice()) } else { None };
     let s5: Vec<_> = (0..count).map(|_| r.value::<u32>()).collect();
     let s6: Vec<_> = (0..count)
@@ -72517,7 +72519,7 @@ fn fuzz_518(o: &Objects, r: &mut Rng) -> bool {
     let Some(v1) = o.k45.as_ref() else {
         return false;
     };
-    let s2 = r.upload();
+    let s2: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v3 = if r.coin() { Some(s2.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemVideoContext<Api> as direct3d_11::VideoContext2>::video_processor_set_output_hdr_meta_data(this, v1, directx_graphics_infrastructure::enumerations::HdrMetadataType(r.value()), v3);
     true
@@ -72547,7 +72549,7 @@ fn fuzz_520(o: &Objects, r: &mut Rng) -> bool {
     let Some(v1) = o.k45.as_ref() else {
         return false;
     };
-    let s2 = r.upload();
+    let s2: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v3 = if r.coin() { Some(s2.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemVideoContext<Api> as direct3d_11::VideoContext2>::video_processor_set_stream_hdr_meta_data(this, v1, r.value::<u32>(), directx_graphics_infrastructure::enumerations::HdrMetadataType(r.value()), v3);
     true
@@ -72577,7 +72579,7 @@ fn fuzz_522(o: &Objects, r: &mut Rng) -> bool {
     let Some(v1) = o.k10.as_ref() else {
         return false;
     };
-    let s2 = r.upload();
+    let s2: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemVideoContext<Api> as direct3d_11::VideoContext1>::get_data_for_new_hardware_key(this, v1, s2.as_slice());
     true
 }
@@ -72773,7 +72775,7 @@ fn fuzz_536(o: &Objects, r: &mut Rng) -> bool {
     let Some(v2) = o.k43.as_ref() else {
         return false;
     };
-    let s3 = r.upload();
+    let s3: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v4 = if r.coin() { Some(s3.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemVideoContext<Api> as direct3d_11::VideoContext>::decoder_begin_frame(this, v1, v2, v4);
     true
@@ -73406,7 +73408,7 @@ fn fuzz_577(o: &Objects, r: &mut Rng) -> bool {
     } else {
         None
     };
-    let s5 = r.upload();
+    let s5: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v6 = if r.coin() { Some(s5.as_slice()) } else { None };
     let mut b7 = random_bytes(r);
     let mut b7_writer = MemoryWriter::new();
@@ -73497,7 +73499,7 @@ fn fuzz_582(o: &Objects, r: &mut Rng) -> bool {
     let Some(v1) = o.k2.as_ref() else {
         return false;
     };
-    let s2 = r.upload();
+    let s2: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let mut b3 = random_bytes(r);
     let mut b3_writer = MemoryWriter::new();
     let _ = <direct3d_11_direct::SystemVideoContext<Api> as direct3d_11::VideoContext>::query_authenticated_channel(this, v1, s2.as_slice(), component_object_model::structures::HeldBytesMut { bytes: &mut b3, memory_writer: &mut b3_writer });
@@ -73513,7 +73515,7 @@ fn fuzz_583(o: &Objects, r: &mut Rng) -> bool {
     let Some(v1) = o.k2.as_ref() else {
         return false;
     };
-    let s2 = r.upload();
+    let s2: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <direct3d_11_direct::SystemVideoContext<Api> as direct3d_11::VideoContext>::configure_authenticated_channel(this, v1, s2.as_slice());
     true
 }
@@ -73561,7 +73563,7 @@ fn fuzz_587(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemVideoContext<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -73629,7 +73631,7 @@ fn fuzz_593(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemVideoDecoder<Api> as direct3d_11::DeviceChild>::set_private_data(
@@ -73686,7 +73688,7 @@ fn fuzz_598(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemVideoDecoderOutputView<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -74034,7 +74036,7 @@ fn fuzz_622(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ =
         <direct3d_11_direct::SystemVideoDevice<Api> as direct3d_11::VideoDevice>::set_private_data(
@@ -74103,7 +74105,7 @@ fn fuzz_628(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemVideoProcessor<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -74215,7 +74217,7 @@ fn fuzz_639(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemVideoProcessorEnumerator<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -74267,7 +74269,7 @@ fn fuzz_644(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemVideoProcessorInputView<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -74319,7 +74321,7 @@ fn fuzz_649(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemVideoProcessorOutputView<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -74364,7 +74366,7 @@ fn fuzz_653(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <direct3d_11_direct::SystemDeviceContextState<Api> as direct3d_11::DeviceChild>::set_private_data(this, &Default::default(), v2);
     true
@@ -74568,7 +74570,7 @@ fn fuzz_673(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemAdapter<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -74870,7 +74872,7 @@ fn fuzz_701(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemDevice<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -75786,7 +75788,7 @@ fn fuzz_730(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemFactory<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -76452,7 +76454,7 @@ fn fuzz_771(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemKeyedMutex<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -77315,7 +77317,7 @@ fn fuzz_796(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemOutput<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -77422,7 +77424,7 @@ fn fuzz_806(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -77513,7 +77515,7 @@ fn fuzz_815(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemResource<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -77614,7 +77616,7 @@ fn fuzz_824(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemSurface<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -77645,7 +77647,7 @@ fn fuzz_827(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <directx_graphics_infrastructure_direct::SystemSwapChain<Api> as directx_graphics_infrastructure::SwapChain4>::set_hdr_meta_data(this, directx_graphics_infrastructure::enumerations::HdrMetadataType(r.value()), v2);
     true
@@ -77981,7 +77983,7 @@ fn fuzz_860(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemSwapChain<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }

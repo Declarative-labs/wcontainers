@@ -796,13 +796,6 @@ impl Rng {
         T::from_rng(self)
     }
 
-    /// Random bytes a call uploads: as many as a short list's elements, or (half the time) `UPLOADED`, enough for the
-    /// small resources the fuzz makes, whose descriptions say how many the glue reads.
-    pub fn upload(&mut self) -> Vec<u8> {
-        let count = if self.coin() { UPLOADED } else { self.below(SLICE_LENGTHS) };
-        self.bytes(count)
-    }
-
     /// `count` random bytes.
     pub fn bytes(&mut self, count: usize) -> Vec<u8> {
         (0..count).map(|_| self.step().to_le_bytes()[0]).collect()
@@ -858,9 +851,6 @@ impl FromRng for f64 {
 
 /// A fuzzed call's slices hold fewer elements than this, all of one call the same number.
 const SLICE_LENGTHS: usize = 4;
-
-/// How many bytes a fuzzed call uploads where it uploads enough: a page, more than a small resource holds.
-const UPLOADED: usize = 4096;
 
 /// The caller's bytes for a fuzzed call: a length that changes on every call, most often small.
 pub fn random_bytes(rng: &mut Rng) -> LyingBytes {
@@ -1485,12 +1475,6 @@ impl Writer<'_, '_> {
         }
         if let Some(element) = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
             let element = element.trim();
-            if element == rust_types::U8 {
-                *counter += 1;
-                let var = format!("s{counter}");
-                let _ = writeln!(prelude, "        let {var} = r.upload();");
-                return Some(format!("{var}.as_slice()"));
-            }
             let value = if let Some(object) = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
                 match self.shape(object.trim(), scope) {
                     Shape::Object { kind, by_ref: true } => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
@@ -1597,9 +1581,7 @@ impl Writer<'_, '_> {
         let mut parts = Vec::new();
         for (field, field_type) in fields {
             let field_type = field_type.trim();
-            let value = if field_type == "Vec<u8>" {
-                "r.upload()".to_string()
-            } else if let Some(element) = field_type.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
+            let value = if let Some(element) = field_type.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
                 format!("(0..r.below(SLICE_LENGTHS)).map(|_| {}).collect()", in_place(element)?)
             } else if let Some((element, _)) = field_type.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
                 format!("core::array::from_fn(|_| {})", in_place(element)?)

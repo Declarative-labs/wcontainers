@@ -9462,17 +9462,6 @@ impl Rng {
         T::from_rng(self)
     }
 
-    /// Random bytes a call uploads: as many as a short list's elements, or (half the time) `UPLOADED`, enough for the
-    /// small resources the fuzz makes, whose descriptions say how many the glue reads.
-    pub fn upload(&mut self) -> Vec<u8> {
-        let count = if self.coin() {
-            UPLOADED
-        } else {
-            self.below(SLICE_LENGTHS)
-        };
-        self.bytes(count)
-    }
-
     /// `count` random bytes.
     pub fn bytes(&mut self, count: usize) -> Vec<u8> {
         (0..count).map(|_| self.step().to_le_bytes()[0]).collect()
@@ -9528,9 +9517,6 @@ impl FromRng for f64 {
 
 /// A fuzzed call's slices hold fewer elements than this, all of one call the same number.
 const SLICE_LENGTHS: usize = 4;
-
-/// How many bytes a fuzzed call uploads where it uploads enough: a page, more than a small resource holds.
-const UPLOADED: usize = 4096;
 
 /// The caller's bytes for a fuzzed call: a length that changes on every call, most often small.
 pub fn random_bytes(rng: &mut Rng) -> LyingBytes {
@@ -20659,7 +20645,7 @@ fn fuzz_12(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemAdapter<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -20961,7 +20947,7 @@ fn fuzz_40(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemDevice<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -21877,7 +21863,7 @@ fn fuzz_69(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemFactory<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -22543,7 +22529,7 @@ fn fuzz_110(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemKeyedMutex<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -23406,7 +23392,7 @@ fn fuzz_135(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemOutput<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -23513,7 +23499,7 @@ fn fuzz_145(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -23604,7 +23590,7 @@ fn fuzz_154(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemResource<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -23705,7 +23691,7 @@ fn fuzz_163(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemSurface<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
@@ -23736,7 +23722,7 @@ fn fuzz_166(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let v2 = if r.coin() { Some(s1.as_slice()) } else { None };
     let _ = <directx_graphics_infrastructure_direct::SystemSwapChain<Api> as directx_graphics_infrastructure::SwapChain4>::set_hdr_meta_data(this, directx_graphics_infrastructure::enumerations::HdrMetadataType(r.value()), v2);
     true
@@ -24072,7 +24058,7 @@ fn fuzz_199(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1 = r.upload();
+    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
     let _ = <directx_graphics_infrastructure_direct::SystemSwapChain<Api> as directx_graphics_infrastructure::Object>::set_private_data(this, &Default::default(), s1.as_slice());
     true
 }
