@@ -89,6 +89,20 @@ fn indices_read_from_a_place_off_a_word_are_the_strips() {
     };
     let listed = listed_indices(&mut b, &index, (5, 4), 3).expect("listed_indices");
     assert_eq!(listed, [25, 26, 27, 26, 28, 27]);
+    // A buffer of three 16-bit indices, which end off a word.
+    let short: Vec<u8> = [0x1234u16, 7, 0xfffe]
+        .into_iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    let buffer = make(&mut b, &short);
+    let index = IndexBinding {
+        buffer: &buffer,
+        offset: 0,
+        format: IndexFormat::U16,
+    };
+    let listed = listed_indices(&mut b, &index, (0, 3), 3).expect("listed_indices");
+    assert_eq!(listed, [0x1234, 7, 0xfffe]);
+    assert!(b.violations().is_empty(), "{:?}", b.violations());
 }
 
 /// A global array of arrays is what [`nested_array`] finds; a flat array, an array of vectors or a
@@ -220,11 +234,38 @@ fn a_replay_selects_where_its_geometry_shader_writes_a_layer() {
 }
 
 /// The state a capture draws under is one its back end has: clip depth from zero to one where that is what it
-/// declares.
+/// declares, and every sample where it has no sample mask.
 #[test]
 fn a_capture_draws_under_a_state_its_back_end_has() {
-    let mut b = recorder();
-    assert!(b.caps().features.contains(Features::CLIP_DEPTH_ZERO_ONE));
+    let mut caps = recorder().caps().clone();
+    assert!(caps.features.contains(Features::CLIP_DEPTH_ZERO_ONE));
+    caps.features.remove(Features::SAMPLE_MASK);
+    let config = RecorderConfig { caps: Some(caps) };
+    let mut b = <Recorder as StandaloneGpu>::new(config).expect("a recording back end");
     assert!(capture_states(&mut b).is_ok());
     assert!(b.violations().is_empty(), "{:?}", b.violations());
+}
+
+/// The values a pass-through gives lie one after another: the position and two passed values, a slot each; two
+/// slots of five clip distances; a slot of the primitive's number; and the word of the named layer.
+#[test]
+fn the_values_a_pass_through_gives_follow_one_another() {
+    use super::super::{ExtraSlot, OUTPUTS_TYPE, location, passthrough_of};
+    use naga::{ScalarKind, TypeInner, VectorSize};
+    let passed = [3, 4].map(|at| {
+        (
+            ScalarKind::Float,
+            Some(VectorSize::Quad),
+            location(at, None),
+        )
+    });
+    let extra = Some(ExtraSlot::PrimitiveId(8));
+    let made = passthrough_of(&passed, true, 5, Some(9), extra).expect("a program");
+    let mut types = made.types.iter().map(|(_, t)| t);
+    let outputs = types.find(|t| t.name.as_deref() == Some(OUTPUTS_TYPE));
+    let TypeInner::Struct { members, span } = &outputs.expect("the values").inner else {
+        panic!("no structure");
+    };
+    let offsets: Vec<u32> = members.iter().map(|m| m.offset).collect();
+    assert_eq!((offsets, *span), ([0, 16, 32, 48, 80, 96].to_vec(), 100));
 }

@@ -1275,7 +1275,7 @@ fn stream_out<B: Gpu>(
 /// The places `first` and `count` of `index`, read back, as an indexed list of the primitives of
 /// `vertices` each the strip makes, in the order the stage helper's strip program lists them
 /// (`strips.wgsl`): a restart index ends a strip, and odd triangles take their last two vertices
-/// swapped. The read covers whole words, as buffer copies do.
+/// swapped.
 fn listed_indices<B: Gpu>(
     backend: &mut B,
     index: &IndexBinding<'_, B>,
@@ -1287,26 +1287,21 @@ fn listed_indices<B: Gpu>(
         IndexFormat::U16 => (size_of::<u16>() as u64, u32::from(u16::MAX)),
         IndexFormat::U32 => (size_of::<u32>() as u64, u32::MAX),
     };
-    let start = index.offset + u64::from(first) * size;
-    let word = u64::from(WORD);
-    let from = start / word * word;
-    let end = (start + u64::from(count) * size).div_ceil(word) * word;
-    let mut bytes =
-        alloc::vec![0u8; usize::try_from(end - from).map_err(|_| GpuError::OutOfMemory)?];
+    let length = u64::from(count) * size;
+    let mut bytes = alloc::vec![0u8; usize::try_from(length).map_err(|_| GpuError::OutOfMemory)?];
     backend.read_back_now(
         &ReadSource::Buffer {
             buffer: index.buffer,
-            offset: from,
-            size: end - from,
+            offset: index.offset + u64::from(first) * size,
+            size: length,
         },
         &mut bytes,
     )?;
-    let skip = (start - from) as usize;
-    let indices: Vec<u32> = bytes[skip..]
-        .chunks_exact(size as usize)
-        .take(count as usize)
-        .map(|c| c.iter().rev().fold(0, |v, &b| v << u8::BITS | u32::from(b)))
-        .collect();
+    let value = |index: &[u8]| {
+        let low_first = index.iter().rev();
+        low_first.fold(0, |v, &b| (v << u8::BITS) + u32::from(b))
+    };
+    let indices: Vec<u32> = bytes.chunks_exact(size as usize).map(value).collect();
     Ok(listed_strip(&indices, restart, vertices as usize))
 }
 
@@ -1314,23 +1309,14 @@ fn listed_indices<B: Gpu>(
 /// [`listed_indices`]).
 fn listed_strip(indices: &[u32], restart: u32, vertices: usize) -> Vec<u32> {
     let mut list = Vec::new();
-    let mut start = 0;
-    for (i, &v) in indices.iter().enumerate() {
-        if v == restart {
-            start = i + 1;
-            continue;
+    for strip in indices.split(|&v| v == restart) {
+        for (i, primitive) in strip.windows(vertices).enumerate() {
+            let odd = vertices == TRIANGLE_VERTICES as usize && i % 2 != 0;
+            list.extend((0..vertices).map(|k| match odd && k != 0 {
+                true => primitive[vertices - k],
+                false => primitive[k],
+            }));
         }
-        let Some(primitive) = indices.get(i..i + vertices) else {
-            break;
-        };
-        if primitive.contains(&restart) {
-            continue;
-        }
-        let odd = vertices == TRIANGLE_VERTICES as usize && (i - start) % 2 != 0;
-        list.extend((0..vertices).map(|k| match odd && k != 0 {
-            true => primitive[vertices - k],
-            false => primitive[k],
-        }));
     }
     list
 }
