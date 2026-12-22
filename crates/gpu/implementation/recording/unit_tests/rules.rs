@@ -4386,6 +4386,40 @@ fn a_block_wider_than_high_is_copied_by_its_own_axes() {
     assert_eq!(texture_bytes(&r, c).unwrap(), placed([4, 12]));
 }
 
+/// A copy between textures of 4 by 4 texel blocks moves whole blocks: two by two of them, of 16 bytes each, land
+/// in the blocks right of the first column of a texture three blocks wide and two high.
+#[test]
+fn a_copy_of_blocks_moves_each_to_its_own_place() {
+    let mut r = with_caps(|c| {
+        let at = Format::Bc3RgbaUnorm as usize;
+        c.formats.uses[at] = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+        c.formats.samples[at] = 1;
+    });
+    let [from, into] = [8, 12].map(|width| {
+        let made = r.create_texture(&TextureDesc {
+            width,
+            height: 8,
+            usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            ..texture_desc(Format::Bc3RgbaUnorm, 4)
+        });
+        made.unwrap()
+    });
+    let whole = Extent {
+        width: 8,
+        height: 8,
+        depth_or_layers: 1,
+    };
+    let data: Vec<u8> = (1..=64).collect();
+    r.write_texture(&region(&from), whole, &data, 32, 2, WriteMode::Ordered);
+    let mut second = region(&into);
+    second.origin.x = 4;
+    r.copy_texture(&region(&from), &second, whole);
+    assert_eq!(r.violations, Vec::<String>::new());
+    let row = |blocks: &[u8]| [&[0; 16], blocks].concat();
+    let want = [row(&data[..32]), row(&data[32..])].concat();
+    assert_eq!(texture_bytes(&r, into), Some(want));
+}
+
 /// A copy from a buffer into a 2 by 1 block format uses the buffer's bytes by the format's own
 /// axes: a region 2 texels wide and 4 high is 4 rows of one 4-byte block, so at 4 bytes a row it
 /// reads bytes 0 to 15. Until it is done, a NoOverwrite write over bytes 12 to 15 is refused, and
