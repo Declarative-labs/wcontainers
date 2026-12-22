@@ -801,6 +801,25 @@ fn undefined_values_are_zero_and_constants_keep_infinities_and_nans() {
     assert_eq!(held("w1"), [f32::INFINITY.to_bits()]);
 }
 
+/// A scalar constant is written where it is used; a vector is one constant of the module, however often it
+/// is used.
+#[test]
+fn only_vectors_are_the_modules_constants() {
+    let p = compute(
+        &[lds("o", ty(U32, 1)), lds("v", ty(F32, 2))],
+        &[
+            store("o", "", "7"),
+            store("v", "", "1.5f,2.5f"),
+            store("v", "", "1.5f,2.5f"),
+            store("v", "0", "3.5f"),
+            returns(),
+        ],
+    );
+    let (m, _) = p.lowered(&VariantKey::default());
+    assert_eq!(m.constants.len(), 1);
+    assert_eq!(p.leaves(&[], "v"), floats(&[3.5, 2.5]));
+}
+
 /// Each function of the module has a name: the entry point `main`, the program's own function
 /// `shader`, one it calls `f` and its number, a callee before its caller.
 #[test]

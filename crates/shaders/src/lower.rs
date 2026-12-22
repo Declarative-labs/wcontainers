@@ -52,7 +52,8 @@ const UNSIGNED_EXTREMES: u8 = SIGNED_EXTREMES << 1;
 const VEC3_SIZE: u8 = naga::VectorSize::Tri as u8;
 const VEC4_SIZE: u8 = naga::VectorSize::Quad as u8;
 /// A storage view both read and written.
-const READ_WRITE: naga::StorageAccess = naga::StorageAccess::LOAD.union(naga::StorageAccess::STORE);
+pub(crate) const READ_WRITE: naga::StorageAccess =
+    naga::StorageAccess::LOAD.union(naga::StorageAccess::STORE);
 /// The refusal of clip distances of a type the common form's array cannot hold.
 pub(super) const CLIP_DISTANCE_TYPE: &str = "ClipDistanceType";
 
@@ -3257,10 +3258,8 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                         .ty
                         .basic()
                         .ok_or_else(|| malformed("typed load of an aggregate".into()))?;
-                    let mut v = self.texel_load(b, dcl, index)?;
-                    if want.size < VEC4_SIZE {
-                        v = self.e.swizzle(&mut self.f, b, v, 0, want.size)?;
-                    }
+                    let v = self.texel_load(b, dcl, index)?;
+                    let v = self.e.swizzle(&mut self.f, b, v, 0, want.size)?;
                     let from = self.l.texels[&dcl].scalar();
                     self.e
                         .bitcast(&mut self.f, b, v, from, Lowering::scalar(want.scalar)?)

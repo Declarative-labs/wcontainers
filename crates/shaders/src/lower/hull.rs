@@ -444,7 +444,7 @@ impl HullPass<'_> {
             m,
             PATCHES_VARIABLE,
             AddressSpace::Storage {
-                access: StorageAccess::LOAD | StorageAccess::STORE,
+                access: super::READ_WRITE,
             },
             Some(stage::binding(stage::PATCHES_BINDING)),
             words,

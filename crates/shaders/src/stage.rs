@@ -959,15 +959,14 @@ fn drawn_outputs(source: &wcontainers_gpu::shader::ShaderModule) -> Result<Drawn
         .result
         .as_ref()
         .ok_or(ConvertError::Malformed(VERTEX_WITHOUT_OUTPUTS.into()))?;
-    let outputs: Vec<(Handle<Type>, Binding)> =
-        match (&result.binding, &module.types[result.ty].inner) {
-            (Some(b), _) => alloc::vec![(result.ty, b.clone())],
-            (None, TypeInner::Struct { members, .. }) => members
-                .iter()
-                .filter_map(|m| m.binding.clone().map(|b| (m.ty, b)))
-                .collect(),
-            _ => Vec::new(),
-        };
+    // A result that is one value is the position, which every vertex program gives and its record holds first.
+    let outputs: Vec<(Handle<Type>, Binding)> = match &module.types[result.ty].inner {
+        TypeInner::Struct { members, .. } => members
+            .iter()
+            .filter_map(|m| m.binding.clone().map(|b| (m.ty, b)))
+            .collect(),
+        _ => Vec::new(),
+    };
     let mut passed: Vec<(u32, ScalarKind, Option<VectorSize>, Binding)> = Vec::new();
     let (mut clip, mut cull) = (0, 0);
     for (ty, binding) in outputs {
@@ -1149,7 +1148,7 @@ fn line_drawing(
 /// number, and the pass-through of [`primitive_programs`] writes it: after the line coverage values
 /// or ends.
 pub fn primitive_id_location(pixel: &VariantKey) -> u32 {
-    let line = VariantFlags::LINE_COVERAGE | VariantFlags::LINE_DIAMOND;
+    let line = VariantFlags::LINE_COVERAGE.union(VariantFlags::LINE_DIAMOND);
     line_coverage_location(pixel) + u32::from(pixel.flags.intersects(line))
 }
 
@@ -1482,15 +1481,12 @@ pub(crate) fn vertex_as_compute(
             TypeInner::Array {
                 size: naga::ArraySize::Constant(count),
                 ..
-            } if matches!(
-                binding,
-                Binding::BuiltIn(BuiltIn::ClipDistances | BuiltIn::CullDistance)
-            ) =>
-            {
+            } => {
                 let found = Some((member, count.get()));
                 match binding {
                     Binding::BuiltIn(BuiltIn::ClipDistances) => clip = found,
-                    _ => cull = found,
+                    Binding::BuiltIn(BuiltIn::CullDistance) => cull = found,
+                    _ => return Err(ConvertError::Unsupported(VERTEX_OUTPUT_SHAPE)),
                 }
                 return Ok(());
             }
@@ -1542,7 +1538,7 @@ pub(crate) fn vertex_as_compute(
         &mut module,
         VERTICES_VARIABLE,
         AddressSpace::Storage {
-            access: StorageAccess::LOAD | StorageAccess::STORE,
+            access: crate::lower::READ_WRITE,
         },
         Some(binding(VERTICES_BINDING)),
         records,

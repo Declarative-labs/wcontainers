@@ -120,6 +120,19 @@ fn integer_clears_store_each_components_own_bits() {
         h,
         [1.0f32, f32::NEG_INFINITY, 2f32.powi(-24), -0.0].map(f32::to_bits)
     );
+    // A NaN keeps its payload, at the top of the wider fraction: a half's ten bits, an eleven-bit float's six.
+    let nan = v(Format::Rgba16Float, [0x7e01, 0xfd23, 0, 0], false).unwrap();
+    assert_eq!(
+        nan,
+        [
+            0x7f80_0000 + (0x201 << 13),
+            0xff80_0000 + (0x123 << 13),
+            0,
+            0
+        ]
+    );
+    let nan = v(Format::Rg11b10Float, [0x7e1, 0, 0, 0], false).unwrap();
+    assert_eq!(nan[0], 0x7f80_0000 + (0x21 << 17));
     let s = v(Format::Rg11b10Float, [0x3c0, 0x7c0, 0x1f, 0x123], false).unwrap();
     assert_eq!(
         &s[..3],

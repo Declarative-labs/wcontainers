@@ -612,7 +612,7 @@ fn storage_image(
                     crate::refusal::READ_WRITE_STORAGE_FORMAT,
                 ));
             }
-            naga::StorageAccess::LOAD | naga::StorageAccess::STORE
+            crate::lower::READ_WRITE
         }
     };
     let ty = module.types.insert(
@@ -664,7 +664,7 @@ fn word_scalar(uses: Uses, declared: ScalarKind, size: u32) -> Option<Scalar> {
 /// reads, and writes where it stores or runs atomics.
 fn as_words(module: &mut Module, var: Handle<GlobalVariable>, uses: Uses, atomic: Option<Scalar>) {
     let access = if uses.store || uses.atomic {
-        naga::StorageAccess::LOAD | naga::StorageAccess::STORE
+        crate::lower::READ_WRITE
     } else {
         naga::StorageAccess::LOAD
     };
@@ -1473,7 +1473,7 @@ fn counter(module: &mut Module, var: Handle<GlobalVariable>, uses: Uses) -> Resu
     let global = &mut module.global_variables[var];
     global.ty = ty;
     global.space = AddressSpace::Storage {
-        access: naga::StorageAccess::LOAD | naga::StorageAccess::STORE,
+        access: crate::lower::READ_WRITE,
     };
     Ok(())
 }
@@ -2051,7 +2051,7 @@ mod tests {
         assert_eq!(
             v.space,
             AddressSpace::Storage {
-                access: naga::StorageAccess::LOAD | naga::StorageAccess::STORE
+                access: crate::lower::READ_WRITE
             }
         );
     }

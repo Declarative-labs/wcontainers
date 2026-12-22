@@ -1574,8 +1574,8 @@ mod tests {
 
     /// In a program run once per sample, an input evaluated only at samples, alone in its register
     /// and not read otherwise, is interpolated at the sample being run, and its place is that
-    /// sample's position; one also evaluated at the centroid, one sharing its register, and one also
-    /// read as it is keep their sampling (the centre) and their place is the centre.
+    /// sample's position; one also evaluated at the centroid (from one read of it), one sharing its
+    /// register, and one also read as it is keep their sampling (the centre) and their place is the centre.
     #[test]
     fn only_inputs_read_alone_at_samples_are_interpolated_per_sample() {
         // `t` is the copy of c, which shares register 2 with d.
@@ -1583,8 +1583,9 @@ mod tests {
             "@builtin(sample_index) si: u32, @location(0) a: vec4f, @location(4) b: vec4f,
              @location(8) c: vec4f, @location(10) d: vec2f, @location(12) e: vec4f",
             "v = a; u = b; t = c; q = e;",
-            "r = interpolate_at_sample(v, 1) + interpolate_at_sample(u, 1)
-                 + interpolate_at_centroid(u) + interpolate_at_sample(t, 1)
+            "let read = u;
+             r = interpolate_at_sample(v, 1) + interpolate_at_sample(read, 1)
+                 + interpolate_at_centroid(read) + interpolate_at_sample(t, 1)
                  + interpolate_at_sample(q, 1) + q;",
         );
         let (m, _) = run(&text, 4).expect("evaluated");
