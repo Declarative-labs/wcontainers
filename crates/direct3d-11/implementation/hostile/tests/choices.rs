@@ -1,0 +1,201 @@
+//! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
+//!
+//! A fuzz of Direct3D 11's hostile driver makes every random choice its methods' arguments have, through both glues.
+
+use wcontainers_direct3d_11::Device as _;
+use wcontainers_direct3d_11::enumerations::Usage;
+use wcontainers_direct3d_11::names::{
+    ID3D11_DEVICE_CONTEXT_GET_DATA, ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
+    ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE, ID3D11_DEVICE_CREATE_BUFFER,
+    ID3D11_DEVICE_CREATE_INPUT_LAYOUT, ID3D11_DEVICE_CREATE_RASTERIZER_STATE,
+    ID3D11_DEVICE_CREATE_TEXTURE_2D,
+};
+use wcontainers_direct3d_11::structures::{
+    BufferDesc, Texture1DDesc, Texture2DDesc, Texture3DDesc,
+};
+use wcontainers_direct3d_11_hostile::{
+    Objects, Rng, choices_listed, choices_reached, fuzz, make_all, note_choices,
+};
+use wcontainers_directx_graphics_infrastructure::enumerations::Format;
+use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
+
+/// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
+/// the fuzz makes.
+///
+/// The test is its process's only one, so its fuzz makes the same calls on every run.
+const CHOICE_CALLS: u64 = 100_000;
+const CHOICE_LOOKS: usize = 12;
+
+/// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
+/// form left out of the list is seen.
+const ALLOWED: [(&str, &str, &str); 10] = [
+    (
+        ID3D11_DEVICE_CREATE_BUFFER,
+        "initial_data.sys_mem.len()",
+        "more",
+    ),
+    (ID3D11_DEVICE_CONTEXT_GET_DATA, "data", "none"),
+    (
+        ID3D11_DEVICE_CONTEXT_GET_DATA,
+        "async_",
+        "direct3d_11::Query",
+    ),
+    (
+        ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
+        "render_target_views.len()",
+        "more",
+    ),
+    (
+        ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
+        "render_target_views[]",
+        "none",
+    ),
+    (
+        ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
+        "depth_stencil_view",
+        "given",
+    ),
+    (
+        ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
+        "input_element_descs[].semantic_name",
+        "text",
+    ),
+    (
+        ID3D11_DEVICE_CREATE_RASTERIZER_STATE,
+        "rasterizer_desc.scissor_enable",
+        "false",
+    ),
+    (
+        ID3D11_DEVICE_CREATE_TEXTURE_2D,
+        "initial_data[].sys_mem.len()",
+        "more",
+    ),
+    (
+        ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
+        "dst_resource",
+        "direct3d_11::Texture3D",
+    ),
+];
+
+/// Gives a buffer and a texture of each dimension that the device made of a valid description, in place of any held: of two
+/// slices or levels, or (`smallest`) of one byte. (A texture another method hands out has no description the glue knows.)
+fn describe_resources(objects: &mut Objects, smallest: bool) {
+    let (side, slices, levels, format) = if smallest {
+        (1, 1, 1, Format(61))
+    } else {
+        (4, 2, 2, Format(28))
+    };
+    let sample_desc = SampleDesc {
+        count: 1,
+        quality: 0,
+    };
+    let made = objects.device().map(|device| {
+        (
+            device
+                .create_buffer(
+                    &BufferDesc {
+                        byte_width: side,
+                        usage: Usage(0),
+                        bind_flags: 1,
+                        cpu_access_flags: 0,
+                        misc_flags: 0,
+                        structure_byte_stride: 0,
+                    },
+                    None,
+                )
+                .ok(),
+            device
+                .create_texture_1d(
+                    &Texture1DDesc {
+                        width: side,
+                        mip_levels: 1,
+                        array_size: slices,
+                        format,
+                        usage: Usage(0),
+                        bind_flags: 8,
+                        cpu_access_flags: 0,
+                        misc_flags: 0,
+                    },
+                    &[],
+                )
+                .ok(),
+            device
+                .create_texture_2d(
+                    &Texture2DDesc {
+                        width: side,
+                        height: side,
+                        mip_levels: 1,
+                        array_size: slices,
+                        format,
+                        sample_desc,
+                        usage: Usage(0),
+                        bind_flags: 0x28,
+                        cpu_access_flags: 0,
+                        misc_flags: 0,
+                    },
+                    &[],
+                )
+                .ok(),
+            device
+                .create_texture_3d(
+                    &Texture3DDesc {
+                        width: side,
+                        height: side,
+                        depth: side,
+                        mip_levels: levels,
+                        format,
+                        usage: Usage(0),
+                        bind_flags: 8,
+                        cpu_access_flags: 0,
+                        misc_flags: 0,
+                    },
+                    &[],
+                )
+                .ok(),
+        )
+    });
+    if let Some((Some(buffer), Some(one), Some(two), Some(three))) = made {
+        objects.put_buffer(buffer);
+        objects.put_texture_1d(one);
+        objects.put_texture_2d(two);
+        objects.put_texture_3d(three);
+    }
+}
+
+/// Every choice of every part of an argument that the hostile crate's `CHOICES` list reaches the implementation through
+/// both glues, and no other: an optional value given and none, a list of no, one and more elements, a reference naming
+/// each kind, a union holding each member, each text and each Boolean.
+#[test]
+fn a_fuzz_makes_every_choice_of_every_argument() {
+    let mut objects = Objects::new();
+    make_all(&mut objects);
+    let listed = choices_listed();
+    for (place, part, choice) in ALLOWED {
+        assert!(
+            listed.contains(&(place.to_string(), part.to_string(), choice.to_string())),
+            "{place}: {part} may be {choice}, which CHOICES leaves out"
+        );
+    }
+    note_choices(true);
+    let mut rng = Rng::new(1);
+    let smallest = std::cell::Cell::new(false);
+    let looks = (1..=CHOICE_LOOKS).find(|_| {
+        fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|objects| {
+            describe_resources(objects, smallest.replace(!smallest.get()))
+        });
+        choices_reached() == listed
+    });
+    let reached = choices_reached();
+    println!(
+        "FUZZ CHOICES: listed {}, reached {}, after {looks:?} times {CHOICE_CALLS} calls",
+        listed.len(),
+        reached.len()
+    );
+    for choice in listed.iter().filter(|choice| !reached.contains(choice)) {
+        println!("NEVER CHOSEN: {choice:?}");
+    }
+    assert_eq!(
+        reached, listed,
+        "the choices that reached the implementation are not those CHOICES lists"
+    );
+}

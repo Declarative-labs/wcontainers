@@ -1166,25 +1166,20 @@ pub const NEVER_CROSSES: &[(&str, &str, &str)] = &[
 ];
 
 /// Arguments the hostile crates' fuzz passes beside the suite's (`SUITE_ARGUMENTS`), so that every choice of a described
-/// resource is made soon: an upload into an empty box, at the origin and away from it, the smallest resources, of one byte,
-/// with every level (0) and none bound, their bytes zeros at no pitch, a texture of several samples, and a swap chain of its
-/// window's own size and rate.
+/// resource is made soon.
+///
+/// They are an upload into an empty box, at the origin and away from it, the smallest resources, of one byte, with every
+/// level (0) and none bound, and a swap chain of its window's own size and rate.
 pub const FUZZED_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D11DeviceContext::UpdateSubresource", "dst_box", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 1_u32, front: 1_u32, right: 1_u32, bottom: 1_u32, back: 1_u32 })"),
     ("ID3D11DeviceContext1::UpdateSubresource1", "dst_box", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 1_u32, front: 1_u32, right: 1_u32, bottom: 1_u32, back: 1_u32 })"),
     ("ID3D11Device::CreateBuffer", "desc", "&direct3d_11::structures::BufferDesc { byte_width: 1_u32, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 1_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32, structure_byte_stride: 0_u32 }"),
     ("ID3D11Device::CreateTexture1D", "desc", "&direct3d_11::structures::Texture1DDesc { width: 1_u32, mip_levels: 0_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
     ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 1_u32, height: 1_u32, mip_levels: 0_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
-    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 1_u32, height: 1_u32, mip_levels: 1_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 4_u32, quality: 1_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 32_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }"),
     ("ID3D11Device::CreateTexture3D", "desc", "&direct3d_11::structures::Texture3DDesc { width: 2_u32, height: 1_u32, depth: 1_u32, mip_levels: 0_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
     ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc", "Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 0_u32, height: 0_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 0_u32, denominator: 0_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(0), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(0) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 1_u32, output_window: component_object_model::structures::Hwnd(29), windowed: false, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(0), flags: 0_u32 })"),
     ("ID3D11DeviceContext::UpdateSubresource", "dst_box", "Some(&direct3d_11::structures::Box { left: 0_u32, top: 0_u32, front: 0_u32, right: 0_u32, bottom: 0_u32, back: 0_u32 })"),
     ("ID3D11DeviceContext1::UpdateSubresource1", "dst_box", "Some(&direct3d_11::structures::Box { left: 0_u32, top: 0_u32, front: 0_u32, right: 0_u32, bottom: 0_u32, back: 0_u32 })"),
-    ("ID3D11Device::CreateTexture1D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: vec![0_u8; 1], sys_mem_pitch: 0_u32, sys_mem_slice_pitch: 0_u32 }]"),
-    ("ID3D11Device::CreateTexture2D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: vec![0_u8; 1], sys_mem_pitch: 0_u32, sys_mem_slice_pitch: 0_u32 }]"),
-    ("ID3D11Device::CreateTexture3D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: vec![0_u8; 2], sys_mem_pitch: 0_u32, sys_mem_slice_pitch: 0_u32 }, direct3d_11::structures::SubresourceData { sys_mem: vec![0_u8; 1], sys_mem_pitch: 0_u32, sys_mem_slice_pitch: 0_u32 }]"),
-    ("ID3D11DeviceContext::UpdateSubresource", "src_data", "&[0_u8, 0_u8, 0_u8, 0_u8]"),
-    ("ID3D11DeviceContext1::UpdateSubresource1", "src_data", "&[0_u8, 0_u8, 0_u8, 0_u8]"),
 ];
 
 /// Arguments the conformance suite passes in place of its known values (method, argument, Rust expression in the

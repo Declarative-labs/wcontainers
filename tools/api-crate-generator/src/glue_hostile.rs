@@ -2627,6 +2627,12 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
     Codecs { decoders, defaults, modules, shapes }
 }
 
+/// The test of the choices a driver's fuzz makes, by its API's folder.
+const CHOICE_TESTS: [(&str, &str); 2] = [
+    (crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE.folder, include_str!("../harness/hostile/dxgi_choices.rs")),
+    (crate::api::DIRECT3D_11.folder, include_str!("../harness/hostile/direct3d_11_choices.rs")),
+];
+
 /// Writes API `api`'s hostile crate under its folder, and returns the report's line.
 pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
@@ -2712,10 +2718,11 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
         std::fs::write(tests.join("effects.rs"), super::write::serialized(include_str!("../harness/hostile/effects.rs"))).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("planned.rs"), super::write::serialized(include_str!("../harness/hostile/planned.rs"))).map_err(|error| error.to_string())?;
     }
-    if spec.folder == crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE.folder {
+    // The choices its driver's fuzz makes, in a test binary of its own (Direct3D 12's are in its fuzz, below).
+    if let Some((_, text)) = CHOICE_TESTS.iter().find(|(folder, _)| *folder == spec.folder) {
         let tests = folder.join("tests");
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
-        std::fs::write(tests.join("choices.rs"), format!("//! {}\n//!\n{}", crate::emit::HEADER, include_str!("../harness/hostile/choices.rs"))).map_err(|error| error.to_string())?;
+        std::fs::write(tests.join("choices.rs"), format!("//! {}\n//!\n{text}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
     }
     // The descriptor line's API: its driver fuzzed through both glues, descriptors of every heap held at random indices.
     if writer.descriptor_kinds(api).is_some() {

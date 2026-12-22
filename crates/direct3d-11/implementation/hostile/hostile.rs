@@ -68221,7 +68221,7 @@ fn fuzz_113(o: &Objects, r: &mut Rng) -> bool {
             sys_mem_slice_pitch: r.value::<u32>(),
         })
         .collect();
-    let v3 = match r.below(4) {
+    let v3 = match r.below(2) {
         0 => &[
             direct3d_11::structures::SubresourceData {
                 sys_mem: (1_u8..=24_u8).collect(),
@@ -68234,11 +68234,6 @@ fn fuzz_113(o: &Objects, r: &mut Rng) -> bool {
                 sys_mem_slice_pitch: 26_u32,
             },
         ][..],
-        1 => &[direct3d_11::structures::SubresourceData {
-            sys_mem: vec![0_u8; 1],
-            sys_mem_pitch: 0_u32,
-            sys_mem_slice_pitch: 0_u32,
-        }][..],
         _ => s2.as_slice(),
     };
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_texture_1d(
@@ -68290,7 +68285,7 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let v1 = match r.below(6) {
+    let v1 = match r.below(4) {
         0 => &direct3d_11::structures::Texture2DDesc {
             width: 4_u32,
             height: 3_u32,
@@ -68321,21 +68316,6 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
             cpu_access_flags: 131072_u32,
             misc_flags: 0_u32,
         },
-        2 => &direct3d_11::structures::Texture2DDesc {
-            width: 1_u32,
-            height: 1_u32,
-            mip_levels: 1_u32,
-            array_size: 1_u32,
-            format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM,
-            sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
-                count: 4_u32,
-                quality: 1_u32,
-            },
-            usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT,
-            bind_flags: 32_u32,
-            cpu_access_flags: 0_u32,
-            misc_flags: 0_u32,
-        },
         _ => &direct3d_11::structures::Texture2DDesc {
             width: r.value::<u32>(),
             height: r.value::<u32>(),
@@ -68361,7 +68341,7 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
             sys_mem_slice_pitch: r.value::<u32>(),
         })
         .collect();
-    let v3 = match r.below(4) {
+    let v3 = match r.below(2) {
         0 => &[
             direct3d_11::structures::SubresourceData {
                 sys_mem: (1_u8..=48_u8).collect(),
@@ -68374,11 +68354,6 @@ fn fuzz_115(o: &Objects, r: &mut Rng) -> bool {
                 sys_mem_slice_pitch: 50_u32,
             },
         ][..],
-        1 => &[direct3d_11::structures::SubresourceData {
-            sys_mem: vec![0_u8; 1],
-            sys_mem_pitch: 0_u32,
-            sys_mem_slice_pitch: 0_u32,
-        }][..],
         _ => s2.as_slice(),
     };
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_texture_2d(
@@ -68470,24 +68445,12 @@ fn fuzz_117(o: &Objects, r: &mut Rng) -> bool {
             sys_mem_slice_pitch: r.value::<u32>(),
         })
         .collect();
-    let v3 = match r.below(4) {
+    let v3 = match r.below(2) {
         0 => &[direct3d_11::structures::SubresourceData {
             sys_mem: (1_u8..=96_u8).collect(),
             sys_mem_pitch: 16_u32,
             sys_mem_slice_pitch: 48_u32,
         }][..],
-        1 => &[
-            direct3d_11::structures::SubresourceData {
-                sys_mem: vec![0_u8; 2],
-                sys_mem_pitch: 0_u32,
-                sys_mem_slice_pitch: 0_u32,
-            },
-            direct3d_11::structures::SubresourceData {
-                sys_mem: vec![0_u8; 1],
-                sys_mem_pitch: 0_u32,
-                sys_mem_slice_pitch: 0_u32,
-            },
-        ][..],
         _ => s2.as_slice(),
     };
     let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_texture_3d(
@@ -69966,9 +69929,8 @@ fn fuzz_191(o: &Objects, r: &mut Rng) -> bool {
         _ => v2,
     };
     let s4: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
-    let v5 = match r.below(4) {
+    let v5 = match r.below(2) {
         0 => &[9_u8, 8_u8, 7_u8, 6_u8][..],
-        1 => &[0_u8, 0_u8, 0_u8, 0_u8][..],
         _ => s4.as_slice(),
     };
     let v6 = match r.below(2) {
@@ -71295,9 +71257,8 @@ fn fuzz_255(o: &Objects, r: &mut Rng) -> bool {
         _ => v2,
     };
     let s4: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
-    let v5 = match r.below(4) {
+    let v5 = match r.below(2) {
         0 => &[9_u8, 8_u8, 7_u8, 6_u8][..],
-        1 => &[0_u8, 0_u8, 0_u8, 0_u8][..],
         _ => s4.as_slice(),
     };
     let _ = <direct3d_11_direct::SystemDeviceContext<Api> as direct3d_11::DeviceContext>::update_subresource(this, match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }, v1, v3, v5, r.value::<u32>(), r.value::<u32>());

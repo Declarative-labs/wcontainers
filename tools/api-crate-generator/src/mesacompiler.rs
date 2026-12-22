@@ -189,7 +189,7 @@ enum FieldKind {
 
 fn number(base: &str) -> Option<(&'static str, &'static str)> {
     Some(match base {
-        c_types::U32 | c_types::UNSIGNED => (rust_types::U32, rust_types::U32),
+        c_types::U32 => (rust_types::U32, rust_types::U32),
         c_types::I32 => (rust_types::I32, rust_types::I32),
         c_types::U8 => (rust_types::U8, rust_types::U8),
         c_types::U64 => (rust_types::U64, rust_types::U64),
