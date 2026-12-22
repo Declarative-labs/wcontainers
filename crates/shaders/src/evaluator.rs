@@ -374,20 +374,50 @@ impl<'m> Machine<'m> {
         Value::Parts(parts)
     }
 
-    /// The value of expression `h`: the one it had when emitted, or for one naga never emits, its own.
+    /// The value of expression `h`: the one it had when emitted, or for one naga never emits (a
+    /// constant expression among them), its own.
     fn value(&mut self, frame: &mut Frame<'m>, h: Handle<Expression>) -> Value {
-        if frame.f.expressions[h].needs_pre_emit() {
-            return self.expression(frame, h);
+        match frame.values[h.index()].clone() {
+            Some(v) => v,
+            None if unemitted(frame.f, h) => self.expression(frame, h),
+            None => panic!("{h:?} {:?} read before its emit", frame.f.expressions[h]),
         }
-        frame.values[h.index()]
-            .clone()
-            .unwrap_or_else(|| panic!("{h:?} {:?} read before its emit", frame.f.expressions[h]))
     }
 
     fn place(&mut self, frame: &mut Frame<'m>, h: Handle<Expression>) -> (Root, Vec<usize>) {
         match self.value(frame, h) {
             Value::Pointer(root, path) => (root, path),
             other => panic!("{other:?} is no pointer"),
+        }
+    }
+
+    /// What a load from a place gives: past the end of a runtime array, which a device may answer with
+    /// any value, one no test expects.
+    fn read(&mut self, (root, path): &(Root, Vec<usize>)) -> Value {
+        const ANY: u32 = 0xa5a5_a5a5;
+        let mut inside = path.clone();
+        let mut past = false;
+        if let Root::Global(g) = *root {
+            let mut ty = self.module.global_variables[g].ty;
+            for at in 0..path.len() {
+                ty = match self.module.types[ty].inner {
+                    TypeInner::Array { base, size, .. } => {
+                        let array = (*root, inside[..at].to_vec());
+                        if size == ArraySize::Dynamic && path[at] >= self.at(&array).list().len() {
+                            inside[at] = 0;
+                            past = true;
+                        }
+                        base
+                    }
+                    TypeInner::Struct { ref members, .. } => members[path[at]].ty,
+                    _ => break,
+                };
+            }
+        }
+        let v = self.at(&(*root, inside)).clone();
+        match past {
+            true => v.each(&|k, _| Value::Scalar(k, [ANY; LANES])),
+            false => v,
         }
     }
 
@@ -481,7 +511,7 @@ impl<'m> Machine<'m> {
             Expression::LocalVariable(l) => Value::Pointer(Root::Local(frame.depth, l), Vec::new()),
             Expression::Load { pointer } => {
                 let place = self.place(frame, pointer);
-                self.at(&place).clone()
+                self.read(&place)
             }
             Expression::ImageSample {
                 image,
@@ -765,6 +795,15 @@ impl<'m> Machine<'m> {
     }
 }
 
+/// Whether naga never emits expression `h` of `f`: a constant one, or one that names something.
+fn unemitted(f: &Function, h: Handle<Expression>) -> bool {
+    match f.expressions[h] {
+        Expression::Compose { ref components, .. } => components.iter().all(|&c| unemitted(f, c)),
+        Expression::Splat { value, .. } => unemitted(f, value),
+        ref e => e.needs_pre_emit(),
+    }
+}
+
 /// `v` with every scalar's bits left out.
 fn shape(v: &Value) -> Value {
     v.each(&|k, _| Value::Scalar(k, [0; LANES]))
@@ -1014,6 +1053,7 @@ fn floats(fun: MathFunction, x: &[f32]) -> f32 {
         (M::Sqrt, &[x]) => x.sqrt(),
         (M::Pow, &[x, y]) => x.powf(y),
         (M::Fma, &[x, y, z]) => x.mul_add(y, z),
+        (M::Mix, &[x, y, t]) => x * (1.0 - t) + y * t,
         other => panic!("{other:?}"),
     }
 }

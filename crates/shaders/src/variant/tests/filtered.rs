@@ -1,0 +1,400 @@
+//! Filtering and addressing in the program (`filter_in_shader`, `border_in_shader`), beside
+//! Direct3D's rules for the texels a sample reads (functional specification, 7.18), worked out here.
+
+use super::*;
+use wcontainers_gpu::resource::AddressMode;
+
+/// The textures' size at level 0 (depth or layers last), and their levels.
+const SIZE: [u32; 3] = [16, 8, 4];
+const LEVELS: u32 = 5;
+
+/// A sampler's state, border colour and bias, the view's components and its clamp.
+#[derive(Clone, Copy, Debug)]
+struct State {
+    linear: bool,
+    mip_linear: bool,
+    modes: [AddressMode; 3],
+    range: [f32; 2],
+    border: [f32; 4],
+    components: u32,
+    bias: f32,
+    min_lod: f32,
+    levels: u32,
+}
+
+const PLAIN: State = State {
+    linear: false,
+    mip_linear: false,
+    modes: [AddressMode::Clamp; 3],
+    range: [0.0, 100.0],
+    border: [0.25, 0.5, 0.75, 0.125],
+    components: 4,
+    bias: 0.0,
+    min_lod: 0.0,
+    levels: LEVELS,
+};
+
+/// The helper block's value for `value`.
+fn helper_value(state: &State, value: HelperValue) -> Value {
+    match value {
+        HelperValue::SamplerState { sampler: S } => {
+            let filter = u32::from(state.linear);
+            let [u_mode, v_mode, w_mode] = state.modes.map(|m| m as u32);
+            let [least, most] = state.range.map(f32::to_bits);
+            Value::Parts(alloc::vec![
+                parts(u, &[filter, filter, u32::from(state.mip_linear), u_mode]),
+                parts(u, &[v_mode, w_mode, 1, least]),
+                parts(u, &[most, 77, 77, 77]),
+            ])
+        }
+        HelperValue::BorderColor { sampler: S } => vec4(state.border),
+        HelperValue::TextureComponents { .. } => u((1 << state.components) - 1),
+        HelperValue::LodBias { sampler: S } => f(state.bias),
+        HelperValue::MinLod { .. } => parts(u, &[state.min_lod.to_bits(), state.levels]),
+        HelperValue::TextureLevels { .. } => u(state.levels),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// What the texel at `at` (its layer or depth last) of `level` holds: a colour naming its place, or
+/// one number of it.
+fn texel([x, y, z]: [i32; 3], level: i32) -> [f32; 4] {
+    [x as f32, y as f32, z as f32, level as f32]
+}
+
+fn depth_of([x, y, z, level]: [f32; 4]) -> f32 {
+    x + y * 16.0 + z * 256.0 + level * 1024.0
+}
+
+/// The output of `value`, taken of the texture of slot `slot` through sampler [`S`] filtered in the
+/// program, whose loads give [`texel`]; `deep` for a depth texture.
+fn taken(value: &str, slot: u32, deep: bool, state: &State, extra: &VariantKey) -> [f32; 4] {
+    let program = sampling(value, true, &[(slot, S)]).rewritten(&VariantKey {
+        filter_in_shader: 1 << slot,
+        ..extra.clone()
+    });
+    assert!(program.functions().contains(&"filter_2"), "{value}");
+    let mut machine = program
+        .machine(|value| helper_value(state, value))
+        .textured(|t| match t {
+            Texture::Load {
+                coordinate,
+                layer,
+                level,
+                sample: None,
+                ..
+            } => {
+                let mut at: Vec<i32> = coordinate.words().iter().map(|w| w.cast_signed()).collect();
+                at.extend(layer.as_ref().map(|l| l.bits().cast_signed()));
+                at.resize(3, 0);
+                let level = level.as_ref().expect("a level").bits().cast_signed();
+                let sizes = SIZE.map(|n| (n >> level).max(1) as i32);
+                for (k, (&at, n)) in at.iter().zip(sizes).enumerate() {
+                    // Layers are not halved from level to level.
+                    let n = if k == 2 && layer.is_some() {
+                        SIZE[2] as i32
+                    } else {
+                        n
+                    };
+                    assert!((0..n).contains(&at), "{at} of {n} on axis {k}");
+                }
+                assert!((0..LEVELS as i32).contains(&level));
+                let texel = texel([at[0], at[1], at[2]], level);
+                if deep {
+                    f(depth_of(texel))
+                } else {
+                    vec4(texel)
+                }
+            }
+            Texture::Size { level, .. } => {
+                assert_eq!(level, &Some(i(0)));
+                let axes = if slot == VOLUME { 3 } else { 2 };
+                parts(u, &SIZE[..axes])
+            }
+            Texture::Levels(_) => u(LEVELS),
+            Texture::Layers(_) => u(SIZE[2]),
+            other => panic!("{other:?}"),
+        });
+    let end = machine.enter(program.arguments(|_| coordinate()));
+    let out = located(&program.outputs(end), 0).floats();
+    [out[0], out[1], out[2], out[3]]
+}
+
+/// A nearest sample of each shape of texture, at a level it names, reads the one texel it falls in,
+/// moved by its texel offset, on its layer (clamped to the layers, a signed index or not); a depth
+/// texture gives the depth.
+#[test]
+fn a_nearest_sample_reads_the_texel_it_falls_in() {
+    // (0.6, 0.7, 0.8) falls in (9, 5, 3) of 16 by 8 by 4, and in (2, 1, 0) of 4 by 2 by 1.
+    let xy = "vec2<f32>(0.6, 0.7)";
+    let xyz = "vec3<f32>(0.6, 0.7, 0.8)";
+    let moved = "vec2<i32>(3, -2)";
+    for (value, slot, want) in [
+        (
+            format!("textureSampleLevel(t, s, {xy}, 0.0)"),
+            T,
+            texel([9, 5, 0], 0),
+        ),
+        (
+            format!("textureSampleLevel(t, s, {xy}, 2.0)"),
+            T,
+            texel([2, 1, 0], 2),
+        ),
+        (
+            format!("textureSampleLevel(t, s, {xy}, 0.0, {moved})"),
+            T,
+            texel([12, 3, 0], 0),
+        ),
+        (
+            format!("textureSampleLevel(layered, s, {xy}, 2, 0.0)"),
+            LAYERED,
+            texel([9, 5, 2], 0),
+        ),
+        (
+            format!("textureSampleLevel(layered, s, {xy}, 3u, 1.0)"),
+            LAYERED,
+            texel([4, 2, 3], 1),
+        ),
+        (
+            format!("textureSampleLevel(layered, s, {xy}, 4, 0.0)"),
+            LAYERED,
+            texel([9, 5, 3], 0),
+        ),
+        (
+            format!("textureSampleLevel(layered, s, {xy}, -1, 0.0, {moved})"),
+            LAYERED,
+            texel([12, 3, 0], 0),
+        ),
+        (
+            format!("textureSampleLevel(volume, s, {xyz}, 0.0)"),
+            VOLUME,
+            texel([9, 5, 3], 0),
+        ),
+        (
+            format!("textureSampleLevel(volume, s, {xyz}, 0.0, vec3<i32>(1, 2, -1))"),
+            VOLUME,
+            texel([10, 7, 2], 0),
+        ),
+        (
+            format!("textureSampleLevel(volume, s, {xyz}, 2.0)"),
+            VOLUME,
+            texel([2, 1, 0], 2),
+        ),
+    ] {
+        let got = taken(&value, slot, false, &PLAIN, &VariantKey::default());
+        assert_eq!(got, want, "{value}");
+    }
+    for (value, want) in [
+        (
+            format!("vec4<f32>(textureSampleLevel(depth, s, {xy}, 0))"),
+            [9, 5, 0],
+        ),
+        (
+            format!("vec4<f32>(textureSampleLevel(depth, s, {xy}, 1))"),
+            [4, 2, 1],
+        ),
+    ] {
+        let [x, y, level] = want;
+        let want = depth_of(texel([x, y, 0], level));
+        let got = taken(&value, DEPTH, true, &PLAIN, &VariantKey::default());
+        assert_eq!(got, [want; 4], "{value}");
+    }
+}
+
+/// The level a sample takes, by each way a program names it: from the coordinate's own slopes, those
+/// moved by a bias, the longer of the two gradients it names, or the level itself; a sampler's bias
+/// is added to each, and the sum is kept in the sampler's range, not below the resource's clamp, and
+/// among the levels there are (the view's, or the helper block's under `TEXTURE_INFO`).
+#[test]
+fn a_filtered_samples_level_follows_each_way_to_name_it() {
+    // The coordinate moves (1/4, 1/8) of 16 by 8 to the right, which is (4, 1) texels, and
+    // (-1/8, 1/2) down, (-2, 4) texels: the longer is the square root of 20.
+    let own = 0.5 * f32::log2(20.0);
+    let nearest = |level: f32, most: u32| (level + 0.5).floor().clamp(0.0, most as f32 - 1.0);
+    let grad =
+        |x: &str, y: &str| format!("textureSampleGrad(t, s, v.xy, vec2<f32>({x}), vec2<f32>({y}))");
+    for (value, level) in [
+        (String::from("textureSample(t, s, v.xy)"), own),
+        (
+            String::from("textureSampleBias(t, s, v.xy, 1.0)"),
+            own + 1.0,
+        ),
+        (
+            String::from("textureSampleBias(t, s, v.xy, -1.5)"),
+            own - 1.5,
+        ),
+        (grad("0.25, 0.0", "0.0, 0.125"), 2.0),
+        (grad("0.0625, 0.0", "0.0, 1.0"), 3.0),
+        (grad("0.0, 0.25", "0.0, 0.125"), 1.0),
+        (String::from("textureSampleLevel(t, s, v.xy, 1.0)"), 1.0),
+        (String::from("textureSampleLevel(t, s, v.xy, 3.75)"), 3.75),
+    ] {
+        for (state, taken_level) in [
+            (PLAIN, level),
+            (State { bias: 1.0, ..PLAIN }, level + 1.0),
+            (
+                State {
+                    bias: -2.0,
+                    ..PLAIN
+                },
+                level - 2.0,
+            ),
+            (
+                State {
+                    range: [2.0, 2.5],
+                    ..PLAIN
+                },
+                level.clamp(2.0, 2.5),
+            ),
+            (
+                State {
+                    min_lod: 3.0,
+                    ..PLAIN
+                },
+                level.max(3.0),
+            ),
+            (State { levels: 2, ..PLAIN }, level),
+        ] {
+            let key = VariantKey {
+                lod_bias: if state.bias == 0.0 { 0 } else { 1 << S },
+                min_lod_clamped: if state.min_lod == 0.0 { 0 } else { 1 << T },
+                flags: match state.levels {
+                    LEVELS => VariantFlags::empty(),
+                    _ => VariantFlags::TEXTURE_INFO,
+                },
+                ..Default::default()
+            };
+            let got = taken(&value, T, false, &state, &key);
+            assert_eq!(
+                got[3],
+                nearest(taken_level, state.levels),
+                "{value}, {state:?}"
+            );
+        }
+    }
+}
+
+/// Texel `i` of `n` under an address mode, or none for the border.
+fn addressed(i: i32, n: i32, mode: AddressMode) -> Option<i32> {
+    match mode {
+        AddressMode::Repeat => Some(i.rem_euclid(n)),
+        AddressMode::Mirror => {
+            let i = i.rem_euclid(2 * n);
+            Some(if i < n { i } else { 2 * n - 1 - i })
+        }
+        AddressMode::Clamp => Some(i.clamp(0, n - 1)),
+        AddressMode::Border => (0..n).contains(&i).then_some(i),
+        AddressMode::MirrorOnce => Some((if i < 0 { -i - 1 } else { i }).min(n - 1)),
+    }
+}
+
+const MODES: [AddressMode; 5] = [
+    AddressMode::Repeat,
+    AddressMode::Mirror,
+    AddressMode::Clamp,
+    AddressMode::Border,
+    AddressMode::MirrorOnce,
+];
+
+/// A linear sample weighs the texels around its place by their distance, each found by its axis's
+/// address mode, the border's colour outside; the border reads as a texel of the view's format, zero
+/// in a colour it lacks and one in an alpha. Places a quarter of a texel apart, which the filter's
+/// eighth bit of precision holds exactly.
+#[test]
+fn a_linear_sample_weighs_the_texels_around_it() {
+    for (across, down) in MODES.into_iter().zip(MODES.into_iter().cycle().skip(2)) {
+        for components in [1, 2, 4] {
+            let state = State {
+                linear: true,
+                modes: [across, down, AddressMode::Clamp],
+                components,
+                ..PLAIN
+            };
+            let border: [f32; 4] = core::array::from_fn(|c| match c {
+                c if (c as u32) < components => state.border[c],
+                3 => 1.0,
+                _ => 0.0,
+            });
+            for [x, y] in [
+                [4.75, 3.25],
+                [0.25, 7.75],
+                [-0.25, 0.0],
+                [-3.5, 9.25],
+                [16.25, -1.75],
+                [30.5, 17.0],
+            ] {
+                // The place in texels, from the texture's corner.
+                let (left, top) = (f32::floor(x - 0.5), f32::floor(y - 0.5));
+                let (fx, fy) = (x - 0.5 - left, y - 0.5 - top);
+                let mut want = [0.0f32; 4];
+                for (dx, dy, weight) in [
+                    (0, 0, (1.0 - fx) * (1.0 - fy)),
+                    (1, 0, fx * (1.0 - fy)),
+                    (0, 1, (1.0 - fx) * fy),
+                    (1, 1, fx * fy),
+                ] {
+                    let column = addressed(left as i32 + dx, 16, across);
+                    let line = addressed(top as i32 + dy, 8, down);
+                    let colour = match (column, line) {
+                        (Some(column), Some(line)) => texel([column, line, 0], 0),
+                        _ => border,
+                    };
+                    for (sum, c) in want.iter_mut().zip(colour) {
+                        *sum += weight * c;
+                    }
+                }
+                let value = format!(
+                    "textureSampleLevel(t, s, vec2<f32>({:?}, {:?}), 0.0)",
+                    x / 16.0,
+                    y / 8.0
+                );
+                let got = taken(&value, T, false, &state, &VariantKey::default());
+                assert_eq!(got, want, "{x} {y} {across:?} {down:?} {components}");
+            }
+        }
+    }
+}
+
+/// A linear mip filter blends the two levels beside the level taken, and a gather gives one component
+/// of the four texels around its place at level 0, from the lower left round to the upper left
+/// (Direct3D's order), moved by its offset.
+#[test]
+fn a_mip_filter_blends_two_levels_and_a_gather_gives_four_texels() {
+    let state = State {
+        mip_linear: true,
+        ..PLAIN
+    };
+    // (0.6, 0.7) falls in (4, 2) of level 1 and (2, 1) of level 2.
+    let value = "textureSampleLevel(t, s, vec2<f32>(0.6, 0.7), 1.25)";
+    let got = taken(value, T, false, &state, &VariantKey::default());
+    assert_eq!(got, [3.5, 1.75, 0.0, 1.25]);
+    // (0.6, 0.7) is at (9.6, 5.6): the texels 9 and 10, 5 and 6.
+    let gathered =
+        |value: &str, slot, deep| taken(value, slot, deep, &PLAIN, &VariantKey::default());
+    let xy = "vec2<f32>(0.6, 0.7)";
+    assert_eq!(
+        gathered(&format!("textureGather(0, t, s, {xy})"), T, false),
+        [9.0, 10.0, 10.0, 9.0]
+    );
+    assert_eq!(
+        gathered(
+            &format!("textureGather(1, t, s, {xy}, vec2<i32>(2, -3))"),
+            T,
+            false
+        ),
+        [3.0, 3.0, 2.0, 2.0]
+    );
+    assert_eq!(
+        gathered(
+            &format!("textureGather(2, layered, s, {xy}, 2)"),
+            LAYERED,
+            false
+        ),
+        [2.0; 4]
+    );
+    let depths = [[9, 6], [10, 6], [10, 5], [9, 5]].map(|[x, y]| depth_of(texel([x, y, 0], 0)));
+    assert_eq!(
+        gathered(&format!("textureGather(depth, s, {xy})"), DEPTH, true),
+        depths
+    );
+}

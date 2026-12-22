@@ -50,12 +50,7 @@ pub(super) fn constants_as_texture(
     // stay valid until compaction drops them), and its texture.
     let mut moved = Vec::new();
     for b in &mut reflection.bindings {
-        if b.kind != SlotKind::Uniform
-            || b.added.is_some()
-            || slots
-                & (1 << (b.binding
-                    - wcontainers_gpu::reflect::SLOT_KINDS[b.kind as usize].first_binding))
-                == 0
+        if b.kind != SlotKind::Uniform || b.added.is_some() || !in_set(slots.into(), slot_number(b))
         {
             continue;
         }
@@ -95,9 +90,7 @@ pub(super) fn constants_as_texture(
             Span::UNDEFINED,
         );
         moved.push((g, texture));
-        b.added = Some(AddedBinding::ConstantsAsTexture(
-            b.binding - wcontainers_gpu::reflect::SLOT_KINDS[b.kind as usize].first_binding,
-        ));
+        b.added = Some(AddedBinding::ConstantsAsTexture(slot_number(b)));
         b.kind = SlotKind::Texture;
         b.binding = next;
         next += 1;
@@ -214,11 +207,14 @@ fn fetch(
     let whole_rows = steps
         .iter()
         .all(|s| matches!(s, Step::Fixed(_) | Step::Indexed(_, 16)));
-    if n > 1 && (!whole_rows || fixed % 16 / 4 + n > 4) {
-        return Err(ConvertError::Unsupported(
+    // A vector's components in its row; a scalar's is taken as it is computed.
+    let first = (fixed % 16 / 4) as usize;
+    let components = SwizzleComponent::XYZW
+        .get(first..first + n as usize)
+        .filter(|_| whole_rows || n == 1)
+        .ok_or(ConvertError::Unsupported(
             crate::refusal::CONSTANTS_AS_TEXTURE_LAYOUT,
-        ));
-    }
+        ))?;
     let uvec2 = vector(module, 2, Scalar::U32);
     let mut f = Function {
         name: Some("constants".into()),
@@ -309,17 +305,8 @@ fn fetch(
     } else if n == 4 {
         texel
     } else {
-        let first = fixed % 16 / 4;
-        let c = [
-            SwizzleComponent::X,
-            SwizzleComponent::Y,
-            SwizzleComponent::Z,
-            SwizzleComponent::W,
-        ];
         let mut pattern = [SwizzleComponent::X; 4];
-        for (k, p) in pattern.iter_mut().enumerate().take(n as usize) {
-            *p = c[first as usize + k];
-        }
+        pattern[..components.len()].copy_from_slice(components);
         push(
             f_,
             b_,

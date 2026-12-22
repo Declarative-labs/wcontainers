@@ -44,7 +44,6 @@ pub const EARLY_TESTS_SAMPLES: &str = "EarlyTestsSamples";
 pub const EVALUATED_CENTROID_INPUT: &str = "EvaluatedCentroidInput";
 pub const FILTER_IN_SHADER_DIMENSION: &str = "FilterInShaderDimension";
 pub const FILTER_IN_SHADER_ON_CUBE: &str = "FilterInShaderOnCube";
-pub const FILTER_IN_SHADER_ON_DEPTH: &str = "FilterInShaderOnDepth";
 pub const FILTER_IN_SHADER_ON_INTEGER: &str = "FilterInShaderOnInteger";
 pub const FLOAT_64: &str = "Float64";
 pub const FLOAT_CLEAR_OF_INTEGER: &str = "FloatClearOfInteger";

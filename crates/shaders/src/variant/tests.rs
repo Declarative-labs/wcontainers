@@ -7,6 +7,11 @@ use super::*;
 use crate::evaluator::{End, Level, Machine, Texture, Value, b, f, i, parts, slope, u};
 use wcontainers_gpu::reflect::SourceStage;
 
+mod constants;
+mod early;
+mod filtered;
+mod pulled;
+
 fn vec4(values: [f32; 4]) -> Value {
     parts(f, &values)
 }
@@ -110,14 +115,16 @@ fn emitting_nothing(m: &mut Module) -> usize {
 }
 
 impl Program {
-    /// The program rewritten for `variant`, which naga's validator takes; but for the filter library's
-    /// functions, the rewrite makes no statement that emits nothing.
+    /// The program rewritten for `variant`, which naga's validator takes. The rewrite makes no statement
+    /// that emits nothing, but for the filter library's functions and where naga's compaction drops
+    /// what a statement emitted.
     fn rewritten(mut self, variant: &VariantKey) -> Program {
         let before = emitting_nothing(&mut self.module);
         apply(&mut self.module, self.stage, variant, &mut self.reflection)
             .unwrap_or_else(|e| panic!("{e}"));
         valid(&self.module);
-        if variant.filter_in_shader == 0 && variant.decoded.is_empty() {
+        let kept = variant.constants_as_texture == 0;
+        if variant.filter_in_shader == 0 && variant.decoded.is_empty() && kept {
             let after = emitting_nothing(&mut self.module);
             assert!(after <= before, "{after} statements emit nothing");
         }

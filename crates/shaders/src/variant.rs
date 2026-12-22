@@ -2083,27 +2083,29 @@ pub(crate) fn types_of(
         .collect())
 }
 
-/// Copies a constant expression (a texel offset) from `from` into `into`.
+/// Copies a constant expression (a texel offset) of `from` into `to`, emitting it in `body` where naga
+/// wants it emitted.
 fn copy_constant(
     from: &Function,
     e: Handle<Expression>,
-    into: &mut Function,
+    to: &mut Function,
+    body: &mut Block,
 ) -> Handle<Expression> {
-    let copied = match &from.expressions[e] {
-        Expression::Compose { ty, components } => Expression::Compose {
-            ty: *ty,
+    let made = match from.expressions[e] {
+        Expression::Compose { ty, ref components } => Expression::Compose {
+            ty,
             components: components
                 .iter()
-                .map(|&c| copy_constant(from, c, into))
+                .map(|&c| copy_constant(from, c, to, body))
                 .collect(),
         },
         Expression::Splat { size, value } => Expression::Splat {
-            size: *size,
-            value: copy_constant(from, *value, into),
+            size,
+            value: copy_constant(from, value, to, body),
         },
-        other => other.clone(),
+        ref other => other.clone(),
     };
-    into.expressions.append(copied, Span::UNDEFINED)
+    push(to, body, made)
 }
 
 /// The slot of the resource bound to global `g` ([`wcontainers_gpu::reflect::ReflectedBinding::slot`]), if
@@ -2464,7 +2466,7 @@ fn samples(
                 "an implicit level outside a pixel shader".into(),
             ));
         }
-        let offset = offset.map(|o| copy_constant(&f, o, &mut callee));
+        let offset = offset.map(|o| copy_constant(&f, o, &mut callee, &mut body));
         let mut value = push(
             &mut callee,
             &mut body,

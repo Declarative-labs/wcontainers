@@ -211,16 +211,7 @@ impl Library {
                 Expression::ZeroValue(ty) | Expression::Compose { ty, .. } => {
                     *ty = copy_type(module, library, *ty)?
                 }
-                Expression::Constant(_)
-                | Expression::Override(_)
-                | Expression::GlobalVariable(_)
-                | Expression::AtomicResult { .. }
-                | Expression::WorkGroupUniformLoadResult { .. }
-                | Expression::SubgroupOperationResult { .. } => {
-                    return Err(ConvertError::Malformed(
-                        "the filter library uses module-level objects".into(),
-                    ));
-                }
+                // The libraries are this crate's own and use no module-level objects.
                 _ => {}
             }
         }
@@ -348,12 +339,7 @@ pub(super) fn sample(
                     kind: ScalarKind::Float,
                     multi: false,
                 } => {}
-                ImageClass::Depth { multi: false } => {}
-                ImageClass::Depth { .. } => {
-                    return Err(ConvertError::Unsupported(
-                        crate::refusal::FILTER_IN_SHADER_ON_DEPTH,
-                    ));
-                }
+                ImageClass::Depth { .. } => {}
                 _ => {
                     return Err(ConvertError::Unsupported(
                         crate::refusal::FILTER_IN_SHADER_ON_INTEGER,
@@ -538,7 +524,7 @@ pub(super) fn sample(
     };
     let offset = match offset {
         Some(o) => {
-            let o = copy_constant(&f, o, &mut callee);
+            let o = copy_constant(&f, o, &mut callee, &mut body);
             widen(&mut callee, &mut body, o, vec3i)
         }
         None => push(&mut callee, &mut body, Expression::ZeroValue(vec3i)),
@@ -627,21 +613,15 @@ pub(super) fn sample(
                 SampleLevel::Exact(_) => {
                     let z = zero(&mut callee, &mut body);
                     // A depth texture's level is an integer.
-                    let lod = match module.types[types[next]].inner {
-                        TypeInner::Scalar(Scalar {
+                    let lod = push(
+                        &mut callee,
+                        &mut body,
+                        Expression::As {
+                            expr: args[next],
                             kind: ScalarKind::Float,
-                            ..
-                        }) => args[next],
-                        _ => push(
-                            &mut callee,
-                            &mut body,
-                            Expression::As {
-                                expr: args[next],
-                                kind: ScalarKind::Float,
-                                convert: Some(Scalar::F32.width),
-                            },
-                        ),
-                    };
+                            convert: Some(Scalar::F32.width),
+                        },
+                    );
                     (z, z, true, lod)
                 }
                 SampleLevel::Zero => {

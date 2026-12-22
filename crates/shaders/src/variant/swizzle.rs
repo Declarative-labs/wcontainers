@@ -68,29 +68,6 @@ fn copied(f: &Function, e: Handle<Expression>) -> bool {
     }
 }
 
-fn copy(
-    from: &Function,
-    e: Handle<Expression>,
-    to: &mut Function,
-    body: &mut Block,
-) -> Handle<Expression> {
-    let made = match from.expressions[e] {
-        Expression::Compose { ty, ref components } => Expression::Compose {
-            ty,
-            components: components
-                .iter()
-                .map(|&c| copy(from, c, to, body))
-                .collect(),
-        },
-        Expression::Splat { size, value } => Expression::Splat {
-            size,
-            value: copy(from, value, to, body),
-        },
-        ref other => other.clone(),
-    };
-    push(to, body, made)
-}
-
 /// The function of `module` that `owner` numbers, as [`owners`] numbers them.
 fn function_mut(module: &mut Module, owner: usize) -> &mut Function {
     let count = module.functions.len();
@@ -326,7 +303,7 @@ pub(super) fn swizzled(
         for o in operands(&mut e) {
             *o = match passed.iter().position(|p| p == o) {
                 Some(i) => args[i],
-                None => copy(&f, *o, &mut callee, &mut body),
+                None => copy_constant(&f, *o, &mut callee, &mut body),
             };
         }
         let value = push(&mut callee, &mut body, e);
