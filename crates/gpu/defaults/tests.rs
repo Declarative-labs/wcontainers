@@ -235,7 +235,11 @@ impl Gpu for Recorder {
     }
     fn begin_query(&mut self, _: u32) {}
     fn end_query(&mut self) {}
-    fn copy_buffer(&mut self, _: &Id, _: u64, _: &Id, _: u64, _: u64) {}
+    fn copy_buffer(&mut self, src: &Id, from: u64, dst: &Id, to: u64, size: u64) {
+        self.log.push(format!(
+            "copy_buffer {src} at {from} to {dst} at {to}, {size} bytes"
+        ));
+    }
     fn copy_texture(
         &mut self,
         src: &TextureRegion<'_, Self>,
@@ -1492,4 +1496,40 @@ fn only_a_formats_own_integer_twin_decodes_it() {
             assert_eq!(found(other), kept, "{values:?} in {other:?}");
         }
     }
+}
+
+/// A count summed on the GPU alone is copied there into the front's buffer, and nothing is read back; one with a
+/// part counted on the host is read back and written whole.
+#[test]
+fn a_count_summed_on_the_gpu_alone_is_copied_there() {
+    use crate::occlusion::OcclusionCounter;
+    use crate::passes::PassTracker;
+    let mut r = Recorder::new();
+    r.ready_after_wait = true;
+    let [sum, dst] = [8, 16].map(|size| {
+        let desc = BufferDesc {
+            size,
+            usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        };
+        r.create_buffer(&desc).unwrap()
+    });
+    let mut counter = OcclusionCounter {
+        sum_buffer: Some(sum),
+        on_gpu: true,
+        ..Default::default()
+    };
+    let mut ended = |counted: u64| {
+        r.log.clear();
+        counter.running = true;
+        counter.sum = counted;
+        let mut passes = PassTracker::default();
+        counter.end_into(&mut r, &mut passes, &dst, 8).unwrap();
+        core::mem::take(&mut r.log)
+    };
+    assert_eq!(ended(0), ["copy_buffer 1 at 0 to 2 at 8, 8 bytes"]);
+    let read = ended(5);
+    assert!(read.contains(&"read_back 1".into()), "{read:?}");
+    let written = "write_buffer 2 8 bytes Ordered".into();
+    assert_eq!(read.last(), Some(&written));
 }
