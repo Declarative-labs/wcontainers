@@ -251,6 +251,7 @@ fn storage<B: Gpu>(binding: u32, buffer: &B::Buffer, size: u64) -> BindingEntry<
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::evaluator::{Machine, Value, f, i, u};
     use wcontainers_gpu::{Object, StandaloneGpu};
     use wcontainers_gpu_recording::{Recorder, RecorderConfig};
 
@@ -279,6 +280,95 @@ pub(super) mod tests {
     fn each_buffer_holds_the_most_its_patches_make() {
         assert_eq!((tess::COUNTS_BASE, tess::INDEX_HEADER), (8, 4));
         assert_eq!(buffer_bytes(3, (5, 7)), [14 * 4, 15 * 16, 25 * 4]);
+    }
+
+    /// The tessellator program's function `name` of `arguments`, for an edge of an odd or an even number of
+    /// segments (`parity`).
+    fn asked(name: &str, arguments: Vec<Value>, parity: u32) -> u32 {
+        let program = super::super::tessellator_program().expect("the program");
+        let mut machine = Machine::new(&program.module);
+        machine.set("parity", u(parity));
+        machine.run(name, arguments).expect("a value").bits()
+    }
+
+    /// Factors at every edge of the tessellator's rules: zeros, denormals, halves of the last fixed place, ones
+    /// and their neighbours, the largest that fits, infinities and NaNs of small and large payload, and each
+    /// negated.
+    fn factors() -> Vec<f32> {
+        let step = 1.0 / 65536.0f32;
+        let mut all: Vec<f32> = [
+            [0.0, f32::from_bits(1), 1e-30, step / 4.0, step / 2.0],
+            [step * 0.75, step, step * 1.5, step * 2.5, 0.3],
+            [
+                1.0f32.next_down(),
+                1.0,
+                1.0f32.next_up(),
+                1.0 + step * 1.5,
+                2.5,
+            ],
+            [7.7, 63.999, 64.0, 64.0f32.next_up(), 1000.123],
+            [32767.998, 32768.0, 1e30, f32::INFINITY, f32::NAN],
+        ]
+        .concat();
+        all.extend([0x7f80_0001, 0x7fff_ffff].map(f32::from_bits));
+        all.extend(all.clone().into_iter().map(|v| -v));
+        all
+    }
+
+    /// A factor culls its patch where it is not greater than zero, a NaN included; and one within bounds takes the
+    /// lower for a NaN or a lesser factor and the upper for a greater, an infinity included.
+    #[test]
+    fn a_factor_is_culled_or_held_to_its_bounds() {
+        for v in factors() {
+            let above = v > 0.0;
+            assert_eq!(asked("culls", [f(v)].into(), 0), u32::from(!above), "{v:e}");
+            for (lower, upper) in [(1.0, 64.0), (2.0, 64.0), (1.0, 63.0)] {
+                let held = asked("clamp_factor", [f(v), f(lower), f(upper)].into(), 0);
+                // `max` and `min` give the other operand for a NaN.
+                assert_eq!(held, v.max(lower).min(upper).to_bits(), "{v:e}");
+            }
+        }
+    }
+
+    /// A factor as 15.16 fixed point is the nearest, a tie the even one; negative ones are zero and those of 2^15
+    /// and more the largest number.
+    #[test]
+    fn a_factor_is_rounded_to_the_nearest_fixed_point() {
+        for v in factors().into_iter().filter(|v| !v.is_nan()) {
+            let exact = f64::from(v) * 65536.0;
+            let want = match v {
+                v if v >= 32768.0 => u32::MAX,
+                v if v <= 0.0 => 0,
+                _ => exact.round_ties_even() as u32,
+            };
+            assert_eq!(asked("float_to_fixed", [f(v)].into(), 0), want, "{v:e}");
+        }
+    }
+
+    /// In fixed point, a number's floor and ceiling are the whole numbers either side of it, itself where whole; it
+    /// reads back as a float of its value; and an edge of a factor takes twice half the factor rounded up, and one
+    /// point more, or for an odd number of segments twice half of one more than the factor rounded up.
+    #[test]
+    fn fixed_point_numbers_round_to_whole_ones_and_count_points() {
+        let one = 1u32 << 16;
+        for whole in [0, 1, 2, 5, 31, 64] {
+            for part in [0, 1, 2, 0x5555, 0x8000, 0xaaaa, 0xfffe, 0xffff] {
+                let x = whole * one + part;
+                let ask = |name, parity| asked(name, [u(x)].into(), parity);
+                assert_eq!(ask("fxp_floor", 0), whole * one, "{x:#x}");
+                assert_eq!(ask("fxp_ceil", 0), x.div_ceil(one) * one, "{x:#x}");
+                let value = (f64::from(x) / 65536.0) as f32;
+                assert_eq!(ask("fixed_to_float", 0), value.to_bits(), "{x:#x}");
+                assert_eq!(ask("num_points_for", 0), 2 * x.div_ceil(2 * one) + 1);
+                assert_eq!(ask("num_points_for", 1), 2 * (x + one).div_ceil(2 * one));
+            }
+        }
+        for v in 0..70 {
+            let rest = [64, 32, 16, 8, 4, 2, 1].into_iter().find(|p| *p <= v);
+            let rest = v - rest.unwrap_or(0);
+            assert_eq!(asked("remove_msb", [i(v)].into(), 0), rest.cast_unsigned());
+        }
+        assert_eq!(asked("remove_msb", [i(-3)].into(), 0), 0);
     }
 
     /// Destroying the tessellator releases its program and the buffers its runs left.
