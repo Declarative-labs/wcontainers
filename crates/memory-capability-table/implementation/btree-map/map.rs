@@ -4010,7 +4010,7 @@ fn move_upper_entries<Value>(
 }
 
 /// Values under `u64` keys in a B-tree, with the behavior vstd states for `BTreeMap` and an insert that can fail.
-pub struct BTreeMap<Value> {
+pub(crate) struct BTreeMap<Value> {
     root: Node<Value>,
 }
 
@@ -4028,7 +4028,7 @@ impl<Value> BTreeMap<Value> {
         self.root.is_well_formed()
     }
 
-    pub fn new() -> (made: Self)
+    pub(crate) fn new() -> (made: Self)
         ensures
             made@ == Map::<u64, Value>::empty(),
         no_unwind
@@ -4036,7 +4036,7 @@ impl<Value> BTreeMap<Value> {
         BTreeMap { root: Node::new(Ghost(0nat)) }
     }
 
-    pub fn get(&self, key: &u64) -> (value: Option<&Value>)
+    pub(crate) fn get(&self, key: &u64) -> (value: Option<&Value>)
         ensures
             match value {
                 Some(value) => self@.contains_key(*key) && self@[*key] == *value,
@@ -4051,7 +4051,7 @@ impl<Value> BTreeMap<Value> {
     }
 
     /// Finds the entry with the greatest key that is at most `key`.
-    pub fn last_at_most(&self, key: &u64) -> (found: Option<(u64, &Value)>)
+    pub(crate) fn last_at_most(&self, key: &u64) -> (found: Option<(u64, &Value)>)
         ensures
             match found {
                 Some((found_key, value)) => {
@@ -4090,7 +4090,7 @@ impl<Value> BTreeMap<Value> {
     }
 
     /// Puts the value under the key, giving back the value it replaced, or gives the value back when memory runs out.
-    pub fn insert(&mut self, key: u64, value: Value) -> (inserted: Result<Option<Value>, Value>)
+    pub(crate) fn insert(&mut self, key: u64, value: Value) -> (inserted: Result<Option<Value>, Value>)
         ensures
             match inserted {
                 Ok(Some(previous)) => {
@@ -4146,7 +4146,7 @@ impl<Value> BTreeMap<Value> {
     }
 
     /// Takes the value under the key out, if any.
-    pub fn remove(&mut self, key: &u64) -> (removed: Option<Value>)
+    pub(crate) fn remove(&mut self, key: &u64) -> (removed: Option<Value>)
         ensures
             match removed {
                 Some(value) => {
