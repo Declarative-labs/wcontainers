@@ -102,7 +102,7 @@ pub(crate) fn draw_bases_block(module: &mut Module) -> (Handle<Type>, u32) {
         binding: None,
         offset: offset as u32,
     };
-    let span = (core::mem::size_of::<DrawBases>() as u32).next_multiple_of(WORD * VEC4);
+    let span = size_of::<DrawBases>().next_multiple_of(size_of::<[u32; VEC4 as usize]>()) as u32;
     let ty = module.types.insert(
         Type {
             name: Some(HELPERS_TYPE.into()),

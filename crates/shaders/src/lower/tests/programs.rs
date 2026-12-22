@@ -2475,3 +2475,53 @@ fn a_program_reading_a_sample_runs_per_sample() {
         assert_eq!(per_sample, want, "{numbered} {modes}");
     }
 }
+
+/// Outputs sharing a location leave it as one value, each in the components from its own first one on, zero
+/// in those none of them has.
+#[test]
+fn outputs_of_one_location_leave_it_together() {
+    let at = |name: &str, size: u8, location: u64, component: u64| {
+        op(
+            name,
+            code::DCL_OUTPUT,
+            ty(F32, size),
+            &["main"],
+            &[location, component],
+        )
+    };
+    let p = program(
+        ir::stage::VERTEX,
+        &[
+            at("a", 1, 2, 1),
+            at("b", 2, 2, 2),
+            at("c", 2, 5, 0),
+            at("d", 1, 5, 3),
+        ],
+        &[
+            write("a", "1.5f"),
+            write("b", "2.5f,3.5f"),
+            write("c", "4.5f,5.5f"),
+            write("d", "6.5f"),
+            returns(),
+        ],
+    );
+    // A vertex program of no position, which is given one after the lowering.
+    let (m, _) = p.made(&VariantKey::default());
+    let End::Returned(Some(out)) = Machine::new(&m).enter(Vec::new()) else {
+        panic!("no outputs")
+    };
+    let result = m.entry_points[0].function.result.as_ref();
+    let TypeInner::Struct { members, .. } = &m.types[result.expect("a result").ty].inner else {
+        panic!("no struct")
+    };
+    let left: Vec<(u32, Vec<f32>)> = members
+        .iter()
+        .zip(out.list())
+        .map(|(m, v)| match m.binding {
+            Some(naga::Binding::Location { location, .. }) => (location, v.floats()),
+            ref other => panic!("{other:?}"),
+        })
+        .collect();
+    let want = [(2, vec![0.0, 1.5, 2.5, 3.5]), (5, vec![4.5, 5.5, 0.0, 6.5])];
+    assert_eq!(left, want);
+}
