@@ -1,6 +1,7 @@
 #![no_std]
 
 use vstd::prelude::*;
+use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_memory_write_logs::allocation_ownership::*;
 use wcontainers_memory_write_logs::memory_allocation::*;
 use wcontainers_memory_write_logs::memory_writer::*;
@@ -306,7 +307,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
         tracked copy: &mut Self,
         tracked credit: vstd::invariant::OpenInvariantCredit,
         tracked memory_writer: &Self::MemoryWriter,
-        tracked address_space: &<Self::MemoryWriter as MemoryWriter>::AddressSpaceEvidence,
+        tracked address_space: &<Self::MemoryWriter as MemoryWriter>::AddressSpaceToken,
         ownership_fraction: real,
     )
         requires
@@ -365,7 +366,7 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
                 destroyed: ISet::<AllocationAttachment>::empty(),
                 ..old(self).spec_view_target().attachment.ownership
             }),
-        opens_invariants [allocation_write_logs_namespace()]
+        opens_invariants [InvariantNamespace::MemoryWriteLogs as int]
     ;
 
     /// Destroys the other bytes' attachment and puts the ownership that was inside into these bytes.

@@ -2700,12 +2700,14 @@ impl EndedState {
         AddressSpaceLoc(self.home.address_space())
     }
 
-    /// Makes all the membership of a new address space, which no memory writer holds yet.
-    pub(crate) proof fn of_new_address_space() -> (tracked made: Self)
+    /// Makes the anchor of a new address space with all of its membership, which no memory writer holds yet.
+    pub(crate) proof fn of_new_address_space() -> (tracked made: (AddressSpaceAnchor, Self))
         ensures
-            made.said == membership_of_new_address_space(),
+            made.0.is_kept(),
+            made.1.address_space() == AddressSpaceLoc(made.0.address_space()),
+            made.1.said == membership_of_new_address_space(),
     {
-        let tracked home = EndedMemoryWriters::of_new_address_space();
+        let tracked (anchor, home) = EndedMemoryWriters::of_new_address_space();
         let said = membership_of_new_address_space();
         assert(said.known_sealed_logs =~= known_by_identity(
             Map::<AllocationLogsIdentifier, KnownLogs>::empty(),
@@ -2722,7 +2724,7 @@ impl EndedState {
             turns: Map::tracked_empty(),
         };
         assert(made.turns.dom() =~= said.turns);
-        made
+        (anchor, made)
     }
 
     /// Shows that the fraction of the address space's membership is positive.

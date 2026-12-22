@@ -1,0 +1,25 @@
+[package]
+name = "wcontainers-core-account-atomic-invariant"
+description = "A machine's accounting of its allocations behind one proof-only value every core opens for a step, with its proof."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-core-account = { path = "../.." }
+wcontainers-invariant-namespace = { path = "../../../invariant-namespace" }
+wcontainers-machine-owned = { path = "../../../machine-owned" }
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

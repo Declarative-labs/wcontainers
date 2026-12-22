@@ -10,10 +10,17 @@ pub ghost struct AddressSpaceLoc(pub Loc);
 
 pub ghost struct AttachmentLoc(pub Loc);
 
-/// The evidence of one address space's identity, made once together with all of its membership.
-pub trait AddressSpaceEvidence: Sized {
+/// The proof-only token of one address space, made once together with all of its membership.
+pub trait AddressSpaceToken: Sized {
     /// The identity that the attachments to the address space and the memberships of its memory writers name.
     spec fn identity(&self) -> AddressSpaceLoc;
+
+    /// Shows that another address space has a different identity.
+    proof fn lemma_identity_is_unique(tracked &mut self, tracked other: &Self)
+        ensures
+            *final(self) == *old(self),
+            final(self).identity() != other.identity(),
+    ;
 }
 
 /// The way the memory writers of an address space reach an allocation, all with the same coherence.

@@ -13,7 +13,7 @@ use wcontainers_memory_write_logs::{Coherence, MemoryViewTarget};
 use crate::allocation_tokens::{AttachmentToken, EndedState, OwnershipToken};
 use crate::writer_state::WriterState;
 use crate::{
-    KeptAllocationRecord,    AccessTurn, AddressSpaceEvidence, AddressSpaceMembershipToken, AttachmentFractionToken, MemoryWriteLogs,
+    KeptAddressSpaceAnchor, KeptAllocationRecord, AccessTurn, AddressSpaceToken, AddressSpaceMembershipToken, AttachmentFractionToken, MemoryWriteLogs,
     MemoryWriter, OwnershipFractionToken,
 };
 
@@ -58,9 +58,15 @@ impl wcontainers_memory_write_logs::memory_writer::AccessTurn for AccessTurn {
     }
 }
 
-impl wcontainers_memory_write_logs::allocation_ownership::AddressSpaceEvidence for AddressSpaceEvidence {
+impl wcontainers_memory_write_logs::allocation_ownership::AddressSpaceToken for AddressSpaceToken {
     closed spec fn identity(&self) -> AddressSpaceLoc {
-        AddressSpaceLoc(self.identity)
+        AddressSpaceLoc(self.kept.anchor.address_space())
+    }
+
+    proof fn lemma_identity_is_unique(tracked &mut self, tracked other: &Self) {
+        use_type_invariant(&self.kept);
+        use_type_invariant(&other.kept);
+        self.kept.anchor.lemma_anchors_are_two(&other.kept.anchor);
     }
 }
 
@@ -119,7 +125,7 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
 
     type AllocationAttachmentFractionToken = AttachmentFractionToken;
 
-    type AddressSpaceEvidence = AddressSpaceEvidence;
+    type AddressSpaceToken = AddressSpaceToken;
 
     type MemoryWriteLogs = MemoryWriteLogs;
 
@@ -140,12 +146,12 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
     }
 
     proof fn new_address_space() -> (tracked made: (
-        AddressSpaceEvidence,
+        AddressSpaceToken,
         AddressSpaceMembershipToken,
     )) {
-        let tracked state = EndedState::of_new_address_space();
-        let tracked evidence = AddressSpaceEvidence { identity: state.address_space().0 };
-        (evidence, AddressSpaceMembershipToken { state })
+        let tracked (anchor, state) = EndedState::of_new_address_space();
+        let tracked token = AddressSpaceToken { kept: KeptAddressSpaceAnchor { anchor } };
+        (token, AddressSpaceMembershipToken { state })
     }
 
     proof fn new_allocation(
@@ -164,7 +170,7 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
         tracked &self,
         tracked logs: &mut MemoryWriteLogs,
         tracked ownership: OwnershipFractionToken,
-        tracked address_space: &AddressSpaceEvidence,
+        tracked address_space: &AddressSpaceToken,
         coherence: Coherence,
     ) -> (tracked attachment: AttachmentFractionToken) {
         use_type_invariant(&logs.central);
@@ -173,7 +179,7 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
             token: AttachmentToken::attach_subsequent(
                 &mut logs.central.record,
                 token,
-                AddressSpaceLoc(address_space.identity),
+                AddressSpaceLoc(address_space.kept.anchor.address_space()),
                 coherence,
             ),
         }
@@ -277,7 +283,7 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
         tracked &mut self,
         tracked logs: &mut MemoryWriteLogs,
         tracked ownership: OwnershipFractionToken,
-        tracked address_space: &AddressSpaceEvidence,
+        tracked address_space: &AddressSpaceToken,
         coherence: Coherence,
     ) -> (tracked attachment: AttachmentFractionToken) {
         use_type_invariant(&logs.central);
@@ -286,7 +292,7 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
             token: self.state.borrow_mut().attach_first(
                 &mut logs.central.record,
                 token,
-                AddressSpaceLoc(address_space.identity),
+                AddressSpaceLoc(address_space.kept.anchor.address_space()),
                 coherence,
             ),
         }

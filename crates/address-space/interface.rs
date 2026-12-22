@@ -1,26 +1,36 @@
 #![no_std]
 
 use thiserror::Error;
+use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
 use wcontainers_capability_table::{CapabilityConfig, CapabilityTable};
+use wcontainers_core_account::{AddressSpaceAccount as _, CoreAccount};
 use wcontainers_infallible_clone::InfallibleClone;
 use wcontainers_infallible_partial_eq::InfalliblePartialEq;
-use wcontainers_machine_owned::MachineOwned;
+use wcontainers_invariant_namespace::InvariantNamespace;
+use wcontainers_machine_owned::{CoreIndex, MachineOwned};
+use wcontainers_memory::MemoryWriterOf;
 use wcontainers_memory_shard::{MemoryPermissions, MemoryShard};
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
+use wcontainers_memory_write_logs::allocation_ownership::{
+    AddressSpaceLoc, AddressSpaceToken as _, AllocationAttachmentFraction,
+};
+use wcontainers_memory_write_logs::memory_allocation::{
+    ByteValue, MemoryAllocationIdentifier, MemoryAllocationLoc,
+};
+use wcontainers_memory_write_logs::memory_writer::{
+    AddressSpaceMembership, AddressSpaceMembershipToken as _, MemoryWriter,
+};
 use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
 /// A capability to act within one address space, which refers to the address space and is not the address space itself.
-pub trait AddressSpaceCapability: Sized + CapabilityConfig<
-    Self,
-> + MachineOwned + InfallibleClone + InfalliblePartialEq {
+pub trait AddressSpaceCapability: Sized + MachineOwned + InfallibleClone + InfalliblePartialEq {
     /// How many addresses the address space covers, from zero.
     spec fn length(&self) -> u64;
+
+    /// The identity of the address space that the capability refers to.
+    spec fn identity(&self) -> AddressSpaceLoc;
 
     fn len(&self) -> (length: u64)
         ensures
@@ -44,24 +54,140 @@ pub trait AddressSpaceCapability: Sized + CapabilityConfig<
     ;
 }
 
+/// What one logical core makes address spaces from and destroys them into.
+pub trait AddressSpaceSource<Memory: wcontainers_memory::Memory>: Sized + MachineOwned + Send {
+    type AddressSpace: AddressSpace<Memory>;
+
+    /// The logical core's account in the machine's accounting of allocations.
+    spec fn core_account(&self) -> Memory::CoreAccount;
+
+    fn new(memory: &mut Memory, core_index: u64) -> (made: Result<Self, OutOfMemory>)
+        requires
+            !old(memory).cores_with_accounts().contains(core_index as CoreIndex),
+        ensures
+            match made {
+                Ok(source) => {
+                    &&& final(memory).machine() == old(memory).machine()
+                    &&& source.machine() == old(memory).machine()
+                    &&& final(memory).allocation_accounting() == old(memory).allocation_accounting()
+                    &&& final(memory).cores_with_accounts() == old(
+                        memory,
+                    ).cores_with_accounts().insert(core_index as CoreIndex)
+                    &&& wcontainers_core_account::is_new_core_account(
+                        source.core_account(),
+                        old(memory).allocation_accounting(),
+                        core_index as CoreIndex,
+                    )
+                },
+                Err(_) => *final(memory) == *old(memory),
+            },
+        no_unwind
+    ;
+
+    /// Makes an empty address space that this logical core owns.
+    fn new_address_space(&mut self) -> (made: Result<Self::AddressSpace, OutOfMemory>)
+        ensures
+            final(self).machine() == old(self).machine(),
+            final(self).core_account() == old(self).core_account(),
+            made matches Ok(address_space) ==> {
+                &&& address_space.state() == Map::<u64, MemoryShard<Memory::View>>::empty()
+                &&& address_space.machine() == old(self).machine()
+                &&& address_space.presumed_translation_lookaside_buffers() == Map::<
+                    CoreIndex,
+                    PlacedMemoryShards<Memory::View>,
+                >::empty()
+                &&& address_space.dropped_memory_shards() == Map::<
+                    DroppedMemoryShardIdentifier,
+                    MemoryShard<Memory::View>,
+                >::empty()
+                &&& address_space.account().accounting() == old(self).core_account().accounting()
+                &&& address_space.account().owning_core_index() == old(
+                    self,
+                ).core_account().core_index()
+                &&& address_space.is_accounted_for()
+                &&& address_space.kept_membership_fraction() == 1real
+            },
+        no_unwind
+    ;
+
+    /// Accounts in the core account for the latest changes of the address space's memory shards, and makes this logical core its owner.
+    proof fn account_for_changes(
+        tracked &mut self,
+        tracked address_space: &mut Self::AddressSpace,
+        tracked credit: OpenInvariantCredit,
+    )
+        requires
+            old(address_space).account().accounting() == old(self).core_account().accounting(),
+            old(address_space).account().owning_core_index() == old(
+                self,
+            ).core_account().core_index() || old(address_space).is_accounted_for(),
+        ensures
+            final(address_space).state() == old(address_space).state(),
+            final(address_space).capability() == old(address_space).capability(),
+            final(address_space).presumed_translation_lookaside_buffers() == old(
+                address_space,
+            ).presumed_translation_lookaside_buffers(),
+            final(address_space).dropped_memory_shards() == old(
+                address_space,
+            ).dropped_memory_shards(),
+            final(address_space).next_drop_epoch() == old(address_space).next_drop_epoch(),
+            final(address_space).kept_membership_fraction() == old(
+                address_space,
+            ).kept_membership_fraction(),
+            final(address_space).account().accounting() == old(
+                address_space,
+            ).account().accounting(),
+            final(address_space).account().owning_core_index() == old(
+                self,
+            ).core_account().core_index(),
+            final(address_space).is_accounted_for(),
+            final(self).machine() == old(self).machine(),
+            final(self).core_account().accounting() == old(self).core_account().accounting(),
+            final(self).core_account().core_index() == old(self).core_account().core_index(),
+            forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                final(self).core_account().fraction_placed(allocation) == old(
+                    self,
+                ).core_account().fraction_placed(allocation) + allocation_fraction(
+                    old(address_space).state(),
+                    old(address_space).dropped_memory_shards(),
+                    allocation,
+                ) - old(address_space).account().fraction(allocation),
+        opens_invariants [InvariantNamespace::AllocationAccounting as int]
+    ;
+
+    /// Destroys the address space and takes its table memory back.
+    fn destroy_address_space(&mut self, address_space: Self::AddressSpace)
+        requires
+            address_space.state().is_empty(),
+            address_space.dropped_memory_shards().is_empty(),
+            address_space.presumed_translation_lookaside_buffers().is_empty(),
+            address_space.is_accounted_for(),
+            address_space.machine() == old(self).machine(),
+        ensures
+            final(self).machine() == old(self).machine(),
+            final(self).core_account() == old(self).core_account(),
+        no_unwind
+    ;
+}
+
 /// A table of memory shards under the addresses they start at, which the cores that joined it read through.
 #[allow(
     reviewable::explicit_shared_error::MemoryError,
-    reason = "create, duplicate_within and duplicate_from are each a placement of a memory shard at an address, which fails in the same three ways whichever of them asks"
+    reason = "create and duplicate_within are each a placement of a memory shard at an address, which fails in the same three ways whichever of them asks"
 )]
 #[allow(
     reviewable::explicit_shared_error::OutOfMemory,
-    reason = "new, set_permissions and split each fail only when no memory is left, so none has a case of its own to report"
+    reason = "set_permissions and split each fail only when no memory is left, so neither has a case of its own to report"
 )]
-pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + CapabilityTable<
+pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned + CapabilityConfig<
+    <Self as AddressSpace<Memory>>::AddressSpaceCapability,
+> + CapabilityTable<
     u64,
     MemoryShard<Memory::View>,
     MemoryShard<Memory::View>,
-    OutOfMemory,
     MemoryError,
     MemoryError,
-    MemoryError,
-    Config = Memory,
+    core::convert::Infallible,
 > {
     /// A type that refers to this address space, as a capability that can be placed in some separate capability table.
     type AddressSpaceCapability: AddressSpaceCapability;
@@ -83,11 +209,22 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     /// The drop epoch that a memory shard dropped by the next change is kept under.
     spec fn next_drop_epoch(&self) -> u64;
 
+    /// The address space's account in the machine's accounting of allocations.
+    spec fn account(&self) -> <Memory::CoreAccount as CoreAccount>::AddressSpaceAccount;
+
+    /// The fraction of the address space's membership that this instance keeps.
+    spec fn kept_membership_fraction(&self) -> real;
+
+    /// Whether the account holds exactly the fraction of each allocation that the memory shards and dropped memory shards have.
+    spec fn is_accounted_for(&self) -> bool;
+
     proof fn lemma_ensures_on_change(&self, after: &Self)
         requires
             self.ensures_on_change(after),
         ensures
             after.capability() == self.capability(),
+            after.account() == self.account(),
+            after.kept_membership_fraction() == self.kept_membership_fraction(),
             keeps_presumed_translation_lookaside_buffers(
                 self.state(),
                 self.presumed_translation_lookaside_buffers(),
@@ -110,21 +247,6 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
             ),
     ;
 
-    proof fn lemma_ensures_on_new(&self, memory: &Memory)
-        requires
-            self.ensures_on_new(memory),
-        ensures
-            self.machine() == memory.machine(),
-            self.presumed_translation_lookaside_buffers() == Map::<
-                CoreIndex,
-                PlacedMemoryShards<Memory::View>,
-            >::empty(),
-            self.dropped_memory_shards() == Map::<
-                DroppedMemoryShardIdentifier,
-                MemoryShard<Memory::View>,
-            >::empty(),
-    ;
-
     proof fn lemma_ensures_on_duplicate(
         shard: MemoryShard<Memory::View>,
         kept: MemoryShard<Memory::View>,
@@ -145,9 +267,11 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                 0,
                 shard.backing.spec_view_target().length as int,
             ),
-            kept.backing.spec_view_target().ownership.frac()
-                + copy.backing.spec_view_target().ownership.frac()
-                == shard.backing.spec_view_target().ownership.frac(),
+            wcontainers_memory_write_logs::allocation_ownership::is_divided_into(
+                shard.backing.spec_view_target().attachment,
+                kept.backing.spec_view_target().attachment,
+                copy.backing.spec_view_target().attachment,
+            ),
             kept.permissions == shard.permissions,
             copy.permissions == shard.permissions,
     ;
@@ -157,19 +281,31 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
             shards_are_disjoint(#[trigger] self.state()),
             memory_shards_lie_within(self.state(), self.capability().length()),
             self.capability().machine() == self.machine(),
+            forall|capability: Self::AddressSpaceCapability| #[trigger]
+                self.describes(capability) == (capability == self.capability()),
             forall|start: u64, shard: MemoryShard<Memory::View>| #[trigger]
                 self.create_requirements(start, shard) == {
-                    &&& shard.backing.spec_view_target().ownership@.machine == self.machine()
+                    &&& shard.backing.spec_view_target().attachment.ownership.allocation.identifier.machine
+                        == self.machine()
                     &&& start + shard.backing.spec_view_target().length
                         <= self.capability().length()
+                    &&& may_be_placed_in(shard, self.capability().identity())
                 },
+            forall|start: u64| #[trigger]
+                self.state().contains_key(start) ==> may_be_placed_in(
+                    self.state().index(start),
+                    self.capability().identity(),
+                ),
+            forall|core: CoreIndex, placed: (u64, MemoryShard<Memory::View>)|
+                #![trigger self.presumed_translation_lookaside_buffers().index(core).contains(placed)]
+                self.presumed_translation_lookaside_buffers().contains_key(core)
+                    && self.presumed_translation_lookaside_buffers().index(core).contains(placed)
+                    ==> may_be_placed_in(placed.1, self.capability().identity()),
             forall|start: u64, shard: MemoryShard<Memory::View>, failure: MemoryError|
                 #![trigger self.create_failure_is_applicable(start, shard, failure)]
                 #![trigger self.duplicate_within_failure_is_applicable(start, shard, failure)]
-                #![trigger self.duplicate_from_failure_is_applicable(start, shard, failure)]
                 self.create_failure_is_applicable(start, shard, failure)
                     || self.duplicate_within_failure_is_applicable(start, shard, failure)
-                    || self.duplicate_from_failure_is_applicable(start, shard, failure)
                     ==> placement_failure_is_applicable(
                     self.state(),
                     self.capability().length(),
@@ -177,20 +313,80 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                     shard,
                     failure,
                 ),
-            forall|other: &Self| #[trigger]
-                self.duplicate_from_requirements(other) == (other.machine() == self.machine()),
+            forall|other: &Self| !#[trigger] self.duplicate_from_requirements(other),
+            self.configs() == Map::<
+                u64,
+                wcontainers_capability_table::CapabilityConfigFraction<MemoryShard<Memory::View>>,
+            >::empty(),
+            self.is_accounted_for() == (forall|allocation: MemoryAllocationIdentifier| #[trigger]
+                self.account().fraction(allocation) == allocation_fraction(
+                    self.state(),
+                    self.dropped_memory_shards(),
+                    allocation,
+                )),
             forall|dropped: DroppedMemoryShardIdentifier| #[trigger]
                 self.dropped_memory_shards().contains_key(dropped) ==> dropped.drop_epoch
                     != self.next_drop_epoch(),
     ;
 
-    /// A capability that places an address space in a task's memory capabilities describes only itself.
-    proof fn lemma_capability_describes_itself(
-        config: Self::AddressSpaceCapability,
-        capability: Self::AddressSpaceCapability,
-    )
+    /// Shows that another address space has a different identity.
+    proof fn lemma_identity_is_unique(tracked &mut self, tracked other: &Self)
         ensures
-            config.describes(capability) == (config == capability),
+            *final(self) == *old(self),
+            final(self).capability().identity() != other.capability().identity(),
+    ;
+
+    /// Borrows the address space's token.
+    proof fn borrow_token(tracked &self) -> (tracked token: &<MemoryWriterOf<
+        Memory,
+    > as MemoryWriter>::AddressSpaceToken)
+        ensures
+            token.identity() == self.capability().identity(),
+    ;
+
+    /// Gives all the membership that the address space keeps to the memory writer.
+    proof fn give_membership(tracked &mut self, tracked memory_writer: &mut MemoryWriterOf<Memory>)
+        requires
+            old(self).kept_membership_fraction() > 0real,
+        ensures
+            final(self).state() == old(self).state(),
+            final(self).capability() == old(self).capability(),
+            final(self).presumed_translation_lookaside_buffers() == old(
+                self,
+            ).presumed_translation_lookaside_buffers(),
+            final(self).dropped_memory_shards() == old(self).dropped_memory_shards(),
+            final(self).next_drop_epoch() == old(self).next_drop_epoch(),
+            final(self).account() == old(self).account(),
+            final(self).kept_membership_fraction() == 0real,
+            exists|joined: AddressSpaceMembership| #[trigger]
+                wcontainers_memory_write_logs::memory_writer::is_membership_begun(
+                    final(memory_writer).writer_state(),
+                    old(memory_writer).writer_state(),
+                    old(self).capability().identity(),
+                    joined,
+                ) && joined.membership_fraction == old(self).kept_membership_fraction()
+                    && joined.turns == Set::<MemoryAllocationLoc>::empty(),
+    ;
+
+    /// Keeps a membership of the address space that no memory writer holds.
+    proof fn keep_membership(
+        tracked &mut self,
+        tracked token: <MemoryWriterOf<Memory> as MemoryWriter>::AddressSpaceMembershipToken,
+    )
+        requires
+            token.address_space() == old(self).capability().identity(),
+            token.membership().turns == Set::<MemoryAllocationLoc>::empty(),
+        ensures
+            final(self).state() == old(self).state(),
+            final(self).capability() == old(self).capability(),
+            final(self).presumed_translation_lookaside_buffers() == old(
+                self,
+            ).presumed_translation_lookaside_buffers(),
+            final(self).dropped_memory_shards() == old(self).dropped_memory_shards(),
+            final(self).next_drop_epoch() == old(self).next_drop_epoch(),
+            final(self).account() == old(self).account(),
+            final(self).kept_membership_fraction() == old(self).kept_membership_fraction()
+                + token.membership().membership_fraction,
     ;
 
     fn as_capability(&self) -> (capability: &Self::AddressSpaceCapability)
@@ -227,6 +423,9 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
     >)
         requires
             old(self).state().contains_key(*address),
+            permissions.data is ReadWrite ==> allows_every_write(
+                old(self).state().index(*address).backing.spec_view_target().attachment,
+            ),
         ensures
             old(self).ensures_on_change(final(self)),
             ({
@@ -282,9 +481,11 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
                         )
                         &&& first.permissions == shard.permissions
                         &&& second.permissions == shard.permissions
-                        &&& first.backing.spec_view_target().ownership.frac()
-                            + second.backing.spec_view_target().ownership.frac()
-                            == shard.backing.spec_view_target().ownership.frac()
+                        &&& wcontainers_memory_write_logs::allocation_ownership::is_divided_into(
+                            shard.backing.spec_view_target().attachment,
+                            first.backing.spec_view_target().attachment,
+                            second.backing.spec_view_target().attachment,
+                        )
                     },
                     Err(_) => after == before,
                 }
@@ -309,6 +510,8 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
         ensures
             final(self).state() == old(self).state(),
             final(self).capability() == old(self).capability(),
+            final(self).account() == old(self).account(),
+            final(self).kept_membership_fraction() == old(self).kept_membership_fraction(),
             final(self).presumed_translation_lookaside_buffers() == old(
                 self,
             ).presumed_translation_lookaside_buffers(),
@@ -343,9 +546,6 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: MachineOwned + Capab
         no_unwind
     ;
 }
-
-/// The number that identifies one logical core of a machine, which exec code passes as a `u64` of the same value.
-pub type CoreIndex = nat;
 
 #[derive(Clone, Copy)]
 pub struct DroppedMemoryShardIdentifier {
@@ -484,7 +684,7 @@ pub open spec fn placement_failure_is_applicable<MemoryView: VolatileBytes>(
 /// The share of the allocation that the memory shards have together.
 pub open spec fn memory_shards_allocation_share<Key>(
     shards: vstd::multiset::Multiset<(Key, MemoryShard<impl VolatileBytes>)>,
-    allocation: wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier,
+    allocation: wcontainers_memory_write_logs::memory_allocation::MemoryAllocationIdentifier,
 ) -> real
     decreases shards.len(),
 {
@@ -495,6 +695,60 @@ pub open spec fn memory_shards_allocation_share<Key>(
         wcontainers_volatile_bytes::allocation_share(shard.1.backing, allocation)
             + memory_shards_allocation_share(shards.remove(shard), allocation)
     }
+}
+
+/// The fraction of the allocation that an address space's memory shards and dropped memory shards have together.
+pub open spec fn allocation_fraction<MemoryView: VolatileBytes>(
+    shards: Map<u64, MemoryShard<MemoryView>>,
+    dropped: Map<DroppedMemoryShardIdentifier, MemoryShard<MemoryView>>,
+    allocation: wcontainers_memory_write_logs::memory_allocation::MemoryAllocationIdentifier,
+) -> real {
+    memory_shards_allocation_share(
+        vstd::multiset::Multiset::from_set(shards.kv_pairs()),
+        allocation,
+    ) + memory_shards_allocation_share(
+        vstd::multiset::Multiset::from_set(dropped.kv_pairs()),
+        allocation,
+    )
+}
+
+/// Whether the memory shard is of an attachment to the address space, and its writer policy allows every write through it when it is writable.
+pub open spec fn may_be_placed_in(
+    shard: MemoryShard<impl VolatileBytes>,
+    address_space: AddressSpaceLoc,
+) -> bool {
+    let attachment = shard.backing.spec_view_target().attachment;
+    &&& attachment.identifier.address_space == address_space
+    &&& shard.permissions.data is ReadWrite ==> allows_every_write(attachment)
+}
+
+/// The `Serial` allocations of the address space's memory shards and of the old ones its joined cores may still use, each with the address space.
+pub open spec fn serial_allocations<
+    Memory: wcontainers_memory::Memory,
+    Space: AddressSpace<Memory>,
+>(address_space: Space) -> Set<(AddressSpaceLoc, MemoryAllocationLoc)> {
+    address_space.state().values().union(
+        address_space.presumed_translation_lookaside_buffers().values().flatten().map(
+            |placed: (u64, MemoryShard<Memory::View>)| placed.1,
+        ),
+    ).filter(
+        |shard: MemoryShard<Memory::View>|
+            shard.backing.spec_view_target().attachment.ownership.allocation.policy.access_ordering is Serial,
+    ).map(
+        |shard: MemoryShard<Memory::View>|
+            (
+                address_space.capability().identity(),
+                shard.backing.spec_view_target().attachment.ownership.allocation.identifier.location,
+            ),
+    )
+}
+
+/// Whether the writer policy of the attachment's allocation allows every write through the attachment.
+pub open spec fn allows_every_write(attachment: AllocationAttachmentFraction) -> bool {
+    let allocation = attachment.ownership.allocation;
+    forall|write: ByteValue|
+        write.attachment == attachment.identifier && write.policy_epoch == allocation.policy_epoch
+            ==> #[trigger] (allocation.policy.allows)(write)
 }
 
 /// Whether a shard that starts at `start` contains an address.
