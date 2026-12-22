@@ -1465,3 +1465,31 @@ fn the_occlusion_counter_halves_a_draws_instances_from_its_first() {
         .expect("split by instances");
     assert_eq!((span(&a[0]), span(&c[0])), ((0, 4, 2, 3), (0, 4, 5, 4)));
 }
+
+/// A texture holding a normalised format's integer twin is decoded by that format's largest code: the type of the
+/// same channels and width, unsigned for Unorm and signed for Snorm. One holding its own format's values is not
+/// decoded, and any other pair of formats is refused.
+#[test]
+fn only_a_formats_own_integer_twin_decodes_it() {
+    use Format::*;
+    let twins = [
+        (R16Unorm, R16Uint, (65535, false)),
+        (Rg16Unorm, Rg16Uint, (65535, false)),
+        (Rgba16Unorm, Rgba16Uint, (65535, false)),
+        (R16Snorm, R16Sint, (32767, true)),
+        (Rg16Snorm, Rg16Sint, (32767, true)),
+        (Rgba16Snorm, Rgba16Sint, (32767, true)),
+        (R8Snorm, R8Sint, (127, true)),
+        (Rg8Snorm, Rg8Sint, (127, true)),
+        (Rgba8Snorm, Rgba8Sint, (127, true)),
+    ];
+    for (values, own, code) in twins {
+        for (other, twin, _) in twins {
+            let found = |stored| Format::norm_twin(values, stored).ok();
+            let decoded = (twin == own).then_some(Some(code));
+            assert_eq!(found(twin), decoded, "{values:?} in {twin:?}");
+            let kept = (other == values).then_some(None);
+            assert_eq!(found(other), kept, "{values:?} in {other:?}");
+        }
+    }
+}
