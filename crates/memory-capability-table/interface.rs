@@ -2,24 +2,10 @@
 
 use thiserror::Error;
 use vstd::prelude::*;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_address_space::{AddressSpace, OutOfMemory};
 use wcontainers_capability_table::CapabilityTable;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
-use wcontainers_core_account::{
-    AddressSpaceAccount as _, AllocationAccountingLoc, CoreAccount as _,
-};
+use wcontainers_core_account::{AddressSpaceAccount as _, AllocationAccountingLoc};
 use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_memory_write_logs::{
     allocation_ownership::AddressSpaceLoc, memory_allocation::MemoryAllocationLoc,
 };

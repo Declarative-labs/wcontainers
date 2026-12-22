@@ -150,8 +150,8 @@ impl wcontainers_memory_write_logs::memory_writer::MemoryWriter for MemoryWriter
         AddressSpaceMembershipToken,
     )) {
         let tracked (anchor, state) = EndedState::of_new_address_space();
-        let tracked evidence = AddressSpaceToken { kept: KeptAddressSpaceAnchor { anchor } };
-        (evidence, AddressSpaceMembershipToken { state })
+        let tracked token = AddressSpaceToken { kept: KeptAddressSpaceAnchor { anchor } };
+        (token, AddressSpaceMembershipToken { state })
     }
 
     proof fn new_allocation(

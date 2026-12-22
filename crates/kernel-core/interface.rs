@@ -5,68 +5,19 @@ extern crate alloc;
 use alloc::vec::Vec;
 use thiserror::Error;
 use vstd::prelude::*;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability as _, AddressSpaceSource};
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_capability_table::CapabilityTable as _;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_core_account::{AddressSpaceAccount as _, CoreAccount as _};
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_logical_core::LogicalCore as _;
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
 use wcontainers_machine_owned::MachineOwned as _;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
-use wcontainers_memory::Memory as _;
-use wcontainers_memory::MemoryWriterOf;
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
-use wcontainers_memory::UnattachedAllocation as _;
+use wcontainers_memory::{Memory as _, MemoryWriterOf, UnattachedAllocation as _};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
 use wcontainers_memory_write_logs::allocation_ownership::AddressSpaceToken as _;
-use wcontainers_memory_write_logs::memory_allocation::AccessOrdering;
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
-use wcontainers_memory_write_logs::memory_allocation::MemoryAllocationIdentifier;
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
+use wcontainers_memory_write_logs::memory_allocation::{
+    AccessOrdering, MemoryAllocationIdentifier,
+};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_processor::Processor as _;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_volatile_bytes::VolatileBytes as _;
 
 verus! {
@@ -403,6 +354,15 @@ pub trait TaskRunner<
                     allocation,
                 ),
             final(address_space).is_accounted_for(),
+            placed matches Err(wcontainers_address_space::MemoryError::OutsideAddressSpace)
+                ==> address + length > old(address_space).capability().length(),
+            placed matches Err(wcontainers_address_space::MemoryError::Overlap) ==> exists|
+                start: u64,
+            | #[trigger]
+                old(address_space).state().contains_key(start) && (start == address || start
+                    < address + length && address < start + old(address_space).state().index(
+                    start,
+                ).backing.spec_view_target().length),
             placed is Err ==> {
                 ||| final(self).logical_core() == old(self).logical_core()
                     && final(memory_writer).writer_state() == old(memory_writer).writer_state()

@@ -4,11 +4,12 @@ pub mod allocation_log;
 
 use vstd::prelude::*;
 use wcontainers_core_account::{AllocationAccountingLoc, CoreAccount};
+use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_machine_owned::{CoreIndex, MachineOwned};
 use wcontainers_memory_write_logs::allocation_ownership::{
     AddressSpaceToken, AllocationAttachment, AllocationOwnershipFraction,
+    AllocationOwnershipFractionToken,
 };
-use wcontainers_memory_write_logs::memory_allocation::AccessOrdering;
 use wcontainers_memory_write_logs::memory_writer::{MemoryWriter, MemoryWriterState};
 use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes};
 
@@ -52,7 +53,7 @@ pub trait Memory: MachineOwned + Sync {
                 old(self).allocation_accounting(),
                 core_index,
             ),
-        opens_invariants [wcontainers_core_account::allocation_accounting_namespace()]
+        opens_invariants [InvariantNamespace::AllocationAccounting as int]
     ;
 }
 
@@ -63,6 +64,13 @@ pub trait UnattachedAllocation: Sized {
 
     /// The ownership of the allocation, which is all of it.
     spec fn ownership(&self) -> AllocationOwnershipFraction;
+
+    /// Borrows the token of the allocation's ownership.
+    proof fn borrow_ownership(tracked &self) -> (tracked ownership:
+        &<<Self::View as VolatileBytes>::MemoryWriter as MemoryWriter>::AllocationOwnershipFractionToken)
+        ensures
+            ownership.ownership() == self.ownership(),
+    ;
 
     /// Attaches the allocation to the address space for the first time and returns a view of all of it.
     #[allow(
@@ -78,6 +86,7 @@ pub trait UnattachedAllocation: Sized {
     ) -> (view: Self::View)
         requires
             self.ownership().is_whole_and_never_attached(),
+            self.ownership().destroyed == ISet::<AllocationAttachment>::empty(),
             old(memory_writer).writer_state().belongs_to(address_space@.identity()),
             self.ownership().allocation.policy.access_ordering is Serial ==> old(
                 memory_writer,
@@ -116,7 +125,7 @@ pub trait UnattachedAllocation: Sized {
     /// Destroys the attachment of a view of all of an allocation, and returns the allocation attached to no address space again.
     fn destroy_attachment(view: Self::View) -> (unattached: Self)
         requires
-            view.spec_view_target().attachment.owns_its_allocation(),
+            view.spec_view_target().attachment.ownership.ownership_fraction == 1real,
             view.spec_view_target().attachment.attachment_fraction == 1real,
             view.spec_view_target().start == 0,
             view.spec_view_target().length

@@ -7,31 +7,24 @@
 extern crate alloc;
 
 mod common;
+mod map;
 
 use alloc::sync::Arc;
-use core::task::{Context, Poll};
+use core::task::Poll;
 use vstd::cell::pcell::{PCell, PointsTo};
 use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
 use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo};
 use vstd::resource::Loc;
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability, OutOfMemory};
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
-use wcontainers_capability_table::CapabilityConfig;
 use wcontainers_capability_table::{
-    AnotherTableChangesConfig, CapabilityConfigFraction, CapabilityConfigLoc, CapabilityTable,
-    Change, CreateError, DuplicateFromError, DuplicateWithinError,
+    AnotherTableChangesConfig, CapabilityConfig, CapabilityConfigFraction, CapabilityConfigLoc,
+    CapabilityTable, CreateError, DuplicateFromError, DuplicateWithinError,
 };
-use wcontainers_capability_table_btree_map::map::BTreeMap;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_core_account::{AddressSpaceAccount, AllocationAccountingLoc, CoreAccount};
 use wcontainers_infallible_clone::InfallibleClone;
+use wcontainers_infallible_closure::InfallibleClosure;
+use wcontainers_infallible_waker::InfallibleContext;
 use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
 use wcontainers_memory_capability_table::{MemoryCapabilityTable, PlacementError};
 
@@ -39,6 +32,7 @@ use crate::common::{
     add_table, begin_change, drop_address_space, end_change, fill_storage, make_storage,
     CommonAddressSpace, Making, Membership,
 };
+use crate::map::BTreeMap;
 
 verus! {
 
@@ -739,8 +733,13 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
     }
 
     #[allow(unused_variables, reason = "only the specification reads it, which a build without Verus drops")]
-    fn change<Work: Change<Self, Space>>(&mut self, identifier: &u64, work: Work) -> (changed:
-        Result<Work::Output, (AnotherTableChangesConfig, Work)>) {
+    fn change<
+        Output,
+        Work: for <'change>InfallibleClosure<(&'change Self, &'change mut Space), Output = Output>,
+    >(&mut self, identifier: &u64, work: Work) -> (changed: Result<
+        Output,
+        (AnotherTableChangesConfig, Work),
+    >) {
         proof {
             use_type_invariant(&self.table);
         }
@@ -779,7 +778,7 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
             let output = match &self.table.inner {
                 Some(inner) => match inner.entries.get(identifier) {
                     Some(entry) => match entry.address_space.borrow_mut(Tracked(&mut permission)) {
-                        Kept::Inside(address_space) => work.change(&*self, address_space),
+                        Kept::Inside(address_space) => work.call((&*self, address_space)),
                         Kept::Common(_) => vstd::pervasive::unreached(),
                     },
                     None => vstd::pervasive::unreached(),
@@ -788,7 +787,11 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
             };
             let ghost after: Space = (*permission.value())->Inside_0;
             proof {
-                assert(work.ensures(&table_in_change, after, before, output));
+                assert(exists|config: &mut Space|
+                    *config == before && *final(config) == after && #[trigger] work.ensures(
+                        (&table_in_change, config),
+                        output,
+                    ));
                 after.lemma_always_true();
             }
             let mut inner = match self.table.take_inner() {
@@ -853,7 +856,7 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
                                 Kept::Common(storage) => match storage.address_space.borrow_mut(
                                     Tracked(&mut permission),
                                 ) {
-                                    Some(address_space) => work.change(&*self, address_space),
+                                    Some(address_space) => work.call((&*self, address_space)),
                                     None => vstd::pervasive::unreached(),
                                 },
                                 Kept::Inside(_) => vstd::pervasive::unreached(),
@@ -864,7 +867,11 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
                     };
                     let ghost after: Space = (*permission.value())->0;
                     proof {
-                        assert(work.ensures(&table_in_change, after, before, output));
+                        assert(exists|config: &mut Space|
+                            *config == before && *final(config) == after && #[trigger] work.ensures(
+                                (&table_in_change, config),
+                                output,
+                            ));
                         after.lemma_always_true();
                     }
                     let mut inner = match self.table.take_inner() {
@@ -917,13 +924,11 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
         }
     }
 
-    // TODO: register the context's waker in the storage and answer `Pending` while another table's change is in progress,
-    // once `Context::waker`, the clone of a `Waker` and `Waker::wake` are described as never unwinding.
+    // TODO: register the context's waker in the storage and answer `Pending` while another table's change is in progress.
     /// Returns `Ready` and reads nothing, since a hint with no waker to wake would lose a wake-up.
-    #[allow(unused_variables, reason = "nothing is read until a waker can be kept")]
-    fn poll_changeable(&self, identifier: &u64, context: &mut Context<'_>) -> (changeable: Poll<
-        (),
-    >) {
+    #[allow(unused_variables, reason = "nothing is read until the waker is registered")]
+    fn poll_changeable(&self, identifier: &u64, context: &mut InfallibleContext<'_>) -> (changeable:
+        Poll<()>) {
         Poll::Ready(())
     }
 
@@ -1516,11 +1521,14 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> MemoryCapa
 > for BTreeMapTable<Memory, Space> {
     type AddressSpace = Space;
 
-    /// Makes the table without memory, so it never fails.
+    /// Makes the table without memory.
     fn new(
         machine: Ghost<MachineIdentifier>,
         allocation_accounting: Ghost<AllocationAccountingLoc>,
-    ) -> (made: Result<Self, OutOfMemory>) {
+    ) -> (made: Result<Self, OutOfMemory>)
+        ensures
+            made is Ok,
+    {
         let made = BTreeMapTable {
             table: Table {
                 inner: Some(

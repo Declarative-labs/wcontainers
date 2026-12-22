@@ -60,7 +60,7 @@ pub tracked struct AttachmentFractionToken {
     tracked token: AttachmentToken,
 }
 
-/// The evidence of one address space's identity, which is the one anchor of its membership.
+/// The token of one address space, which has the one anchor of its membership.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub tracked struct AddressSpaceToken {
     tracked kept: KeptAddressSpaceAnchor,

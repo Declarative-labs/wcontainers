@@ -3,9 +3,23 @@
 use std::sync::Mutex;
 use std::thread;
 
+use wcontainers_infallible_closure::InfallibleClosure;
 use wcontainers_logical_core::LogicalCore;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_processor::Processor;
+
+/// A closure of this suite, which is not verified.
+struct Unverified<Closure>(Closure);
+
+impl<Arguments, Output, Closure: FnOnce(Arguments) -> Output> InfallibleClosure<Arguments>
+    for Unverified<Closure>
+{
+    type Output = Output;
+
+    fn call(self, arguments: Arguments) -> Output {
+        self.0(arguments)
+    }
+}
 
 /// Checks that the machine hands out at least one core and that no two cores have the same number.
 pub fn hands_out_each_core_with_its_own_number<
@@ -41,7 +55,10 @@ pub fn runs_the_work_on_the_calling_thread<
     };
     for mut core in cores {
         let caller = thread::current().id();
-        let Ok(worker) = core.run((), |_, ()| thread::current().id()) else {
+        let Ok(worker) = core.run(
+            (),
+            Unverified(|_: (&mut Cores::Core, ())| thread::current().id()),
+        ) else {
             panic!("the thread could not be held on the core");
         };
         assert!(worker == caller);
@@ -68,11 +85,14 @@ pub fn runs_the_work_once_for_each_core<
                 let started = &started;
                 scope.spawn(move || {
                     let kind = core.kind();
-                    core.run((), |core, ()| {
-                        let thread = thread::current().id();
-                        started.lock().unwrap().push(thread);
-                        (core.kind() == kind, thread)
-                    })
+                    core.run(
+                        (),
+                        Unverified(|(core, ()): (&mut Cores::Core, ())| {
+                            let thread = thread::current().id();
+                            started.lock().unwrap().push(thread);
+                            (core.kind() == kind, thread)
+                        }),
+                    )
                 })
             })
             .collect();

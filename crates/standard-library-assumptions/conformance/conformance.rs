@@ -9,11 +9,8 @@ mod proofs;
 use alloc::boxed::Box;
 use alloc::collections::TryReserveError;
 use alloc::sync::Arc;
-use alloc::task::Wake;
 use alloc::vec::Vec;
 use core::slice::GetDisjointMutError;
-use core::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use core::task::{Context, Waker};
 
 /// The largest slice the checks build, which with one more index past its end covers every case that small arrays reach.
 pub const LONGEST_SLICE: usize = 5;
@@ -156,59 +153,6 @@ where
             "an element is not the function's value"
         );
     }
-}
-
-/// Counts the wakes of the task it stands for.
-struct CountedTask {
-    wakes: AtomicUsize,
-}
-
-impl Wake for CountedTask {
-    fn wake(self: Arc<Self>) {
-        self.wakes.fetch_add(1, SeqCst);
-    }
-}
-
-/// Makes a waker of a counted task, and gives back both.
-fn counted_waker() -> (Waker, Arc<CountedTask>) {
-    let task = Arc::new(CountedTask {
-        wakes: AtomicUsize::new(0),
-    });
-    (Waker::from(task.clone()), task)
-}
-
-/// Checks that the waker a context hands out is the one it was made from.
-pub fn check_context_waker(
-    waker_of: impl for<'context, 'waker> Fn(&'context Context<'waker>) -> &'waker Waker,
-) {
-    let (waker, _task) = counted_waker();
-    let context = Context::from_waker(&waker);
-    let handed_out = waker_of(&context);
-    assert!(
-        handed_out.data() == waker.data() && handed_out.vtable() == waker.vtable(),
-        "the context hands out another waker"
-    );
-}
-
-/// Checks that a waker and its clone wake the same task and that wakers of two tasks do not.
-pub fn check_will_wake(will_wake: impl Fn(&Waker, &Waker) -> bool) {
-    let (first, _first_task) = counted_waker();
-    let (second, _second_task) = counted_waker();
-    assert!(
-        will_wake(&first, &first.clone()),
-        "a clone does not wake the same task"
-    );
-    assert!(
-        !will_wake(&first, &second),
-        "wakers of two tasks wake the same task"
-    );
-}
-
-/// Checks that waking wakes the task once.
-pub fn check_wake(wake: impl Fn(Waker)) {
-    let (waker, task) = counted_waker();
-    wake(waker);
-    assert_eq!(task.wakes.load(SeqCst), 1, "the task was not woken once");
 }
 
 /// Checks that a new vector holds nothing and allocates nothing.

@@ -11,43 +11,23 @@ use vstd::prelude::*;
 use wcontainers_address_space::{
     AddressSpace, AddressSpaceCapability, AddressSpaceSource, MemoryError,
 };
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
+use wcontainers_capability_table::{CapabilityTable, CreateError};
 use wcontainers_core_account::{AddressSpaceAccount, CoreAccount};
-use wcontainers_capability_table::CapabilityTable;
 use wcontainers_guest_executor::{Execution, Stop};
 use wcontainers_kernel_core::{KernelCore, MakeTaskRunnersError, Task, TaskRunner};
 use wcontainers_logical_core::LogicalCore;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_machine_owned::{CoreIndex, MachineIdentifier, MachineOwned as _};
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_memory::allocation_log::MemoryAllocationChange;
-use wcontainers_memory::{Memory, MemoryWriterOf};
+use wcontainers_memory::{Memory, MemoryWriterOf, UnattachedAllocation};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_write_logs::memory_allocation::{
     AccessOrdering, MemoryAllocationIdentifier,
 };
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_processor::Processor;
 use wcontainers_standard_library_assumptions::{
     new_vector, pop_vector, try_push_vector, try_reserve_vector,
 };
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_volatile_bytes::VolatileBytes as _;
 
 verus! {
@@ -62,27 +42,20 @@ type CoreOf<Machine, Tables> = <<Machine as wcontainers_machine::Machine<
     Tables,
 >>::Core;
 
-/// The source of the address spaces of a memory that a task's memory capabilities hold.
-type SourceOf<Memory, Tables> = <<Tables as MemoryCapabilityTable<
-    Memory,
->>::AddressSpace as AddressSpace<Memory>>::AddressSpaceSource;
-
 /// The task runner type of a machine: its logical core with the core's source of address spaces.
-type RunnerOf<Machine, Tables> = LogicalCoreRunner<
-    CoreOf<Machine, Tables>,
-    SourceOf<<Machine as wcontainers_machine::Machine<Tables>>::Memory, Tables>,
->;
+type RunnerOf<Machine, Tables, Source> = LogicalCoreRunner<CoreOf<Machine, Tables>, Source>;
 
-/// The kernel core of a machine whose tasks have their memory capabilities in the given type of table.
-pub struct RunnerPerLogicalCore<Machine, Tables> {
+/// The kernel core of a machine whose tasks have the given type of table and whose logical cores have the given type of address space source.
+pub struct RunnerPerLogicalCore<Machine, Tables, Source> {
     machine: PhantomData<Machine>,
     tables: PhantomData<Tables>,
+    sources: PhantomData<Source>,
 }
 
 /// A logical core, and the logical core's source of address spaces.
 pub struct LogicalCoreRunner<Core, Source> {
-    pub core: Core,
-    pub source: Source,
+    core: Core,
+    source: Source,
 }
 
 /// Shows that the logical core is not the one of any of the first `length` runners of its machine.
@@ -179,16 +152,19 @@ impl<
     Memory: wcontainers_memory::Memory,
     Tables: MemoryCapabilityTable<Memory>,
     Core: LogicalCore<Memory, Tables>,
-> TaskRunner<Memory, Tables, Core> for LogicalCoreRunner<Core, SourceOf<Memory, Tables>> {
+    Source: AddressSpaceSource<Memory, AddressSpace = Tables::AddressSpace>,
+> TaskRunner<Memory, Tables, Core> for LogicalCoreRunner<Core, Source> {
+    type AddressSpaceSource = Source;
+
     closed spec fn logical_core(&self) -> Core {
         self.core
     }
 
-    closed spec fn address_space_source(&self) -> SourceOf<Memory, Tables> {
+    closed spec fn address_space_source(&self) -> Source {
         self.source
     }
 
-    fn borrow_address_space_source_mut(&mut self) -> (source: &mut SourceOf<Memory, Tables>) {
+    fn borrow_address_space_source_mut(&mut self) -> (source: &mut Source) {
         &mut self.source
     }
 
@@ -295,8 +271,8 @@ impl<
         }
         let ghost core_before = self.core;
         let ghost writer_before = *memory_writer;
-        let view = match self.core.allocate(length, access_ordering, memory_writer, address_space) {
-            Ok(view) => view,
+        let unattached = match self.core.allocate(length, access_ordering) {
+            Ok(unattached) => unattached,
             Err(_error) => {
                 proof {
                     assert(wcontainers_kernel_core::allocates(
@@ -304,9 +280,6 @@ impl<
                         self.core,
                         length,
                         access_ordering,
-                        writer_before,
-                        *memory_writer,
-                        *old(address_space),
                         Err(_error),
                     ));
                 }
@@ -314,14 +287,32 @@ impl<
             },
         };
         let ghost core_allocated = self.core;
-        let ghost allocated_view = view;
-        let ghost allocation = view.spec_view_target().attachment.ownership.allocation.identifier;
+        let ghost allocated = unattached;
+        let ghost allocation = unattached.ownership().allocation.identifier;
+        let view = unattached.attach(memory_writer, Tracked(address_space.borrow_token()));
+        let ghost attached = view;
+        proof {
+            assert(wcontainers_kernel_core::allocates(
+                core_before,
+                core_allocated,
+                length,
+                access_ordering,
+                Ok(allocated),
+            ));
+            assert(wcontainers_kernel_core::attaches::<Memory, Tables>(
+                allocated,
+                writer_before,
+                *memory_writer,
+                *old(address_space),
+                attached,
+            ));
+        }
         let shard = wcontainers_memory_shard::MemoryShard { backing: view, permissions };
         // The address space is accounted for: from here this logical core owns it and accounts for its changes.
         let tracked first_credit = vstd::invariant::create_open_invariant_credit();
         let ghost source_at_start = self.source;
         proof {
-            address_space.account_for_changes(first_credit, &mut self.source);
+            self.source.account_for_changes(address_space, first_credit);
             assert forall|other: MemoryAllocationIdentifier| #[trigger]
                 self.source.core_account().fraction_placed(other)
                     == source_at_start.core_account().fraction_placed(other) by {
@@ -380,7 +371,7 @@ impl<
                         space_before.dropped_memory_shards(),
                         address,
                     );
-                    address_space.account_for_changes(credit, &mut self.source);
+                    self.source.account_for_changes(address_space, credit);
                     assert forall|other: MemoryAllocationIdentifier| #[trigger]
                         wcontainers_memory::allocation_log::fraction_not_accounted_for(
                             self.core.allocation_log_sequence(),
@@ -400,19 +391,14 @@ impl<
                 }
                 Ok(())
             },
-            Err((_, returned)) => {
-                self.core.deallocate(returned.backing);
+            Err((error, returned)) => {
                 proof {
-                    assert(wcontainers_kernel_core::allocates(
-                        core_before,
-                        core_allocated,
-                        length,
-                        access_ordering,
-                        writer_before,
-                        *memory_writer,
-                        *old(address_space),
-                        Ok(allocated_view),
-                    ));
+                    returned.backing.lemma_attachment_has_coherence_of_bytes();
+                }
+                self.core.deallocate(
+                    Memory::UnattachedAllocation::destroy_attachment(returned.backing),
+                );
+                proof {
                     assert(wcontainers_kernel_core::deallocates(
                         core_allocated,
                         self.core,
@@ -440,26 +426,32 @@ impl<
                         );
                     }
                 }
-                Err(MemoryError::Overlap)
+                Err(
+                    match error {
+                        CreateError::IdentifierTaken => MemoryError::Overlap,
+                        CreateError::Failed(failure) => failure,
+                    },
+                )
             },
         }
     }
 
-    fn destroy_allocation(&mut self, view: Memory::View) {
-        self.core.deallocate(view);
+    fn destroy_allocation(&mut self, unattached: Memory::UnattachedAllocation) {
+        self.core.deallocate(unattached);
     }
 }
 
 impl<
     Machine: wcontainers_machine::Machine<Tables>,
     Tables: MemoryCapabilityTable<Machine::Memory> + Send,
-> KernelCore<Machine> for RunnerPerLogicalCore<Machine, Tables> {
+    Source: AddressSpaceSource<Machine::Memory, AddressSpace = Tables::AddressSpace>,
+> KernelCore<Machine> for RunnerPerLogicalCore<Machine, Tables, Source> {
     type MemoryCapabilities = Tables;
 
-    type TaskRunner = RunnerOf<Machine, Tables>;
+    type TaskRunner = RunnerOf<Machine, Tables, Source>;
 
     fn make_task_runners(machine: Machine) -> (made: Result<
-        Vec<RunnerOf<Machine, Tables>>,
+        Vec<RunnerOf<Machine, Tables, Source>>,
         MakeTaskRunnersError<
             <Machine::Processor as Processor<Machine::Memory, Tables>>::IntoCoresError,
         >,
@@ -477,7 +469,7 @@ impl<
             handed.to_set_ensures();
             handed.map_values(|core: CoreOf<Machine, Tables>| core.index()).to_set_ensures();
         }
-        let mut runners: Vec<RunnerOf<Machine, Tables>> = new_vector();
+        let mut runners: Vec<RunnerOf<Machine, Tables, Source>> = new_vector();
         if try_reserve_vector(&mut runners, cores.len()).is_err() {
             return Err(MakeTaskRunnersError::OutOfMemory);
         }
@@ -526,10 +518,7 @@ impl<
                         runners_before.len(),
                     );
                 }
-                let source = match SourceOf::<Machine::Memory, Tables>::new(
-                    &mut memory,
-                    core.core_index(),
-                ) {
+                let source = match Source::new(&mut memory, core.core_index()) {
                     Ok(source) => source,
                     Err(_) => return Err(MakeTaskRunnersError::OutOfMemory),
                 };
@@ -555,7 +544,7 @@ impl<
         }
         proof {
             let by_runner = runners@.map_values(
-                |runner: RunnerOf<Machine, Tables>| runner.core.index(),
+                |runner: RunnerOf<Machine, Tables, Source>| runner.core.index(),
             );
             let by_core = handed.map_values(|core: CoreOf<Machine, Tables>| core.index());
             by_runner.to_set_ensures();
@@ -574,7 +563,7 @@ impl<
             assert(by_runner.to_set() =~= indices);
             assert(runners@.map_values(
                 |runner: <Self as KernelCore<Machine>>::TaskRunner|
-                    <RunnerOf<Machine, Tables> as TaskRunner<
+                    <RunnerOf<Machine, Tables, Source> as TaskRunner<
                         Machine::Memory,
                         Tables,
                         CoreOf<Machine, Tables>,

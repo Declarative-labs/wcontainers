@@ -3,16 +3,6 @@
 version = 4
 
 [[package]]
-name = "aarch64-cpu"
-version = "12.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d29c35ddc46f9490b91fe6271e848f68ff5b04f9df8e5416457abd05ab2ddf9"
-dependencies = [
- "arm-targets",
- "tock-registers",
-]
-
-[[package]]
 name = "addr2line"
 version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -112,12 +102,6 @@ name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
-
-[[package]]
-name = "arm-targets"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0555f30eb9cd1a07d7677d01971da6c74cbbb0f73f0667cbee74e590a68a619"
 
 [[package]]
 name = "arrayvec"
@@ -2803,12 +2787,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tock-registers"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc2477fb5e50cca83e3c38fd91757ffd87382baf2a3e032f10e9b29a9a50474b"
-
-[[package]]
 name = "tokio"
 version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3342,6 +3320,7 @@ dependencies = [
  "wcontainers-core-account",
  "wcontainers-infallible-clone",
  "wcontainers-infallible-partial-eq",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-shard",
@@ -3372,13 +3351,6 @@ dependencies = [
  "vstd",
  "wcontainers-processor-architecture",
  "wcontainers-sink",
-]
-
-[[package]]
-name = "wcontainers-behavior-source-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-behavior-source",
 ]
 
 [[package]]
@@ -3441,17 +3413,8 @@ version = "0.1.0"
 dependencies = [
  "thiserror",
  "vstd",
-]
-
-[[package]]
-name = "wcontainers-capability-table-btree-map"
-version = "0.1.0"
-dependencies = [
- "thiserror",
- "vstd",
- "wcontainers-address-space",
- "wcontainers-capability-table",
- "wcontainers-standard-library-assumptions",
+ "wcontainers-infallible-closure",
+ "wcontainers-infallible-waker",
 ]
 
 [[package]]
@@ -3472,6 +3435,7 @@ dependencies = [
  "wcontainers-delivery-count",
  "wcontainers-delivery-order",
  "wcontainers-indexer",
+ "wcontainers-infallible-waker",
  "wcontainers-message",
 ]
 
@@ -3537,6 +3501,7 @@ name = "wcontainers-core-account"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory-write-logs",
 ]
@@ -3547,6 +3512,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-core-account",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory-write-logs",
 ]
@@ -4042,18 +4008,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-distinguishing-state-generator-input-domain"
-version = "0.1.0"
-dependencies = [
- "wcontainers-distinguishing-state-generator",
- "wcontainers-distinguishing-state-generator-conformance",
- "wcontainers-instruction-input-domain",
- "wcontainers-instruction-input-domain-arm64",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-arm64",
-]
-
-[[package]]
 name = "wcontainers-docker"
 version = "0.1.0"
 
@@ -4334,6 +4288,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-infallible-closure"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
 name = "wcontainers-infallible-iterator"
 version = "0.1.0"
 dependencies = [
@@ -4345,6 +4306,22 @@ name = "wcontainers-infallible-partial-eq"
 version = "0.1.0"
 dependencies = [
  "vstd",
+]
+
+[[package]]
+name = "wcontainers-infallible-waker"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-infallible-clone",
+]
+
+[[package]]
+name = "wcontainers-infallible-waker-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-infallible-clone",
+ "wcontainers-infallible-waker",
 ]
 
 [[package]]
@@ -4365,17 +4342,6 @@ version = "0.1.0"
 dependencies = [
  "itertools 0.14.0",
  "wcontainers-processor-architecture",
-]
-
-[[package]]
-name = "wcontainers-instruction-input-domain-arm64"
-version = "0.1.0"
-dependencies = [
- "itertools 0.14.0",
- "wcontainers-instruction-input-domain",
- "wcontainers-instruction-input-domain-conformance",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-arm64",
 ]
 
 [[package]]
@@ -4440,6 +4406,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-invariant-namespace"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
 name = "wcontainers-kernel-core"
 version = "0.1.0"
 dependencies = [
@@ -4496,6 +4469,7 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
+ "wcontainers-infallible-closure",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
@@ -4528,6 +4502,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-core-account",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
@@ -4555,9 +4530,11 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
- "wcontainers-capability-table-btree-map",
  "wcontainers-core-account",
  "wcontainers-infallible-clone",
+ "wcontainers-infallible-closure",
+ "wcontainers-infallible-waker",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
@@ -4749,28 +4726,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-precise-instruction-set-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-precise-instruction-set",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-conformance",
-]
-
-[[package]]
-name = "wcontainers-precise-instruction-set-translator"
-version = "0.1.0"
-dependencies = [
- "wcontainers-arm64",
- "wcontainers-precise-instruction-set",
- "wcontainers-processor-architecture-arm64",
-]
-
-[[package]]
-name = "wcontainers-privilege-level"
-version = "0.1.0"
-
-[[package]]
 name = "wcontainers-processor"
 version = "0.1.0"
 dependencies = [
@@ -4793,26 +4748,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-processor-architecture-arm64"
-version = "0.1.0"
-dependencies = [
- "aarch64-cpu",
- "bitflags 2.13.2",
- "wcontainers-distinguishing-state-generator",
- "wcontainers-distinguishing-state-generator-input-domain",
- "wcontainers-instruction-input-domain-arm64",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-conformance",
-]
-
-[[package]]
-name = "wcontainers-processor-architecture-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-processor-architecture",
-]
-
-[[package]]
 name = "wcontainers-processor-architecture-memory-comparison"
 version = "0.1.0"
 dependencies = [
@@ -4825,6 +4760,7 @@ dependencies = [
 name = "wcontainers-processor-conformance"
 version = "0.1.0"
 dependencies = [
+ "wcontainers-infallible-closure",
  "wcontainers-logical-core",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
@@ -4837,34 +4773,6 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-abi",
  "wcontainers-volatile-bytes",
-]
-
-[[package]]
-name = "wcontainers-random-source-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-random-source",
-]
-
-[[package]]
-name = "wcontainers-random-source-host"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.4.3",
- "wcontainers-abi",
- "wcontainers-random-source",
- "wcontainers-random-source-conformance",
-]
-
-[[package]]
-name = "wcontainers-random-source-seeded"
-version = "0.1.0"
-dependencies = [
- "rand 0.9.5",
- "rand_chacha",
- "wcontainers-abi",
- "wcontainers-random-source",
- "wcontainers-random-source-conformance",
 ]
 
 [[package]]
@@ -5067,6 +4975,7 @@ name = "wcontainers-volatile-bytes"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-invariant-namespace",
  "wcontainers-memory-write-logs",
 ]
 
@@ -5086,6 +4995,7 @@ name = "wcontainers-volatile-bytes-exclusive-slice"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-invariant-namespace",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-standard-library-assumptions",
@@ -5099,6 +5009,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "vstd",
+ "wcontainers-invariant-namespace",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-standard-library-assumptions",
@@ -5120,22 +5031,6 @@ dependencies = [
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-conformance",
  "wcontainers-volatile-bytes-pointer",
-]
-
-[[package]]
-name = "wcontainers-webassembly-engine"
-version = "0.1.0"
-dependencies = [
- "futures-core",
- "thiserror",
-]
-
-[[package]]
-name = "wcontainers-webassembly-engine-conformance"
-version = "0.1.0"
-dependencies = [
- "futures-core",
- "wcontainers-webassembly-engine",
 ]
 
 [[package]]

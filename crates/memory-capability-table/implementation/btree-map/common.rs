@@ -14,17 +14,9 @@ use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo, GhostPointsTo};
 use vstd::resource::Loc;
 use wcontainers_address_space::{AddressSpace, OutOfMemory};
 use wcontainers_capability_table::AnotherTableChangesConfig;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
-use wcontainers_core_account::AddressSpaceAccount;
-use wcontainers_core_account::AllocationAccountingLoc;
+use wcontainers_core_account::{AddressSpaceAccount, AllocationAccountingLoc};
+use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_machine_owned::MachineIdentifier;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_machine_owned::MachineOwned;
 use wcontainers_memory_write_logs::allocation_ownership::AddressSpaceLoc;
 use wcontainers_memory_write_logs::memory_allocation::MemoryAllocationLoc;
@@ -1793,7 +1785,7 @@ pub(crate) proof fn account_for_dropped<
                 *final(dropped),
                 membership.identity(),
             ) <= 1real,
-    opens_invariants [vstd::atomic_ghost::ATOMIC_NS]
+    opens_invariants [InvariantNamespace::VstdAtomics as int]
 {
     let identifier = storage.number.constant();
     let identity = membership.identity();

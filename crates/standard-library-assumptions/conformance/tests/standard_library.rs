@@ -3,7 +3,6 @@ use std::alloc::AllocError;
 use std::collections::TryReserveError;
 use std::slice::GetDisjointMutError;
 use std::sync::Arc;
-use std::task::Waker;
 
 use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate, AtomicU64};
 use vstd::prelude::*;
@@ -118,39 +117,6 @@ fn map_of_references_hands_back_the_same_places() {
     *y = 20;
     *z = 30;
     assert_eq!(storage, [Some(10), Some(20), Some(30)]);
-}
-
-#[test]
-fn context_hands_out_its_waker() {
-    suite::check_context_waker(|context| context.waker());
-}
-
-#[test]
-#[should_panic(expected = "the context hands out another waker")]
-fn context_waker_check_refuses_a_stand_in_that_hands_out_another() {
-    suite::check_context_waker(|_| Waker::noop());
-}
-
-#[test]
-fn will_wake_tells_the_same_task() {
-    suite::check_will_wake(Waker::will_wake);
-}
-
-#[test]
-#[should_panic(expected = "wakers of two tasks wake the same task")]
-fn will_wake_check_refuses_a_stand_in_that_always_agrees() {
-    suite::check_will_wake(|_, _| true);
-}
-
-#[test]
-fn wake_wakes_once() {
-    suite::check_wake(Waker::wake);
-}
-
-#[test]
-#[should_panic(expected = "the task was not woken once")]
-fn wake_check_refuses_a_stand_in_that_drops_the_waker() {
-    suite::check_wake(drop);
 }
 
 #[test]

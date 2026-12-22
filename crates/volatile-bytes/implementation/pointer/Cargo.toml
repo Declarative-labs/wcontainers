@@ -12,6 +12,7 @@ publish = false
 path = "implementation.rs"
 
 [dependencies]
+wcontainers-invariant-namespace = { path = "../../../invariant-namespace" }
 wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-volatile-bytes = { path = "../.." }
 # The proof-only wrappers, invariants and ghost maps that the views keep their allocation's logs in.

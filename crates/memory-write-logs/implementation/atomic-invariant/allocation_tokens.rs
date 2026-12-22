@@ -2700,7 +2700,7 @@ impl EndedState {
         AddressSpaceLoc(self.home.address_space())
     }
 
-    /// Makes the evidence of a new address space with all of its membership, which no memory writer holds yet.
+    /// Makes the anchor of a new address space with all of its membership, which no memory writer holds yet.
     pub(crate) proof fn of_new_address_space() -> (tracked made: (AddressSpaceAnchor, Self))
         ensures
             made.0.is_kept(),

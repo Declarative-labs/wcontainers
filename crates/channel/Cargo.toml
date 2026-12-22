@@ -14,6 +14,7 @@ wcontainers-byte-source = { path = "../byte-source" }
 wcontainers-delivery-count = { path = "../delivery-count" }
 wcontainers-delivery-order = { path = "../delivery-order" }
 wcontainers-indexer = { path = "../indexer" }
+wcontainers-infallible-waker = { path = "../infallible-waker" }
 wcontainers-message = { path = "../message" }
 
 [package.metadata.verus]
