@@ -4154,6 +4154,18 @@ mod answer_parts_tests {
 }
 
 #[cfg(test)]
+mod answer_summary_tests {
+    use super::answer_summary;
+
+    /// A tuple holding objects shows each part of its own, whole: a comma inside a part's brackets parts nothing.
+    #[test]
+    fn a_tuples_parts_are_shown_each_whole() {
+        let (shown, _) = answer_summary("(Option<<Self::Api as T<A, B>>::K>, u32)", "&answer", "v");
+        assert_eq!(shown, "{ let (vt0, vt1) = &answer; tuple(vec![match vt0 { Some(vt00) => some(AN_OBJECT.to_string()), None => NONE.to_string() }, format!(\"{:?}\", vt1)]) }");
+    }
+}
+
+#[cfg(test)]
 mod limit_drive_tests {
     use super::{one_element, refused_answer};
 
