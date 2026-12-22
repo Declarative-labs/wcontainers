@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vstd::prelude::*;
-use wcontainers_byte_array_ref::ByteArrayRef;
+use wcontainers_byte_slice_ref::ByteSliceRef;
 use wcontainers_infallible_clone::InfallibleClone;
 use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_infallible_partial_eq::InfalliblePartialEq;
@@ -472,7 +472,7 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
     /// The machine code bytes of a single instruction.
     ///
     /// This defines which instruction to perform and its inline parameters.
-    type InstructionBytes: ByteArrayRef;
+    type InstructionBytes: ByteSliceRef;
 
     /// Returns the instruction that the processor runs next and its instruction bytes, or nothing where it has none.
     fn read_next_instruction(
