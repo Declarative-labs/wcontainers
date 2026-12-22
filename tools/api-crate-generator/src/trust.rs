@@ -716,6 +716,21 @@ mod tests {
         assert_eq!(failures, ["ASKED TWICE: t.rs: fn f calls `mapped.data`'s read 2 times: the other party's answer may change between calls".to_string()]);
     }
 
+    /// Checks that a receiver is read to its own last bracket, by the trait's path and by a helper of the glue.
+    ///
+    /// Two receivers that differ only after a comma inside their brackets are two values, each asked once; the same one
+    /// asked twice fails under its whole name.
+    #[test]
+    fn a_receiver_holding_a_comma_is_read_whole() {
+        let two = "fn f(&self) { let a = VolatileBytes::len(pick(a, b)); let b = VolatileBytes::len(pick(a, c)); shadow.fill_from(&[d, e], &mut w); shadow.fill_from(&[d, f], &mut w); }";
+        assert_eq!(twice("t.rs", two), (Vec::new(), 4));
+        let one = "fn f(&self) { let a = VolatileBytes::len(pick(a, b)); let b = VolatileBytes::len(pick(a, b)); shadow.fill_from(&S { d, e }, &mut w); shadow.fill_from(&S { d, e }, &mut x); }";
+        let (failures, seen) = twice("t.rs", one);
+        assert_eq!(seen, 4);
+        let asked = |receiver: &str, method: &str| format!("ASKED TWICE: t.rs: fn f calls `{receiver}`'s {method} 2 times: the other party's answer may change between calls");
+        assert_eq!(failures, [asked("S { d, e }", "read"), asked("pick(a, b)", "len")]);
+    }
+
     #[test]
     fn a_length_asked_once_and_carried_passes() {
         let text = "fn get_data(&self, data: Option<&impl VolatileBytes>) -> Result<(), HResult> {
