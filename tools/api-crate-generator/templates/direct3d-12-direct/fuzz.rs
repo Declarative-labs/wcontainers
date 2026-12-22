@@ -111,6 +111,20 @@ fn a_short_fuzz_calls_methods_and_gives_every_object_back() {
 const CHOICE_CALLS: u64 = 100_000;
 const CHOICE_LOOKS: usize = 40;
 
+/// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
+/// form left out of the list is seen.
+const ALLOWED: [(&str, &str, &str); 9] = [
+    (ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barriers[].anonymous", "Transition"),
+    (ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barriers[].anonymous", "Aliasing"),
+    (ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barriers[].anonymous", "Uav"),
+    (ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER, "view", "none"),
+    (ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS, "views.len()", "more"),
+    (ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, "desc.vs.shader_bytecode.len()", "0"),
+    (ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, "desc.stream_output.so_declaration[].semantic_name", "none"),
+    (ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, "desc.rasterizer_state.depth_clip_enable", "false"),
+    (ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, "desc.root_signature", "given"),
+];
+
 /// Every choice of every part of an argument that `CHOICES` lists reaches the implementation through both glues, and no
 /// other: an optional value given and none, a list of no, one and more elements, a reference naming each kind held, a
 /// union holding each member, each text and each Boolean.
@@ -119,7 +133,9 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     let mut objects = Objects::new();
     make_all(&mut objects);
     let listed = choices_listed(&objects.held());
-    assert!(!listed.is_empty(), "no choice is listed");
+    for (place, part, choice) in ALLOWED {
+        assert!(listed.contains(&(place.to_string(), part.to_string(), choice.to_string())), "{place}: {part} may be {choice}, which CHOICES leaves out");
+    }
     note_choices(true);
     let mut rng = Rng::new(1);
     let looks = (1..=CHOICE_LOOKS).find(|_| {

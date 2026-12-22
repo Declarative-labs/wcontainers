@@ -18,7 +18,12 @@ use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
-use wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP;
+use wcontainers_direct3d_11::names::{
+    ID3D11_DEVICE_CONTEXT_GET_DATA, ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
+    ID3D11_DEVICE_CONTEXT_UNMAP, ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
+    ID3D11_DEVICE_CREATE_INPUT_LAYOUT, ID3D11_DEVICE_CREATE_RASTERIZER_STATE,
+    ID3D11_DEVICE_CREATE_TEXTURE_2D,
+};
 use wcontainers_direct3d_11::structures::{
     BufferDesc, Texture1DDesc, Texture2DDesc, Texture3DDesc,
 };
@@ -29,6 +34,9 @@ use wcontainers_direct3d_11_hostile::{
 };
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
+use wcontainers_directx_graphics_infrastructure::names::{
+    IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+};
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
@@ -997,7 +1005,78 @@ fn fuzz_every_method() {
 /// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
 /// the fuzz makes.
 const CHOICE_CALLS: u64 = 100_000;
-const CHOICE_LOOKS: usize = 40;
+const CHOICE_LOOKS: usize = 12;
+
+/// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
+/// form left out of the list is seen.
+const ALLOWED: [(&str, &str, &str); 9] = [
+    (ID3D11_DEVICE_CONTEXT_GET_DATA, "data", "none"),
+    (
+        ID3D11_DEVICE_CONTEXT_GET_DATA,
+        "async_",
+        "#direct3d_11::Query",
+    ),
+    (
+        ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
+        "render_target_views.len()",
+        "more",
+    ),
+    (
+        ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
+        "render_target_views[]",
+        "none",
+    ),
+    (
+        ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
+        "depth_stencil_view",
+        "given",
+    ),
+    (
+        ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
+        "input_element_descs[].semantic_name",
+        "text",
+    ),
+    (
+        ID3D11_DEVICE_CREATE_RASTERIZER_STATE,
+        "rasterizer_desc.scissor_enable",
+        "false",
+    ),
+    (
+        ID3D11_DEVICE_CREATE_TEXTURE_2D,
+        "initial_data[].sys_mem.len()",
+        "more",
+    ),
+    (
+        ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
+        "dst_resource",
+        "#direct3d_11::Texture3D",
+    ),
+];
+
+/// The same of DXGI's methods.
+const ALLOWED_OF_DXGI: [(&str, &str, &str); 3] = [
+    (IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE, "unknown", "none"),
+    (
+        IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+        "desc.stereo",
+        "true",
+    ),
+    (
+        IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+        "restrict_to_output",
+        "given",
+    ),
+];
+
+/// Asserts that `listed` holds each choice of `allowed`.
+fn assert_allowed(listed: &[(String, String, String)], allowed: &[(&str, &str, &str)]) {
+    for (place, part, choice) in allowed {
+        assert!(
+            listed.contains(&(place.to_string(), part.to_string(), choice.to_string())),
+            "{place}: {part} may be {choice}, which CHOICES leaves out"
+        );
+    }
+}
 
 /// Gives a buffer and a texture of each dimension that the device made of a valid description, in place of any held: of two
 /// slices or levels, or (`smallest`) of one byte. (A texture another method hands out has no description the glue knows.)
@@ -1115,6 +1194,11 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
             ),
         ]
     };
+    assert_allowed(&hostile::choices_listed(&held), &ALLOWED);
+    assert_allowed(
+        &wcontainers_directx_graphics_infrastructure_hostile::choices_listed(&held),
+        &ALLOWED_OF_DXGI,
+    );
     let mut rng = Rng::new(1);
     let smallest = std::cell::Cell::new(false);
     let looks = (1..=CHOICE_LOOKS).find(|_| {

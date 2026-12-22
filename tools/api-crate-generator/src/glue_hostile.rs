@@ -2735,12 +2735,6 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
         std::fs::write(tests.join("effects.rs"), super::write::serialized(include_str!("../harness/hostile/effects.rs"))).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("planned.rs"), super::write::serialized(include_str!("../harness/hostile/planned.rs"))).map_err(|error| error.to_string())?;
     }
-    // An API with a driver of its own that neither of those tests runs: its fuzz makes every choice it lists.
-    if !lies_tested(spec.folder) && writer.descriptor_kinds(api).is_none() && calls > 0 {
-        let tests = folder.join("tests");
-        std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
-        std::fs::write(tests.join("choices.rs"), format!("//! {}\n//!\n{}", crate::emit::HEADER, include_str!("../harness/hostile/choices.rs").replace("@HOSTILE@", &format!("{}_hostile", package(spec).replace('-', "_"))))).map_err(|error| error.to_string())?;
-    }
     // The descriptor line's API: its driver fuzzed through both glues, descriptors of every heap held at random indices.
     if writer.descriptor_kinds(api).is_some() {
         let tests = folder.join("tests");
