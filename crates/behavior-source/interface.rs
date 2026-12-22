@@ -85,4 +85,16 @@ pub trait BehaviorSource {
     ;
 }
 
+pub trait StandaloneBehaviorSource: BehaviorSource + Sized {
+    type Config;
+
+    type NewError;
+
+    fn new(config: Self::Config) -> (made: Result<Self, Self::NewError>)
+        ensures
+            made matches Ok(source) ==> source.executions().len() == 0,
+        no_unwind
+    ;
+}
+
 } // verus!

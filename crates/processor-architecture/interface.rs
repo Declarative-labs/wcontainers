@@ -12,6 +12,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use vstd::prelude::*;
+use wcontainers_byte_array_ref::ByteArrayRef;
+use wcontainers_infallible_clone::InfallibleClone;
+use wcontainers_infallible_iterator::InfallibleIterator;
+use wcontainers_infallible_partial_eq::InfalliblePartialEq;
 use wcontainers_memory_shard::{Access, MemoryPermissions};
 use wcontainers_sink::Sink;
 
@@ -28,7 +32,7 @@ pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::Call
     type ProcessorStateExpectation: Clone + Eq;
 
     /// What a program may do with a page of memory.
-    type PagePermission: Copy + Eq + Serialize + DeserializeOwned;
+    type PagePermission: Copy + Eq + Serialize + DeserializeOwned + InfalliblePartialEq;
 
     /// An instruction at its most granular division.
     ///
@@ -40,9 +44,9 @@ pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::Call
     type PreciseInstruction: Copy + Eq;
 
     // VERUS: no `impl Trait` in a trait, so each returned iterator is a named type.
-    type Instructions: Iterator<Item = Self::Instruction>;
+    type Instructions: InfallibleIterator<Item = Self::Instruction>;
 
-    type KnownBehaviors: Iterator<Item = Self::PreciseInstruction>;
+    type KnownBehaviors: InfallibleIterator<Item = Self::PreciseInstruction>;
 
     /// The addresses a program can use.
     const ADDRESSABLE: Range<u64>;
@@ -50,12 +54,22 @@ pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::Call
     const DEFAULT_PERMISSION: Self::PagePermission;
 
     /// Returns the set of instructions of the architecture.
-    fn list_instructions() -> Self::Instructions
+    fn list_instructions() -> (instructions: Self::Instructions)
+        ensures
+            instructions.remaining().no_duplicates(),
+            forall|instruction: Self::Instruction| #[trigger]
+                instructions.remaining().contains(instruction),
         no_unwind
     ;
 
+    spec fn known_behaviors(instruction: Self::Instruction) -> Seq<Self::PreciseInstruction>;
+
     /// Returns the set of behaviors a chip is known to show for the instruction.
-    fn list_known_behaviors(instruction: Self::Instruction) -> Self::KnownBehaviors
+    fn list_known_behaviors(instruction: Self::Instruction) -> (known_behaviors:
+        Self::KnownBehaviors)
+        ensures
+            known_behaviors.remaining() == Self::known_behaviors(instruction),
+            known_behaviors.remaining().no_duplicates(),
         no_unwind
     ;
 
@@ -115,6 +129,15 @@ pub trait ProcessorArchitecture: Sized + Clone + crate::calling_convention::Call
             Self::page_permission(first) == Self::page_permission(second),
         ensures
             first.execute == second.execute,
+    ;
+
+    /// Establishes that `eq` of a page permission tells whether two page permissions are the same one.
+    proof fn lemma_page_permission_eq_is_equality(
+        first: Self::PagePermission,
+        second: Self::PagePermission,
+    )
+        ensures
+            first.eq_spec(&second) == (first == second),
     ;
 
     spec fn is_expected(
@@ -279,7 +302,7 @@ pub ghost enum NoInstruction {
 }
 
 /// All stateful components of one processor.
-pub trait ProcessorState: Clone + Eq + Serialize + DeserializeOwned {
+pub trait ProcessorState: Clone + Eq + Serialize + DeserializeOwned + InfallibleClone {
     /// The processor state as the bytes it has in memory.
     spec fn to_bytes(self) -> Seq<u8>;
 
@@ -371,6 +394,25 @@ pub trait InstructionBehavior<Architecture: ProcessorArchitecture>: Sized {
         before: RelativeMachineState<Architecture>,
         instruction_bytes: Seq<u8>,
     ) -> (after: RelativeMachineState<Architecture>);
+
+    /// What the behavior expects the processor to hold after the instruction.
+    spec fn processor_state_expectation(
+        self,
+        before: RelativeMachineState<Architecture>,
+        instruction_bytes: Seq<u8>,
+    ) -> Architecture::ProcessorStateExpectation;
+
+    /// Establishes that every behavior the architecture lists for an instruction is a behavior of that instruction.
+    proof fn lemma_known_behaviors_are_of_the_instruction(
+        instruction: Architecture::Instruction,
+        index: int,
+    ) where Architecture: ProcessorArchitecture<PreciseInstruction = Self>
+        requires
+            0 <= index < Architecture::known_behaviors(instruction).len(),
+        ensures
+            (#[trigger] Architecture::known_behaviors(instruction)[index]).instruction()
+                == instruction,
+    ;
 }
 
 /// The code that computes what one precise instruction does, as its behavior says.
@@ -407,6 +449,13 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
                     },
                     instruction_bytes@,
                 );
+                &&& expectation == self.processor_state_expectation(
+                    RelativeMachineState {
+                        processor: *processor,
+                        memory_mutations: memory.mutations@,
+                    },
+                    instruction_bytes@,
+                )
                 &&& Architecture::is_expected(after.processor, expectation)
                 &&& exists|other: Architecture::ProcessorState|
                     !#[trigger] Architecture::is_expected(other, expectation)
@@ -416,6 +465,27 @@ pub trait PreciseInstructionSimulator<Architecture: ProcessorArchitecture>: Inst
                         old(memory_sink).received().len() as int,
                     ),
                 )
+            },
+        no_unwind
+    ;
+
+    /// The machine code bytes of a single instruction.
+    ///
+    /// This defines which instruction to perform and its inline parameters.
+    type InstructionBytes: ByteArrayRef;
+
+    /// Returns the instruction that the processor runs next and its instruction bytes, or nothing where it has none.
+    fn read_next_instruction(
+        processor: &Architecture::ProcessorState,
+        memory: MemorySnapshot<'_, '_, Architecture>,
+    ) -> (next: Option<(Architecture::Instruction, Self::InstructionBytes)>)
+        ensures
+            match next_instruction(
+                RelativeMachineState { processor: *processor, memory_mutations: memory.mutations@ },
+            ) {
+                Ok((instruction, instruction_bytes)) => next matches Some((read, read_bytes))
+                    && read == instruction && read_bytes@ == instruction_bytes,
+                Err(_) => next is None,
             },
         no_unwind
     ;

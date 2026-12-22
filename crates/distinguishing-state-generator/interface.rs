@@ -11,9 +11,14 @@ use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, ProcessorA
 verus! {
 
 pub trait DistinguishingStateGenerator<Architecture: ProcessorArchitecture> {
+    type Error;
+
     // VERUS: no `impl Trait` in a trait, so the returned iterator is a named type.
     type States<'generator>: InfallibleIterator<
-        Item = ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+        Item = Result<
+            ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+            Self::Error,
+        >,
     > where Self: 'generator;
 
     /// Returns a set of execution states that can be used to distinguish between all possible behaviors of the given instruction.
@@ -22,9 +27,9 @@ pub trait DistinguishingStateGenerator<Architecture: ProcessorArchitecture> {
             states.remaining().len() > 0,
             forall|index: int|
                 0 <= index < states.remaining().len() ==> (
-                wcontainers_processor_architecture::next_instruction(
-                    #[trigger] states.remaining()[index]@,
-                ) matches Ok((next, _)) && next == instruction),
+                #[trigger] states.remaining()[index] matches Ok(state) ==> (
+                wcontainers_processor_architecture::next_instruction(state@) matches Ok((next, _))
+                    && next == instruction)),
         no_unwind
     ;
 }

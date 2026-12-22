@@ -2,83 +2,85 @@
 
 extern crate alloc;
 
-use alloc::vec::{self, Vec};
+use alloc::vec::Vec;
 
-use itertools::{Itertools, MultiProduct};
+use vstd::prelude::*;
+use wcontainers_infallible_iterator::InfallibleIterator;
+use wcontainers_instruction_operand_domain::InstructionOperandDomain;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, ProcessorArchitecture};
 
-#[allow(
-    reviewable::trait_not_verified,
-    reason = "the contract is not written yet"
-)]
+verus! {
+
+/// A generator for the state of every combination of critical operand values, for each instruction in the given ProcessorArchitecture's instruction set.
+///
+/// Implementations of this should build upon `InstructionOperandDomain`.
 pub trait InstructionInputDomain<Architecture: ProcessorArchitecture>: Sized {
-    /// The type of one input of an instruction, which does not depend on the types of its other inputs.
-    type OperandType: Copy + Eq;
-    type OperandValue: Copy;
-    // VERUS: no `impl Trait` in a trait, so each returned iterator is a named type.
-    type OperandTypes<'domain>: Iterator<Item = Self::OperandType>
-    where
-        Self: 'domain;
-    type CriticalValues<'domain>: Iterator<Item = Self::OperandValue>
-    where
-        Self: 'domain;
+    /// The operand domain whose critical values the states are the combinations of.
+    type OperandDomain: InstructionOperandDomain<Architecture>;
 
-    /// Returns the type of each of the instruction's operands, in the order of its signature.
-    fn list_operand_types(&self, instruction: Architecture::Instruction) -> Self::OperandTypes<'_>;
+    /// The state of every combination of the critical values of an instruction's operands.
+    // VERUS: no `impl Trait` in a trait, so the returned iterator is a named type.
+    type CriticalStates<'domain>: InfallibleIterator<
+        Item = Result<
+            ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+            <Self::OperandDomain as InstructionOperandDomain<Architecture>>::Error,
+        >,
+    > where Self: 'domain;
 
-    /// Returns the values of the type at which the behavior of an instruction can change.
-    fn generate_critical_values(&self, operand_type: Self::OperandType)
-    -> Self::CriticalValues<'_>;
-
-    /// Returns an execution state in which the next instruction executed is the given instruction with the given operands.
-    ///
-    /// The operands are in the order of the instruction's signature.
-    fn build_state(
-        &self,
-        instruction: Architecture::Instruction,
-        operands: &[Self::OperandValue],
-    ) -> ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>;
+    spec fn operand_domain(&self) -> Self::OperandDomain;
 
     /// Returns the state of every combination of the critical values of the instruction's operands.
-    fn generate_critical_states(
-        &self,
-        instruction: Architecture::Instruction,
-    ) -> CriticalStates<'_, Self, Architecture> {
-        CriticalStates {
-            domain: self,
-            instruction,
-            combinations: self
-                .list_operand_types(instruction)
-                .map(|operand_type| {
-                    self.generate_critical_values(operand_type)
-                        .collect::<Vec<_>>()
-                })
-                .multi_cartesian_product(),
-        }
+    fn generate_critical_states(&self, instruction: Architecture::Instruction) -> (critical_states:
+        Self::CriticalStates<'_>)
+        ensures
+            critical_states.remaining().len() > 0,
+            critical_states.remaining().len() == critical_combinations(
+                self.operand_domain(),
+                instruction,
+            ).len(),
+            forall|index: int|
+                0 <= index < critical_states.remaining().len() ==> (
+                #[trigger] critical_states.remaining()[index] matches Ok(state) ==> {
+                    &&& state@ == self.operand_domain().built_state(
+                        instruction,
+                        critical_combinations(self.operand_domain(), instruction)[index],
+                    )
+                    &&& wcontainers_processor_architecture::next_instruction(state@) matches Ok(
+                        (next, _),
+                    ) && next == instruction
+                }),
+        no_unwind
+    ;
+}
+
+/// Every combination of the critical values of the instruction's operands, in order, the value of the last operand changing first.
+pub open spec fn critical_combinations<
+    Architecture: ProcessorArchitecture,
+    OperandDomain: InstructionOperandDomain<Architecture>,
+>(operand_domain: OperandDomain, instruction: Architecture::Instruction) -> Seq<
+    Seq<OperandDomain::OperandValue>,
+> {
+    every_combination(
+        operand_domain.operand_types(instruction).map_values(
+            |operand_type: OperandDomain::OperandType| operand_domain.critical_values(operand_type),
+        ),
+    )
+}
+
+/// Every way to take one value from each list, in order, the value of the last list changing first.
+pub open spec fn every_combination<Value>(lists: Seq<Seq<Value>>) -> Seq<Seq<Value>>
+    decreases lists.len(),
+{
+    if lists.len() == 0 {
+        seq![Seq::empty()]
+    } else {
+        let rest = every_combination(lists.drop_first());
+        Seq::new(
+            lists.first().len() * rest.len(),
+            |index: int|
+                seq![lists.first()[index / rest.len() as int]] + rest[index % rest.len() as int],
+        )
     }
 }
 
-/// The state of every combination of the critical values of an instruction's operands.
-// VERUS: no name for an iterator built from closures, so the states are built by a type of the interface.
-pub struct CriticalStates<'domain, Domain, Architecture>
-where
-    Domain: InstructionInputDomain<Architecture>,
-    Architecture: ProcessorArchitecture,
-{
-    pub domain: &'domain Domain,
-    pub instruction: Architecture::Instruction,
-    pub combinations: MultiProduct<vec::IntoIter<Domain::OperandValue>>,
-}
-
-impl<Domain, Architecture> Iterator for CriticalStates<'_, Domain, Architecture>
-where
-    Domain: InstructionInputDomain<Architecture>,
-    Architecture: ProcessorArchitecture,
-{
-    type Item = ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let operands = self.combinations.next()?;
-        Some(self.domain.build_state(self.instruction, &operands))
-    }
-}
+} // verus!

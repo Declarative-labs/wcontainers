@@ -3,7 +3,6 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
-use core::convert::Infallible;
 
 use serde::{Deserialize, Serialize};
 use vstd::prelude::*;
@@ -11,7 +10,7 @@ use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_infallible_iterator::InfallibleIterator;
 use wcontainers_processor_architecture::{
-    ExecutionState, MemoryDelta, PreciseInstructionSimulator, ProcessorArchitecture,
+    ExecuteToSinkError, ExecutionState, MemoryDelta, ProcessorArchitecture, RelativeMachineState,
 };
 
 verus! {
@@ -22,6 +21,9 @@ pub trait InstructionBehaviorProbe<
     Source: BehaviorSource,
     Generator: DistinguishingStateGenerator<Source::Architecture>,
 > {
+    /// Why the probe's own storage could not keep a state, a case or a recording.
+    type MemorySinkError;
+
     /// The before state and the after state of each case of one recording.
     type Cases: InfallibleIterator<
         Item = (
@@ -31,40 +33,39 @@ pub trait InstructionBehaviorProbe<
     >;
 
     // VERUS: no `impl Trait` in a trait, so the returned iterator is a named type.
-    type Measurements<'measured>: InfallibleIterator<
+    type Recordings<'measured>: InfallibleIterator<
         Item = Result<
-            Measurement<Source::Architecture, Self::Cases>,
-            ProbeError<Source::Architecture, Source::Error>,
+            Recording<Source::Architecture, Self::Cases>,
+            ProbeError<
+                Source::Architecture,
+                Generator::Error,
+                ExecuteToSinkError<Source::Error, Self::MemorySinkError>,
+            >,
         >,
     > where Source: 'measured, Generator: 'measured;
 
-    /// Returns the measurement of every instruction, each made by running it on every state the generator gives for it.
+    /// Returns the recording of every instruction, each made by running it on every state the generator gives for it.
     fn measure_instructions<'measured>(
         source: &'measured mut Source,
         generator: &'measured Generator,
-    ) -> (measurements: Self::Measurements<
-        'measured,
-    >) where
-    // VERUS: no trait that refers back to itself, so the `PreciseInstructionSimulator` bound is stated here.
-
-        <Source::Architecture as ProcessorArchitecture>::PreciseInstruction:
-            PreciseInstructionSimulator<Source::Architecture, Error = Infallible>,
-
+    ) -> (recordings: Self::Recordings<'measured>)
         ensures
-            instructions_of(measurements.remaining()).no_duplicates(),
+            instructions_of(recordings.remaining()).no_duplicates(),
             forall|instruction: <Source::Architecture as ProcessorArchitecture>::Instruction|
              #[trigger]
-                instructions_of(measurements.remaining()).contains(instruction),
+                instructions_of(recordings.remaining()).contains(instruction),
+            forall|index: int|
+                0 <= index < recordings.remaining().len() ==> (
+                #[trigger] recordings.remaining()[index] matches Ok(recording) ==> {
+                    &&& has_case_of_each_generated_state(recording, generator)
+                    &&& are_executions_of_cases(
+                        old(source).executions(),
+                        final(source).executions(),
+                        recording.cases.remaining(),
+                    )
+                }),
         no_unwind
     ;
-}
-
-/// What a behavior source shows for one instruction.
-pub enum Measurement<Architecture: ProcessorArchitecture, Cases> {
-    /// The instruction shows exactly one known behavior.
-    Known { instruction: Architecture::Instruction, behavior: Architecture::PreciseInstruction },
-    /// The instruction shows no known behavior.
-    Unknown(Recording<Architecture, Cases>),
 }
 
 /// What a behavior source did with one instruction on each state it was given.
@@ -109,13 +110,8 @@ pub struct CoreSample<Architecture: ProcessorArchitecture, CoreMetadata> {
 }
 
 /// Why one instruction could not be measured.
-pub enum ProbeError<Architecture: ProcessorArchitecture, ExecutionError> {
-    /// No generated state tells these two known behaviors of the instruction apart.
-    IndistinguishableBehaviors {
-        instruction: Architecture::Instruction,
-        first: Architecture::PreciseInstruction,
-        second: Architecture::PreciseInstruction,
-    },
+pub enum ProbeError<Architecture: ProcessorArchitecture, GenerationError, ExecutionError> {
+    StateGenerationFailed { instruction: Architecture::Instruction, generation_error: GenerationError },
     ExecutionFailed {
         instruction: Architecture::Instruction,
         before: ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
@@ -123,26 +119,99 @@ pub enum ProbeError<Architecture: ProcessorArchitecture, ExecutionError> {
     },
 }
 
-/// The instruction that each measurement or error is of, in order.
-pub open spec fn instructions_of<Architecture: ProcessorArchitecture, Cases, ExecutionError>(
-    measurements: Seq<
-        Result<Measurement<Architecture, Cases>, ProbeError<Architecture, ExecutionError>>,
+/// The instruction that each recording or error is of, in order.
+pub open spec fn instructions_of<
+    Architecture: ProcessorArchitecture,
+    Cases,
+    GenerationError,
+    ExecutionError,
+>(
+    recordings: Seq<
+        Result<Recording<Architecture, Cases>, ProbeError<Architecture, GenerationError, ExecutionError>>,
     >,
 ) -> Seq<Architecture::Instruction> {
-    measurements.map_values(
+    recordings.map_values(
         |
-            measured: Result<
-                Measurement<Architecture, Cases>,
-                ProbeError<Architecture, ExecutionError>,
+            recorded: Result<
+                Recording<Architecture, Cases>,
+                ProbeError<Architecture, GenerationError, ExecutionError>,
             >,
         |
-            match measured {
-                Ok(Measurement::Known { instruction, .. }) => instruction,
-                Ok(Measurement::Unknown(recording)) => recording.instruction,
-                Err(ProbeError::IndistinguishableBehaviors { instruction, .. }) => instruction,
+            match recorded {
+                Ok(recording) => recording.instruction,
+                Err(ProbeError::StateGenerationFailed { instruction, .. }) => instruction,
                 Err(ProbeError::ExecutionFailed { instruction, .. }) => instruction,
             },
     )
+}
+
+/// Whether the two machine states hold the same processor and the same assignments in the same order.
+pub open spec fn are_same_states<Architecture: ProcessorArchitecture>(
+    first: RelativeMachineState<Architecture>,
+    second: RelativeMachineState<Architecture>,
+) -> bool {
+    &&& first.processor == second.processor
+    &&& wcontainers_processor_architecture::are_same_assignments(
+        first.memory_mutations,
+        second.memory_mutations,
+    )
+}
+
+/// Whether the recording has one case for each state of one iterator that the generator gives for its instruction, in order.
+// VERUS: no reading of what an iterator will still produce in a specification that is not prophetic, so this one is.
+#[verifier::prophetic]
+pub open spec fn has_case_of_each_generated_state<
+    'generator,
+    Architecture: ProcessorArchitecture,
+    Generator: DistinguishingStateGenerator<Architecture> + 'generator,
+>(
+    recording: Recording<
+        Architecture,
+        impl InfallibleIterator<
+            Item = (
+                ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+                ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+            ),
+        >,
+    >,
+    generator: &'generator Generator,
+) -> bool {
+    exists|states: Generator::States<'generator>|
+        #![trigger states.remaining()]
+        {
+            &&& call_ensures(Generator::generate_states, (generator, recording.instruction), states)
+            &&& recording.cases.remaining().len() == states.remaining().len()
+            &&& forall|index: int|
+                0 <= index < states.remaining().len() ==> (
+                states.remaining()[index] matches Ok(state) && are_same_states(
+                    (#[trigger] recording.cases.remaining()[index]).0@,
+                    state@,
+                ))
+        }
+}
+
+/// Whether the later executions have, after the earlier ones, one for each case in order and none between them, from its state before to its state after.
+pub open spec fn are_executions_of_cases<Architecture: ProcessorArchitecture>(
+    earlier: Seq<(RelativeMachineState<Architecture>, RelativeMachineState<Architecture>)>,
+    later: Seq<(RelativeMachineState<Architecture>, RelativeMachineState<Architecture>)>,
+    cases: Seq<
+        (
+            ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+            ExecutionState<Architecture, Vec<MemoryDelta<'static, Architecture>>>,
+        ),
+    >,
+) -> bool {
+    exists|first: int|
+        #![trigger later.skip(first)]
+        {
+            &&& earlier.len() <= first <= later.len()
+            &&& cases.len() <= later.skip(first).len()
+            &&& forall|index: int|
+                0 <= index < cases.len() ==> {
+                    &&& are_same_states((#[trigger] cases[index]).0@, later.skip(first)[index].0)
+                    &&& are_same_states(cases[index].1@, later.skip(first)[index].1)
+                }
+        }
 }
 
 } // verus!

@@ -7,8 +7,13 @@ edition = "2024"
 path = "interface.rs"
 
 [dependencies]
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+wcontainers-infallible-iterator = { path = "../infallible-iterator" }
+wcontainers-instruction-operand-domain = { path = "../instruction-operand-domain" }
 wcontainers-processor-architecture = { path = "../processor-architecture" }
-itertools.workspace = true
+
+[package.metadata.verus]
+verify = true
 
 [lints]
 workspace = true
