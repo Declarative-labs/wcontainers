@@ -12,13 +12,25 @@ use super::Writer;
 use crate::emit::alias;
 use crate::rust_types;
 
-/// One part of a method's arguments the fuzz chooses at random (its path from the argument's name down), with every
-/// choice it has.
+/// One part of a method's arguments the fuzz chooses at random, with every choice it has.
+///
+/// The part is its path from the argument's name down.
 pub(super) type Choice = (String, Vec<String>);
 
 /// The choices of an optional value.
 const GIVEN: &str = "given";
 const NONE: &str = "none";
+/// The variables a generated note binds: an optional value's own, a list's element and a union's member.
+const ELEMENT: &str = "element";
+const MEMBER: &str = "member";
+/// The end of a C text's type, whichever path it is written by.
+const TEXT_TYPE: &str = "CString";
+/// The end of the name of a reference of several kinds, and the one of every kind of an API.
+const REFERENCE_SUFFIX: &str = "Ref";
+const REFERENCE_OF_EVERY_KIND: &str = "::UnknownRef";
+/// The starts of a borrowed list's type, by a named lifetime or by none, and the mark of a fixed array's.
+const SLICE_STARTS: [&str; 2] = ["&[", "&'_ ["];
+const ARRAY_LENGTH: char = ';';
 /// The kind of an object that is neither side's own.
 const FOREIGN: &str = "#foreign";
 /// The texts told apart: an empty one and any other.
@@ -83,14 +95,10 @@ pub(super) fn kind_text(api: &str, name: &str) -> String {
     format!("#{api}::{name}")
 }
 
-/// Returns the inside of `ty` where it is `outer<..>`.
-fn inside<'t>(ty: &'t str, outer: &str) -> Option<&'t str> {
-    ty.strip_prefix(outer)?.strip_prefix('<')?.strip_suffix('>').map(str::trim)
-}
-
 /// Returns the element type of a list by reference or owned; none for a fixed array or any other type.
 fn element_of(ty: &str) -> Option<&str> {
-    inside(ty, "Vec").or_else(|| ty.strip_prefix("&[").or_else(|| ty.strip_prefix("&'_ ["))?.strip_suffix(']').map(str::trim)).filter(|_| !ty.contains(';'))
+    let borrowed = || SLICE_STARTS.iter().find_map(|start| ty.strip_prefix(start)).and_then(|rest| rest.strip_suffix(']'));
+    ty.strip_prefix(rust_types::LIST_START).and_then(|rest| rest.strip_suffix('>')).or_else(borrowed).map(str::trim).filter(|_| !ty.contains(ARRAY_LENGTH))
 }
 
 /// Returns `choices` as owned texts.
@@ -121,14 +129,14 @@ impl Writer<'_, '_> {
     /// `choices`.
     fn noted_choice(&self, place: &str, part: &str, value: &str, ty: &str, choices: &mut Vec<Choice>) -> String {
         let ty = ty.trim();
-        if let Some(inner) = inside(ty, "Option") {
-            if inner.ends_with("CString") {
+        if let Some(inner) = ty.strip_prefix(rust_types::OPTION_START).and_then(|rest| rest.strip_suffix('>')).map(str::trim) {
+            if inner.ends_with(TEXT_TYPE) {
                 choices.push((part.to_string(), std::iter::once(NONE).chain(TEXTS).map(str::to_string).collect()));
-                return chose(place, part, &format!("{value}.as_ref().map_or({NONE:?}, |given| {})", text_choice("given")));
+                return chose(place, part, &format!("{value}.as_ref().map_or({NONE:?}, |given| {})", text_choice(GIVEN)));
             }
             choices.push((part.to_string(), owned(&[GIVEN, NONE])));
             let mut lines = chose(place, part, &format!("if {value}.is_some() {{ {GIVEN:?} }} else {{ {NONE:?} }}"));
-            let below = self.noted_choice(place, part, "given", inner, choices);
+            let below = self.noted_choice(place, part, GIVEN, inner, choices);
             if !below.is_empty() {
                 let _ = write!(lines, "if let Some(given) = &{value} {{\n{below}}}\n");
             }
@@ -138,13 +146,13 @@ impl Writer<'_, '_> {
             let length = format!("{part}.len()");
             let mut lines = chose(place, &length, &format!("length({value}.len())"));
             choices.push((length, owned(&LENGTHS)));
-            let below = self.noted_choice(place, &format!("{part}[]"), "element", element, choices);
+            let below = self.noted_choice(place, &format!("{part}[]"), ELEMENT, element, choices);
             if !below.is_empty() {
                 let _ = write!(lines, "for element in {value}.iter() {{\n{below}}}\n");
             }
             return lines;
         }
-        if ty.ends_with("CString") {
+        if ty.ends_with(TEXT_TYPE) {
             choices.push((part.to_string(), owned(&TEXTS)));
             return chose(place, part, &text_choice(value));
         }
@@ -154,7 +162,7 @@ impl Writer<'_, '_> {
         }
         let bare = ty.trim_start_matches('&').trim();
         let path = bare.split_once('<').map_or(bare, |(path, _)| path);
-        if bare != path && path.ends_with("Ref") {
+        if bare != path && path.ends_with(REFERENCE_SUFFIX) {
             return self.noted_reference(place, part, value, path, choices);
         }
         let shapes = self.shapes.borrow();
@@ -162,7 +170,7 @@ impl Writer<'_, '_> {
             choices.push((part.to_string(), variants.iter().map(|(name, _)| name.clone()).collect()));
             let mut arms = String::new();
             for (name, member) in &variants {
-                let below = self.noted_choice(place, &format!("{part}.{name}"), "member", member, choices);
+                let below = self.noted_choice(place, &format!("{part}.{name}"), MEMBER, member, choices);
                 let _ = write!(arms, "{path}::{name}(member) => {{\n{}{below}}}\n", chose(place, part, &format!("{name:?}")));
             }
             return format!("match &{value} {{\n{arms}}}\n");
@@ -173,12 +181,12 @@ impl Writer<'_, '_> {
     /// Returns the lines noting the kind a reference of several kinds, `value` of the enum `path`, names.
     fn noted_reference(&self, place: &str, part: &str, value: &str, path: &str, choices: &mut Vec<Choice>) -> String {
         let named = |kind: &crate::emit::Kind| (kind.name.clone(), kind_text(&alias(self.g.apis[kind.api]), &kind.name));
-        let kinds: BTreeSet<(String, String)> = match path.strip_suffix("::UnknownRef") {
+        let kinds: BTreeSet<(String, String)> = match path.strip_suffix(REFERENCE_OF_EVERY_KIND) {
             Some(api) => self.g.kinds.iter().filter(|kind| alias(self.g.apis[kind.api]) == api).map(named).collect(),
             None => self.g.kinds_deriving(&self.enum_interface(path)).into_iter().map(|kind| named(&self.g.kinds[kind])).collect(),
         };
         let mut arms: String = kinds.iter().map(|(kind, text)| format!("{path}::{kind}(_) => {text:?},\n")).collect();
-        if path.ends_with("::UnknownRef") {
+        if path.ends_with(REFERENCE_OF_EVERY_KIND) {
             // (A foreign object: the fuzz holds none, so it is no choice of its.)
             let _ = writeln!(arms, "{path}::Unknown(_) => {FOREIGN:?},");
         }
