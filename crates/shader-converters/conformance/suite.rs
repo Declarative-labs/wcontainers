@@ -50,6 +50,26 @@ const DXIL_NO_RESOURCES: &[u8] = include_bytes!("shaders/ps_no_resources.dxil");
 /// compared and declares no constant buffer.
 const DXIL_COMPARED_GREEN: &[u8] = include_bytes!("shaders/ps_shadow_compared_green.dxil");
 
+/// The DXIL of `resource_lists.ll`, beside it: a resource list holding views no compiler writes.
+const DXIL_RESOURCE_LISTS: &[u8] = include_bytes!("shaders/resource_lists.dxil");
+
+/// The DXIL of `ps_shadow_compared_channel.ll`, beside it, which gathers the green channel compared and
+/// one computed as the program runs.
+const DXIL_COMPARED_CHANNEL: &[u8] = include_bytes!("shaders/ps_shadow_compared_channel.dxil");
+
+/// The DXIL of `level_then_unknown.ll`, beside it, of which dxil-spirv gives a warning, then an error.
+const DXIL_LEVEL_THEN_UNKNOWN: &[u8] = include_bytes!("shaders/level_then_unknown.dxil");
+
+/// The DXIL dxc makes of `tessellation_values.hlsl`'s `ds_values`, whose patch constants beside the
+/// factors are `extra[2]` (registers 0 and 1) and `sum` (register 4).
+const DXIL_DOMAIN_VALUES: &[u8] = include_bytes!("shaders/ds_values.dxil");
+
+/// The channel listed for a gather whose channel is no constant.
+const NO_CONSTANT: u32 = u32::MAX;
+
+/// The most registers listed for one range (`MOST_COVERED` in `cpp/dxil.cpp`).
+const MOST_COVERED: u32 = 256;
+
 /// The channel `DXIL_COMPARED_GREEN` gathers: green, the second.
 const GREEN: u32 = 1;
 
@@ -153,6 +173,40 @@ pub fn converts_dxil_to_spirv<T: ShaderConverters>(subject: T) {
     assert_eq!(triples(&resources), texels_resources());
 }
 
+/// Checks that a domain program's patch constants keep the registers the signature gives them as their
+/// locations, apart from the control points' by their `Patch` decoration, so that a hull and a domain
+/// program converted apart agree on them whatever their control points hold.
+pub fn patch_constants_keep_their_registers<T: ShaderConverters>(subject: T) {
+    // SPIR-V's `OpDecorate` and its decorations `Patch` and `Location` (its specification, 3.20 and 3.49.3).
+    const DECORATE: u32 = 71;
+    const PATCH: u32 = 15;
+    const LOCATION: u32 = 30;
+    let [spirv, _] = subject
+        .call(Function::DxilToSpirv, DXIL_DOMAIN_VALUES, NO_FLAGS)
+        .unwrap();
+    let words = words(&spirv);
+    // The instructions follow a header of five words; each starts with its length and operation.
+    let (mut patch, mut located, mut at) = (Vec::new(), Vec::new(), 5);
+    while at < words.len() {
+        let length = (words[at] >> 16) as usize;
+        match words[at..at + length] {
+            [first, target, PATCH] if first as u16 as u32 == DECORATE => patch.push(target),
+            [first, target, LOCATION, location] if first as u16 as u32 == DECORATE => {
+                located.push((target, location));
+            }
+            _ => {}
+        }
+        at += length;
+    }
+    let mut constants: Vec<u32> = located
+        .into_iter()
+        .filter(|(target, _)| patch.contains(target))
+        .map(|(_, location)| location)
+        .collect();
+    constants.sort_unstable();
+    assert_eq!(constants, [0, 4]);
+}
+
 /// Checks that the space, register and size in bytes of each constant buffer DXIL declares are
 /// listed: none for `ps_shadow_compared_green`, `picks` for `cs_buffer_array`.
 pub fn lists_dxil_constant_sizes<T: ShaderConverters>(subject: T) {
@@ -168,7 +222,8 @@ pub fn lists_dxil_constant_sizes<T: ShaderConverters>(subject: T) {
     assert!(none.is_empty());
 }
 
-/// Checks that the channel of a compared gather is the one the shader gathers.
+/// Checks that the channel of a compared gather is the one the shader gathers, and that one which is no
+/// constant is told from every channel.
 pub fn lists_dxil_compared_gather_channels<T: ShaderConverters>(subject: T) {
     let [channels, none] = subject
         .call(
@@ -179,10 +234,20 @@ pub fn lists_dxil_compared_gather_channels<T: ShaderConverters>(subject: T) {
         .unwrap();
     assert_eq!(words(&channels), [GREEN]);
     assert!(none.is_empty());
+    let [channels, _] = subject
+        .call(
+            Function::DxilComparedGatherChannels,
+            DXIL_COMPARED_CHANNEL,
+            NO_FLAGS,
+        )
+        .unwrap();
+    assert_eq!(words(&channels), [GREEN, NO_CONSTANT]);
 }
 
 /// Checks that every register a range of the DXIL's resource list covers is listed with its class,
-/// an unbounded range by its first register.
+/// an unbounded range by its first register, one of no registers likewise, one of more than any kind
+/// of binding has slots by its first `MOST_COVERED`, and one whose size cannot be read not at all;
+/// registers and sizes are taken in 32 bits.
 pub fn lists_dxil_declared_registers<T: ShaderConverters>(subject: T) {
     let [registers, none] = subject
         .call(Function::DxilDeclaredRegisters, DXIL_TEXELS, NO_FLAGS)
@@ -216,6 +281,28 @@ pub fn lists_dxil_declared_registers<T: ShaderConverters>(subject: T) {
         .unwrap();
     assert_eq!(triples(&registers), [[VIEW, 0, 0], [SAMPLER, 0, 1]]);
     assert!(none.is_empty());
+    let [registers, _] = subject
+        .call(
+            Function::DxilDeclaredRegisters,
+            DXIL_RESOURCE_LISTS,
+            NO_FLAGS,
+        )
+        .unwrap();
+    let mut stated: Vec<[u32; 3]> = [
+        (0, 5, 3),
+        (1, 20, 1),
+        (2, 0u32.wrapping_sub(5), 1),
+        (3, 9, 1),
+        (4, 40, MOST_COVERED),
+        (5, 50, 3),
+        (8, 80, MOST_COVERED),
+    ]
+    .into_iter()
+    .flat_map(|(space, first, count)| (0..count).map(move |r| [VIEW, space, first + r]))
+    .collect();
+    stated.push([STORAGE, 0, 1]);
+    stated.sort_unstable();
+    assert_eq!(triples(&registers), stated);
 }
 
 /// Checks that the views of the DXIL's resource list are listed: the number of view lists, then for
@@ -297,6 +384,30 @@ pub fn lists_dxil_views<T: ShaderConverters>(subject: T) {
         let [views, _] = subject.call(Function::DxilViews, dxil, NO_FLAGS).unwrap();
         assert_eq!(words(&views), stated);
     }
+    // Views no compiler writes: a register or space that is no 32-bit unsigned value, a size that is no
+    // integer and a node without one make a view unread, whatever its elements hold; a size below zero or
+    // past 32 bits is no bound.
+    let [views, _] = subject
+        .call(Function::DxilViews, DXIL_RESOURCE_LISTS, NO_FLAGS)
+        .unwrap();
+    let views = words(&views);
+    let (views, rest) = views[1..].as_chunks::<7>();
+    assert!(rest.is_empty(), "{rest:?}");
+    let read: Vec<[u32; 7]> = views.iter().copied().filter(|v| v[1] == 1).collect();
+    assert_eq!(
+        read,
+        [
+            [0, 1, TEXTURE, 0, 5, 3, FLOAT],
+            [0, 1, TEXTURE, 1, 20, 0, FLOAT],
+            [0, 1, TEXTURE, 4, 40, UNBOUNDED, FLOAT],
+            [0, 1, TEXTURE, 5, 50, UNBOUNDED, FLOAT],
+            [0, 1, TEXTURE, 8, 80, 2_000_000_000, NO_VALUE],
+            [1, 1, TEXTURE, 0, 1, 1, FLOAT],
+        ]
+    );
+    let unread = views.iter().filter(|v| v[1] == 0);
+    let unread: Vec<(u32, u32)> = unread.map(|v| (v[0], v[6])).collect();
+    assert_eq!(unread, [(0, NO_VALUE); 4]);
 }
 
 /// Checks that bytes that are no shader are refused: by dxbc-spirv as a container whose checksum
@@ -361,7 +472,13 @@ fn texels_changed(at: usize, change: impl Fn(u8) -> u8) -> Vec<u8> {
 pub fn gives_the_first_reason_its_converter_logs<T: ShaderConverters>(subject: T) {
     let set = |v: u8| move |_| v;
     let flip = |bit: u8| move |b: u8| b ^ bit;
-    let cases: [(&str, Vec<u8>, &[Function], &str); 7] = [
+    let cases: [(&str, Vec<u8>, &[Function], &str); 8] = [
+        (
+            "a warning, then an unknown operation",
+            DXIL_LEVEL_THEN_UNKNOWN.to_vec(),
+            &[Function::DxilToSpirv],
+            "DXIL opcode 60000 is out of range.\n",
+        ),
         (
             "the file size one more",
             texels_changed(24, flip(1)),
@@ -558,6 +675,11 @@ macro_rules! tests {
         #[test]
         fn a_failed_assertion_gives_its_reason() {
             $crate::a_failed_assertion_gives_its_reason($value);
+        }
+
+        #[test]
+        fn patch_constants_keep_their_registers() {
+            $crate::patch_constants_keep_their_registers($value);
         }
 
         #[test]

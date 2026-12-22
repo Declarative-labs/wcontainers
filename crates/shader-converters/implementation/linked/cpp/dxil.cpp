@@ -146,17 +146,14 @@ int convert(const uint8_t* data, size_t size, uint32_t samples, uint32_t** out, 
   // dxil-spirv would read a DXBC program through dxbc-spirv; this boundary takes DXIL alone, as the
   // list readers do.
   dxil_spv::DXILContainerParser held;
-  if (held.parse_container(data, size, false) && held.is_dxbc_binary()) {
-    *error = wcs::copy("not a DXIL container");
-    return 1;
-  }
   Blob b;
-  if (dxil_spv_parse_dxil_blob(data, size, &b.blob) != DXIL_SPV_SUCCESS) {
+  if (!held.parse_container(data, size, false) || held.is_dxbc_binary() ||
+      dxil_spv_parse_dxil_blob(data, size, &b.blob) != DXIL_SPV_SUCCESS) {
     *error = wcs::copy(first.empty() ? "not a DXIL container" : first);
     return 1;
   }
   if (dxil_spv_create_converter(b.blob, &b.converter) != DXIL_SPV_SUCCESS) {
-    *error = wcs::copy(first.empty() ? "dxil-spirv could not convert the shader" : first);
+    *error = wcs::copy("out of memory");
     return 2;
   }
   Resources resources;
@@ -373,8 +370,12 @@ int compared_gather_channels(const uint8_t* data, size_t size, uint32_t** out, s
   return give(channels, out, out_words, error);
 }
 
+// More registers than any kind of binding has slots: a resource past so many of its kind is refused, so the
+// registers a longer range covers past them change no numbering, and a range names up to four billion.
+constexpr uint32_t MOST_COVERED = 256;
+
 // (class, space, register) of every register a range of the module's resource list covers, used by
-// the program or not; an unbounded range gives its first register.
+// the program or not, a range's first `MOST_COVERED`; an unbounded range gives its first register.
 int declared_registers(const uint8_t* data, size_t size, uint32_t** out, size_t* out_words, char** error) {
   std::vector<uint32_t> registers;
   if (!each_resource(data, size, error, [&](unsigned list, const llvm::MDNode* node) {
@@ -382,7 +383,7 @@ int declared_registers(const uint8_t* data, size_t size, uint32_t** out, size_t*
         if (!integer(node, eSpace, &space) || !integer(node, eLowerBound, &first) ||
             !integer(node, eRangeSize, &count))
           return;
-        uint32_t covered = count == UNBOUNDED || count == 0 ? 1 : count;
+        uint32_t covered = count == UNBOUNDED || count == 0 ? 1 : std::min(count, MOST_COVERED);
         for (uint32_t r = 0; r < covered; r++)
           registers.insert(registers.end(), { uint32_t(LIST_CLASSES[list]), space, first + r });
       }))

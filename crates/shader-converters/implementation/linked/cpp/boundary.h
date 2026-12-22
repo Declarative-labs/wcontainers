@@ -104,11 +104,12 @@ inline void fill(uintptr_t* slots, const void* first, size_t first_count, const 
   slots[uint32_t(Slot::eReasonLength)] = reason ? std::strlen(reason) : 0;
 }
 
-// Keeps the first error dxbc-spirv reports on this thread while it lives, as the reason a call failed.
+// Keeps the first error dxbc-spirv reports on this thread while it lives, as the reason a call failed; it is
+// told of nothing less severe.
 class ErrorLog : public dxbc_spv::util::Logger {
 public:
-  void message(dxbc_spv::util::LogLevel severity, const char* text) override {
-    if (severity == dxbc_spv::util::LogLevel::eError && first.empty())
+  void message(dxbc_spv::util::LogLevel, const char* text) override {
+    if (first.empty())
       first = text;
   }
   dxbc_spv::util::LogLevel getMinimumSeverity() override { return dxbc_spv::util::LogLevel::eError; }
@@ -128,7 +129,6 @@ template <typename F>
 int contained(const char* who, char** error, F&& f) {
 #if defined(__cpp_exceptions) || defined(_CPPUNWIND)
   auto fail = [&](const std::string& what) {
-    std::free(*error);
     *error = copy(std::string(who) + " failed: " + what);
     return 3;
   };
