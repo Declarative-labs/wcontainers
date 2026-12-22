@@ -178,6 +178,45 @@ fn the_line_routes_records_hold_the_clip_distances_slot() {
     assert!(second != first, "a larger texture is another");
     let refused = replay.records_for(&mut b, 64 * 64 + 1, 64);
     assert!(matches!(refused, Err(GpuError::OutOfMemory)), "{refused:?}");
+    // Destroying it releases every object it made, each once: the recorder names each one released again.
+    let program = replay.lines.as_ref().expect("the line replay");
+    let records = replay.records.as_ref().expect("the records");
+    let made = [
+        replay.capture,
+        replay.states.blend,
+        replay.states.depth_stencil,
+        replay.states.raster,
+        program.program,
+        program.no_streams,
+        records.view,
+        records.texture,
+    ];
+    replay.destroy(&mut b);
+    assert!(b.violations().is_empty(), "{:?}", b.violations());
+    for object in made {
+        b.destroy(Object::Buffer(object));
+    }
+    assert_eq!(b.violations().len(), made.len(), "{:?}", b.violations());
+}
+
+/// A replayed geometry shader selects its primitives' layer or viewport where it writes one.
+#[test]
+fn a_replay_selects_where_its_geometry_shader_writes_a_layer() {
+    use wcontainers_gpu::reflect::{VariantFlags, VariantKey};
+    let mut b = recorder();
+    let vs = keyed("vs_geometry.dxbc", &VariantKey::default());
+    let key = VariantKey {
+        flags: VariantFlags::GEOMETRY_REPLAY,
+        ..Default::default()
+    };
+    for (name, selects) in [
+        ("gs_layers.dxbc", true),
+        ("gs_numbered_layer.dxbc", true),
+        ("gs_quads.dxbc", false),
+    ] {
+        let replay = GeometryReplay::new(&mut b, &vs, &keyed(name, &key), None);
+        assert_eq!(replay.expect(name).selects(), selects, "{name}");
+    }
 }
 
 /// The state a capture draws under is one its back end has: clip depth from zero to one where that is what it

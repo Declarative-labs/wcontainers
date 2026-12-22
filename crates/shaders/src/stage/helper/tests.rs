@@ -2462,3 +2462,17 @@ fn the_pass_through_reads_distance_slots_in_order_after_the_values() {
         .collect();
     assert_eq!(read, [("clip0".into(), 2), ("clip1".into(), 3)]);
 }
+
+/// Destroying the stages releases the objects they made, each once: the recorder names each one released
+/// again.
+#[test]
+fn destroyed_stages_release_what_they_made() {
+    let mut b = super::super::tessellate::tests::recorder();
+    let vs = program("vs_patch.dxbc");
+    let hull = program("hs_tri_integer_ccw.dxbc");
+    let domain = program("ds_tri.dxbc");
+    let stages = Stages::tessellated(&mut b, &vs, &hull, &domain).expect("the stages");
+    let made = [stages.vertex, stages.hull.as_ref().expect("a hull").program];
+    stages.destroy(&mut b);
+    super::super::tessellate::tests::released(&mut b, &made);
+}

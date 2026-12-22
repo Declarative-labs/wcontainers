@@ -238,3 +238,43 @@ fn storage<B: Gpu>(binding: u32, buffer: &B::Buffer, size: u64) -> BindingEntry<
         },
     }
 }
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use wcontainers_gpu::{Object, StandaloneGpu};
+    use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+
+    /// A recorder whose limit on a workgroup's variables the tessellator's program is within.
+    pub(crate) fn recorder() -> Recorder {
+        let with =
+            |caps| <Recorder as StandaloneGpu>::new(RecorderConfig { caps }).expect("a recorder");
+        let mut caps = with(None).caps().clone();
+        caps.limits.compute_workgroup_storage = u32::MAX;
+        with(Some(caps))
+    }
+
+    /// Each object of `made` was released, once: the recorder names each one released again.
+    pub(crate) fn released(b: &mut Recorder, made: &[<Recorder as Gpu>::Buffer]) {
+        assert!(b.violations().is_empty(), "{:?}", b.violations());
+        for &object in made {
+            b.destroy(Object::Buffer(object));
+        }
+        assert_eq!(b.violations().len(), made.len(), "{:?}", b.violations());
+    }
+
+    /// Destroying the tessellator releases its program and the buffers its runs left.
+    #[test]
+    fn a_destroyed_tessellator_releases_what_it_made() {
+        let mut b = recorder();
+        let mut t = Tessellator::new(&mut b).expect("the tessellator");
+        for owned in [&mut t.counts, &mut t.points, &mut t.indices] {
+            grow(&mut b, owned, 64, BufferUsage::STORAGE).expect("a buffer");
+        }
+        let [counts, points, indices] =
+            [t.counts(), t.points(), t.indices()].map(|o| *o.expect("a buffer"));
+        let made = [t.program, counts, points, indices];
+        t.destroy(&mut b);
+        released(&mut b, &made);
+    }
+}
