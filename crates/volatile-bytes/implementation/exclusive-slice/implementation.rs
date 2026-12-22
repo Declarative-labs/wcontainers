@@ -6,6 +6,7 @@ use vstd::invariant::{AtomicInvariant, InvariantPredicate};
 use vstd::open_atomic_invariant;
 use vstd::prelude::*;
 
+use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_memory_write_logs::allocation_ownership::*;
 use wcontainers_memory_write_logs::allocation_ownership::{
     AddressSpaceToken as _, AllocationAttachmentFractionToken as _,
@@ -65,7 +66,7 @@ spec fn holds_contents(proof: SliceProof, contents: Seq<u8>) -> bool {
     &&& contents.len() <= usize::MAX
     &&& proof.logs is Some
     &&& proof.logs->Some_0.constant() == (LogsKey { contents, attachment })
-    &&& proof.logs->Some_0.namespace() == allocation_write_logs_namespace()
+    &&& proof.logs->Some_0.namespace() == InvariantNamespace::MemoryWriteLogs as int
     &&& attachment.owns_its_allocation()
     &&& attachment.identifier.coherence is Coherent
     &&& forall|write: ByteValue| #[trigger] (attachment.ownership.allocation.policy.allows)(write)
@@ -145,8 +146,8 @@ impl<'bytes> ExclusiveSlice<'bytes> {
         proof {
             vstd::slice::axiom_spec_len(&*bytes);
             assert(usize::MAX <= u64::MAX);
-            let tracked (evidence, membership) = MemoryWriter::new_address_space();
-            let address_space = evidence.identity();
+            let tracked (token, membership) = MemoryWriter::new_address_space();
+            let address_space = token.identity();
             let unjoined = memory_writer.writer_state();
             memory_writer.lemma_membership_fraction_is_bounded(&membership);
             memory_writer.combine_membership(address_space, membership);
@@ -168,7 +169,7 @@ impl<'bytes> ExclusiveSlice<'bytes> {
             let tracked attachment = memory_writer.attach_first(
                 &mut logs,
                 ownership,
-                &evidence,
+                &token,
                 Coherence::Coherent,
             );
             let attached = memory_writer.writer_state();
@@ -214,7 +215,7 @@ impl<'bytes> ExclusiveSlice<'bytes> {
             let tracked logs_invariant = AtomicInvariant::<_, _, KeepsContents>::new(
                 key,
                 held,
-                allocation_write_logs_namespace(),
+                InvariantNamespace::MemoryWriteLogs as int,
             );
             proof = SliceProof { attachment, logs: Some(logs_invariant) };
         }
@@ -490,7 +491,7 @@ fn write_logged(
         let tracked renewed = AtomicInvariant::<_, _, KeepsContents>::new(
             key,
             held,
-            allocation_write_logs_namespace(),
+            InvariantNamespace::MemoryWriteLogs as int,
         );
         proof.borrow_mut().logs = Some(renewed);
     }
@@ -578,7 +579,7 @@ fn copy_and_record(
         let tracked renewed = AtomicInvariant::<_, _, KeepsContents>::new(
             key,
             held,
-            allocation_write_logs_namespace(),
+            InvariantNamespace::MemoryWriteLogs as int,
         );
         proof.borrow_mut().logs = Some(renewed);
         assert(reads_are_logged(

@@ -6,6 +6,7 @@ use vstd::prelude::*;
 use vstd::resource::map::{GhostMapAuth, GhostPointsTo};
 use vstd::resource::Loc;
 use wcontainers_core_account::{AddressSpaceAccount, AllocationAccountingLoc, CoreAccount};
+use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_machine_owned::CoreIndex;
 use wcontainers_memory_write_logs::memory_allocation::MemoryAllocationIdentifier;
 
@@ -210,8 +211,7 @@ tracked struct OwnCoreEntry {
 impl Accounting {
     #[verifier::type_invariant]
     spec fn is_consistent(self) -> bool {
-        &&& self.entries.namespace()
-            == wcontainers_core_account::allocation_accounting_namespace()
+        &&& self.entries.namespace() == InvariantNamespace::AllocationAccounting as int
         &&& self.listed_cores.id() == self.entries.constant().listed_cores
     }
 }
@@ -219,8 +219,7 @@ impl Accounting {
 impl OwnAddressSpaceEntry {
     #[verifier::type_invariant]
     spec fn is_consistent(self) -> bool {
-        &&& self.entries.namespace()
-            == wcontainers_core_account::allocation_accounting_namespace()
+        &&& self.entries.namespace() == InvariantNamespace::AllocationAccounting as int
         &&& self.own.id() == self.entries.constant().accounting.0
     }
 }
@@ -228,8 +227,7 @@ impl OwnAddressSpaceEntry {
 impl OwnCoreEntry {
     #[verifier::type_invariant]
     spec fn is_consistent(self) -> bool {
-        &&& self.entries.namespace()
-            == wcontainers_core_account::allocation_accounting_namespace()
+        &&& self.entries.namespace() == InvariantNamespace::AllocationAccounting as int
         &&& self.own.id() == self.entries.constant().cores
     }
 }
@@ -271,7 +269,7 @@ impl Accounting {
             AtomicInvariant::new(
                 locations,
                 entries,
-                wcontainers_core_account::allocation_accounting_namespace(),
+                InvariantNamespace::AllocationAccounting as int,
             ),
         );
         let tracked accounting = Accounting { entries, listed_cores: listed_cores_own };
@@ -297,7 +295,7 @@ impl Accounting {
                 old(self).location(),
                 core_index,
             ),
-        opens_invariants [wcontainers_core_account::allocation_accounting_namespace()]
+        opens_invariants [InvariantNamespace::AllocationAccounting as int]
     {
         use_type_invariant(&*self);
         let tracked central = self.entries;

@@ -4,41 +4,22 @@ use thiserror::Error;
 use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
 use wcontainers_capability_table::{CapabilityConfig, CapabilityTable};
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_core_account::{AddressSpaceAccount as _, CoreAccount};
 use wcontainers_infallible_clone::InfallibleClone;
 use wcontainers_infallible_partial_eq::InfalliblePartialEq;
+use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_machine_owned::{CoreIndex, MachineOwned};
 use wcontainers_memory::MemoryWriterOf;
 use wcontainers_memory_shard::{MemoryPermissions, MemoryShard};
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_memory_write_logs::allocation_ownership::{
     AddressSpaceLoc, AddressSpaceToken as _, AllocationAttachmentFraction,
 };
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_memory_write_logs::memory_allocation::{
     ByteValue, MemoryAllocationIdentifier, MemoryAllocationLoc,
 };
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_memory_write_logs::memory_writer::{
     AddressSpaceMembership, AddressSpaceMembershipToken as _, MemoryWriter,
 };
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
 use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
@@ -171,7 +152,7 @@ pub trait AddressSpaceSource<Memory: wcontainers_memory::Memory>: Sized + Machin
                     old(address_space).dropped_memory_shards(),
                     allocation,
                 ) - old(address_space).account().fraction(allocation),
-        opens_invariants [wcontainers_core_account::allocation_accounting_namespace()]
+        opens_invariants [InvariantNamespace::AllocationAccounting as int]
     ;
 
     /// Destroys the address space and takes its table memory back.

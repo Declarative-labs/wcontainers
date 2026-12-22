@@ -3,7 +3,6 @@ use vstd::resource::Loc;
 
 use crate::allocation_ownership::AllocationAttachment;
 use crate::writer_policy::*;
-use crate::Coherence;
 
 verus! {
 
@@ -67,11 +66,6 @@ pub trait MemoryWriteLogs: Sized {
         ensures
             logs_are_consistent(self.logs()),
     ;
-}
-
-/// The namespace of every allocation's write logs, which is not the one of vstd's atomics.
-pub open spec fn allocation_write_logs_namespace() -> int {
-    1
 }
 
 /// The logs of all writers of one allocation.

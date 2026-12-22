@@ -7,6 +7,7 @@
 extern crate alloc;
 
 mod common;
+mod map;
 
 use alloc::sync::Arc;
 use core::task::{Context, Poll};
@@ -16,20 +17,10 @@ use vstd::prelude::*;
 use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo};
 use vstd::resource::Loc;
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability, OutOfMemory};
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
-use wcontainers_capability_table::CapabilityConfig;
 use wcontainers_capability_table::{
-    AnotherTableChangesConfig, CapabilityConfigFraction, CapabilityConfigLoc, CapabilityTable,
-    Change, CreateError, DuplicateFromError, DuplicateWithinError,
+    AnotherTableChangesConfig, CapabilityConfig, CapabilityConfigFraction, CapabilityConfigLoc,
+    CapabilityTable, Change, CreateError, DuplicateFromError, DuplicateWithinError,
 };
-use wcontainers_capability_table_btree_map::map::BTreeMap;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_core_account::{AddressSpaceAccount, AllocationAccountingLoc, CoreAccount};
 use wcontainers_infallible_clone::InfallibleClone;
 use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
@@ -39,6 +30,7 @@ use crate::common::{
     add_table, begin_change, drop_address_space, end_change, fill_storage, make_storage,
     CommonAddressSpace, Making, Membership,
 };
+use crate::map::BTreeMap;
 
 verus! {
 
@@ -1516,11 +1508,14 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> MemoryCapa
 > for BTreeMapTable<Memory, Space> {
     type AddressSpace = Space;
 
-    /// Makes the table without memory, so it never fails.
+    /// Makes the table without memory.
     fn new(
         machine: Ghost<MachineIdentifier>,
         allocation_accounting: Ghost<AllocationAccountingLoc>,
-    ) -> (made: Result<Self, OutOfMemory>) {
+    ) -> (made: Result<Self, OutOfMemory>)
+        ensures
+            made is Ok,
+    {
         let made = BTreeMapTable {
             table: Table {
                 inner: Some(

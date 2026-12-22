@@ -6,12 +6,7 @@ use wcontainers_logical_core::TranslationLookasideBuffer;
 use wcontainers_memory::MemoryWriterOf;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::{Access, MemoryShard};
-use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
-use wcontainers_memory_write_logs::memory_writer::MemoryWriterState;
+use wcontainers_memory_write_logs::memory_writer::{MemoryWriter as _, MemoryWriterState};
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
 use wcontainers_processor_architecture::{
     InstructionBehavior, MemoryDelta, ProcessorArchitecture, ProcessorState, RelativeMachineState,

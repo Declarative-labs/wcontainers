@@ -10,6 +10,7 @@ use vstd::prelude::*;
 use vstd::resource::map::{GhostMapAuth, GhostPersistentPointsTo};
 use vstd::resource::Loc;
 use vstd::{open_atomic_invariant, open_atomic_invariant_in_proof};
+use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_memory_write_logs::allocation_ownership::*;
 use wcontainers_memory_write_logs::allocation_ownership::{
     AddressSpaceToken as _, AllocationAttachmentFractionToken as _,
@@ -153,7 +154,7 @@ impl PointerBytes {
         let identifier = attachment.ownership.allocation.identifier;
         &&& attachment.owns_its_allocation()
         &&& attachment.identifier.coherence is Coherent
-        &&& self.proof@.logs.namespace() == allocation_write_logs_namespace()
+        &&& self.proof@.logs.namespace() == InvariantNamespace::MemoryWriteLogs as int
         &&& self.key().location == identifier.location
         &&& identifier.length <= usize::MAX
         &&& self.proof@.start + self.length <= identifier.length
@@ -228,8 +229,8 @@ impl PointerBytes {
         let tracked proof;
         proof {
             assert(usize::MAX <= u64::MAX);
-            let tracked (evidence, membership) = MemoryWriter::new_address_space();
-            let address_space = evidence.identity();
+            let tracked (token, membership) = MemoryWriter::new_address_space();
+            let address_space = token.identity();
             let unjoined = memory_writer.writer_state();
             memory_writer.lemma_membership_fraction_is_bounded(&membership);
             memory_writer.combine_membership(address_space, membership);
@@ -253,7 +254,7 @@ impl PointerBytes {
             let tracked attachment = memory_writer.attach_first(
                 &mut logs,
                 ownership,
-                &evidence,
+                &token,
                 Coherence::Coherent,
             );
             let attached = memory_writer.writer_state();
@@ -281,7 +282,7 @@ impl PointerBytes {
             let tracked invariant = LogsInvariant::new(
                 key,
                 held,
-                allocation_write_logs_namespace(),
+                InvariantNamespace::MemoryWriteLogs as int,
             );
             proof = PointerProof { attachment, logs: vstd::modes::tracked_static_ref(invariant), start: 0 };
             assert(address_of(address, 0) == address);

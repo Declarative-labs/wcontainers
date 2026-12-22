@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 use wcontainers_chain::Chain;
-use wcontainers_memory_write_logs::memory_allocation::{WriterEvent, ByteValue, WriterEventLog};
+use wcontainers_memory_write_logs::memory_allocation::WriterEvent;
 use wcontainers_memory_write_logs::memory_writer::{MemoryWriter, MemoryWriterState};
 use wcontainers_memory_write_logs::MemoryViewTarget;
 use wcontainers_volatile_bytes::VolatileBytesMut;

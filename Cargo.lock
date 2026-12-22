@@ -3293,6 +3293,7 @@ dependencies = [
  "wcontainers-core-account",
  "wcontainers-infallible-clone",
  "wcontainers-infallible-partial-eq",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-shard",
@@ -3388,17 +3389,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-capability-table-btree-map"
-version = "0.1.0"
-dependencies = [
- "thiserror",
- "vstd",
- "wcontainers-address-space",
- "wcontainers-capability-table",
- "wcontainers-standard-library-assumptions",
-]
-
-[[package]]
 name = "wcontainers-chain"
 version = "0.1.0"
 dependencies = [
@@ -3454,6 +3444,7 @@ name = "wcontainers-core-account"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory-write-logs",
 ]
@@ -3464,6 +3455,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-core-account",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory-write-logs",
 ]
@@ -3893,6 +3885,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-invariant-namespace"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
 name = "wcontainers-kernel-core"
 version = "0.1.0"
 dependencies = [
@@ -3981,6 +3980,7 @@ version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-core-account",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
@@ -4008,9 +4008,9 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
- "wcontainers-capability-table-btree-map",
  "wcontainers-core-account",
  "wcontainers-infallible-clone",
+ "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
@@ -4261,6 +4261,7 @@ name = "wcontainers-volatile-bytes"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-invariant-namespace",
  "wcontainers-memory-write-logs",
 ]
 
@@ -4280,6 +4281,7 @@ name = "wcontainers-volatile-bytes-exclusive-slice"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-invariant-namespace",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-standard-library-assumptions",
@@ -4293,6 +4295,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "vstd",
+ "wcontainers-invariant-namespace",
  "wcontainers-memory-write-logs",
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-standard-library-assumptions",

@@ -16,6 +16,7 @@ name = "conformance"
 path = "conformance_run.rs"
 
 [dependencies]
+wcontainers-invariant-namespace = { path = "../../../invariant-namespace" }
 wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-volatile-bytes = { path = "../.." }
 wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }

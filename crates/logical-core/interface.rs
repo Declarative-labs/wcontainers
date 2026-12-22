@@ -2,36 +2,18 @@
 
 use thiserror::Error;
 use vstd::prelude::*;
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
-use wcontainers_address_space::AddressSpaceCapability as _;
-use wcontainers_address_space::{AddressRange, AddressSpace, PlacedMemoryShards};
+use wcontainers_address_space::{
+    AddressRange, AddressSpace, AddressSpaceCapability as _, PlacedMemoryShards,
+};
 use wcontainers_machine_owned::{CoreIndex, MachineOwned};
-use wcontainers_memory::{MemoryWriterOf, UnattachedAllocation as _};
+use wcontainers_memory::UnattachedAllocation as _;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::Access;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
 use wcontainers_memory_write_logs::allocation_ownership::{AddressSpaceLoc, AllocationAttachment};
-use wcontainers_memory_write_logs::memory_allocation::AccessOrdering;
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
-use wcontainers_memory_write_logs::memory_allocation::{ByteValue, MemoryAllocationLoc};
-#[allow(
-    unused_imports,
-    reason = "only specifications use them, which a build without Verus drops"
-)]
-use wcontainers_memory_write_logs::memory_writer::{MemoryWriter as _, MemoryWriterState};
-#[allow(
-    unused_imports,
-    reason = "only specifications use it, which a build without Verus drops"
-)]
+use wcontainers_memory_write_logs::memory_allocation::{
+    AccessOrdering, ByteValue, MemoryAllocationLoc,
+};
+use wcontainers_memory_write_logs::memory_writer::MemoryWriterState;
 use wcontainers_memory_write_logs::writer_policy::WriterPolicy;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
@@ -125,13 +107,6 @@ pub trait LogicalCore<
     spec fn allocation_log_sequence(&self) -> Seq<
         wcontainers_memory::allocation_log::MemoryAllocationChange,
     >;
-
-    proof fn borrow_allocation_log(tracked &self) -> (tracked log:
-        &wcontainers_memory::allocation_log::MemoryAllocationLog)
-        ensures
-            wcontainers_memory::allocation_log::allocation_log_as_sequence(*log)
-                == self.allocation_log_sequence(),
-    ;
 
     /// Makes an allocation of `length` bytes of this machine's memory, which is attached to no address space yet.
     fn allocate(&mut self, length: u64, access_ordering: AccessOrdering) -> (allocated: Result<

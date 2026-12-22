@@ -10,19 +10,6 @@ pub ghost enum MemoryAllocationChange {
     Deallocated(MemoryAllocationIdentifier),
 }
 
-/// The log of the allocations one logical core made and ended, which only allocating and deallocating add to.
-pub tracked struct MemoryAllocationLog(
-    #[allow(dead_code, reason = "only Verus reads a ghost field")]
-    ghost Seq<MemoryAllocationChange>,
-);
-
-/// The changes in the log, in chronological order.
-pub closed spec fn allocation_log_as_sequence(log: MemoryAllocationLog) -> Seq<
-    MemoryAllocationChange,
-> {
-    log.0
-}
-
 /// How many of the changes made the allocation, less how many ended it.
 pub open spec fn allocation_count_change(
     changes: Seq<MemoryAllocationChange>,

@@ -3,6 +3,7 @@
 use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
 use vstd::resource::Loc;
+use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_machine_owned::CoreIndex;
 use wcontainers_memory_write_logs::memory_allocation::MemoryAllocationIdentifier;
 
@@ -44,7 +45,7 @@ pub trait CoreAccount: Sized + Send {
             account.owning_core_index() == self.core_index(),
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
                 account.fraction(allocation) == 0real,
-        opens_invariants [allocation_accounting_namespace()]
+        opens_invariants [InvariantNamespace::AllocationAccounting as int]
     ;
 
     /// Records what the logical core placed in the address space, negative where it took a fraction out, and makes this logical core its owner.
@@ -71,17 +72,12 @@ pub trait CoreAccount: Sized + Send {
             forall|allocation: MemoryAllocationIdentifier| #[trigger]
                 final(self).fraction_placed(allocation) == old(self).fraction_placed(allocation)
                     + placed(allocation),
-        opens_invariants [allocation_accounting_namespace()]
+        opens_invariants [InvariantNamespace::AllocationAccounting as int]
     ;
 }
 
 /// Identifies the accounting of one memory's allocations, which the accounts of its logical cores and address spaces belong to.
 pub ghost struct AllocationAccountingLoc(pub Loc);
-
-/// The namespace of a machine's accounting of allocations, which is not the one of the write logs.
-pub open spec fn allocation_accounting_namespace() -> int {
-    2
-}
 
 /// Whether the account is the logical core's in the accounting, with nothing placed yet.
 pub open spec fn is_new_core_account(
