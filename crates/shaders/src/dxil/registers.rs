@@ -986,4 +986,73 @@ mod tests {
             ]
         );
     }
+
+    /// A signature has 32 registers: a value in the last is laid out, one past it, or an array running past it,
+    /// is refused.
+    #[test]
+    fn a_value_past_the_signatures_last_register_is_refused() {
+        let reading = |register: u32, ty: &str| {
+            laid_out(&alloc::format!(
+                "@vertex fn ENTRY(@location({}) v: {ty}) -> @builtin(position) vec4f {{ return vec4f(); }}",
+                register * COMPONENTS
+            ))
+            .map(|_| ())
+        };
+        let past = Err(ConvertError::Malformed(PAST_SIGNATURE.into()));
+        assert_eq!(reading(31, "vec4f"), Ok(()));
+        assert_eq!(reading(32, "vec4f"), past);
+        let rows = |register: u32| {
+            laid_out(&alloc::format!(
+                "struct Out {{ @builtin(position) p: vec4f, @location({}) v: vec4f }}
+                 @vertex fn ENTRY() -> Out {{ return Out(vec4f(), vec4f()); }}",
+                register * COMPONENTS
+            ))
+            .map(|_| ())
+        };
+        assert_eq!(rows(31), Ok(()));
+        assert_eq!(rows(32), past);
+    }
+
+    /// A stage's values stand in one order whatever order the program declares them in: the position, the
+    /// registers from the first, then the other built-ins; each argument is still read as what it is.
+    #[test]
+    fn values_stand_position_first_then_by_register() {
+        use crate::evaluator::{End, Machine, Value, b, f, parts};
+        let place = |binding: &Option<Binding>| match binding {
+            Some(Binding::BuiltIn(naga::BuiltIn::Position { .. })) => "position",
+            Some(Binding::Location { location: 0, .. }) => "0",
+            Some(Binding::Location { location: 1, .. }) => "1",
+            Some(Binding::BuiltIn(_)) => "other",
+            other => panic!("{other:?}"),
+        };
+        let m = laid_out(
+            "@fragment fn ENTRY(@builtin(front_facing) front: bool, @location(4) b: vec4f,
+                                @builtin(position) p: vec4f, @location(0) a: vec4f) -> @location(0) vec4f {
+                 return a + 10.0 * b + 100.0 * p + vec4f(select(0.0, 1000.0, front));
+             }",
+        )
+        .expect("laid out");
+        let arguments = &m.entry_points[0].function.arguments;
+        let order: Vec<_> = arguments.iter().map(|a| place(&a.binding)).collect();
+        assert_eq!(order, ["position", "0", "1", "other"]);
+        let given = |v: f32| parts(f, &[v; 4]);
+        let given: Vec<Value> = alloc::vec![given(3.0), given(1.0), given(2.0), b(true)];
+        let End::Returned(Some(got)) = Machine::new(&m).enter(given) else {
+            panic!("no value")
+        };
+        assert_eq!(got.floats()[..4], [1321.0; 4]);
+        let m = laid_out(
+            "enable clip_distances;
+             struct Out { @builtin(clip_distances) d: array<f32, 1>, @location(4) b: vec4f,
+                          @builtin(position) p: vec4f, @location(0) a: vec4f }
+             @vertex fn ENTRY() -> Out { var o: Out; return o; }",
+        )
+        .expect("laid out");
+        let result = m.entry_points[0].function.result.as_ref().expect("outputs");
+        let TypeInner::Struct { members, .. } = &m.types[result.ty].inner else {
+            panic!("no struct")
+        };
+        let order: Vec<_> = members.iter().map(|o| place(&o.binding)).collect();
+        assert_eq!(order, ["position", "0", "1", "other"]);
+    }
 }

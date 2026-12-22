@@ -8,7 +8,7 @@
 
 use naga::{AddressSpace, Expression, Literal, TypeInner};
 use std::path::Path;
-use wcontainers_gpu::reflect::{LinkedValues, VariantFlags, VariantKey};
+use wcontainers_gpu::reflect::{LinkedValues, SLOT_KINDS, SlotKind, VariantFlags, VariantKey};
 use wcontainers_shaders::{ConvertError, Converted, Source, convert};
 
 fn converted(name: &str) -> Result<Converted, ConvertError> {
@@ -191,4 +191,23 @@ fn a_constant_buffer_read_as_storage_past_the_storage_slots_is_refused() {
             wcontainers_shaders::refusal::BINDINGS_BEYOND_LIMIT
         ))
     );
+}
+
+/// Every register a range declares takes a slot, read or not, as Direct3D 12 numbers a program's resources: of
+/// t1 to t3 and t9, the program reads t3, the third, and t9, the fourth.
+#[test]
+fn a_ranges_unread_registers_take_their_slots() {
+    let c = converted("cs_partly_read_range").unwrap_or_else(|e| panic!("{e}"));
+    let mut slots: Vec<(u32, u32)> = c
+        .reflection
+        .bindings
+        .iter()
+        .filter(|b| b.kind == SlotKind::Texture)
+        .map(|b| {
+            let first = SLOT_KINDS[SlotKind::Texture as usize].first_binding;
+            (b.register, b.binding - first)
+        })
+        .collect();
+    slots.sort_unstable();
+    assert_eq!(slots, [(3, 2), (9, 3)]);
 }

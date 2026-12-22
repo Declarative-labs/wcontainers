@@ -30,7 +30,7 @@ done
 for e in cs_signed_texel_max cs_buffer_atomics cs_branch_stores cs_texels_and_images cs_texture_atomics \
     cs_line_arrays cs_vector_views cs_gather_offsets cs_gather_offsets_of_element cs_constant_component \
     cs_float_to_int cs_constants_beside_views cs_constants_past_storage cs_placed_views \
-    cs_placed_texels cs_through_layers cs_line_store; do
+    cs_placed_texels cs_through_layers cs_line_store cs_partly_read_range; do
   "$DXC" -T cs_6_0 -E $e -Gis -Fo $e.dxil dxil.hlsl
 done
 for e in ds_factors_none ds_cull_one; do

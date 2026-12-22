@@ -69,6 +69,17 @@ fn indices_read_from_a_place_off_a_word_are_the_strips() {
     // From place 1 (byte 2), inside the first word.
     let listed = listed_indices(&mut b, &index, (1, 3), 3).expect("listed_indices");
     assert_eq!(listed, [11, 12, 13]);
+    // From place 45 of a longer buffer, byte 90, inside a word past the first few.
+    let long: Vec<u8> = (100u16..160).flat_map(|i| i.to_le_bytes()).collect();
+    let buffer = make(&mut b, &long);
+    let index = IndexBinding {
+        buffer: &buffer,
+        offset: 0,
+        format: IndexFormat::U16,
+    };
+    let listed = listed_indices(&mut b, &index, (45, 3), 3).expect("listed_indices");
+    assert_eq!(listed, [145, 146, 147]);
+    assert!(b.violations().is_empty(), "{:?}", b.violations());
     let narrow: Vec<u8> = (20u8..32).collect();
     let buffer = make(&mut b, &narrow);
     let index = IndexBinding {
@@ -150,6 +161,31 @@ fn the_line_routes_records_hold_the_clip_distances_slot() {
     let programs = super::super::line_capture_programs(&vs, &lines).unwrap();
     assert_eq!(programs.clip_distances, 2);
     let locations = programs.locations.len() as u32;
-    let replay = GeometryReplay::antialiased_lines(&mut b, &vs, &lines).unwrap();
+    let mut replay = GeometryReplay::antialiased_lines(&mut b, &vs, &lines).unwrap();
     assert_eq!(replay.in_slots, 1 + locations + 1);
+    // Its records' texture is as wide as the slots need, up to the widest given, and made again only for more
+    // slots than it holds.
+    let mut made = |slots: u32| {
+        let width = replay.records_for(&mut b, slots, 64).expect("a texture");
+        let r = replay.records.as_ref().expect("the records");
+        (width, r.height, r.texture)
+    };
+    let (width, height, first) = made(150);
+    assert_eq!((width, height), (64, 4));
+    assert_eq!(made(256), (64, 4, first));
+    let (width, height, second) = made(257);
+    assert_eq!((width, height), (64, 8));
+    assert!(second != first, "a larger texture is another");
+    let refused = replay.records_for(&mut b, 64 * 64 + 1, 64);
+    assert!(matches!(refused, Err(GpuError::OutOfMemory)), "{refused:?}");
+}
+
+/// The state a capture draws under is one its back end has: clip depth from zero to one where that is what it
+/// declares.
+#[test]
+fn a_capture_draws_under_a_state_its_back_end_has() {
+    let mut b = recorder();
+    assert!(b.caps().features.contains(Features::CLIP_DEPTH_ZERO_ONE));
+    assert!(capture_states(&mut b).is_ok());
+    assert!(b.violations().is_empty(), "{:?}", b.violations());
 }

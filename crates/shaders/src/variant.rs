@@ -1606,16 +1606,7 @@ fn without_storage_writes(module: &mut Module) {
     let storage: Vec<Handle<GlobalVariable>> = module
         .global_variables
         .iter()
-        .filter(|(_, g)| {
-            matches!(g.space, AddressSpace::Storage { .. })
-                || matches!(
-                    module.types[g.ty].inner,
-                    TypeInner::Image {
-                        class: ImageClass::Storage { .. },
-                        ..
-                    }
-                )
-        })
+        .filter(|(_, g)| matches!(g.space, AddressSpace::Storage { .. }))
         .map(|(h, _)| h)
         .collect();
     each_function(module, |f| {
@@ -1627,8 +1618,8 @@ fn without_storage_writes(module: &mut Module) {
             for (s, span) in old.span_into_iter() {
                 match s {
                     Statement::Store { pointer, .. } if written(f, pointer) => {}
-                    Statement::ImageStore { image, .. } if written(f, image) => {}
-                    Statement::ImageAtomic { image, .. } if written(f, image) => {}
+                    // Only storage textures are stored to.
+                    Statement::ImageStore { .. } | Statement::ImageAtomic { .. } => {}
                     // A pixel program has no memory but storage that atomics are done on.
                     Statement::Atomic {
                         pointer, result, ..

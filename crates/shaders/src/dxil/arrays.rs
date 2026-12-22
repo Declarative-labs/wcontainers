@@ -1507,4 +1507,34 @@ mod tests {
             );
         }
     }
+
+    /// An array of textures is read at a signed index as at an unsigned one: element k at k, the last past the
+    /// end, by a switch whose cases are of the index's own kind, as naga's validator asks.
+    #[test]
+    fn a_signed_index_picks_as_an_unsigned_one() {
+        use crate::evaluator::{Machine, Texture, Value, f, i, parts, u};
+        for signed in [false, true] {
+            let kind = if signed { "i32" } else { "u32" };
+            let mut m = naga::front::wgsl::parse_str(&alloc::format!(
+                "enable wgpu_binding_array;
+                 @group(0) @binding(33) var t: binding_array<texture_2d<f32>, 3>;
+                 @fragment fn main(@location(0) @interpolate(flat) i: {kind}) -> @location(0) vec4f {{
+                     return textureLoad(t[i], vec2<i32>(1, 2), 0);
+                 }}"
+            ))
+            .expect("parses");
+            assert_eq!(crate::common::split_arrays(&mut m), Ok(true));
+            crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+            for (index, element) in [(0, 0), (1, 1), (2, 2), (7, 2)] {
+                let mut machine = Machine::new(&m).textured(|_| parts(f, &[1.0; 4]));
+                let at: Value = if signed { i(index as i32) } else { u(index) };
+                machine.enter(alloc::vec![at]);
+                let [Texture::Load { image, .. }] = machine.textures[..] else {
+                    panic!("{:?}", machine.textures)
+                };
+                let binding = m.global_variables[image].binding.expect("bound").binding;
+                assert_eq!(binding, 33 + element, "{index} as {kind}");
+            }
+        }
+    }
 }

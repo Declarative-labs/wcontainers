@@ -1576,3 +1576,76 @@ fn constant_storage_takes_the_storage_bindings_left() {
         assert_eq!(beside(at).refused(&key), beyond, "{at}");
     }
 }
+
+/// The counting program keeps target 0's alpha, for alpha to coverage, only of a target of four floats: one of
+/// another shape has none, and counts as one.
+#[test]
+fn a_counted_target_without_alpha_counts_as_one() {
+    for (ty, value, alpha) in [
+        ("vec4<f32>", "vec4<f32>(0.1, 0.2, 0.3, 0.5)", 0.5),
+        ("vec2<f32>", "vec2<f32>(0.1, 0.2)", 1.0),
+        ("vec4<u32>", "vec4<u32>(4u)", 1.0),
+        ("f32", "0.25", 1.0),
+    ] {
+        let program = program(
+            ShaderStage::Fragment,
+            &[],
+            &format!("@fragment fn main() -> @location(0) {ty} {{ return {value}; }}"),
+        )
+        .rewritten(&flags(VariantFlags::COUNTING));
+        let end = program.machine(|v| panic!("{v:?}")).enter(Vec::new());
+        let out = program.outputs(end);
+        assert_eq!(located(&out, 0), &vec4([1.0, 1.0, 1.0, alpha]), "{ty}");
+    }
+}
+
+/// A depth texture sampled at an implicit level cannot be mirrored in the program, as WGSL gives it no
+/// gradients, and is refused by name; at a level named it is mirrored.
+#[test]
+fn a_depth_texture_is_mirrored_at_a_named_level_alone() {
+    let key = VariantKey {
+        mirror_once_in_shader: 1 << S,
+        ..Default::default()
+    };
+    let refused =
+        |value: &str| sampling(&format!("vec4<f32>({value})"), true, &[(DEPTH, S)]).refused(&key);
+    let name = crate::refusal::MIRROR_ONCE_ON_DEPTH;
+    assert_eq!(
+        refused("textureSample(depth, s, v.xy)"),
+        Some(ConvertError::Unsupported(name))
+    );
+    assert_eq!(refused("textureSampleLevel(depth, s, v.xy, 1)"), None);
+}
+
+/// A storage block with members before its array of no length cannot be read from an offset, which would move
+/// the array alone, and is refused by name; a block of sized members alone stays where it is.
+#[test]
+fn a_block_with_a_header_takes_no_offset() {
+    let of = |block: &str, value: &str| {
+        program(
+            ShaderStage::Fragment,
+            &[],
+            &format!(
+                "struct Block {{ {block} }}
+                 @group(1) @binding(160) var<storage, read> b: Block;
+                 @fragment fn main() -> @location(0) vec4<f32> {{ return vec4<f32>(f32({value})); }}"
+            ),
+        )
+    };
+    let key = flags(VariantFlags::STORAGE_OFFSET);
+    let name = crate::refusal::STORAGE_OFFSET_OF_BLOCK;
+    assert_eq!(
+        of("count: u32, rows: array<u32>", "b.rows[1]").refused(&key),
+        Some(ConvertError::Unsupported(name))
+    );
+    let sized = of("count: u32, first: u32", "b.first").rewritten(&key);
+    assert!(sized.reflection.helpers.is_empty());
+}
+
+/// A colour texture gathered under no mapping is left as it is.
+#[test]
+fn a_colour_gather_without_a_mapping_stays() {
+    let program =
+        sampling("textureGather(1, t, s, v.xy)", true, &[(T, S)]).rewritten(&VariantKey::default());
+    assert_eq!(program.functions(), ["taken"]);
+}

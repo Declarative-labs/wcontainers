@@ -75,7 +75,6 @@ struct Shared {
 /// What a malformed program names.
 const NOT_LOADED: &str = "a value not loaded";
 const NOT_FLOATS: &str = "an interpolated input not of floats";
-const UNSIZED: &str = "an input array of no size";
 const NO_PROGRAM: &str = "an entry point calling no program";
 const NO_VALUE: &str = "a call without its value";
 const NOT_FOUND: &str = "an input not found";
@@ -747,7 +746,6 @@ fn prologue(
                 size: naga::ArraySize::Constant(n),
                 ..
             } => Some(n.get()),
-            TypeInner::Array { .. } => return Err(malformed(UNSIZED)),
             _ => None,
         };
         let element =
@@ -1006,6 +1004,14 @@ fn evaluation(module: &mut Module, s: &StandIn) -> Function {
     let w_there = binary(&mut f, b, BinaryOperator::Add, w, w_along);
     let scaled = binary(&mut f, b, BinaryOperator::Multiply, v, w);
     let there = binary(&mut f, b, BinaryOperator::Add, scaled, along);
+    // A vector is divided by a vector.
+    let w_there = match module.types[ty].inner {
+        TypeInner::Vector { size, .. } => {
+            let value = w_there;
+            push(&mut f, b, Expression::Splat { size, value })
+        }
+        _ => w_there,
+    };
     let there = binary(&mut f, b, BinaryOperator::Divide, there, w_there);
     let zero = push(&mut f, b, Expression::ZeroValue(vec2));
     let same = binary(&mut f, b, BinaryOperator::Equal, d, zero);
@@ -1639,5 +1645,61 @@ mod tests {
             ))
         );
         assert!(run(&text, 1).is_ok());
+    }
+
+    /// An evaluation gives the input where it names: at sample 1 of four, (6, -2) sixteenths from the centre,
+    /// at an offset from the centre, or at the centroid of a pixel wholly covered, its centre. A linear input
+    /// is a plane over the screen; a perspective one is such a plane over another, one over w.
+    #[test]
+    fn an_evaluation_gives_the_input_at_the_place_it_names() {
+        use crate::evaluator::{End, Machine, Value, slope, u};
+        const PIXEL: [f32; 2] = [10.5, 20.5];
+        let over_w = |[x, y]: [f32; 2]| 0.5 + x * 0.0625 + y * 0.03125;
+        let plane = |[x, y]: [f32; 2], k: f32| k + x * 0.125 - y * 0.25 * k;
+        let lanes = |of: &dyn Fn([f32; 2]) -> f32| {
+            let [x, y] = PIXEL;
+            slope([[x, y], [x + 1.0, y], [x, y + 1.0]].map(of))
+        };
+        for (call, [dx, dy]) in [
+            ("interpolate_at_sample(v, 1)", [0.375, -0.125]),
+            ("interpolate_at_offset(v, vec2f(0.25, -0.5))", [0.25, -0.5]),
+            ("interpolate_at_centroid(v)", [0.0, 0.0]),
+        ] {
+            for (how, perspective) in [("", true), ("@interpolate(linear)", false)] {
+                let input = |at: [f32; 2], k: f32| match perspective {
+                    true => plane(at, k) / over_w(at),
+                    false => plane(at, k),
+                };
+                let argument = format!("@location(0) {how} a: vec4f");
+                let text = program(&argument, "v = a;", &format!("r = {call};"));
+                let (m, _) = run(&text, 4).expect("evaluated");
+                crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+                let values = [1.0, 2.0, 3.0, 4.0];
+                let arguments = m.entry_points[0].function.arguments.iter().map(|a| {
+                    match a.binding.as_ref().expect("a binding") {
+                        Binding::Location { .. } => {
+                            Value::Parts(values.map(|k| lanes(&|at| input(at, k))).to_vec())
+                        }
+                        Binding::BuiltIn(BuiltIn::Position { .. }) => Value::Parts(alloc::vec![
+                            lanes(&|at| at[0]),
+                            lanes(&|at| at[1]),
+                            lanes(&|_| 0.0),
+                            lanes(&over_w),
+                        ]),
+                        Binding::BuiltIn(BuiltIn::SampleMask) => u(0b1111),
+                        other => panic!("{other:?}"),
+                    }
+                });
+                let arguments = arguments.collect();
+                let End::Returned(Some(got)) = Machine::new(&m).enter(arguments) else {
+                    panic!("no value")
+                };
+                let at = [PIXEL[0] + dx, PIXEL[1] + dy];
+                for (got, k) in got.floats().into_iter().zip(values) {
+                    let want = input(at, k);
+                    assert!((got - want).abs() < 1e-4, "{call} {how}: {got}, not {want}");
+                }
+            }
+        }
     }
 }

@@ -2320,4 +2320,84 @@ mod tests {
         );
         crate::validate(&module).expect("the module validates");
     }
+
+    /// The viewport or layer chosen before the geometry stage is refused by the name of the one the program
+    /// writes, though both ask for one extension; a program asking for none is not.
+    #[test]
+    fn a_layer_and_a_viewport_are_told_apart() {
+        use rspirv::dr::Operand;
+        use spirv::{BuiltIn as Told, Decoration};
+        let named = |extension: Option<&str>, built_in| {
+            let mut b = rspirv::dr::Builder::new();
+            if let Some(extension) = extension {
+                b.extension(extension);
+            }
+            let id = b.id();
+            b.decorate(id, Decoration::BuiltIn, [Operand::BuiltIn(built_in)]);
+            absent_extension(&b.module())
+        };
+        let one = Some("SPV_EXT_shader_viewport_index_layer");
+        assert_eq!(
+            named(one, Told::Layer),
+            Some(crate::refusal::RENDER_TARGET_ARRAY_INDEX)
+        );
+        assert_eq!(
+            named(one, Told::ViewportIndex),
+            Some(crate::refusal::VIEWPORT_ARRAY_INDEX)
+        );
+        assert_eq!(named(None, Told::Layer), None);
+        assert_eq!(
+            named(Some("SPV_EXT_shader_stencil_export"), Told::Layer),
+            Some(crate::refusal::STENCIL_REF)
+        );
+    }
+
+    /// A minimum or maximum of the other signedness than its memory's is found; one of its memory's own, and
+    /// any other atomic operation or a load, is not.
+    #[test]
+    fn only_an_extreme_of_the_other_signedness_differs() -> Result<(), rspirv::dr::Error> {
+        use spirv::{FunctionControl, StorageClass};
+        for (signed, operation, differs) in [
+            (true, "smin", false),
+            (true, "umin", true),
+            (true, "smax", false),
+            (true, "umax", true),
+            (false, "smin", true),
+            (false, "umin", false),
+            (false, "smax", true),
+            (false, "umax", false),
+            (true, "add", false),
+            (false, "add", false),
+            (true, "load", false),
+            (false, "load", false),
+        ] {
+            let mut b = rspirv::dr::Builder::new();
+            let void = b.type_void();
+            let ty = b.type_int(32, signed.into());
+            let words = b.type_int(32, 0);
+            let pointer = b.type_pointer(None, StorageClass::Workgroup, ty);
+            let memory = b.variable(pointer, None, StorageClass::Workgroup, None);
+            let one = b.constant_bit32(ty, 1);
+            let scope = b.constant_bit32(words, 1);
+            let function = b.type_function(void, []);
+            b.begin_function(void, None, FunctionControl::NONE, function)?;
+            b.begin_block(None)?;
+            match operation {
+                "smin" => b.atomic_s_min(ty, None, memory, scope, scope, one)?,
+                "umin" => b.atomic_u_min(ty, None, memory, scope, scope, one)?,
+                "smax" => b.atomic_s_max(ty, None, memory, scope, scope, one)?,
+                "umax" => b.atomic_u_max(ty, None, memory, scope, scope, one)?,
+                "add" => b.atomic_i_add(ty, None, memory, scope, scope, one)?,
+                _ => b.load(ty, None, memory, None, [])?,
+            };
+            b.ret()?;
+            b.end_function()?;
+            assert_eq!(
+                atomic_signedness_differs(&b.module()),
+                differs,
+                "{operation} on signed {signed}"
+            );
+        }
+        Ok(())
+    }
 }

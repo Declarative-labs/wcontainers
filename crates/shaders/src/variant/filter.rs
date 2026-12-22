@@ -25,7 +25,6 @@ const LIBRARY: &str = include_str!("filter.wgsl");
 /// The texture shapes the library is made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
-    D1,
     D2,
     D2Array,
     D3,
@@ -54,12 +53,6 @@ impl Shape {
     /// for a texture stored as integers of `decoded`'s kind, loads of those integers decoded.
     fn source(self, decoded: Option<ScalarKind>) -> String {
         let (texture, axes, taps, load) = match self {
-            Shape::D1 => (
-                "texture_1d<f32>",
-                "vec3<f32>(1.0, 0.0, 0.0)",
-                "2u",
-                "textureLoad(t, c.x, level)",
-            ),
             Shape::D2 => (
                 "texture_2d<f32>",
                 "vec3<f32>(1.0, 1.0, 0.0)",
@@ -349,7 +342,6 @@ pub(super) fn sample(
             match (dim, arrayed) {
                 (naga::ImageDimension::D2, false) if depth => Shape::Depth2D,
                 (naga::ImageDimension::D2, true) if depth => Shape::Depth2DArray,
-                (naga::ImageDimension::D1, false) => Shape::D1,
                 (naga::ImageDimension::D2, false) => Shape::D2,
                 (naga::ImageDimension::D2, true) => Shape::D2Array,
                 (naga::ImageDimension::D3, false) => Shape::D3,
@@ -453,14 +445,6 @@ pub(super) fn sample(
     );
     let size = match shape {
         Shape::D3 => size,
-        Shape::D1 => push(
-            &mut callee,
-            &mut body,
-            Expression::Compose {
-                ty: vec3u,
-                components: alloc::vec![size, one, one],
-            },
-        ),
         Shape::D2 | Shape::D2Array | Shape::Depth2D | Shape::Depth2DArray => push(
             &mut callee,
             &mut body,

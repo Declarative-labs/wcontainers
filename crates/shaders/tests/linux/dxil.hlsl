@@ -591,3 +591,12 @@ float4 ps_depth_gradient_clamp(float4 p : SV_Position) : SV_Target {
     return shadow.SampleCmp(shadow_compare, p.xy, 0.5)
         + shadow.SampleGrad(shadow_plain, p.xy, float2(0.25, 0.0), float2(0.0, 0.25), int2(0, 0), 1.0);
 }
+
+// A range of three textures of which one is read, and a texture past it: the two unread still take their slots.
+Texture2D<float4> ranged[3] : register(t1);
+Texture2D<float4> past_range : register(t9);
+RWStructuredBuffer<float4> ranged_out : register(u0);
+[numthreads(1, 1, 1)]
+void cs_partly_read_range() {
+    ranged_out[0] = ranged[2].Load(int3(0, 0, 0)) + past_range.Load(int3(1, 0, 0));
+}

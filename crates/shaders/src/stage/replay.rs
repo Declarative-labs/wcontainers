@@ -667,14 +667,14 @@ impl<B: Gpu> GeometryReplay<B> {
             false => (
                 None,
                 captured_bytes,
-                BufferUsage::COPY_SRC | BufferUsage::VERTEX,
+                BufferUsage::COPY_SRC.union(BufferUsage::VERTEX),
             ),
         };
         grow(
             backend,
             &mut self.captured,
             records_bytes,
-            BufferUsage::CAPTURE | usage,
+            BufferUsage::CAPTURE.union(usage),
         )?;
         let captured = &self.captured.as_ref().unwrap().buffer;
         let captured_count = if strip { count } else { listed };
@@ -754,7 +754,7 @@ impl<B: Gpu> GeometryReplay<B> {
                 backend,
                 &mut self.out,
                 out_bytes,
-                BufferUsage::CAPTURE | BufferUsage::VERTEX,
+                BufferUsage::CAPTURE.union(BufferUsage::VERTEX),
             )?;
             let mut values = [0u32; word_at(size_of::<LineReplayValues>())];
             let at = |offset| word_at(offset);
@@ -807,7 +807,7 @@ impl<B: Gpu> GeometryReplay<B> {
                 backend,
                 &mut self.out,
                 out_bytes,
-                BufferUsage::CAPTURE | BufferUsage::VERTEX,
+                BufferUsage::CAPTURE.union(BufferUsage::VERTEX),
             )?;
             let mut values = [0u32; word_at(size_of::<PrimitiveReplayValues>())];
             let at = |offset| word_at(offset);
@@ -869,7 +869,9 @@ impl<B: Gpu> GeometryReplay<B> {
             backend,
             &mut self.out,
             out_bytes,
-            BufferUsage::CAPTURE | BufferUsage::VERTEX | BufferUsage::COPY_SRC,
+            BufferUsage::CAPTURE
+                .union(BufferUsage::VERTEX)
+                .union(BufferUsage::COPY_SRC),
         )?;
         let streamed = match (&self.stream, &draw.stream_output) {
             (Some(declared), Some(targets)) => Some((declared, targets)),
@@ -996,7 +998,7 @@ impl<B: Gpu> GeometryReplay<B> {
                 depth_or_layers: 1,
                 mip_levels: 1,
                 samples: 1,
-                usage: TextureUsage::SAMPLE | TextureUsage::COPY_DST,
+                usage: TextureUsage::SAMPLE.union(TextureUsage::COPY_DST),
                 cube: false,
                 reinterpret: false,
             })?;

@@ -90,13 +90,13 @@ impl<B: Gpu> Tessellator<B> {
         }
         let (per_points, per_indices) = tess::patch_bounds(t.max_factor);
         let patches64 = u64::from(patches.max(1));
-        let usage = BufferUsage::STORAGE | BufferUsage::COPY_SRC;
+        let usage = BufferUsage::STORAGE.union(BufferUsage::COPY_SRC);
         let counts_bytes = (u64::from(tess::COUNTS_BASE) + 2 * patches64) * u64::from(WORD);
         grow(
             backend,
             &mut self.counts,
             counts_bytes,
-            usage | BufferUsage::INDIRECT,
+            usage.union(BufferUsage::INDIRECT),
         )?;
         let points_bytes = patches64 * u64::from(per_points) * u64::from(RECORD_SLOT_BYTES);
         grow(backend, &mut self.points, points_bytes, usage)?;
@@ -106,7 +106,7 @@ impl<B: Gpu> Tessellator<B> {
             backend,
             &mut self.indices,
             indices_bytes,
-            usage | BufferUsage::INDEX,
+            usage.union(BufferUsage::INDEX),
         )?;
 
         let limits = backend.caps().limits;

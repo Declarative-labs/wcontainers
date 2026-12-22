@@ -2743,4 +2743,41 @@ mod tests {
         };
         assert_eq!(from_coordinate(index_call[2]), Some(2));
     }
+
+    /// A counter's atomic operation is done on its one word whatever texel is named, and gives the value
+    /// before, signed where the program's is; a compared exchange is malformed.
+    #[test]
+    fn a_counters_operation_is_done_on_its_word() {
+        use super::{TexelAtomic, counter_atomic};
+        use crate::evaluator::{Machine, Value, i, u};
+        for (kind, by, before) in [("u32", u(3), u(5)), ("i32", i(-2), i(5))] {
+            let (mut m, g) = parsed(&alloc::format!(
+                "@group(0) @binding(0) var<storage, read_write> n: atomic<u32>;
+                 fn add(at: u32, by: {kind}) -> {kind} {{ return {kind}(9); }}"
+            ));
+            let function = m.functions.iter().next().expect("the stand-in").0;
+            let operation = |fun| TexelAtomic {
+                function,
+                image: g,
+                fun,
+            };
+            let mut compared = m.clone();
+            let mark = compared.functions[function].expressions.iter().next();
+            let exchange = naga::AtomicFunction::Exchange {
+                compare: Some(mark.expect("an expression").0),
+            };
+            assert_eq!(
+                counter_atomic(&mut compared, g, &operation(exchange)),
+                Err(ConvertError::Malformed("a counter compared".into()))
+            );
+            counter_atomic(&mut m, g, &operation(naga::AtomicFunction::Add)).expect("written");
+            crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+            let mut machine = Machine::new(&m);
+            machine.set("n", u(5));
+            let given: Vec<Value> = alloc::vec![u(77), by.clone()];
+            assert_eq!(machine.run("add", given), Some(before));
+            let after = 5u32.wrapping_add(by.bits());
+            assert_eq!(machine.global("n"), &u(after));
+        }
+    }
 }

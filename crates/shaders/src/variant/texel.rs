@@ -367,9 +367,9 @@ impl TexelBuffer {
     /// A word as u32, from a pointer to it.
     fn word(&self, b: &mut Builder, p: Expr) -> Expr {
         let w = b.load(p);
-        match self.atomic {
-            Some(s) if s.kind != ScalarKind::Uint => b.bitcast(w, ScalarKind::Uint),
-            _ => w,
+        match self.atomic == Some(Scalar::I32) {
+            true => b.bitcast(w, ScalarKind::Uint),
+            false => w,
         }
     }
 

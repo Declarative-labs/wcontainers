@@ -432,4 +432,57 @@ mod tests {
             assert!(valid.is_ok(), "{what}: {valid:?}");
         }
     }
+
+    /// Only the reads of 1D textures take a row: a 2D texture read beside one keeps its coordinate.
+    #[test]
+    fn a_read_of_another_texture_keeps_its_coordinate() {
+        use crate::evaluator::{Machine, Texture, f, parts};
+        let mut m = naga::front::wgsl::parse_str(
+            "@group(0) @binding(0) var line: texture_1d<f32>;
+             @group(0) @binding(1) var plane: texture_2d<f32>;
+             @fragment fn main() -> @location(0) vec4<f32> {
+                 return textureLoad(plane, vec2<i32>(5, 6), 0) + textureLoad(line, 7, 0);
+             }",
+        )
+        .expect("parses");
+        assert_eq!(as_two_d(&mut m, &[]), Ok(()));
+        crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+        let mut machine = Machine::new(&m).textured(|_| parts(f, &[1.0; 4]));
+        machine.enter(Vec::new());
+        let read: Vec<Vec<u32>> = machine
+            .textures
+            .iter()
+            .map(|t| match t {
+                Texture::Load { coordinate, .. } => coordinate.words(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(read, [[5, 6], [7, 0]]);
+    }
+
+    /// An atomic operation on a 1D texture's texel, which naga's reader leaves as an access into the image, is
+    /// refused by name; one on another image is none of this pass's.
+    #[test]
+    fn an_atomic_operation_on_a_line_is_refused_by_name() {
+        let module = naga::front::wgsl::parse_str(
+            "@group(0) @binding(0) var line: texture_storage_1d<r32uint, read_write>;
+             @group(0) @binding(1) var plane: texture_storage_2d<r32uint, read_write>;",
+        )
+        .expect("parses");
+        let [line, plane] = [0, 1].map(|k| module.global_variables.iter().nth(k).expect("both").0);
+        for (image, want) in [
+            (
+                line,
+                Err(ConvertError::Unsupported(crate::refusal::TEXTURE_1D_ATOMIC)),
+            ),
+            (plane, Ok(Vec::new())),
+        ] {
+            let mut f = Function::default();
+            let mut add = |e| f.expressions.append(e, Span::UNDEFINED);
+            let base = add(Expression::GlobalVariable(image));
+            let index = add(Expression::Literal(Literal::U32(3)));
+            add(Expression::Access { base, index });
+            assert_eq!(reads(&f, &[line]), want);
+        }
+    }
 }

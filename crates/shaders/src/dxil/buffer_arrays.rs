@@ -689,4 +689,65 @@ mod tests {
             );
         }
     }
+
+    /// A buffer picked at a signed index is picked by a switch of signed cases, and at an unsigned one of
+    /// unsigned cases, as naga's validator asks, for a load, a store and an atomic operation alike.
+    #[test]
+    fn a_pick_switches_on_its_indexs_own_kind() {
+        for (index, signed) in [("i", false), ("bitcast<i32>(i)", true)] {
+            let mut m = program(&alloc::format!(
+                "let n = {index}; b[n].v[1] = 5u; words[0] = b[n].v[2];"
+            ));
+            split_program(&mut m).expect("split");
+            crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+            let switches: Vec<Vec<naga::SwitchValue>> = m
+                .functions
+                .iter()
+                .filter_map(|(_, f)| match f.body.iter().next() {
+                    Some(Statement::Switch { cases, .. }) => {
+                        Some(cases.iter().map(|c| c.value).collect())
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(switches.len(), 2);
+            let case = |k: u32| match signed {
+                true => naga::SwitchValue::I32(k as i32),
+                false => naga::SwitchValue::U32(k),
+            };
+            for cases in switches {
+                assert_eq!(
+                    cases,
+                    [case(0), case(1), case(2), naga::SwitchValue::Default]
+                );
+            }
+        }
+    }
+
+    /// The length of a buffer picked at run time is the picked element's own.
+    #[test]
+    fn a_picked_buffers_length_is_its_own() {
+        let mut m = naga::front::wgsl::parse_str(
+            "struct Block { v: array<u32>, }
+             @group(0) @binding(0) var<storage, read_write> b: array<Block, 4>;
+             @group(0) @binding(1) var<storage, read_write> words: array<u32, 4>;
+             @compute @workgroup_size(1) fn main(@builtin(local_invocation_index) i: u32) {
+                 words[0] = arrayLength(&b[i].v);
+             }",
+        )
+        .expect("parses");
+        split_program(&mut m).expect("split");
+        crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+        let measured: Vec<u32> = m
+            .functions
+            .iter()
+            .flat_map(|(_, f)| f.expressions.iter().map(move |(_, e)| (f, e)))
+            .filter_map(|(f, e)| match *e {
+                Expression::ArrayLength(pointer) => crate::variant::global_of(f, pointer),
+                _ => None,
+            })
+            .map(|g| m.global_variables[g].binding.expect("bound").binding)
+            .collect();
+        assert_eq!(measured, [2, 3, 4, 5]);
+    }
 }

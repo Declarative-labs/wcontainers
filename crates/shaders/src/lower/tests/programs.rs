@@ -2557,3 +2557,108 @@ fn outputs_of_one_location_leave_it_together() {
     let want = [(2, vec![0.0, 1.5, 2.5, 3.5]), (5, vec![4.5, 5.5, 0.0, 6.5])];
     assert_eq!(left, want);
 }
+
+/// Under shader model 5.1 each kind's resources take slots of their own, in the order of their spaces, then
+/// registers, whatever other kinds hold between them; a counter goes with its view.
+#[test]
+fn each_kind_is_numbered_by_its_own_resources() {
+    let mut p = compute(
+        &[
+            resource("b", code::DCL_CBV, array(F32, 4, &[4]), &[0, 3, 1]),
+            resource(
+                "late",
+                code::DCL_SRV,
+                ty(F32, 1),
+                &[1, 0, 1, kind::IMAGE_2D],
+            ),
+            resource(
+                "first",
+                code::DCL_SRV,
+                ty(F32, 1),
+                &[0, 2, 1, kind::IMAGE_2D],
+            ),
+            resource(
+                "second",
+                code::DCL_SRV,
+                ty(F32, 1),
+                &[0, 9, 1, kind::IMAGE_2D],
+            ),
+            resource("s", code::DCL_SAMPLER, VOID, &[0, 5, 1]),
+        ],
+        &[returns()],
+    );
+    p.ir.spaces = true;
+    let (_, reflection) = p.lowered(&VariantKey::default());
+    let mut slots: Vec<_> = reflection
+        .bindings
+        .iter()
+        .map(|b| {
+            let slot = b.binding - SLOT_KINDS[b.kind as usize].first_binding;
+            (b.kind as u32, b.space, b.register, slot)
+        })
+        .collect();
+    slots.sort_unstable();
+    let mut want = vec![
+        (SlotKind::Uniform as u32, 0, 3, 0),
+        (SlotKind::Sampler as u32, 0, 5, 0),
+        (SlotKind::Texture as u32, 0, 2, 0),
+        (SlotKind::Texture as u32, 0, 9, 1),
+        (SlotKind::Texture as u32, 1, 0, 2),
+    ];
+    want.sort_unstable();
+    assert_eq!(slots, want);
+}
+
+/// A descriptor's index picks its element of a resource array: the first where it names none; an index past
+/// the array is malformed.
+#[test]
+fn a_descriptor_names_its_element() {
+    let read = |index: &str| {
+        let refs: &[&str] = match index {
+            "" => &["texture"],
+            _ => &["texture", index],
+        };
+        pixel(
+            &[
+                resource(
+                    "texture",
+                    code::DCL_SRV,
+                    ty(F32, 1),
+                    &[0, 4, 3, kind::IMAGE_2D],
+                ),
+                output("o", ty(F32, 4), 0),
+            ],
+            &[
+                Row {
+                    refs: refs.iter().map(|r| r.to_string()).collect(),
+                    ..descriptor("t", "texture")
+                },
+                op(
+                    "x",
+                    code::IMAGE_LOAD,
+                    ty(F32, 4),
+                    &["t", "0", "", "3,4", "", ""],
+                    &[],
+                ),
+                write("o", "x"),
+                returns(),
+            ],
+        )
+    };
+    for (index, register) in [("", 4), ("0", 4), ("1", 5), ("2", 6)] {
+        let (m, _) = read(index).lowered(&VariantKey::default());
+        let mut machine = Machine::new(&m).textured(|_| floats(&[0.0; 4]));
+        machine.enter(Vec::new());
+        let [Texture::Load { image, .. }] = machine.textures[..] else {
+            panic!("{:?}", machine.textures)
+        };
+        let binding = m.global_variables[image].binding.expect("bound").binding;
+        let first = SLOT_KINDS[SlotKind::Texture as usize].first_binding;
+        assert_eq!(binding, first + register, "{index}");
+    }
+    let refused = read("3").refused(&VariantKey::default());
+    assert!(
+        matches!(refused, Some(ConvertError::Malformed(_))),
+        "{refused:?}"
+    );
+}
