@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
-use wcontainers_direct3d_11::structures::{BufferDesc, Texture2DDesc};
+use wcontainers_direct3d_11::structures::{BufferDesc, Texture1DDesc, Texture2DDesc, Texture3DDesc};
 use wcontainers_direct3d_11::{Device as _, DeviceContext as _, Direct3D11 as _, ResourceRef};
 use wcontainers_direct3d_11_hostile::{self as hostile, BytesLie, BytesWay, Driven, Fuzzed, Lie, LyingBytes, Objects, Rng, Site, Way, When, drive, fuzz, make_all};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
@@ -696,6 +696,72 @@ fn fuzz_every_method() {
     settle(&format!("fuzz seed {seed}"), before);
 }
 
+
+/// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
+/// the fuzz makes.
+const CHOICE_CALLS: u64 = 100_000;
+const CHOICE_LOOKS: usize = 40;
+
+/// Gives a buffer and a texture of each dimension that the device made of a valid description, in place of any held: of two
+/// slices or levels, or (`smallest`) of one byte. (A texture another method hands out has no description the glue knows.)
+fn describe_resources(objects: &mut Objects, smallest: bool) {
+    let (side, slices, levels, format) = if smallest { (1, 1, 1, Format(61)) } else { (4, 2, 2, Format(28)) };
+    let sample_desc = SampleDesc { count: 1, quality: 0 };
+    let made = objects.device().map(|device| {
+        (
+            device.create_buffer(&BufferDesc { byte_width: side, usage: Usage(0), bind_flags: 1, cpu_access_flags: 0, misc_flags: 0, structure_byte_stride: 0 }, None).ok(),
+            device.create_texture_1d(&Texture1DDesc { width: side, mip_levels: 1, array_size: slices, format, usage: Usage(0), bind_flags: 8, cpu_access_flags: 0, misc_flags: 0 }, &[]).ok(),
+            device.create_texture_2d(&Texture2DDesc { width: side, height: side, mip_levels: 1, array_size: slices, format, sample_desc, usage: Usage(0), bind_flags: 0x28, cpu_access_flags: 0, misc_flags: 0 }, &[]).ok(),
+            device.create_texture_3d(&Texture3DDesc { width: side, height: side, depth: side, mip_levels: levels, format, usage: Usage(0), bind_flags: 8, cpu_access_flags: 0, misc_flags: 0 }, &[]).ok(),
+        )
+    });
+    if let Some((Some(buffer), Some(one), Some(two), Some(three))) = made {
+        objects.put_buffer(buffer);
+        objects.put_texture_1d(one);
+        objects.put_texture_2d(two);
+        objects.put_texture_3d(three);
+    }
+}
+
+/// Every choice of every part of an argument that the hostile crates' `CHOICES` list reaches the implementation through
+/// both glues, and no other: an optional value given and none, a list of no, one and more elements, a reference naming
+/// each kind held, a union holding each member, each text and each Boolean.
+#[test]
+fn a_fuzz_makes_every_choice_of_every_argument() {
+    quiet();
+    let mut objects = world();
+    let held = objects.held();
+    hostile::note_choices(true);
+    wcontainers_directx_graphics_infrastructure_hostile::note_choices(true);
+    wcontainers_direct3d_common_hostile::note_choices(true);
+    let crates = || {
+        [
+            ("Direct3D 11", hostile::choices_reached(), hostile::choices_listed(&held)),
+            ("DXGI", wcontainers_directx_graphics_infrastructure_hostile::choices_reached(), wcontainers_directx_graphics_infrastructure_hostile::choices_listed(&held)),
+            ("d3dcommon", wcontainers_direct3d_common_hostile::choices_reached(), wcontainers_direct3d_common_hostile::choices_listed(&held)),
+        ]
+    };
+    let mut rng = Rng::new(1);
+    let smallest = std::cell::Cell::new(false);
+    let looks = (1..=CHOICE_LOOKS).find(|_| {
+        let described = |objects: &mut Objects| describe_resources(objects, smallest.replace(!smallest.get()));
+        within("a fuzz of every choice", OTHERS_WITHIN * 5, || fuzz(&mut objects, &mut rng, CHOICE_CALLS, &described));
+        crates().iter().all(|(_, reached, listed)| reached == listed)
+    });
+    for (api, reached, listed) in crates() {
+        println!("FUZZ CHOICES {api}: listed {}, reached {}, after {looks:?} times {CHOICE_CALLS} calls", listed.len(), reached.len());
+        for choice in listed.iter().filter(|choice| !reached.contains(choice)) {
+            println!("NEVER CHOSEN {api}: {choice:?}");
+        }
+        for choice in reached.iter().filter(|choice| !listed.contains(choice)) {
+            println!("NOT LISTED {api}: {choice:?}");
+        }
+    }
+    for (api, reached, listed) in crates() {
+        assert_eq!(reached, listed, "{api}: the choices that reached the implementation are not those CHOICES lists");
+    }
+    drop(objects);
+}
 
 /// Microsoft's GetData page: S_FALSE when the data is not yet available. The hostile implementation's data is never
 /// ready (src/glue_record.rs, a not-yet exception line), though it has touched the bytes: its answer crosses the serving

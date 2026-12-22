@@ -796,6 +796,13 @@ impl Rng {
         T::from_rng(self)
     }
 
+    /// Random bytes a call uploads: as many as a short list's elements, or (half the time) `UPLOADED`, enough for the
+    /// small resources the fuzz makes, whose descriptions say how many the glue reads.
+    pub fn upload(&mut self) -> Vec<u8> {
+        let count = if self.coin() { UPLOADED } else { self.below(SLICE_LENGTHS) };
+        self.bytes(count)
+    }
+
     /// `count` random bytes.
     pub fn bytes(&mut self, count: usize) -> Vec<u8> {
         (0..count).map(|_| self.step().to_le_bytes()[0]).collect()
@@ -851,6 +858,9 @@ impl FromRng for f64 {
 
 /// A fuzzed call's slices hold fewer elements than this, all of one call the same number.
 const SLICE_LENGTHS: usize = 4;
+
+/// How many bytes a fuzzed call uploads where it uploads enough: a page, more than a small resource holds.
+const UPLOADED: usize = 4096;
 
 /// The caller's bytes for a fuzzed call: a length that changes on every call, most often small.
 pub fn random_bytes(rng: &mut Rng) -> LyingBytes {
@@ -1141,6 +1151,11 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// Returns the expressions naming the object held of each of `kinds`, if any, as a reference of several kinds (`path`).
+    fn held_references(&self, path: &str, kinds: &[usize]) -> Vec<String> {
+        kinds.iter().map(|&k| format!("o.k{k}.as_ref().map({path}::{})", self.g.kinds[k].name)).collect()
+    }
+
     /// The arms choosing an object of one of `kinds` for a reference of several kinds (`path`): the first held, in order;
     /// in a call the suite writes whose earlier arguments named every one of the kinds, a second object of any of them
     /// first, then an object of another kind than the first such reference took (the kinds turned by one).
@@ -1420,11 +1435,23 @@ impl Writer<'_, '_> {
             }
             let _ = writeln!(prelude, "        let {var} = {{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }};");
             let beyond = crate::api::SUITE_BUFFER_WIDTH + 64;
+            let optional = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>'));
+            let element = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']'));
+            let one = optional.or(element).unwrap_or(t);
             let mut fields_prelude = String::new();
             let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| self.argument_random(&ty, scope, codecs, &mut fields_prelude, counter));
-            let value = self.address_value(t, &var, &mut |_| format!("u64::try_from(r.below({beyond})).unwrap_or_default()"), &mut || format!("r.below({beyond}).try_into().unwrap_or_default()"), &mut other);
+            let value = self.address_value(one, &var, &mut |_| format!("u64::try_from(r.below({beyond})).unwrap_or_default()"), &mut || format!("r.below({beyond}).try_into().unwrap_or_default()"), &mut other);
             prelude.push_str(&fields_prelude);
-            return value;
+            let value = value?;
+            if optional.is_some() {
+                let _ = writeln!(prelude, "        let {var}_given = r.coin();");
+                return Some(format!("Some({value}).filter(|_| {var}_given)"));
+            }
+            if element.is_some() {
+                let _ = writeln!(prelude, "        let {var}_list: Vec<_> = (0..count).map(|_| {value}).collect();");
+                return Some(format!("{var}_list.as_slice()"));
+            }
+            return Some(value);
         }
         if t.contains("VolatileBytes") {
             *counter += 1;
@@ -1437,6 +1464,9 @@ impl Writer<'_, '_> {
             let inner = inner.trim();
             if let Shape::Object { kind, by_ref: true } = self.shape(inner, scope) {
                 return Some(format!("o.k{kind}.as_ref().filter(|_| r.coin())"));
+            }
+            if let Shape::Ref { path, kinds } = self.shape(inner, scope) {
+                return random_held(&self.held_references(&path, &kinds));
             }
             let mut inner_prelude = String::new();
             let expr = self.argument_random(inner, scope, codecs, &mut inner_prelude, counter)?;
@@ -1455,13 +1485,18 @@ impl Writer<'_, '_> {
         }
         if let Some(element) = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
             let element = element.trim();
+            if element == rust_types::U8 {
+                *counter += 1;
+                let var = format!("s{counter}");
+                let _ = writeln!(prelude, "        let {var} = r.upload();");
+                return Some(format!("{var}.as_slice()"));
+            }
             let value = if let Some(object) = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
                 match self.shape(object.trim(), scope) {
                     Shape::Object { kind, by_ref: true } => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
                     // A reference of several kinds: an object held of one of them at random, or none.
                     Shape::Ref { path, kinds } => {
-                        let held: Vec<String> = kinds.iter().map(|&k| format!("o.k{k}.as_ref().map({path}::{})", self.g.kinds[k].name)).collect();
-                        let Some(one) = random_held(&held) else { return Some("&[]".to_string()) };
+                        let Some(one) = random_held(&self.held_references(&path, &kinds)) else { return Some("&[]".to_string()) };
                         one
                     }
                     _ => return Some("&[]".to_string()),
@@ -1493,8 +1528,7 @@ impl Writer<'_, '_> {
                 return Some(if by_ref { var } else { format!("{var}.clone()") });
             }
             Shape::Ref { path, kinds } => {
-                let held: Vec<String> = kinds.iter().map(|&k| format!("o.k{k}.as_ref().map({path}::{})", self.g.kinds[k].name)).collect();
-                let chosen = chosen_held(&held)?;
+                let chosen = chosen_held(&self.held_references(&path, &kinds))?;
                 *counter += 1;
                 let var = format!("v{counter}");
                 let _ = writeln!(prelude, "        let {var} = {chosen};");
@@ -1522,50 +1556,16 @@ impl Writer<'_, '_> {
             }
             return Some(format!("{reference}match r.below({}) {{ {} }}", variants.len(), arms.join(", ")));
         }
+        // (An identifier is no number to vary: it stays the one no interface has.)
         if bare.contains("::structures::")
+            && !bare.ends_with("::Guid")
             && let Some(fields) = codecs.shapes.fields_of(bare)
-            && fields.iter().any(|(_, ty)| ty.starts_with("Vec<") || ty.starts_with("Option<") || ty.ends_with("CString") || codecs.shapes.variants_of(ty).is_some())
         {
-            let mut parts = Vec::new();
-            for (field, field_type) in &fields {
-                let field_type = field_type.trim();
-                let value = if let Some(element) = field_type.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
-                    let mut element_prelude = String::new();
-                    let element = self.argument_random(element, scope, codecs, &mut element_prelude, counter)?;
-                    if !element_prelude.is_empty() {
-                        return None;
-                    }
-                    format!("(0..r.below(4)).map(|_| {element}).collect()")
-                } else if let Some((element, _)) = field_type.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
-                    let mut element_prelude = String::new();
-                    let element = self.argument_random(element, scope, codecs, &mut element_prelude, counter)?;
-                    if !element_prelude.is_empty() {
-                        return None;
-                    }
-                    format!("core::array::from_fn(|_| {element})")
-                } else if field_type.ends_with("CString") {
-                    "if r.coin() { std::ffi::CString::from(c\"POSITION\") } else { std::ffi::CString::default() }".to_string()
-                } else if field_type == "Option<std::ffi::CString>" {
-                    // A text that may be null (src/api.rs `Exception::TextOrNull`): one of two, or none.
-                    "match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c\"POSITION\")), _ => Some(std::ffi::CString::default()) }".to_string()
-                } else if let Some(object) = field_type.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
-                    let kind = object.strip_prefix("&'a <A as ").and_then(|rest| rest.split_once(">::")).and_then(|(top, name)| self.kind_named(top, name, scope));
-                    match kind {
-                        Some(kind) => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
-                        None => "None".to_string(),
-                    }
-                } else {
-                    let mut field_prelude = String::new();
-                    let value = self.argument_random(field_type, scope, codecs, &mut field_prelude, counter)?;
-                    if !field_prelude.is_empty() {
-                        return None;
-                    }
-                    value
-                };
-                parts.push(format!("{field}: {value}"));
+            let made = self.structure_random(bare, &fields, scope, codecs, counter);
+            // (A plain structure of a field the fuzzer cannot make, a C union's, is decoded whole from random bytes below.)
+            if made.is_some() || fields.iter().any(|(_, ty)| codecs.shapes.chosen_by_field(ty)) {
+                return made.map(|value| format!("{reference}{value}"));
             }
-            let path = bare.split_once('<').map_or(bare, |(path, _)| path);
-            return Some(format!("{reference}{path} {{ {} }}", parts.join(", ")));
         }
         if bare.contains("::structures::") {
             if bare.ends_with("::Guid") || codecs.defaults.contains(bare) {
@@ -1584,6 +1584,42 @@ impl Writer<'_, '_> {
             return None;
         }
         Some(format!("{reference}Default::default()"))
+    }
+
+    /// The structure `bare`, of the fields `fields`, made field by field at random: each list a few random elements, each
+    /// text one of two, each object the one held or none; none where a field cannot be made in place.
+    fn structure_random(&self, bare: &str, fields: &[(String, String)], scope: &[usize], codecs: &Codecs, counter: &mut usize) -> Option<String> {
+        // One value made in place: none where it needs a line bound before the call.
+        let mut in_place = |ty: &str| {
+            let mut prelude = String::new();
+            self.argument_random(ty, scope, codecs, &mut prelude, counter).filter(|_| prelude.is_empty())
+        };
+        let mut parts = Vec::new();
+        for (field, field_type) in fields {
+            let field_type = field_type.trim();
+            let value = if field_type == "Vec<u8>" {
+                "r.upload()".to_string()
+            } else if let Some(element) = field_type.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
+                format!("(0..r.below(SLICE_LENGTHS)).map(|_| {}).collect()", in_place(element)?)
+            } else if let Some((element, _)) = field_type.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
+                format!("core::array::from_fn(|_| {})", in_place(element)?)
+            } else if field_type == "Option<std::ffi::CString>" {
+                // A text that may be null (src/api.rs `Exception::TextOrNull`): one of two, or none.
+                "match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c\"POSITION\")), _ => Some(std::ffi::CString::default()) }".to_string()
+            } else if field_type.ends_with("CString") {
+                "if r.coin() { std::ffi::CString::from(c\"POSITION\") } else { std::ffi::CString::default() }".to_string()
+            } else if field_type.starts_with("Option<") {
+                match self.field_kind(field_type, scope) {
+                    Some(kind) => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
+                    None => rust_types::NONE_TEXT.to_string(),
+                }
+            } else {
+                in_place(field_type)?
+            };
+            parts.push(format!("{field}: {value}"));
+        }
+        let path = bare.split_once('<').map_or(bare, |(path, _)| path);
+        Some(format!("{path} {{ {} }}", parts.join(", ")))
     }
 
     /// The kinds in the driver's reach from API `api`: its own and those of the APIs it extends.
@@ -1660,9 +1696,10 @@ impl Writer<'_, '_> {
         Some((with_known(prelude, &call), call))
     }
 
-    /// One fuzzed call: the receiver bound as `driven_call` binds it, every argument random.
-    #[allow(clippy::too_many_arguments, reason = "the call's own parts")]
-    fn fuzzed_call(&self, bind: Option<usize>, receiver_type: &str, trait_path: &str, rust_name: &str, inputs: &[(String, String)], scope: &[usize], codecs: &Codecs) -> Option<(String, String)> {
+    /// One fuzzed call: the receiver bound as `driven_call` binds it, every argument random; or (`suited`) each of
+    /// src/api.rs `SUITE_ARGUMENTS` at times one of its valid values (`suited_argument`).
+    fn fuzzed_call(&self, call: &DrivenCall<'_>, receiver_type: &str, suited: bool, codecs: &Codecs) -> Option<(String, String)> {
+        let DrivenCall { place, bind, trait_path, rust_name, inputs, scope, .. } = *call;
         let mut prelude = String::new();
         let receiver = match bind {
             Some(kind) => {
@@ -1675,8 +1712,17 @@ impl Writer<'_, '_> {
         prelude.push_str("        let count = r.below(SLICE_LENGTHS);\n");
         let mut counter = 0;
         let mut args = Vec::new();
-        for (_, ty) in inputs {
-            args.push(self.argument_random(ty, scope, codecs, &mut prelude, &mut counter)?);
+        for (name, ty) in inputs {
+            let valid = if suited { valid_arguments(place, name) } else { Vec::new() };
+            // (A value that makes an object of its own for the call cannot outlive a choice: it is the argument.)
+            if let [made] = valid.as_slice()
+                && made.contains("match ")
+            {
+                args.push((*made).to_string());
+                continue;
+            }
+            let random = self.argument_random(ty, scope, codecs, &mut prelude, &mut counter)?;
+            args.push(if valid.is_empty() { random } else { suited_argument(&valid, &random, &mut prelude, &mut counter) });
         }
         let call = format!("<{receiver_type} as {trait_path}>::{rust_name}({receiver}{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
         Some((with_known(prelude, &call), call))
@@ -1710,9 +1756,7 @@ impl Writer<'_, '_> {
     fn makers_of(&self, call: &DrivenCall<'_>, driven: Option<&(String, String)>, result: &str, glued: &super::Glued, codecs: &Codecs) -> Vec<Maker> {
         let g = self.g;
         let place = call.place;
-        let fallible = result.starts_with("Result<");
-        let inner = if fallible { result["Result<".len()..].rsplit_once(',').map_or(result, |(value, _)| value).trim() } else { result.trim() };
-        let parts: Vec<String> = inner.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')).map_or_else(|| vec![inner.to_string()], split_top);
+        let (fallible, parts) = answer_parts(result);
         let mut makers = Vec::new();
         let mut stores: Vec<(usize, String)> = Vec::new();
         let mut unknown: Option<(String, Vec<usize>)> = None;
@@ -1767,8 +1811,13 @@ impl Writer<'_, '_> {
         if let Some((prelude, made)) = &driven {
             driving.calls.push((label.clone(), prelude.clone(), made.clone()));
         }
-        if let Some((prelude, made)) = self.fuzzed_call(call.bind, receiver_type, call.trait_path, call.rust_name, call.inputs, call.scope, codecs) {
-            driving.fuzzed.push((label, prelude, made));
+        if let Some((prelude, made)) = self.fuzzed_call(call, receiver_type, false, codecs) {
+            driving.fuzzed.push((label.clone(), prelude, made));
+        }
+        if crate::api::SUITE_ARGUMENTS.iter().any(|(place, ..)| *place == call.place)
+            && let Some((prelude, made)) = self.fuzzed_call(call, receiver_type, true, codecs)
+        {
+            driving.fuzzed.push((format!("{label}, those the suite passes as it passes them"), prelude, made));
         }
         driving.makers.extend(self.makers_of(call, driven.as_ref(), result, glued, codecs));
     }
@@ -1805,6 +1854,8 @@ impl Writer<'_, '_> {
         text.push_str(&buffer_empty);
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
         let _ = writeln!(text, "        }}\n    }}\n\n    /// How many kinds have an object.\n    pub fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", held.join(", "));
+        let named: Vec<String> = scope.iter().map(|&k| format!("(self.k{k}.is_some(), {:?})", super::choices::kind_text(&alias(g.apis[g.kinds[k].api]), &g.kinds[k].name))).collect();
+        let _ = writeln!(text, "impl Objects {{\n    /// The kinds an object is held of, as `CHOICES` names them.\n    pub fn held(&self) -> Vec<&'static str> {{\n        [{}].iter().filter(|(held, _)| *held).map(|(_, kind)| *kind).collect()\n    }}\n}}\n", named.join(", "));
         let _ = writeln!(text, "impl Default for Objects {{\n    fn default() -> Objects {{\n        Objects::new()\n    }}\n}}\n");
         // The API's own kinds by name, so that a test can take one and give one it made with a valid description.
         let _ = writeln!(text, "impl Objects {{");
@@ -1929,7 +1980,33 @@ struct Maker {
     stores: Vec<(usize, String)>,
 }
 
-/// Splits a tuple's types at their top-level commas.
+/// Returns the values src/api.rs lists as valid for the argument `name` of `place`: the suite's, and the fuzz's own.
+fn valid_arguments(place: &str, name: &str) -> Vec<&'static str> {
+    let suite = crate::api::SUITE_ARGUMENTS.iter().filter(|(at, argument, value)| *at == place && *argument == name && !value.contains("@KNOWN@")).map(|(_, _, value)| *value);
+    suite.chain(crate::api::FUZZED_ARGUMENTS.iter().filter(|(at, argument, _)| *at == place && *argument == name).map(|(_, _, value)| *value)).collect()
+}
+
+/// Binds in `prelude` an argument that is one of `valid`, each as likely, half the time, and else `random`; returns its
+/// variable.
+fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, counter: &mut usize) -> String {
+    *counter += 1;
+    let var = format!("v{counter}");
+    // (A list of its own length is passed as any list is, so that each choice is of one type.)
+    let whole = |value: &str| if value.starts_with("&[") { format!("{value}[..]") } else { value.to_string() };
+    let arms: String = valid.iter().enumerate().map(|(at, value)| format!("{at} => {}, ", whole(value))).collect();
+    let _ = writeln!(prelude, "        let {var} = match r.below({}) {{ {arms}_ => {random} }};", 2 * valid.len());
+    var
+}
+
+/// Returns whether a method of the result type `result` answers a `Result`, and the types of the values it answers: a
+/// tuple's parts, or the one value.
+fn answer_parts(result: &str) -> (bool, Vec<String>) {
+    let value = result.strip_prefix("Result<").map(|rest| rest.rsplit_once(',').map_or(result, |(value, _)| value));
+    let inner = value.unwrap_or(result).trim();
+    let parts = inner.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')).map_or_else(|| vec![inner.to_string()], super::record::split_types);
+    (value.is_some(), parts)
+}
+
 /// Whether a list's text (an array's, between its brackets) is one element: not empty, and no comma outside every
 /// bracket, parenthesis and brace.
 fn one_element(list: &str) -> bool {
@@ -1943,26 +2020,6 @@ fn one_element(list: &str) -> bool {
         }
     }
     !list.trim().is_empty()
-}
-
-fn split_top(list: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let (mut depth, mut start) = (0_i32, 0);
-    for (at, ch) in list.char_indices() {
-        match ch {
-            '(' | '<' | '[' => depth += 1,
-            ')' | '>' | ']' => depth -= 1,
-            ',' if depth == 0 => {
-                parts.push(list[start..at].trim().to_string());
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    if !list[start..].trim().is_empty() {
-        parts.push(list[start..].trim().to_string());
-    }
-    parts
 }
 
 /// Binds `var` in `prelude` to the object `held` names, leaving the call where none is held.
@@ -2146,6 +2203,14 @@ impl Shapes {
         let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
         let (fields, union) = self.structs.get(path)?;
         (!union).then(|| fields.clone())
+    }
+
+    /// Returns whether a field of type `ty` keeps its structure from being decoded whole from bytes.
+    ///
+    /// Such a field points at memory of its own, holds an object, or is a union whose member another field picks: the fuzz
+    /// makes the structure field by field.
+    pub(super) fn chosen_by_field(&self, ty: &str) -> bool {
+        ty.starts_with("Vec<") || ty.starts_with("Option<") || ty.ends_with("CString") || self.variants_of(ty).is_some()
     }
 
     /// Returns a Rust expression of a known value of type `ty`, never the type's default where it has another value.
@@ -2659,7 +2724,8 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
         }
     }
     let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
-    let _ = writeln!(manifest, "{MEMORY_WRITE_LOGS_DEPENDENCY}\n{ATOMIC_INVARIANT_DEPENDENCY}\n{EXCLUSIVE_SLICE_DEPENDENCY}");
+    // (Only the crate's own tests make a slice.)
+    let _ = writeln!(manifest, "{MEMORY_WRITE_LOGS_DEPENDENCY}\n{ATOMIC_INVARIANT_DEPENDENCY}\n\n[dev-dependencies]\n{EXCLUSIVE_SLICE_DEPENDENCY}");
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     if lies_tested(spec.folder) {
@@ -2668,6 +2734,12 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
         std::fs::write(tests.join("lies.rs"), super::write::serialized(include_str!("../harness/hostile/lies.rs"))).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("effects.rs"), super::write::serialized(include_str!("../harness/hostile/effects.rs"))).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("planned.rs"), super::write::serialized(include_str!("../harness/hostile/planned.rs"))).map_err(|error| error.to_string())?;
+    }
+    // An API with a driver of its own that neither of those tests runs: its fuzz makes every choice it lists.
+    if !lies_tested(spec.folder) && writer.descriptor_kinds(api).is_none() && calls > 0 {
+        let tests = folder.join("tests");
+        std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
+        std::fs::write(tests.join("choices.rs"), format!("//! {}\n//!\n{}", crate::emit::HEADER, include_str!("../harness/hostile/choices.rs").replace("@HOSTILE@", &format!("{}_hostile", package(spec).replace('-', "_"))))).map_err(|error| error.to_string())?;
     }
     // The descriptor line's API: its driver fuzzed through both glues, descriptors of every heap held at random indices.
     if writer.descriptor_kinds(api).is_some() {
@@ -4073,6 +4145,21 @@ mod held_tests {
 }
 
 #[cfg(test)]
+mod answer_parts_tests {
+    use super::answer_parts;
+
+    /// A tuple's parts are its own, each whole, with or without a `Result` around it; any other value is one part.
+    #[test]
+    fn an_answers_parts_are_a_tuples_own_or_the_one_value() {
+        let parts = |parts: &[&str]| parts.iter().map(|part| (*part).to_string()).collect::<Vec<String>>();
+        assert_eq!(answer_parts("Result<(Option<Pair<A, B>>, u32), HResult>"), (true, parts(&["Option<Pair<A, B>>", "u32"])));
+        assert_eq!(answer_parts("(A, B)"), (false, parts(&["A", "B"])));
+        assert_eq!(answer_parts("Result<A, HResult>"), (true, parts(&["A"])));
+        assert_eq!(answer_parts(" Pair<A, B> "), (false, parts(&["Pair<A, B>"])));
+    }
+}
+
+#[cfg(test)]
 mod limit_drive_tests {
     use super::{one_element, refused_answer};
 
@@ -4101,6 +4188,9 @@ mod limit_drive_tests {
         assert_eq!(refused_answer("Vec<u32>").as_deref(), Some("[]"));
         assert_eq!(refused_answer("Footprint"), None);
         assert_eq!(refused_answer("(<Self::Api as A>::Buffer, u32)"), None);
+        // A comma inside a part's own brackets parts nothing.
+        assert_eq!(refused_answer("(Vec<Pair<Self, u8>>, u32)").as_deref(), Some("([], 0)"));
+        assert_eq!(refused_answer("((u32, Vec<Pair<u8, u16>>), u32)").as_deref(), Some("((0, []), 0)"));
     }
 
     #[test]
@@ -4349,17 +4439,6 @@ mod write_failure_tests {
         let _ = std::fs::remove_dir_all(&out);
         assert!(answer.is_err(), "the writer fails");
         assert_eq!(written, [true, true], "lies.rs and effects.rs written first");
-    }
-}
-
-#[cfg(test)]
-mod split_tests {
-    /// A list splits at its top-level commas only: none inside parentheses, angle brackets or square brackets.
-    #[test]
-    fn a_list_splits_at_its_top_level_commas_only() {
-        assert_eq!(super::split_top("A<B, C>, (D, E), [F; 2], G"), ["A<B, C>", "(D, E)", "[F; 2]", "G"]);
-        assert_eq!(super::split_top(crate::rust_types::U32), [crate::rust_types::U32]);
-        assert_eq!(super::split_top(" "), Vec::<String>::new());
     }
 }
 

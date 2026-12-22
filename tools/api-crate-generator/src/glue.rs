@@ -400,6 +400,9 @@ pub(super) struct Writer<'g, 'a> {
     object_paths: RefCell<Vec<String>>,
     /// Every list place of the hostile crate being written, with each path an object in it is held at (`OBJECT_PATHS`).
     listed_paths: RefCell<Vec<(String, String)>>,
+    /// Every random choice the arguments of the methods of the hostile crate being written have, by the method's place
+    /// (`CHOICES`).
+    listed_choices: RefCell<Vec<(String, choices::Choice)>>,
     /// While the conformance suite is written: each method it compares no answer of, with the kind it is called on (none
     /// for an export), in the order met (src/glue_hostile.rs `compared`).
     pub(super) not_compared: RefCell<Vec<(String, Option<usize>)>>,
@@ -441,6 +444,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             suite_none: std::cell::Cell::new(false),
             object_paths: RefCell::new(Vec::new()),
             listed_paths: RefCell::new(Vec::new()),
+            listed_choices: RefCell::new(Vec::new()),
             not_compared: RefCell::new(Vec::new()),
             suite_kind: std::cell::Cell::new(None),
             suite_made: RefCell::new(BTreeSet::new()),
@@ -1694,6 +1698,8 @@ mod write;
 mod record;
 #[path = "glue_hostile.rs"]
 mod hostile;
+#[path = "glue_choices.rs"]
+mod choices;
 #[path = "glue_c_caller.rs"]
 mod c_caller;
 #[path = "glue_served.rs"]

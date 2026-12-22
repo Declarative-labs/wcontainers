@@ -782,6 +782,69 @@ mod known_values_tests {
     }
 }
 
+/// Whether the choices of the calls that reach the implementation are noted (`note_choices`).
+static NOTING: AtomicBool = AtomicBool::new(false);
+/// Each choice noted: the method's place, the part of its arguments chosen, and the choice.
+static CHOSEN: Mutex<std::collections::BTreeSet<(String, String, String)>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+/// Notes the choices of every call that reaches the implementation from now on, or stops; forgets those noted before.
+pub fn note_choices(noting: bool) {
+    CHOSEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    NOTING.store(noting, Ordering::SeqCst);
+}
+
+/// Returns whether choices are noted now.
+fn noting() -> bool {
+    NOTING.load(Ordering::SeqCst)
+}
+
+/// Notes that a call of `place` reached the implementation with `choice` at `part` of its arguments.
+fn chose(place: &str, part: &str, choice: &str) {
+    CHOSEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert((place.to_string(), part.to_string(), choice.to_string()));
+}
+
+/// Returns every choice noted, in order.
+pub fn choices_reached() -> Vec<(String, String, String)> {
+    CHOSEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .cloned()
+        .collect()
+}
+
+/// How a list's length is noted: `0`, `1` or `more`.
+fn length(elements: usize) -> &'static str {
+    match elements {
+        0 => "0",
+        1 => "1",
+        _ => "more",
+    }
+}
+
+/// Returns every choice `CHOICES` lists, in order, but those naming a kind (`#`) of which no object is `held`: the fuzz
+/// cannot pass one.
+pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
+    let mut listed: Vec<(String, String, String)> = CHOICES
+        .iter()
+        .flat_map(|(place, part, choices)| {
+            choices
+                .iter()
+                .map(|choice| (place.to_string(), part.to_string(), choice.to_string()))
+        })
+        .filter(|(_, _, choice)| !choice.starts_with('#') || held.contains(&choice.as_str()))
+        .collect();
+    listed.sort();
+    listed
+}
+
 std::thread_local! {
     /// How many calls of the API's methods reached the implementation on this thread.
     static ASKED_HERE: Cell<u64> = const { Cell::new(0) };
@@ -1439,6 +1502,31 @@ impl<A: Hostile> direct3d_12::CommandQueue for HostileCommandQueue<A> {
                     .collect::<Vec<_>>()
             ),
         );
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+                "command_lists.len()",
+                length(command_lists.len()),
+            );
+            for element in command_lists.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+                    "command_lists[]",
+                    if element.is_some() { "given" } else { "none" },
+                );
+                if let Some(given) = &element {
+                    chose(
+                        direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+                        "command_lists[]",
+                        match &given {
+                            direct3d_12::CommandListRef::GraphicsCommandList(_) => {
+                                "#direct3d_12::GraphicsCommandList"
+                            }
+                        },
+                    );
+                }
+            }
+        }
     }
     fn signal(
         &self,
@@ -1706,6 +1794,122 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.root_signature",
+                if desc.root_signature.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.vs.shader_bytecode.len()",
+                length(desc.vs.shader_bytecode.len()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.ps.shader_bytecode.len()",
+                length(desc.ps.shader_bytecode.len()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.ds.shader_bytecode.len()",
+                length(desc.ds.shader_bytecode.len()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.hs.shader_bytecode.len()",
+                length(desc.hs.shader_bytecode.len()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.gs.shader_bytecode.len()",
+                length(desc.gs.shader_bytecode.len()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.stream_output.so_declaration.len()",
+                length(desc.stream_output.so_declaration.len()),
+            );
+            for element in desc.stream_output.so_declaration.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.stream_output.so_declaration[].semantic_name",
+                    element.semantic_name.as_ref().map_or("none", |given| {
+                        if given.is_empty() { "empty" } else { "text" }
+                    }),
+                );
+            }
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.stream_output.buffer_strides.len()",
+                length(desc.stream_output.buffer_strides.len()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.blend_state.alpha_to_coverage_enable",
+                &desc.blend_state.alpha_to_coverage_enable.to_string(),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.blend_state.independent_blend_enable",
+                &desc.blend_state.independent_blend_enable.to_string(),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.rasterizer_state.front_counter_clockwise",
+                &desc.rasterizer_state.front_counter_clockwise.to_string(),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.rasterizer_state.depth_clip_enable",
+                &desc.rasterizer_state.depth_clip_enable.to_string(),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.rasterizer_state.multisample_enable",
+                &desc.rasterizer_state.multisample_enable.to_string(),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.rasterizer_state.antialiased_line_enable",
+                &desc.rasterizer_state.antialiased_line_enable.to_string(),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.depth_enable",
+                &desc.depth_stencil_state.depth_enable.to_string(),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.stencil_enable",
+                &desc.depth_stencil_state.stencil_enable.to_string(),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.input_layout.input_element_descs.len()",
+                length(desc.input_layout.input_element_descs.len()),
+            );
+            for element in desc.input_layout.input_element_descs.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.input_layout.input_element_descs[].semantic_name",
+                    if element.semantic_name.is_empty() {
+                        "empty"
+                    } else {
+                        "text"
+                    },
+                );
+            }
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.cached_pso.cached_blob.len()",
+                length(desc.cached_pso.cached_blob.len()),
+            );
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -1810,6 +2014,27 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                "desc.root_signature",
+                if desc.root_signature.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                "desc.cs.shader_bytecode.len()",
+                length(desc.cs.shader_bytecode.len()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                "desc.cached_pso.cached_blob.len()",
+                length(desc.cached_pso.cached_blob.len()),
+            );
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -1923,6 +2148,17 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             node_mask,
             type_
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+                "initial_state",
+                if initial_state.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -2135,6 +2371,13 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
             node_mask
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+                "blob_with_root_signature.len()",
+                length(blob_with_root_signature.len()),
+            );
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -2240,6 +2483,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                "resource",
+                if resource.is_some() { "given" } else { "none" },
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                "desc",
+                if desc.is_some() { "given" } else { "none" },
+            );
+        }
     }
     fn create_render_target_view(
         &self,
@@ -2253,6 +2508,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                "resource",
+                if resource.is_some() { "given" } else { "none" },
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                "desc",
+                if desc.is_some() { "given" } else { "none" },
+            );
+        }
     }
     fn create_committed_resource(
         &self,
@@ -2276,6 +2543,17 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             heap_flags,
             initial_resource_state
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "optimized_clear_value",
+                if optimized_clear_value.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -2678,6 +2956,17 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
+                "initial_state",
+                if initial_state.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+        }
         Ok(())
     }
     fn draw_instanced(
@@ -2783,6 +3072,31 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             dst_y,
             dst_z
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "dst.resource",
+                if dst.resource.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src.resource",
+                if src.resource.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src_box",
+                if src_box.is_some() { "given" } else { "none" },
+            );
+        }
     }
     fn ia_set_primitive_topology(
         &self,
@@ -2813,6 +3127,74 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
         ));
         record_objects(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, &format!("{:?}", barriers.iter().map(|object| format!("ResourceBarrier {{ flags: {:?}, anonymous: {} }}", object.flags, match &object.anonymous { direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => format!("Transition(ResourceTransitionBarrier {{ resource: {}, subresource: {:?}, state_before: {:?}, state_after: {:?} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Transition.resource", direct3d_12::names::RESOURCE_KIND, object.identity())), member.subresource, member.state_before, member.state_after), direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => format!("Aliasing(ResourceAliasingBarrier {{ resource_before: {}, resource_after: {} }})", member.resource_before.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Aliasing.resource_before", direct3d_12::names::RESOURCE_KIND, object.identity())), member.resource_after.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Aliasing.resource_after", direct3d_12::names::RESOURCE_KIND, object.identity()))), direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => format!("Uav(ResourceUavBarrier {{ resource: {} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Uav.resource", direct3d_12::names::RESOURCE_KIND, object.identity()))) })).collect::<Vec<_>>()));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                "barriers.len()",
+                length(barriers.len()),
+            );
+            for element in barriers.iter() {
+                match &element.anonymous {
+                    direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => {
+                        chose(
+                            direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                            "barriers[].anonymous",
+                            "Transition",
+                        );
+                        chose(
+                            direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                            "barriers[].anonymous.Transition.resource",
+                            if member.resource.is_some() {
+                                "given"
+                            } else {
+                                "none"
+                            },
+                        );
+                    }
+                    direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => {
+                        chose(
+                            direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                            "barriers[].anonymous",
+                            "Aliasing",
+                        );
+                        chose(
+                            direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                            "barriers[].anonymous.Aliasing.resource_before",
+                            if member.resource_before.is_some() {
+                                "given"
+                            } else {
+                                "none"
+                            },
+                        );
+                        chose(
+                            direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                            "barriers[].anonymous.Aliasing.resource_after",
+                            if member.resource_after.is_some() {
+                                "given"
+                            } else {
+                                "none"
+                            },
+                        );
+                    }
+                    direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => {
+                        chose(
+                            direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                            "barriers[].anonymous",
+                            "Uav",
+                        );
+                        chose(
+                            direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                            "barriers[].anonymous.Uav.resource",
+                            if member.resource.is_some() {
+                                "given"
+                            } else {
+                                "none"
+                            },
+                        );
+                    }
+                }
+            }
+        }
     }
     fn set_descriptor_heaps(
         &self,
@@ -2835,6 +3217,20 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                     .collect::<Vec<_>>()
             ),
         );
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
+                "descriptor_heaps.len()",
+                length(descriptor_heaps.len()),
+            );
+            for element in descriptor_heaps.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
+                    "descriptor_heaps[]",
+                    if element.is_some() { "given" } else { "none" },
+                );
+            }
+        }
     }
     fn set_compute_root_signature(
         &self,
@@ -2844,6 +3240,17 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
+                "root_signature",
+                if root_signature.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+        }
     }
     fn set_graphics_root_signature(
         &self,
@@ -2853,6 +3260,17 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
+                "root_signature",
+                if root_signature.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+        }
     }
     fn set_graphics_root_descriptor_table(
         &self,
@@ -2916,6 +3334,13 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+                "view",
+                if view.is_some() { "given" } else { "none" },
+            );
+        }
     }
     fn ia_set_vertex_buffers(
         &self,
@@ -2955,6 +3380,13 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                     .collect::<Vec<_>>()
             ),
         );
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+                "views.len()",
+                length(views.len()),
+            );
+        }
     }
     fn so_set_targets(
         &self,
@@ -3004,6 +3436,13 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                     .collect::<Vec<_>>()
             ),
         );
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+                "views.len()",
+                length(views.len()),
+            );
+        }
     }
     fn om_set_render_targets(
         &self,
@@ -3032,6 +3471,22 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                     .collect::<Vec<_>>()
             ),
         );
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+                "render_target_descriptors.len()",
+                length(render_target_descriptors.len()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+                "depth_stencil_descriptor",
+                if depth_stencil_descriptor.is_some() {
+                    "given"
+                } else {
+                    "none"
+                },
+            );
+        }
     }
     fn clear_render_target_view(
         &self,
@@ -3045,6 +3500,13 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+                "rects.len()",
+                length(rects.len()),
+            );
+        }
     }
     fn begin_query(
         &self,
@@ -3226,6 +3688,38 @@ impl direct3d_12::Direct3D12 for HostileLibrary {
             direct3d_12::names::D3D12_CREATE_DEVICE,
             minimum_feature_level
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::D3D12_CREATE_DEVICE,
+                "adapter",
+                if adapter.is_some() { "given" } else { "none" },
+            );
+            if let Some(given) = &adapter {
+                chose(
+                    direct3d_12::names::D3D12_CREATE_DEVICE,
+                    "adapter",
+                    match &given {
+                        direct3d_12::UnknownRef::CommandAllocator(_) => {
+                            "#direct3d_12::CommandAllocator"
+                        }
+                        direct3d_12::UnknownRef::CommandQueue(_) => "#direct3d_12::CommandQueue",
+                        direct3d_12::UnknownRef::DescriptorHeap(_) => {
+                            "#direct3d_12::DescriptorHeap"
+                        }
+                        direct3d_12::UnknownRef::Device(_) => "#direct3d_12::Device",
+                        direct3d_12::UnknownRef::Fence(_) => "#direct3d_12::Fence",
+                        direct3d_12::UnknownRef::GraphicsCommandList(_) => {
+                            "#direct3d_12::GraphicsCommandList"
+                        }
+                        direct3d_12::UnknownRef::PipelineState(_) => "#direct3d_12::PipelineState",
+                        direct3d_12::UnknownRef::QueryHeap(_) => "#direct3d_12::QueryHeap",
+                        direct3d_12::UnknownRef::Resource(_) => "#direct3d_12::Resource",
+                        direct3d_12::UnknownRef::RootSignature(_) => "#direct3d_12::RootSignature",
+                        direct3d_12::UnknownRef::Unknown(_) => "#foreign",
+                    },
+                );
+            }
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -3373,6 +3867,298 @@ pub const OBJECT_PATHS: [(&str, &str); 9] = [
     ),
 ];
 
+/// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its
+/// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach
+/// the implementation (`choices_reached`).
+pub const CHOICES: &[(&str, &str, &[&str])] = &[
+    (
+        direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+        "command_lists.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+        "command_lists[]",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+        "command_lists[]",
+        &["#direct3d_12::GraphicsCommandList"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.root_signature",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.vs.shader_bytecode.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.ps.shader_bytecode.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.ds.shader_bytecode.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.hs.shader_bytecode.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.gs.shader_bytecode.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.stream_output.so_declaration.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.stream_output.so_declaration[].semantic_name",
+        &["none", "empty", "text"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.stream_output.buffer_strides.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.alpha_to_coverage_enable",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.independent_blend_enable",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rasterizer_state.front_counter_clockwise",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rasterizer_state.depth_clip_enable",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rasterizer_state.multisample_enable",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rasterizer_state.antialiased_line_enable",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.depth_enable",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.stencil_enable",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.input_layout.input_element_descs.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.input_layout.input_element_descs[].semantic_name",
+        &["empty", "text"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.cached_pso.cached_blob.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "desc.root_signature",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "desc.cs.shader_bytecode.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "desc.cached_pso.cached_blob.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+        "initial_state",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+        "blob_with_root_signature.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "resource",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "resource",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "optimized_clear_value",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
+        "initial_state",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "dst.resource",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src.resource",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src_box",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers[].anonymous",
+        &["Transition", "Aliasing", "Uav"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers[].anonymous.Transition.resource",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers[].anonymous.Aliasing.resource_before",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers[].anonymous.Aliasing.resource_after",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers[].anonymous.Uav.resource",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
+        "descriptor_heaps.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
+        "descriptor_heaps[]",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
+        "root_signature",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
+        "root_signature",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+        "view",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+        "views.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+        "views.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+        "render_target_descriptors.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+        "depth_stencil_descriptor",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+        "rects.len()",
+        &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::D3D12_CREATE_DEVICE,
+        "adapter",
+        &["given", "none"],
+    ),
+    (
+        direct3d_12::names::D3D12_CREATE_DEVICE,
+        "adapter",
+        &[
+            "#direct3d_12::CommandAllocator",
+            "#direct3d_12::CommandQueue",
+            "#direct3d_12::DescriptorHeap",
+            "#direct3d_12::Device",
+            "#direct3d_12::Fence",
+            "#direct3d_12::GraphicsCommandList",
+            "#direct3d_12::PipelineState",
+            "#direct3d_12::QueryHeap",
+            "#direct3d_12::Resource",
+            "#direct3d_12::RootSignature",
+        ],
+    ),
+];
+
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).
 pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProtected", "true")];
 
@@ -3436,6 +4222,17 @@ impl Rng {
         T::from_rng(self)
     }
 
+    /// Random bytes a call uploads: as many as a short list's elements, or (half the time) `UPLOADED`, enough for the
+    /// small resources the fuzz makes, whose descriptions say how many the glue reads.
+    pub fn upload(&mut self) -> Vec<u8> {
+        let count = if self.coin() {
+            UPLOADED
+        } else {
+            self.below(SLICE_LENGTHS)
+        };
+        self.bytes(count)
+    }
+
     /// `count` random bytes.
     pub fn bytes(&mut self, count: usize) -> Vec<u8> {
         (0..count).map(|_| self.step().to_le_bytes()[0]).collect()
@@ -3491,6 +4288,9 @@ impl FromRng for f64 {
 
 /// A fuzzed call's slices hold fewer elements than this, all of one call the same number.
 const SLICE_LENGTHS: usize = 4;
+
+/// How many bytes a fuzzed call uploads where it uploads enough: a page, more than a small resource holds.
+const UPLOADED: usize = 4096;
 
 /// The caller's bytes for a fuzzed call: a length that changes on every call, most often small.
 pub fn random_bytes(rng: &mut Rng) -> LyingBytes {
@@ -3593,6 +4393,30 @@ impl Objects {
         .iter()
         .filter(|held| **held)
         .count()
+    }
+}
+
+impl Objects {
+    /// The kinds an object is held of, as `CHOICES` names them.
+    pub fn held(&self) -> Vec<&'static str> {
+        [
+            (self.k0.is_some(), "#direct3d_common::Blob"),
+            (self.k1.is_some(), "#direct3d_common::DestructionNotifier"),
+            (self.k51.is_some(), "#direct3d_12::CommandAllocator"),
+            (self.k52.is_some(), "#direct3d_12::CommandQueue"),
+            (self.k53.is_some(), "#direct3d_12::DescriptorHeap"),
+            (self.k54.is_some(), "#direct3d_12::Device"),
+            (self.k55.is_some(), "#direct3d_12::Fence"),
+            (self.k56.is_some(), "#direct3d_12::GraphicsCommandList"),
+            (self.k57.is_some(), "#direct3d_12::PipelineState"),
+            (self.k58.is_some(), "#direct3d_12::QueryHeap"),
+            (self.k59.is_some(), "#direct3d_12::Resource"),
+            (self.k60.is_some(), "#direct3d_12::RootSignature"),
+        ]
+        .iter()
+        .filter(|(held, _)| *held)
+        .map(|(_, kind)| *kind)
+        .collect()
     }
 }
 
@@ -10011,9 +10835,12 @@ fn fuzz_6(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_command_queue(
         this,
-        &data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_command_queue_desc(
-            &r.bytes(16),
-        ),
+        &direct3d_12::structures::CommandQueueDesc {
+            type_: direct3d_12::enumerations::CommandListType(r.value()),
+            priority: r.value::<i32>(),
+            flags: direct3d_12::enumerations::CommandQueueFlags(r.value()),
+            node_mask: r.value::<u32>(),
+        },
         &Default::default(),
     );
     true
@@ -10040,22 +10867,42 @@ fn fuzz_8(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_graphics_pipeline_state(this, &direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(4)).map(|_| r.value::<u8>()).collect() }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(4)).map(|_| r.value::<u8>()).collect() }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(4)).map(|_| r.value::<u8>()).collect() }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(4)).map(|_| r.value::<u8>()).collect() }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(4)).map(|_| r.value::<u8>()).collect() }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: (0..r.below(4)).map(|_| direct3d_12::structures::SoDeclarationEntry { stream: r.value::<u32>(), semantic_name: match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c"POSITION")), _ => Some(std::ffi::CString::default()) }, semantic_index: r.value::<u32>(), start_component: r.value::<u8>(), component_count: r.value::<u8>(), output_slot: r.value::<u8>() }).collect(), buffer_strides: (0..r.below(4)).map(|_| r.value::<u32>()).collect(), rasterized_stream: r.value::<u32>() }, blend_state: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_blend_desc(&r.bytes(328)), sample_mask: r.value::<u32>(), rasterizer_state: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc(&r.bytes(44)), depth_stencil_state: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_desc(&r.bytes(52)), input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: (0..r.below(4)).map(|_| direct3d_12::structures::InputElementDesc { semantic_name: if r.coin() { std::ffi::CString::from(c"POSITION") } else { std::ffi::CString::default() }, semantic_index: r.value::<u32>(), format: directx_graphics_infrastructure::enumerations::Format(r.value()), input_slot: r.value::<u32>(), aligned_byte_offset: r.value::<u32>(), input_slot_class: direct3d_12::enumerations::InputClassification(r.value()), instance_data_step_rate: r.value::<u32>() }).collect() }, ib_strip_cut_value: direct3d_12::enumerations::IndexBufferStripCutValue(r.value()), primitive_topology_type: direct3d_12::enumerations::PrimitiveTopologyType(r.value()), num_render_targets: r.value::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::Format(r.value())), dsv_format: directx_graphics_infrastructure::enumerations::Format(r.value()), sample_desc: data_directx_graphics_infrastructure::decode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(&r.bytes(8)), node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(4)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
+    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_graphics_pipeline_state(this, &direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::SoDeclarationEntry { stream: r.value::<u32>(), semantic_name: match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c"POSITION")), _ => Some(std::ffi::CString::default()) }, semantic_index: r.value::<u32>(), start_component: r.value::<u8>(), component_count: r.value::<u8>(), output_slot: r.value::<u8>() }).collect(), buffer_strides: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u32>()).collect(), rasterized_stream: r.value::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: r.value::<bool>(), independent_blend_enable: r.value::<bool>(), render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: r.value::<bool>(), logic_op_enable: r.value::<bool>(), src_blend: direct3d_12::enumerations::Blend(r.value()), dest_blend: direct3d_12::enumerations::Blend(r.value()), blend_op: direct3d_12::enumerations::BlendOp(r.value()), src_blend_alpha: direct3d_12::enumerations::Blend(r.value()), dest_blend_alpha: direct3d_12::enumerations::Blend(r.value()), blend_op_alpha: direct3d_12::enumerations::BlendOp(r.value()), logic_op: direct3d_12::enumerations::LogicOp(r.value()), render_target_write_mask: r.value::<u8>() }) }, sample_mask: r.value::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::FillMode(r.value()), cull_mode: direct3d_12::enumerations::CullMode(r.value()), front_counter_clockwise: r.value::<bool>(), depth_bias: r.value::<i32>(), depth_bias_clamp: r.value::<f32>(), slope_scaled_depth_bias: r.value::<f32>(), depth_clip_enable: r.value::<bool>(), multisample_enable: r.value::<bool>(), antialiased_line_enable: r.value::<bool>(), forced_sample_count: r.value::<u32>(), conservative_raster: direct3d_12::enumerations::ConservativeRasterizationMode(r.value()) }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: r.value::<bool>(), depth_write_mask: direct3d_12::enumerations::DepthWriteMask(r.value()), depth_func: direct3d_12::enumerations::ComparisonFunc(r.value()), stencil_enable: r.value::<bool>(), stencil_read_mask: r.value::<u8>(), stencil_write_mask: r.value::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::InputElementDesc { semantic_name: if r.coin() { std::ffi::CString::from(c"POSITION") } else { std::ffi::CString::default() }, semantic_index: r.value::<u32>(), format: directx_graphics_infrastructure::enumerations::Format(r.value()), input_slot: r.value::<u32>(), aligned_byte_offset: r.value::<u32>(), input_slot_class: direct3d_12::enumerations::InputClassification(r.value()), instance_data_step_rate: r.value::<u32>() }).collect() }, ib_strip_cut_value: direct3d_12::enumerations::IndexBufferStripCutValue(r.value()), primitive_topology_type: direct3d_12::enumerations::PrimitiveTopologyType(r.value()), num_render_targets: r.value::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::Format(r.value())), dsv_format: directx_graphics_infrastructure::enumerations::Format(r.value()), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: r.value::<u32>(), quality: r.value::<u32>() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: r.upload() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
     true
 }
 
-/// ID3D12Device::CreateComputePipelineState on Device, of random arguments.
+/// ID3D12Device::CreateGraphicsPipelineState on Device, those the suite passes as it passes them, of random arguments.
 fn fuzz_9(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_compute_pipeline_state(this, &direct3d_12::structures::ComputePipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), cs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(4)).map(|_| r.value::<u8>()).collect() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(4)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
+    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_graphics_pipeline_state(this, &direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::SoDeclarationEntry { stream: r.value::<u32>(), semantic_name: match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c"POSITION")), _ => Some(std::ffi::CString::default()) }, semantic_index: r.value::<u32>(), start_component: r.value::<u8>(), component_count: r.value::<u8>(), output_slot: r.value::<u8>() }).collect(), buffer_strides: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u32>()).collect(), rasterized_stream: r.value::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: r.value::<bool>(), independent_blend_enable: r.value::<bool>(), render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: r.value::<bool>(), logic_op_enable: r.value::<bool>(), src_blend: direct3d_12::enumerations::Blend(r.value()), dest_blend: direct3d_12::enumerations::Blend(r.value()), blend_op: direct3d_12::enumerations::BlendOp(r.value()), src_blend_alpha: direct3d_12::enumerations::Blend(r.value()), dest_blend_alpha: direct3d_12::enumerations::Blend(r.value()), blend_op_alpha: direct3d_12::enumerations::BlendOp(r.value()), logic_op: direct3d_12::enumerations::LogicOp(r.value()), render_target_write_mask: r.value::<u8>() }) }, sample_mask: r.value::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::FillMode(r.value()), cull_mode: direct3d_12::enumerations::CullMode(r.value()), front_counter_clockwise: r.value::<bool>(), depth_bias: r.value::<i32>(), depth_bias_clamp: r.value::<f32>(), slope_scaled_depth_bias: r.value::<f32>(), depth_clip_enable: r.value::<bool>(), multisample_enable: r.value::<bool>(), antialiased_line_enable: r.value::<bool>(), forced_sample_count: r.value::<u32>(), conservative_raster: direct3d_12::enumerations::ConservativeRasterizationMode(r.value()) }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: r.value::<bool>(), depth_write_mask: direct3d_12::enumerations::DepthWriteMask(r.value()), depth_func: direct3d_12::enumerations::ComparisonFunc(r.value()), stencil_enable: r.value::<bool>(), stencil_read_mask: r.value::<u8>(), stencil_write_mask: r.value::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::InputElementDesc { semantic_name: if r.coin() { std::ffi::CString::from(c"POSITION") } else { std::ffi::CString::default() }, semantic_index: r.value::<u32>(), format: directx_graphics_infrastructure::enumerations::Format(r.value()), input_slot: r.value::<u32>(), aligned_byte_offset: r.value::<u32>(), input_slot_class: direct3d_12::enumerations::InputClassification(r.value()), instance_data_step_rate: r.value::<u32>() }).collect() }, ib_strip_cut_value: direct3d_12::enumerations::IndexBufferStripCutValue(r.value()), primitive_topology_type: direct3d_12::enumerations::PrimitiveTopologyType(r.value()), num_render_targets: r.value::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::Format(r.value())), dsv_format: directx_graphics_infrastructure::enumerations::Format(r.value()), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: r.value::<u32>(), quality: r.value::<u32>() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: r.upload() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
+    true
+}
+
+/// ID3D12Device::CreateComputePipelineState on Device, of random arguments.
+fn fuzz_10(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k54.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_compute_pipeline_state(this, &direct3d_12::structures::ComputePipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), cs: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: r.upload() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
+    true
+}
+
+/// ID3D12Device::CreateComputePipelineState on Device, those the suite passes as it passes them, of random arguments.
+fn fuzz_11(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k54.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_compute_pipeline_state(this, &direct3d_12::structures::ComputePipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), cs: direct3d_12::structures::ShaderBytecode { shader_bytecode: r.upload() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: r.upload() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
     true
 }
 
 /// ID3D12Device::CreateCommandList on Device, of random arguments.
-fn fuzz_10(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_12(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
@@ -10075,28 +10922,31 @@ fn fuzz_10(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Device::CreateDescriptorHeap on Device, of random arguments.
-fn fuzz_11(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_13(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
     let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_descriptor_heap(
         this,
-        &data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_descriptor_heap_desc(
-            &r.bytes(16),
-        ),
+        &direct3d_12::structures::DescriptorHeapDesc {
+            type_: direct3d_12::enumerations::DescriptorHeapType(r.value()),
+            num_descriptors: r.value::<u32>(),
+            flags: direct3d_12::enumerations::DescriptorHeapFlags(r.value()),
+            node_mask: r.value::<u32>(),
+        },
         &Default::default(),
     );
     true
 }
 
 /// ID3D12Device::CreateRootSignature on Device, of random arguments.
-fn fuzz_12(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_14(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let s1: Vec<_> = (0..count).map(|_| r.value::<u8>()).collect();
+    let s1 = r.upload();
     let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_root_signature(
         this,
         r.value::<u32>(),
@@ -10107,13 +10957,13 @@ fn fuzz_12(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Device::CreateShaderResourceView on Device, of random arguments.
-fn fuzz_13(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_15(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
     let v1 = if r.coin() {
-        Some(&data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_shader_resource_view_desc(&r.bytes(40)))
+        Some(&direct3d_12::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::Format(r.value()), view_dimension: direct3d_12::enumerations::SrvDimension(r.value()), shader4_component_mapping: r.value::<u32>(), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&r.bytes(24)) })
     } else {
         None
     };
@@ -10155,13 +11005,13 @@ fn fuzz_13(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Device::CreateRenderTargetView on Device, of random arguments.
-fn fuzz_14(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_16(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
     let v1 = if r.coin() {
-        Some(&data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_render_target_view_desc(&r.bytes(24)))
+        Some(&direct3d_12::structures::RenderTargetViewDesc { format: directx_graphics_infrastructure::enumerations::Format(r.value()), view_dimension: direct3d_12::enumerations::RtvDimension(r.value()), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&r.bytes(16)) })
     } else {
         None
     };
@@ -10203,30 +11053,48 @@ fn fuzz_14(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Device::CreateCommittedResource on Device, of random arguments.
-fn fuzz_15(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_17(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
     let v1 = if r.coin() {
-        Some(
-            &data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_clear_value(
-                &r.bytes(20),
-            ),
-        )
+        Some(&direct3d_12::structures::ClearValue {
+            format: directx_graphics_infrastructure::enumerations::Format(r.value()),
+            anonymous:
+                data_direct3d_12::decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(
+                    &r.bytes(16),
+                ),
+        })
     } else {
         None
     };
     let _ =
         <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_committed_resource(
             this,
-            &data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_heap_properties(
-                &r.bytes(20),
-            ),
+            &direct3d_12::structures::HeapProperties {
+                type_: direct3d_12::enumerations::HeapType(r.value()),
+                cpu_page_property: direct3d_12::enumerations::CpuPageProperty(r.value()),
+                memory_pool_preference: direct3d_12::enumerations::MemoryPool(r.value()),
+                creation_node_mask: r.value::<u32>(),
+                visible_node_mask: r.value::<u32>(),
+            },
             direct3d_12::enumerations::HeapFlags(r.value()),
-            &data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_resource_desc(
-                &r.bytes(56),
-            ),
+            &direct3d_12::structures::ResourceDesc {
+                dimension: direct3d_12::enumerations::ResourceDimension(r.value()),
+                alignment: r.value::<u64>(),
+                width: r.value::<u64>(),
+                height: r.value::<u32>(),
+                depth_or_array_size: r.value::<u16>(),
+                mip_levels: r.value::<u16>(),
+                format: directx_graphics_infrastructure::enumerations::Format(r.value()),
+                sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
+                    count: r.value::<u32>(),
+                    quality: r.value::<u32>(),
+                },
+                layout: direct3d_12::enumerations::TextureLayout(r.value()),
+                flags: direct3d_12::enumerations::ResourceFlags(r.value()),
+            },
             direct3d_12::enumerations::ResourceStates(r.value()),
             v1,
             &Default::default(),
@@ -10235,7 +11103,7 @@ fn fuzz_15(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Device::CreateFence on Device, of random arguments.
-fn fuzz_16(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_18(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
@@ -10250,16 +11118,28 @@ fn fuzz_16(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Device::GetCopyableFootprints on Device, of random arguments.
-fn fuzz_17(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_19(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
     let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::get_copyable_footprints(
         this,
-        &data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_resource_desc(
-            &r.bytes(56),
-        ),
+        &direct3d_12::structures::ResourceDesc {
+            dimension: direct3d_12::enumerations::ResourceDimension(r.value()),
+            alignment: r.value::<u64>(),
+            width: r.value::<u64>(),
+            height: r.value::<u32>(),
+            depth_or_array_size: r.value::<u16>(),
+            mip_levels: r.value::<u16>(),
+            format: directx_graphics_infrastructure::enumerations::Format(r.value()),
+            sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
+                count: r.value::<u32>(),
+                quality: r.value::<u32>(),
+            },
+            layout: direct3d_12::enumerations::TextureLayout(r.value()),
+            flags: direct3d_12::enumerations::ResourceFlags(r.value()),
+        },
         r.value::<u32>(),
         r.value::<u32>(),
         r.value::<u64>(),
@@ -10268,23 +11148,25 @@ fn fuzz_17(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Device::CreateQueryHeap on Device, of random arguments.
-fn fuzz_18(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_20(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k54.as_ref() else {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
     let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_query_heap(
         this,
-        &data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_query_heap_desc(
-            &r.bytes(12),
-        ),
+        &direct3d_12::structures::QueryHeapDesc {
+            type_: direct3d_12::enumerations::QueryHeapType(r.value()),
+            count: r.value::<u32>(),
+            node_mask: r.value::<u32>(),
+        },
         &Default::default(),
     );
     true
 }
 
 /// ID3D12Fence::GetCompletedValue on Fence, of random arguments.
-fn fuzz_19(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_21(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k55.as_ref() else {
         return false;
     };
@@ -10294,7 +11176,7 @@ fn fuzz_19(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Fence::SetEventOnCompletion on Fence, of random arguments.
-fn fuzz_20(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_22(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k55.as_ref() else {
         return false;
     };
@@ -10308,7 +11190,7 @@ fn fuzz_20(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::Close on GraphicsCommandList, of random arguments.
-fn fuzz_21(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_23(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10318,7 +11200,7 @@ fn fuzz_21(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::Reset on GraphicsCommandList, of random arguments.
-fn fuzz_22(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_24(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10331,7 +11213,7 @@ fn fuzz_22(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::DrawInstanced on GraphicsCommandList, of random arguments.
-fn fuzz_23(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_25(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10341,7 +11223,7 @@ fn fuzz_23(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::DrawIndexedInstanced on GraphicsCommandList, of random arguments.
-fn fuzz_24(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_26(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10351,7 +11233,7 @@ fn fuzz_24(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::Dispatch on GraphicsCommandList, of random arguments.
-fn fuzz_25(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_27(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10361,7 +11243,7 @@ fn fuzz_25(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::CopyBufferRegion on GraphicsCommandList, of random arguments.
-fn fuzz_26(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_28(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10377,13 +11259,20 @@ fn fuzz_26(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::CopyTextureRegion on GraphicsCommandList, of random arguments.
-fn fuzz_27(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_29(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
     let v1 = if r.coin() {
-        Some(&data_direct3d_12::decode_windows_win32_graphics_direct_3d12_d_3d12_box(&r.bytes(24)))
+        Some(&direct3d_12::structures::Box {
+            left: r.value::<u32>(),
+            top: r.value::<u32>(),
+            front: r.value::<u32>(),
+            right: r.value::<u32>(),
+            bottom: r.value::<u32>(),
+            back: r.value::<u32>(),
+        })
     } else {
         None
     };
@@ -10392,7 +11281,7 @@ fn fuzz_27(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::IASetPrimitiveTopology on GraphicsCommandList, of random arguments.
-fn fuzz_28(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_30(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10402,7 +11291,7 @@ fn fuzz_28(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::SetPipelineState on GraphicsCommandList, of random arguments.
-fn fuzz_29(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_31(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10415,7 +11304,7 @@ fn fuzz_29(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::ResourceBarrier on GraphicsCommandList, of random arguments.
-fn fuzz_30(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_32(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10451,7 +11340,7 @@ fn fuzz_30(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::SetDescriptorHeaps on GraphicsCommandList, of random arguments.
-fn fuzz_31(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_33(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10464,7 +11353,7 @@ fn fuzz_31(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::SetComputeRootSignature on GraphicsCommandList, of random arguments.
-fn fuzz_32(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_34(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10474,7 +11363,7 @@ fn fuzz_32(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::SetGraphicsRootSignature on GraphicsCommandList, of random arguments.
-fn fuzz_33(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_35(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10484,7 +11373,7 @@ fn fuzz_33(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable on GraphicsCommandList, of random arguments.
-fn fuzz_34(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_36(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10521,7 +11410,7 @@ fn fuzz_34(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::SetComputeRootConstantBufferView on GraphicsCommandList, of random arguments.
-fn fuzz_35(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_37(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10545,7 +11434,7 @@ fn fuzz_35(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView on GraphicsCommandList, of random arguments.
-fn fuzz_36(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_38(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10569,7 +11458,7 @@ fn fuzz_36(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView on GraphicsCommandList, of random arguments.
-fn fuzz_37(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_39(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10593,54 +11482,6 @@ fn fuzz_37(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::IASetIndexBuffer on GraphicsCommandList, of random arguments.
-fn fuzz_38(o: &Objects, r: &mut Rng) -> bool {
-    let Some(this) = o.k56.as_ref() else {
-        return false;
-    };
-    let count = r.below(SLICE_LENGTHS);
-    let v1 = {
-        let mut choices = Vec::new();
-        if let Some(x) = o.b0.as_ref() {
-            choices.push(x);
-        }
-        if let Some(x) = o.k59.as_ref() {
-            choices.push(x);
-        }
-        if choices.is_empty() {
-            return false;
-        }
-        let at = r.below(choices.len());
-        choices.swap_remove(at)
-    };
-    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }, size_in_bytes: r.below(320).try_into().unwrap_or_default(), format: directx_graphics_infrastructure::enumerations::Format(r.value()) }));
-    true
-}
-
-/// ID3D12GraphicsCommandList::IASetVertexBuffers on GraphicsCommandList, of random arguments.
-fn fuzz_39(o: &Objects, r: &mut Rng) -> bool {
-    let Some(this) = o.k56.as_ref() else {
-        return false;
-    };
-    let count = r.below(SLICE_LENGTHS);
-    let v1 = {
-        let mut choices = Vec::new();
-        if let Some(x) = o.b0.as_ref() {
-            choices.push(x);
-        }
-        if let Some(x) = o.k59.as_ref() {
-            choices.push(x);
-        }
-        if choices.is_empty() {
-            return false;
-        }
-        let at = r.below(choices.len());
-        choices.swap_remove(at)
-    };
-    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::ia_set_vertex_buffers(this, r.value::<u32>(), &[direct3d_12::structures::VertexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }, size_in_bytes: r.below(320).try_into().unwrap_or_default(), stride_in_bytes: r.value::<u32>() }]);
-    true
-}
-
-/// ID3D12GraphicsCommandList::SOSetTargets on GraphicsCommandList, of random arguments.
 fn fuzz_40(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
@@ -10660,12 +11501,84 @@ fn fuzz_40(o: &Objects, r: &mut Rng) -> bool {
         let at = r.below(choices.len());
         choices.swap_remove(at)
     };
-    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::so_set_targets(this, r.value::<u32>(), &[direct3d_12::structures::StreamOutputBufferView { buffer_location: Some(direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }), size_in_bytes: r.below(320).try_into().unwrap_or_default(), buffer_filled_size_location: Some(direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }) }]);
+    let v1_given = r.coin();
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }, size_in_bytes: r.below(320).try_into().unwrap_or_default(), format: directx_graphics_infrastructure::enumerations::Format(r.value()) }).filter(|_| v1_given));
+    true
+}
+
+/// ID3D12GraphicsCommandList::IASetVertexBuffers on GraphicsCommandList, of random arguments.
+fn fuzz_41(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k56.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = {
+        let mut choices = Vec::new();
+        if let Some(x) = o.b0.as_ref() {
+            choices.push(x);
+        }
+        if let Some(x) = o.k59.as_ref() {
+            choices.push(x);
+        }
+        if choices.is_empty() {
+            return false;
+        }
+        let at = r.below(choices.len());
+        choices.swap_remove(at)
+    };
+    let v1_list: Vec<_> = (0..count)
+        .map(|_| direct3d_12::structures::VertexBufferView {
+            buffer_location: direct3d_12::GpuAddress {
+                resource: v1,
+                offset: u64::try_from(r.below(320)).unwrap_or_default(),
+            },
+            size_in_bytes: r.below(320).try_into().unwrap_or_default(),
+            stride_in_bytes: r.value::<u32>(),
+        })
+        .collect();
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::ia_set_vertex_buffers(this, r.value::<u32>(), v1_list.as_slice());
+    true
+}
+
+/// ID3D12GraphicsCommandList::SOSetTargets on GraphicsCommandList, of random arguments.
+fn fuzz_42(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k56.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = {
+        let mut choices = Vec::new();
+        if let Some(x) = o.b0.as_ref() {
+            choices.push(x);
+        }
+        if let Some(x) = o.k59.as_ref() {
+            choices.push(x);
+        }
+        if choices.is_empty() {
+            return false;
+        }
+        let at = r.below(choices.len());
+        choices.swap_remove(at)
+    };
+    let v1_list: Vec<_> = (0..count)
+        .map(|_| direct3d_12::structures::StreamOutputBufferView {
+            buffer_location: Some(direct3d_12::GpuAddress {
+                resource: v1,
+                offset: u64::try_from(r.below(320)).unwrap_or_default(),
+            }),
+            size_in_bytes: r.below(320).try_into().unwrap_or_default(),
+            buffer_filled_size_location: Some(direct3d_12::GpuAddress {
+                resource: v1,
+                offset: u64::try_from(r.below(320)).unwrap_or_default(),
+            }),
+        })
+        .collect();
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::so_set_targets(this, r.value::<u32>(), v1_list.as_slice());
     true
 }
 
 /// ID3D12GraphicsCommandList::OMSetRenderTargets on GraphicsCommandList, of random arguments.
-fn fuzz_41(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_43(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10735,7 +11648,7 @@ fn fuzz_41(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::ClearRenderTargetView on GraphicsCommandList, of random arguments.
-fn fuzz_42(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_44(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10768,8 +11681,11 @@ fn fuzz_42(o: &Objects, r: &mut Rng) -> bool {
         index: r.value::<u32>(),
     };
     let s3: Vec<_> = (0..count)
-        .map(|_| {
-            data_directx_graphics_infrastructure::decode_windows_win32_foundation_rect(&r.bytes(16))
+        .map(|_| component_object_model::structures::Rect {
+            left: r.value::<i32>(),
+            top: r.value::<i32>(),
+            right: r.value::<i32>(),
+            bottom: r.value::<i32>(),
         })
         .collect();
     let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::clear_render_target_view(this, v2, &Default::default(), s3.as_slice());
@@ -10777,7 +11693,7 @@ fn fuzz_42(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::BeginQuery on GraphicsCommandList, of random arguments.
-fn fuzz_43(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_45(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10790,7 +11706,7 @@ fn fuzz_43(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::EndQuery on GraphicsCommandList, of random arguments.
-fn fuzz_44(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_46(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10803,7 +11719,7 @@ fn fuzz_44(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::ResolveQueryData on GraphicsCommandList, of random arguments.
-fn fuzz_45(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_47(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -10818,8 +11734,52 @@ fn fuzz_45(o: &Objects, r: &mut Rng) -> bool {
     true
 }
 
+/// ID3D12Resource::Map on Resource, of random arguments.
+fn fuzz_48(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k59.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = if r.coin() {
+        Some(&direct3d_12::structures::Range {
+            begin: r.value::<usize>(),
+            end: r.value::<usize>(),
+        })
+    } else {
+        None
+    };
+    let _ = <direct3d_12_direct::SystemResource<Api> as direct3d_12::Resource>::map(
+        this,
+        r.value::<u32>(),
+        v1,
+    );
+    true
+}
+
+/// ID3D12Resource::Unmap on Resource, of random arguments.
+fn fuzz_49(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k59.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = if r.coin() {
+        Some(&direct3d_12::structures::Range {
+            begin: r.value::<usize>(),
+            end: r.value::<usize>(),
+        })
+    } else {
+        None
+    };
+    let _ = <direct3d_12_direct::SystemResource<Api> as direct3d_12::Resource>::unmap(
+        this,
+        r.value::<u32>(),
+        v1,
+    );
+    true
+}
+
 /// ID3D12Resource::GetDesc on Resource, of random arguments.
-fn fuzz_46(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_50(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k59.as_ref() else {
         return false;
     };
@@ -10829,11 +11789,29 @@ fn fuzz_46(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// D3D12CreateDevice, of random arguments.
-fn fuzz_47(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_51(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let _ = <Api as direct3d_12::Direct3D12>::create_device(
         &o.api,
-        None,
+        match r.below(11) {
+            0 => o
+                .k51
+                .as_ref()
+                .map(direct3d_12::UnknownRef::CommandAllocator),
+            1 => o.k52.as_ref().map(direct3d_12::UnknownRef::CommandQueue),
+            2 => o.k53.as_ref().map(direct3d_12::UnknownRef::DescriptorHeap),
+            3 => o.k54.as_ref().map(direct3d_12::UnknownRef::Device),
+            4 => o.k55.as_ref().map(direct3d_12::UnknownRef::Fence),
+            5 => o
+                .k56
+                .as_ref()
+                .map(direct3d_12::UnknownRef::GraphicsCommandList),
+            6 => o.k57.as_ref().map(direct3d_12::UnknownRef::PipelineState),
+            7 => o.k58.as_ref().map(direct3d_12::UnknownRef::QueryHeap),
+            8 => o.k59.as_ref().map(direct3d_12::UnknownRef::Resource),
+            9 => o.k60.as_ref().map(direct3d_12::UnknownRef::RootSignature),
+            _ => None,
+        },
         direct3d_common::enumerations::FeatureLevel(r.value()),
         &Default::default(),
     );
@@ -10863,12 +11841,13 @@ fn drop_some(o: &mut Objects, r: &mut Rng, one_in: usize) {
 }
 
 /// Every method's fuzzer, picked from at random.
-const FUZZERS: [fn(&Objects, &mut Rng) -> bool; 48] = [
+const FUZZERS: [fn(&Objects, &mut Rng) -> bool; 52] = [
     fuzz_0, fuzz_1, fuzz_2, fuzz_3, fuzz_4, fuzz_5, fuzz_6, fuzz_7, fuzz_8, fuzz_9, fuzz_10,
     fuzz_11, fuzz_12, fuzz_13, fuzz_14, fuzz_15, fuzz_16, fuzz_17, fuzz_18, fuzz_19, fuzz_20,
     fuzz_21, fuzz_22, fuzz_23, fuzz_24, fuzz_25, fuzz_26, fuzz_27, fuzz_28, fuzz_29, fuzz_30,
     fuzz_31, fuzz_32, fuzz_33, fuzz_34, fuzz_35, fuzz_36, fuzz_37, fuzz_38, fuzz_39, fuzz_40,
-    fuzz_41, fuzz_42, fuzz_43, fuzz_44, fuzz_45, fuzz_46, fuzz_47,
+    fuzz_41, fuzz_42, fuzz_43, fuzz_44, fuzz_45, fuzz_46, fuzz_47, fuzz_48, fuzz_49, fuzz_50,
+    fuzz_51,
 ];
 
 /// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and

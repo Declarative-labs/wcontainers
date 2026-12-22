@@ -1134,6 +1134,31 @@ pub const SUITE_DIFFERENT: &[(&str, &str)] = &[
     ("ID3D11ClassInstance::GetClassLinkage", "the serving glue answers the class linkage it made the class instance with, never asking the implementation; the method takes no argument"),
 ];
 
+/// The choices of an argument (src/glue_choices.rs) no call through both glues hands the implementation, each with why: the
+/// method, the part of its arguments, the choice.
+pub const NEVER_CROSSES: &[(&str, &str, &str, &str)] = &[
+    ("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews", "uav_initial_counts.len()", "0", "C has one form of no counts, a null pointer, which reads as none given"),
+    ("ID3D11Device::CreateBuffer", "initial_data.sys_mem.len()", "0", NO_BYTES),
+    ("ID3D11Device::CreateTexture1D", "initial_data[].sys_mem.len()", "0", NO_BYTES),
+    ("ID3D11Device::CreateTexture2D", "initial_data[].sys_mem.len()", "0", NO_BYTES),
+    ("ID3D11Device::CreateTexture3D", "initial_data[].sys_mem.len()", "0", NO_BYTES),
+];
+
+/// Why no subresource of no bytes crosses (`NEVER_CROSSES`).
+const NO_BYTES: &str = "the serving glue hands the bytes the resource's description names, at least one";
+
+/// Arguments the hostile crates' fuzz passes beside the suite's (`SUITE_ARGUMENTS`): the smallest resources, of one byte,
+/// and a texture of two levels, whose initial bytes a glue may cut or mix up; and an upload into an empty box, which
+/// writes nothing.
+pub const FUZZED_ARGUMENTS: &[(&str, &str, &str)] = &[
+    ("ID3D11DeviceContext::UpdateSubresource", "dst_box", "Some(&direct3d_11::structures::Box { left: 0_u32, top: 0_u32, front: 0_u32, right: 0_u32, bottom: 0_u32, back: 0_u32 })"),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_box", "Some(&direct3d_11::structures::Box { left: 0_u32, top: 0_u32, front: 0_u32, right: 0_u32, bottom: 0_u32, back: 0_u32 })"),
+    ("ID3D11Device::CreateBuffer", "desc", "&direct3d_11::structures::BufferDesc { byte_width: 1_u32, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 1_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32, structure_byte_stride: 0_u32 }"),
+    ("ID3D11Device::CreateTexture1D", "desc", "&direct3d_11::structures::Texture1DDesc { width: 1_u32, mip_levels: 1_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }"),
+    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 1_u32, height: 1_u32, mip_levels: 1_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }"),
+    ("ID3D11Device::CreateTexture3D", "desc", "&direct3d_11::structures::Texture3DDesc { width: 2_u32, height: 1_u32, depth: 1_u32, mip_levels: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 8_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }"),
+];
+
 /// Arguments the conformance suite passes in place of its known values (method, argument, Rust expression in the
 /// suite's names): each valid by the method's documented rules and the length rules of lengths.rs, every field or value
 /// not the type's default where the glue lets another pass, so that the call reaches the implementation through both

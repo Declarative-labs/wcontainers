@@ -881,8 +881,10 @@ impl Writer<'_, '_> {
         // A list is listed only where the calling glue calls the method through to the implementation: a method refused
         // by its form (NOT GLUED) or kept from the system by a pin (src/api.rs: never called, or answered by the glue)
         // never hands its list to an implementation, so no fuzz can reach it.
+        // Nor does the serving glue call the Mapped line's two methods: it lends C no copy of its own.
         let called_through = glued.is_some()
-            && !self.g.holds_of(place).iter().any(|hold| matches!(hold, crate::api::Hold::NotCalled { .. } | crate::api::Hold::Answers { .. }));
+            && !self.g.holds_of(place).iter().any(|hold| matches!(hold, crate::api::Hold::NotCalled { .. } | crate::api::Hold::Answers { .. }))
+            && !self.g.exceptions().any(|exception| matches!(exception, Exception::Mapped { method, until, .. } if [*method, *until].contains(&place)));
         if self.hostile.get() {
             for (name, ty) in inputs {
                 self.object_paths.borrow_mut().clear();
@@ -899,6 +901,15 @@ impl Writer<'_, '_> {
                         self.listed_paths.borrow_mut().extend(paths.into_iter().map(|path| (place.to_string(), path)));
                     }
                 }
+            }
+            // Each random choice the call carries, listed as the lists are (src/glue_choices.rs).
+            if called_through {
+                let mut choices = Vec::new();
+                let noted = self.noted_choices(&named_place, inputs, &mut choices);
+                if !noted.is_empty() {
+                    let _ = writeln!(text, "        if noting() {{\n{noted}        }}");
+                }
+                self.listed_choices.borrow_mut().extend(choices.into_iter().map(|choice| (place.to_string(), choice)));
             }
         }
         // The recorder logs every argument it received, so that the suite can compare what reaches it through both glues
@@ -1227,6 +1238,7 @@ impl Writer<'_, '_> {
         text.push_str("#![allow(unused_variables, unused_imports, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, reason = \"generated: every method has the same shape\")]\n\n");
         let hostile = self.hostile.get();
         self.listed_paths.borrow_mut().clear();
+        self.listed_choices.borrow_mut().clear();
         text.push_str(if hostile { super::hostile::HOSTILE_BASE } else { RECORDER_BASE });
         text.push_str(super::hostile::KNOWN_VALUES);
         let lies = hostile && super::hostile::lies_tested(spec.folder);
@@ -1234,6 +1246,7 @@ impl Writer<'_, '_> {
             text.push_str(super::hostile::HOSTILE_IDENTITY);
         }
         if hostile {
+            text.push_str(super::choices::HOSTILE_CHOICES);
             text.push_str(if self.asked_apis().is_ok_and(|apis| apis.contains(&api)) { super::hostile::HOSTILE_ASKED } else { super::hostile::HOSTILE_NOT_ASKED });
         }
         let named = !hostile && answers_named(spec.folder);
@@ -1418,6 +1431,7 @@ impl Writer<'_, '_> {
                 "/// Each list that can hold objects, taken by a method of this API the calling glue calls through to the implementation\n/// (not refused by its form, not pinned), by its place, with each path an object in it is held at (`ELEMENT`, or a field\n/// of the element from it down, a union's member as `field.Member.`): a fuzz shows objects reach the implementation at\n/// exactly these (`object_paths_reached`).\npub const OBJECT_PATHS: [(&str, &str); {}] = [\n{rows}];\n",
                 listed.len()
             );
+            text.push_str(&self.choices_table());
         }
         text
     }
@@ -1757,5 +1771,28 @@ mod made_value_guard_tests {
             assert_eq!(writer.made_value("Self::Api as A"), None);
             assert_eq!(writer.made_value("<T>::Buffer"), None);
         });
+    }
+
+    /// A tuple the recorder makes, and the text its answer shows, hold each part whole.
+    ///
+    /// A comma inside a part's brackets parts nothing.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_tuple_made_holds_each_whole_part() {
+        with_writer_of_no_api(|writer| {
+            assert_eq!(writer.made_value("(Option<Pair<u8, u16>>, Vec<u32>)").as_deref(), Some("(None, Vec::new())"));
+            assert_eq!(writer.made_text("(Option<Pair<u8, u16>>, Vec<u32>)").as_deref(), Some("(None, [])"));
+        });
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    /// A list splits at its top-level commas only: none inside parentheses, angle brackets or square brackets.
+    #[test]
+    fn a_list_splits_at_its_top_level_commas_only() {
+        assert_eq!(super::split_types("A<B, C>, (D, E), [F; 2], G"), ["A<B, C>", "(D, E)", "[F; 2]", "G"]);
+        assert_eq!(super::split_types(crate::rust_types::U32), [crate::rust_types::U32]);
+        assert_eq!(super::split_types(" "), Vec::<String>::new());
     }
 }

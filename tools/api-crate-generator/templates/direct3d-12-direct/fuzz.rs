@@ -7,7 +7,7 @@
 //! FUZZ_SEED and FUZZ_CALLS choose the long run, which the gate runs under AddressSanitizer.
 
 use wcontainers_direct3d_12_hostile::{
-    OBJECT_PATHS, Objects, Rng, fuzz, live, make_all, object_paths_reached, objects_reached, objects_reached_at, reached,
+    OBJECT_PATHS, Objects, Rng, choices_listed, choices_reached, fuzz, live, note_choices, make_all, object_paths_reached, objects_reached, objects_reached_at, reached,
 };
 use wcontainers_direct3d_12::names::{ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS, ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW, ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS, ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS, ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE, ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS};
 
@@ -104,6 +104,33 @@ fn run(seed: u64, calls: u64) {
 #[test]
 fn a_short_fuzz_calls_methods_and_gives_every_object_back() {
     run(1, 20_000);
+}
+
+/// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
+/// the fuzz makes.
+const CHOICE_CALLS: u64 = 100_000;
+const CHOICE_LOOKS: usize = 40;
+
+/// Every choice of every part of an argument that `CHOICES` lists reaches the implementation through both glues, and no
+/// other: an optional value given and none, a list of no, one and more elements, a reference naming each kind held, a
+/// union holding each member, each text and each Boolean.
+#[test]
+fn a_fuzz_makes_every_choice_of_every_argument() {
+    let mut objects = Objects::new();
+    make_all(&mut objects);
+    let listed = choices_listed(&objects.held());
+    assert!(!listed.is_empty(), "no choice is listed");
+    note_choices(true);
+    let mut rng = Rng::new(1);
+    let looks = (1..=CHOICE_LOOKS).find(|_| {
+        fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});
+        choices_reached() == listed
+    });
+    println!("FUZZ CHOICES: listed {}, reached {}, after {looks:?} times {CHOICE_CALLS} calls", listed.len(), choices_reached().len());
+    for choice in listed.iter().filter(|choice| !choices_reached().contains(choice)) {
+        println!("NEVER CHOSEN: {choice:?}");
+    }
+    assert_eq!(choices_reached(), listed, "the choices that reached the implementation are not those CHOICES lists");
 }
 
 #[test]

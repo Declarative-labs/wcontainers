@@ -777,6 +777,69 @@ mod known_values_tests {
     }
 }
 
+/// Whether the choices of the calls that reach the implementation are noted (`note_choices`).
+static NOTING: AtomicBool = AtomicBool::new(false);
+/// Each choice noted: the method's place, the part of its arguments chosen, and the choice.
+static CHOSEN: Mutex<std::collections::BTreeSet<(String, String, String)>> =
+    Mutex::new(std::collections::BTreeSet::new());
+
+/// Notes the choices of every call that reaches the implementation from now on, or stops; forgets those noted before.
+pub fn note_choices(noting: bool) {
+    CHOSEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    NOTING.store(noting, Ordering::SeqCst);
+}
+
+/// Returns whether choices are noted now.
+fn noting() -> bool {
+    NOTING.load(Ordering::SeqCst)
+}
+
+/// Notes that a call of `place` reached the implementation with `choice` at `part` of its arguments.
+fn chose(place: &str, part: &str, choice: &str) {
+    CHOSEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert((place.to_string(), part.to_string(), choice.to_string()));
+}
+
+/// Returns every choice noted, in order.
+pub fn choices_reached() -> Vec<(String, String, String)> {
+    CHOSEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .cloned()
+        .collect()
+}
+
+/// How a list's length is noted: `0`, `1` or `more`.
+fn length(elements: usize) -> &'static str {
+    match elements {
+        0 => "0",
+        1 => "1",
+        _ => "more",
+    }
+}
+
+/// Returns every choice `CHOICES` lists, in order, but those naming a kind (`#`) of which no object is `held`: the fuzz
+/// cannot pass one.
+pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
+    let mut listed: Vec<(String, String, String)> = CHOICES
+        .iter()
+        .flat_map(|(place, part, choices)| {
+            choices
+                .iter()
+                .map(|choice| (place.to_string(), part.to_string(), choice.to_string()))
+        })
+        .filter(|(_, _, choice)| !choice.starts_with('#') || held.contains(&choice.as_str()))
+        .collect();
+    listed.sort();
+    listed
+}
+
 /// Counts nothing: no entry of the API's has an out-pointer the C caller's null sweep reads a count for.
 fn count_asked() {}
 
@@ -947,6 +1010,11 @@ impl Hostile for HostileLibrary {}
 /// of the element from it down, a union's member as `field.Member.`): a fuzz shows objects reach the implementation at
 /// exactly these (`object_paths_reached`).
 pub const OBJECT_PATHS: [(&str, &str); 0] = [];
+
+/// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its
+/// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach
+/// the implementation (`choices_reached`).
+pub const CHOICES: &[(&str, &str, &[&str])] = &[];
 
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).
 pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProtected", "true")];
