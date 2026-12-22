@@ -2629,39 +2629,10 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         let op = self.l.ir.op(id)?;
         let basic = op.ty.basic();
         let h = match basic {
-            Some(m) if m.size == 1 => {
-                let l = literal(Lowering::scalar(m.scalar)?, op.lits[0]);
-                if let Literal::F32(x) = l
-                    && !x.is_finite()
-                {
-                    // naga takes no infinite or NaN literals, and WGSL compilers refuse them as
-                    // constant expressions: the bits, read from a variable so the value is made at
-                    // run time, reinterpreted where used.
-                    let bits = self.lit(b, Literal::U32(op.lits[0] as u32));
-                    let ty = self.l.scalar_ty(Scalar::U32);
-                    let var = self.f.local_variables.append(
-                        LocalVariable {
-                            name: Some(format!("bits{id}")),
-                            ty,
-                            init: Some(bits),
-                        },
-                        Span::UNDEFINED,
-                    );
-                    let pointer = self.add(b, Expression::LocalVariable(var));
-                    let bits = self.add(b, Expression::Load { pointer });
-                    return Ok(self.add(
-                        b,
-                        Expression::As {
-                            expr: bits,
-                            kind: ScalarKind::Float,
-                            convert: None,
-                        },
-                    ));
-                }
-                self.add(b, Expression::Literal(l))
-            }
             Some(m) if non_finite(&op.ty, &op.lits) => {
-                // As for scalars: the bits, from a variable, reinterpreted.
+                // naga takes no infinite or NaN literals, and WGSL compilers refuse them as constant
+                // expressions: the bits, read from a variable so the value is made at run time,
+                // reinterpreted where used.
                 let ty = Ty {
                     dims: Vec::new(),
                     members: vec![Basic {
@@ -2699,6 +2670,10 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                     },
                 ));
             }
+            Some(m) if m.size == 1 => {
+                let l = literal(Lowering::scalar(m.scalar)?, op.lits[0]);
+                self.add(b, Expression::Literal(l))
+            }
             _ => {
                 let c = self.l.global_constant(id)?;
                 self.add(b, Expression::Constant(c))
@@ -2728,7 +2703,7 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
     /// and every pass over the module after it once per nested block, so nesting deeper than the
     /// SPIR-V reader takes is refused.
     fn region(&mut self, label: u32, stop: Option<u32>, t: Targets, out: &mut Block) -> Result<()> {
-        if self.nesting == naga::front::spv::NESTING_LIMIT {
+        if self.nesting >= naga::front::spv::NESTING_LIMIT {
             return Err(unsupported(crate::refusal::NESTING_BEYOND_LIMIT));
         }
         self.nesting += 1;

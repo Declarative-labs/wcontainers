@@ -760,11 +760,12 @@ fn selections_one_after_another_are_not_nested() {
     assert_eq!(p.leaves(&[("yes", b(true))], "o"), u(count as u32));
 }
 
-/// An undefined value is zero, a return may name a null value in a function giving nothing, and a
-/// vector holding an infinity and a NaN keeps their bits.
+/// An undefined value is zero, a return may name a null value in a function giving nothing, and a scalar
+/// or vector holding infinities or NaNs, some or all of its components, keeps their bits.
 #[test]
-fn undefined_values_are_zero_and_vectors_keep_infinities_and_nans() {
+fn undefined_values_are_zero_and_constants_keep_infinities_and_nans() {
     let bits = [1.0f32.to_bits(), 0xff80_0000, 0x7fc0_1234];
+    let (infinite, nan) = (0x7f80_0000, 0x7fc0_4321);
     let p = compute(
         &[
             op("none", code::UNDEF, ty(U32, 1), &[], &[]),
@@ -775,17 +776,29 @@ fn undefined_values_are_zero_and_vectors_keep_infinities_and_nans() {
                 &[],
                 &bits.map(u64::from),
             ),
+            op("both", code::CONSTANT, ty(F32, 2), &[], &[infinite, nan]),
+            op("one", code::CONSTANT, ty(F32, 1), &[], &[infinite]),
             lds("o", ty(U32, 1)),
             lds("w", ty(F32, 3)),
+            lds("w2", ty(F32, 2)),
+            lds("w1", ty(F32, 1)),
         ],
         &[
             store("o", "", "none"),
             store("w", "", "special"),
+            store("w2", "", "both"),
+            store("w1", "", "one"),
             op("", code::RETURN, VOID, &[""], &[]),
         ],
     );
     assert_eq!(p.leaves(&[("o", u(9))], "o"), u(0));
     assert_eq!(p.leaves(&[], "w").words(), bits);
+    let held = |name| p.leaves(&[], name).words();
+    assert_eq!(
+        held("w2").iter().map(|&w| w.into()).collect::<Vec<u64>>(),
+        [infinite, nan]
+    );
+    assert_eq!(held("w1"), [f32::INFINITY.to_bits()]);
 }
 
 /// Each function of the module has a name: the entry point `main`, the program's own function

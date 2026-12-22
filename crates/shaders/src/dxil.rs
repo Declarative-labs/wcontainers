@@ -1309,7 +1309,6 @@ pub(crate) fn draw_bases(
     let callee = module.functions.append(inner, Span::UNDEFINED);
 
     let mut f = Function {
-        name: Some(crate::ENTRY_POINT.into()),
         result,
         ..Default::default()
     };

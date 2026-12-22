@@ -145,6 +145,17 @@ impl<V: Ord + Clone, P: Ord + Clone, T: Ord + Clone> CombinationTracker<V, P, T>
 mod tests {
     use super::*;
 
+    /// The tuple drawn most often is the one of the most draws over every vertex shader together: 7, twice
+    /// by each of two, before 5, three times by one.
+    #[test]
+    fn the_most_drawn_tuple_is_counted_over_every_vertex_shader() {
+        let mut t = CombinationTracker::<char, char, u32>::default();
+        for (vertex, tuple, draws) in [('a', 5, 3), ('a', 7, 2), ('b', 7, 2)] {
+            t.record(&vertex, &tuple, draws);
+        }
+        assert_eq!(t.pick(&'c', &'c', |_| true), [7]);
+    }
+
     #[test]
     fn the_combination_tracker_picks_the_tuples_drawn() {
         // Vertex shaders are letters, programs pairs, tuples numbers; tuple 30 has a vertex layout the

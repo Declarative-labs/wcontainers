@@ -79,9 +79,9 @@ pub(super) fn viewed(
     Ok(out)
 }
 
-/// The view's kind of `global`, where it is read in its view's kind.
-pub(super) fn kind_of(viewed: &[Viewed], global: Handle<GlobalVariable>) -> Option<ScalarKind> {
-    viewed.iter().find(|v| v.global == global).map(|v| v.kind)
+/// Whether `global` is read in its view's kind.
+pub(super) fn is_viewed(viewed: &[Viewed], global: Handle<GlobalVariable>) -> bool {
+    viewed.iter().any(|v| v.global == global)
 }
 
 /// Declares each slot's texture in its view's kind, once every read of it is rewritten.

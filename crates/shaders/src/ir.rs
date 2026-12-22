@@ -196,26 +196,15 @@ impl Reader<'_> {
         let len = header.leading_ones() as usize;
         let bytes = self.data.get(self.at + 1..self.at + 1 + len)?;
         self.at += 1 + len;
-        if len == 0 {
-            return Some(((header as i8) << 1 >> 1) as i64 as u64);
-        }
-        let mut sym: u64 = if len < 7 {
-            let sign = 0x40u8 >> len;
-            let value = (header & (sign - 1)) as u64;
-            if header & sign != 0 {
-                value | !((sign as u64) - 1)
-            } else {
-                value
-            }
-        } else if len == 7 {
-            (bytes[0] >> 7) as u64 * u64::MAX
-        } else {
-            0
+        // The bits after the count and its zero, the first of them the sign; a count of seven leaves the
+        // sign to the next byte, one of eight has no bits to extend.
+        let first = match len {
+            0..=6 => i64::from((header << (len + 1)) as i8 >> (len + 1)),
+            7 => i64::from(bytes[0] as i8 >> 7),
+            _ => 0,
         };
-        for &b in bytes {
-            sym = (sym << 8) | b as u64;
-        }
-        Some(sym)
+        let next = |value: u64, &byte: &u8| (value << u8::BITS) + u64::from(byte);
+        Some(bytes.iter().fold(first.cast_unsigned(), next))
     }
 
     fn ty(&mut self) -> Option<Ty> {

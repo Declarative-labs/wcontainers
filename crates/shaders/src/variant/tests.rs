@@ -1304,21 +1304,23 @@ fn each_viewed_texture_takes_its_own_views_kind() {
 }
 
 /// A texture viewed as integers is loaded alone: a sample of it is refused by name, while a texture of
-/// another slot in the same program is sampled.
+/// another slot in the same program is loaded and sampled as it is declared.
 #[test]
 fn a_texture_viewed_as_integers_is_not_sampled() {
-    let refused = |viewed: u32| {
-        sampling(
-            "textureLoad(layered, vec2<i32>(5, 6), 1, 0) + textureSample(t, s, v.xy)",
-            true,
-            &[(T, S)],
-        )
-        .refused(&VariantKey {
-            texel_formats: alloc::vec![(viewed, Format::Rgba32Uint)],
-            ..Default::default()
-        })
+    let program = || {
+        let value = "textureLoad(layered, vec2<i32>(5, 6), 1, 0) + textureSample(t, s, v.xy)
+                     + textureLoad(t, vec2<i32>(5, 6), 0)";
+        sampling(value, true, &[(T, S)])
     };
-    assert_eq!(refused(LAYERED), None);
+    let key = |viewed: u32| VariantKey {
+        texel_formats: alloc::vec![(viewed, Format::Rgba32Uint)],
+        ..Default::default()
+    };
+    let refused = |viewed: u32| program().refused(&key(viewed));
+    assert_eq!(
+        program().rewritten(&key(LAYERED)).functions(),
+        ["load_4", "taken"]
+    );
     let name = crate::refusal::SAMPLED_VIEW_KIND;
     assert_eq!(refused(T), Some(ConvertError::Unsupported(name)));
 }

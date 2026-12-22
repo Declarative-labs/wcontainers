@@ -9,10 +9,11 @@ use crate::ConvertError;
 use crate::container::Element;
 use crate::ir::{Basic, interp, scalar};
 use crate::lower::{self, Placed};
+use crate::variant::push;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use naga::{
-    Binding, Expression, FunctionArgument, Interpolation, Module, Scalar, ScalarKind, Span,
+    Binding, Block, Expression, FunctionArgument, Interpolation, Module, Scalar, ScalarKind, Span,
     Statement,
 };
 use rspirv::dr::{self, Instruction, Operand};
@@ -166,9 +167,9 @@ pub(crate) fn finish(
         .first_mut()
         .ok_or(ConvertError::Malformed(staged::NO_MAIN.into()))?;
     let f = &mut ep.function;
-    let mut body = Vec::new();
+    let mut body = Block::new();
     for (var, helper, kind) in values {
-        let (value, first) = match helper {
+        let value = match helper {
             None => {
                 f.arguments.push(FunctionArgument {
                     name: Some(LAYER_ARGUMENT.into()),
@@ -182,49 +183,30 @@ pub(crate) fn finish(
                     }),
                 });
                 let index = f.arguments.len() as u32 - 1;
-                let value = f
-                    .expressions
-                    .append(Expression::FunctionArgument(index), Span::UNDEFINED);
-                (value, f.expressions.len())
+                push(f, &mut body, Expression::FunctionArgument(index))
             }
-            Some((global, member)) => {
-                let base = f
-                    .expressions
-                    .append(Expression::GlobalVariable(global), Span::UNDEFINED);
-                let first = f.expressions.len();
-                let pointer = f.expressions.append(
-                    Expression::AccessIndex {
-                        base,
-                        index: member,
-                    },
-                    Span::UNDEFINED,
-                );
-                let value = f
-                    .expressions
-                    .append(Expression::Load { pointer }, Span::UNDEFINED);
-                (value, first)
+            Some((global, index)) => {
+                let base = push(f, &mut body, Expression::GlobalVariable(global));
+                let pointer = push(f, &mut body, Expression::AccessIndex { base, index });
+                push(f, &mut body, Expression::Load { pointer })
             }
         };
         let value = match kind {
             ScalarKind::Uint => value,
-            kind => f.expressions.append(
+            kind => push(
+                f,
+                &mut body,
                 Expression::As {
                     expr: value,
                     kind,
                     convert: None,
                 },
-                Span::UNDEFINED,
             ),
         };
-        if f.expressions.len() > first {
-            body.push(Statement::Emit(f.expressions.range_from(first)));
-        }
-        let pointer = f
-            .expressions
-            .append(Expression::GlobalVariable(var), Span::UNDEFINED);
-        body.push(Statement::Store { pointer, value });
+        let pointer = push(f, &mut body, Expression::GlobalVariable(var));
+        body.push(Statement::Store { pointer, value }, Span::UNDEFINED);
     }
-    f.body.splice(..0, naga::Block::from_vec(body));
+    f.body.splice(..0, body);
     Ok(())
 }
 

@@ -2720,8 +2720,8 @@ fn loads(
             };
             let clamped = in_set(variant.min_lod_clamped, r);
             let decoded = decoded::format_of(&variant.decoded, Some(r));
-            let view = view_kind::kind_of(viewed, g);
-            if clamped || decoded.is_some() || view.is_some() {
+            let view = view_kind::is_viewed(viewed, g);
+            if clamped || decoded.is_some() || view {
                 sites.push((owner, h, r, g, clamped, decoded, view));
             }
         }
@@ -2757,7 +2757,7 @@ fn loads(
         let mut body = Block::new();
         let n = operands.len() - 1;
         // A decoded or viewed slot's variable is read directly, as its type changes after.
-        let retyped = decoded.is_some() || view.is_some();
+        let retyped = decoded.is_some() || view;
         let first = usize::from(retyped);
         let mut args = Vec::new();
         if retyped {
@@ -2799,7 +2799,7 @@ fn loads(
         if let Some(format) = decoded {
             value = decoded::texel(&mut callee, &mut body, value, format, result)?;
         }
-        if view.is_some() {
+        if view {
             let declared = module.types[result]
                 .inner
                 .scalar_kind()
