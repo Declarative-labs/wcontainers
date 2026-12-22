@@ -130,7 +130,8 @@ impl Lowering<'_> {
 
     /// Interpolates input `dcl` at the sample being run where the program runs per sample, reads it
     /// only through evaluations at samples and shares its location with nothing, so that an
-    /// evaluation at that sample is the interpolated value itself, as the hardware gives it.
+    /// evaluation at that sample is the interpolated value itself, as the hardware gives it. A flat
+    /// input stays flat wherever it is taken.
     fn interpolate_at_sample(&mut self, dcl: u32, evaluating: impl Fn(u16) -> bool) {
         let used_otherwise = self.ir.ops.iter().any(|op| {
             op.refs.first() == Some(&dcl)
@@ -151,9 +152,7 @@ impl Lowering<'_> {
         if !used_otherwise
             && !shared
             && location.is_some()
-            && [interp::FLAT, interp::CENTROID]
-                .iter()
-                .all(|mode| io.interpolation & mode == 0)
+            && io.interpolation & interp::CENTROID == 0
         {
             io.interpolation |= interp::SAMPLE;
         }
