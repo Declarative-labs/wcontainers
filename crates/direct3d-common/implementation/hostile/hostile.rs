@@ -824,9 +824,8 @@ fn length(elements: usize) -> &'static str {
     }
 }
 
-/// Returns every choice `CHOICES` lists, in order, but those naming a kind (`#`) of which no object is `held`: the fuzz
-/// cannot pass one.
-pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
+/// Returns every choice `CHOICES` lists, in order.
+pub fn choices_listed() -> Vec<(String, String, String)> {
     let mut listed: Vec<(String, String, String)> = CHOICES
         .iter()
         .flat_map(|(place, part, choices)| {
@@ -834,7 +833,6 @@ pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
                 .iter()
                 .map(|choice| (place.to_string(), part.to_string(), choice.to_string()))
         })
-        .filter(|(_, _, choice)| !choice.starts_with('#') || held.contains(&choice.as_str()))
         .collect();
     listed.sort();
     listed

@@ -825,9 +825,8 @@ fn length(elements: usize) -> &'static str {
     }
 }
 
-/// Returns every choice `CHOICES` lists, in order, but those naming a kind (`#`) of which no object is `held`: the fuzz
-/// cannot pass one.
-pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
+/// Returns every choice `CHOICES` lists, in order.
+pub fn choices_listed() -> Vec<(String, String, String)> {
     let mut listed: Vec<(String, String, String)> = CHOICES
         .iter()
         .flat_map(|(place, part, choices)| {
@@ -835,7 +834,6 @@ pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
                 .iter()
                 .map(|choice| (place.to_string(), part.to_string(), choice.to_string()))
         })
-        .filter(|(_, _, choice)| !choice.starts_with('#') || held.contains(&choice.as_str()))
         .collect();
     listed.sort();
     listed
@@ -1876,54 +1874,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -2611,54 +2609,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -3297,54 +3295,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
                 "device",
                 match &device {
                     directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                        "#directx_graphics_infrastructure::Adapter"
+                        "directx_graphics_infrastructure::Adapter"
                     }
                     directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                        "#directx_graphics_infrastructure::Debug"
+                        "directx_graphics_infrastructure::Debug"
                     }
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                        "#directx_graphics_infrastructure::DecodeSwapChain"
+                        "directx_graphics_infrastructure::DecodeSwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                        "#directx_graphics_infrastructure::Device"
+                        "directx_graphics_infrastructure::Device"
                     }
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                        "#directx_graphics_infrastructure::DisplayControl"
+                        "directx_graphics_infrastructure::DisplayControl"
                     }
                     directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                        "#directx_graphics_infrastructure::Factory"
+                        "directx_graphics_infrastructure::Factory"
                     }
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                        "#directx_graphics_infrastructure::FactoryMedia"
+                        "directx_graphics_infrastructure::FactoryMedia"
                     }
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                        "#directx_graphics_infrastructure::GraphicsAnalysis"
+                        "directx_graphics_infrastructure::GraphicsAnalysis"
                     }
                     directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                        "#directx_graphics_infrastructure::InfoQueue"
+                        "directx_graphics_infrastructure::InfoQueue"
                     }
                     directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                        "#directx_graphics_infrastructure::KeyedMutex"
+                        "directx_graphics_infrastructure::KeyedMutex"
                     }
                     directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                        "#directx_graphics_infrastructure::Output"
+                        "directx_graphics_infrastructure::Output"
                     }
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                        "#directx_graphics_infrastructure::OutputDuplication"
+                        "directx_graphics_infrastructure::OutputDuplication"
                     }
                     directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                        "#directx_graphics_infrastructure::Resource"
+                        "directx_graphics_infrastructure::Resource"
                     }
                     directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                        "#directx_graphics_infrastructure::Surface"
+                        "directx_graphics_infrastructure::Surface"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                        "#directx_graphics_infrastructure::SwapChain"
+                        "directx_graphics_infrastructure::SwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                        "#directx_graphics_infrastructure::SwapChainMedia"
+                        "directx_graphics_infrastructure::SwapChainMedia"
                     }
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                 },
             );
             chose(
@@ -3395,42 +3393,42 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
         record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW));
         if noting() {
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "device", match &device {
-directx_graphics_infrastructure::UnknownRef::Adapter(_) => "#directx_graphics_infrastructure::Adapter",
-directx_graphics_infrastructure::UnknownRef::Debug(_) => "#directx_graphics_infrastructure::Debug",
-directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "#directx_graphics_infrastructure::DecodeSwapChain",
-directx_graphics_infrastructure::UnknownRef::Device(_) => "#directx_graphics_infrastructure::Device",
-directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "#directx_graphics_infrastructure::DisplayControl",
-directx_graphics_infrastructure::UnknownRef::Factory(_) => "#directx_graphics_infrastructure::Factory",
-directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "#directx_graphics_infrastructure::FactoryMedia",
-directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "#directx_graphics_infrastructure::GraphicsAnalysis",
-directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "#directx_graphics_infrastructure::InfoQueue",
-directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "#directx_graphics_infrastructure::KeyedMutex",
-directx_graphics_infrastructure::UnknownRef::Output(_) => "#directx_graphics_infrastructure::Output",
-directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "#directx_graphics_infrastructure::OutputDuplication",
-directx_graphics_infrastructure::UnknownRef::Resource(_) => "#directx_graphics_infrastructure::Resource",
-directx_graphics_infrastructure::UnknownRef::Surface(_) => "#directx_graphics_infrastructure::Surface",
-directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "#directx_graphics_infrastructure::SwapChain",
-directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "#directx_graphics_infrastructure::SwapChainMedia",
-directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+directx_graphics_infrastructure::UnknownRef::Adapter(_) => "directx_graphics_infrastructure::Adapter",
+directx_graphics_infrastructure::UnknownRef::Debug(_) => "directx_graphics_infrastructure::Debug",
+directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "directx_graphics_infrastructure::DecodeSwapChain",
+directx_graphics_infrastructure::UnknownRef::Device(_) => "directx_graphics_infrastructure::Device",
+directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "directx_graphics_infrastructure::DisplayControl",
+directx_graphics_infrastructure::UnknownRef::Factory(_) => "directx_graphics_infrastructure::Factory",
+directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "directx_graphics_infrastructure::FactoryMedia",
+directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "directx_graphics_infrastructure::GraphicsAnalysis",
+directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "directx_graphics_infrastructure::InfoQueue",
+directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "directx_graphics_infrastructure::KeyedMutex",
+directx_graphics_infrastructure::UnknownRef::Output(_) => "directx_graphics_infrastructure::Output",
+directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "directx_graphics_infrastructure::OutputDuplication",
+directx_graphics_infrastructure::UnknownRef::Resource(_) => "directx_graphics_infrastructure::Resource",
+directx_graphics_infrastructure::UnknownRef::Surface(_) => "directx_graphics_infrastructure::Surface",
+directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_infrastructure::SwapChain",
+directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
+directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "window", match &window {
-directx_graphics_infrastructure::UnknownRef::Adapter(_) => "#directx_graphics_infrastructure::Adapter",
-directx_graphics_infrastructure::UnknownRef::Debug(_) => "#directx_graphics_infrastructure::Debug",
-directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "#directx_graphics_infrastructure::DecodeSwapChain",
-directx_graphics_infrastructure::UnknownRef::Device(_) => "#directx_graphics_infrastructure::Device",
-directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "#directx_graphics_infrastructure::DisplayControl",
-directx_graphics_infrastructure::UnknownRef::Factory(_) => "#directx_graphics_infrastructure::Factory",
-directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "#directx_graphics_infrastructure::FactoryMedia",
-directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "#directx_graphics_infrastructure::GraphicsAnalysis",
-directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "#directx_graphics_infrastructure::InfoQueue",
-directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "#directx_graphics_infrastructure::KeyedMutex",
-directx_graphics_infrastructure::UnknownRef::Output(_) => "#directx_graphics_infrastructure::Output",
-directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "#directx_graphics_infrastructure::OutputDuplication",
-directx_graphics_infrastructure::UnknownRef::Resource(_) => "#directx_graphics_infrastructure::Resource",
-directx_graphics_infrastructure::UnknownRef::Surface(_) => "#directx_graphics_infrastructure::Surface",
-directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "#directx_graphics_infrastructure::SwapChain",
-directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "#directx_graphics_infrastructure::SwapChainMedia",
-directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+directx_graphics_infrastructure::UnknownRef::Adapter(_) => "directx_graphics_infrastructure::Adapter",
+directx_graphics_infrastructure::UnknownRef::Debug(_) => "directx_graphics_infrastructure::Debug",
+directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "directx_graphics_infrastructure::DecodeSwapChain",
+directx_graphics_infrastructure::UnknownRef::Device(_) => "directx_graphics_infrastructure::Device",
+directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "directx_graphics_infrastructure::DisplayControl",
+directx_graphics_infrastructure::UnknownRef::Factory(_) => "directx_graphics_infrastructure::Factory",
+directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "directx_graphics_infrastructure::FactoryMedia",
+directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "directx_graphics_infrastructure::GraphicsAnalysis",
+directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "directx_graphics_infrastructure::InfoQueue",
+directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "directx_graphics_infrastructure::KeyedMutex",
+directx_graphics_infrastructure::UnknownRef::Output(_) => "directx_graphics_infrastructure::Output",
+directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "directx_graphics_infrastructure::OutputDuplication",
+directx_graphics_infrastructure::UnknownRef::Resource(_) => "directx_graphics_infrastructure::Resource",
+directx_graphics_infrastructure::UnknownRef::Surface(_) => "directx_graphics_infrastructure::Surface",
+directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_infrastructure::SwapChain",
+directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
+directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.stereo", &desc.stereo.to_string());
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "restrict_to_output", if restrict_to_output.is_some() { "given" } else { "none" });
@@ -3538,23 +3536,23 @@ directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
         record(called(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION));
         if noting() {
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "device", match &device {
-directx_graphics_infrastructure::UnknownRef::Adapter(_) => "#directx_graphics_infrastructure::Adapter",
-directx_graphics_infrastructure::UnknownRef::Debug(_) => "#directx_graphics_infrastructure::Debug",
-directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "#directx_graphics_infrastructure::DecodeSwapChain",
-directx_graphics_infrastructure::UnknownRef::Device(_) => "#directx_graphics_infrastructure::Device",
-directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "#directx_graphics_infrastructure::DisplayControl",
-directx_graphics_infrastructure::UnknownRef::Factory(_) => "#directx_graphics_infrastructure::Factory",
-directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "#directx_graphics_infrastructure::FactoryMedia",
-directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "#directx_graphics_infrastructure::GraphicsAnalysis",
-directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "#directx_graphics_infrastructure::InfoQueue",
-directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "#directx_graphics_infrastructure::KeyedMutex",
-directx_graphics_infrastructure::UnknownRef::Output(_) => "#directx_graphics_infrastructure::Output",
-directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "#directx_graphics_infrastructure::OutputDuplication",
-directx_graphics_infrastructure::UnknownRef::Resource(_) => "#directx_graphics_infrastructure::Resource",
-directx_graphics_infrastructure::UnknownRef::Surface(_) => "#directx_graphics_infrastructure::Surface",
-directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "#directx_graphics_infrastructure::SwapChain",
-directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "#directx_graphics_infrastructure::SwapChainMedia",
-directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+directx_graphics_infrastructure::UnknownRef::Adapter(_) => "directx_graphics_infrastructure::Adapter",
+directx_graphics_infrastructure::UnknownRef::Debug(_) => "directx_graphics_infrastructure::Debug",
+directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "directx_graphics_infrastructure::DecodeSwapChain",
+directx_graphics_infrastructure::UnknownRef::Device(_) => "directx_graphics_infrastructure::Device",
+directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "directx_graphics_infrastructure::DisplayControl",
+directx_graphics_infrastructure::UnknownRef::Factory(_) => "directx_graphics_infrastructure::Factory",
+directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "directx_graphics_infrastructure::FactoryMedia",
+directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "directx_graphics_infrastructure::GraphicsAnalysis",
+directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "directx_graphics_infrastructure::InfoQueue",
+directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "directx_graphics_infrastructure::KeyedMutex",
+directx_graphics_infrastructure::UnknownRef::Output(_) => "directx_graphics_infrastructure::Output",
+directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "directx_graphics_infrastructure::OutputDuplication",
+directx_graphics_infrastructure::UnknownRef::Resource(_) => "directx_graphics_infrastructure::Resource",
+directx_graphics_infrastructure::UnknownRef::Surface(_) => "directx_graphics_infrastructure::Surface",
+directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_infrastructure::SwapChain",
+directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
+directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.stereo", &desc.stereo.to_string());
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "restrict_to_output", if restrict_to_output.is_some() { "given" } else { "none" });
@@ -3646,54 +3644,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory for HostileFactory<A> 
                 "device",
                 match &device {
                     directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                        "#directx_graphics_infrastructure::Adapter"
+                        "directx_graphics_infrastructure::Adapter"
                     }
                     directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                        "#directx_graphics_infrastructure::Debug"
+                        "directx_graphics_infrastructure::Debug"
                     }
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                        "#directx_graphics_infrastructure::DecodeSwapChain"
+                        "directx_graphics_infrastructure::DecodeSwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                        "#directx_graphics_infrastructure::Device"
+                        "directx_graphics_infrastructure::Device"
                     }
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                        "#directx_graphics_infrastructure::DisplayControl"
+                        "directx_graphics_infrastructure::DisplayControl"
                     }
                     directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                        "#directx_graphics_infrastructure::Factory"
+                        "directx_graphics_infrastructure::Factory"
                     }
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                        "#directx_graphics_infrastructure::FactoryMedia"
+                        "directx_graphics_infrastructure::FactoryMedia"
                     }
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                        "#directx_graphics_infrastructure::GraphicsAnalysis"
+                        "directx_graphics_infrastructure::GraphicsAnalysis"
                     }
                     directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                        "#directx_graphics_infrastructure::InfoQueue"
+                        "directx_graphics_infrastructure::InfoQueue"
                     }
                     directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                        "#directx_graphics_infrastructure::KeyedMutex"
+                        "directx_graphics_infrastructure::KeyedMutex"
                     }
                     directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                        "#directx_graphics_infrastructure::Output"
+                        "directx_graphics_infrastructure::Output"
                     }
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                        "#directx_graphics_infrastructure::OutputDuplication"
+                        "directx_graphics_infrastructure::OutputDuplication"
                     }
                     directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                        "#directx_graphics_infrastructure::Resource"
+                        "directx_graphics_infrastructure::Resource"
                     }
                     directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                        "#directx_graphics_infrastructure::Surface"
+                        "directx_graphics_infrastructure::Surface"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                        "#directx_graphics_infrastructure::SwapChain"
+                        "directx_graphics_infrastructure::SwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                        "#directx_graphics_infrastructure::SwapChainMedia"
+                        "directx_graphics_infrastructure::SwapChainMedia"
                     }
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                 },
             );
             chose(
@@ -3765,54 +3763,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -4018,23 +4016,23 @@ impl<A: Hostile> directx_graphics_infrastructure::FactoryMedia for HostileFactor
         record(format!("{}(h_surface={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, h_surface));
         if noting() {
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "device", match &device {
-directx_graphics_infrastructure::UnknownRef::Adapter(_) => "#directx_graphics_infrastructure::Adapter",
-directx_graphics_infrastructure::UnknownRef::Debug(_) => "#directx_graphics_infrastructure::Debug",
-directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "#directx_graphics_infrastructure::DecodeSwapChain",
-directx_graphics_infrastructure::UnknownRef::Device(_) => "#directx_graphics_infrastructure::Device",
-directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "#directx_graphics_infrastructure::DisplayControl",
-directx_graphics_infrastructure::UnknownRef::Factory(_) => "#directx_graphics_infrastructure::Factory",
-directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "#directx_graphics_infrastructure::FactoryMedia",
-directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "#directx_graphics_infrastructure::GraphicsAnalysis",
-directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "#directx_graphics_infrastructure::InfoQueue",
-directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "#directx_graphics_infrastructure::KeyedMutex",
-directx_graphics_infrastructure::UnknownRef::Output(_) => "#directx_graphics_infrastructure::Output",
-directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "#directx_graphics_infrastructure::OutputDuplication",
-directx_graphics_infrastructure::UnknownRef::Resource(_) => "#directx_graphics_infrastructure::Resource",
-directx_graphics_infrastructure::UnknownRef::Surface(_) => "#directx_graphics_infrastructure::Surface",
-directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "#directx_graphics_infrastructure::SwapChain",
-directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "#directx_graphics_infrastructure::SwapChainMedia",
-directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+directx_graphics_infrastructure::UnknownRef::Adapter(_) => "directx_graphics_infrastructure::Adapter",
+directx_graphics_infrastructure::UnknownRef::Debug(_) => "directx_graphics_infrastructure::Debug",
+directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "directx_graphics_infrastructure::DecodeSwapChain",
+directx_graphics_infrastructure::UnknownRef::Device(_) => "directx_graphics_infrastructure::Device",
+directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "directx_graphics_infrastructure::DisplayControl",
+directx_graphics_infrastructure::UnknownRef::Factory(_) => "directx_graphics_infrastructure::Factory",
+directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "directx_graphics_infrastructure::FactoryMedia",
+directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "directx_graphics_infrastructure::GraphicsAnalysis",
+directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "directx_graphics_infrastructure::InfoQueue",
+directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "directx_graphics_infrastructure::KeyedMutex",
+directx_graphics_infrastructure::UnknownRef::Output(_) => "directx_graphics_infrastructure::Output",
+directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "directx_graphics_infrastructure::OutputDuplication",
+directx_graphics_infrastructure::UnknownRef::Resource(_) => "directx_graphics_infrastructure::Resource",
+directx_graphics_infrastructure::UnknownRef::Surface(_) => "directx_graphics_infrastructure::Surface",
+directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_infrastructure::SwapChain",
+directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
+directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.stereo", &desc.stereo.to_string());
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "restrict_to_output", if restrict_to_output.is_some() { "given" } else { "none" });
@@ -4050,23 +4048,23 @@ directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
         record(format!("{}(h_surface={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, h_surface));
         if noting() {
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "device", match &device {
-directx_graphics_infrastructure::UnknownRef::Adapter(_) => "#directx_graphics_infrastructure::Adapter",
-directx_graphics_infrastructure::UnknownRef::Debug(_) => "#directx_graphics_infrastructure::Debug",
-directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "#directx_graphics_infrastructure::DecodeSwapChain",
-directx_graphics_infrastructure::UnknownRef::Device(_) => "#directx_graphics_infrastructure::Device",
-directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "#directx_graphics_infrastructure::DisplayControl",
-directx_graphics_infrastructure::UnknownRef::Factory(_) => "#directx_graphics_infrastructure::Factory",
-directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "#directx_graphics_infrastructure::FactoryMedia",
-directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "#directx_graphics_infrastructure::GraphicsAnalysis",
-directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "#directx_graphics_infrastructure::InfoQueue",
-directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "#directx_graphics_infrastructure::KeyedMutex",
-directx_graphics_infrastructure::UnknownRef::Output(_) => "#directx_graphics_infrastructure::Output",
-directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "#directx_graphics_infrastructure::OutputDuplication",
-directx_graphics_infrastructure::UnknownRef::Resource(_) => "#directx_graphics_infrastructure::Resource",
-directx_graphics_infrastructure::UnknownRef::Surface(_) => "#directx_graphics_infrastructure::Surface",
-directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "#directx_graphics_infrastructure::SwapChain",
-directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "#directx_graphics_infrastructure::SwapChainMedia",
-directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+directx_graphics_infrastructure::UnknownRef::Adapter(_) => "directx_graphics_infrastructure::Adapter",
+directx_graphics_infrastructure::UnknownRef::Debug(_) => "directx_graphics_infrastructure::Debug",
+directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "directx_graphics_infrastructure::DecodeSwapChain",
+directx_graphics_infrastructure::UnknownRef::Device(_) => "directx_graphics_infrastructure::Device",
+directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "directx_graphics_infrastructure::DisplayControl",
+directx_graphics_infrastructure::UnknownRef::Factory(_) => "directx_graphics_infrastructure::Factory",
+directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "directx_graphics_infrastructure::FactoryMedia",
+directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "directx_graphics_infrastructure::GraphicsAnalysis",
+directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "directx_graphics_infrastructure::InfoQueue",
+directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "directx_graphics_infrastructure::KeyedMutex",
+directx_graphics_infrastructure::UnknownRef::Output(_) => "directx_graphics_infrastructure::Output",
+directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "directx_graphics_infrastructure::OutputDuplication",
+directx_graphics_infrastructure::UnknownRef::Resource(_) => "directx_graphics_infrastructure::Resource",
+directx_graphics_infrastructure::UnknownRef::Surface(_) => "directx_graphics_infrastructure::Surface",
+directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_infrastructure::SwapChain",
+directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
+directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "restrict_to_output", if restrict_to_output.is_some() { "given" } else { "none" });
         }
@@ -4796,54 +4794,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -5064,54 +5062,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Output5 for HostileOutput<A> {
                 "device",
                 match &device {
                     directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                        "#directx_graphics_infrastructure::Adapter"
+                        "directx_graphics_infrastructure::Adapter"
                     }
                     directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                        "#directx_graphics_infrastructure::Debug"
+                        "directx_graphics_infrastructure::Debug"
                     }
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                        "#directx_graphics_infrastructure::DecodeSwapChain"
+                        "directx_graphics_infrastructure::DecodeSwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                        "#directx_graphics_infrastructure::Device"
+                        "directx_graphics_infrastructure::Device"
                     }
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                        "#directx_graphics_infrastructure::DisplayControl"
+                        "directx_graphics_infrastructure::DisplayControl"
                     }
                     directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                        "#directx_graphics_infrastructure::Factory"
+                        "directx_graphics_infrastructure::Factory"
                     }
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                        "#directx_graphics_infrastructure::FactoryMedia"
+                        "directx_graphics_infrastructure::FactoryMedia"
                     }
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                        "#directx_graphics_infrastructure::GraphicsAnalysis"
+                        "directx_graphics_infrastructure::GraphicsAnalysis"
                     }
                     directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                        "#directx_graphics_infrastructure::InfoQueue"
+                        "directx_graphics_infrastructure::InfoQueue"
                     }
                     directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                        "#directx_graphics_infrastructure::KeyedMutex"
+                        "directx_graphics_infrastructure::KeyedMutex"
                     }
                     directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                        "#directx_graphics_infrastructure::Output"
+                        "directx_graphics_infrastructure::Output"
                     }
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                        "#directx_graphics_infrastructure::OutputDuplication"
+                        "directx_graphics_infrastructure::OutputDuplication"
                     }
                     directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                        "#directx_graphics_infrastructure::Resource"
+                        "directx_graphics_infrastructure::Resource"
                     }
                     directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                        "#directx_graphics_infrastructure::Surface"
+                        "directx_graphics_infrastructure::Surface"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                        "#directx_graphics_infrastructure::SwapChain"
+                        "directx_graphics_infrastructure::SwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                        "#directx_graphics_infrastructure::SwapChainMedia"
+                        "directx_graphics_infrastructure::SwapChainMedia"
                     }
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                 },
             );
             chose(
@@ -5142,23 +5140,23 @@ impl<A: Hostile> directx_graphics_infrastructure::Output4 for HostileOutput<A> {
         ));
         if noting() {
             chose(directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT, "concerned_device", match &concerned_device {
-directx_graphics_infrastructure::UnknownRef::Adapter(_) => "#directx_graphics_infrastructure::Adapter",
-directx_graphics_infrastructure::UnknownRef::Debug(_) => "#directx_graphics_infrastructure::Debug",
-directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "#directx_graphics_infrastructure::DecodeSwapChain",
-directx_graphics_infrastructure::UnknownRef::Device(_) => "#directx_graphics_infrastructure::Device",
-directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "#directx_graphics_infrastructure::DisplayControl",
-directx_graphics_infrastructure::UnknownRef::Factory(_) => "#directx_graphics_infrastructure::Factory",
-directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "#directx_graphics_infrastructure::FactoryMedia",
-directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "#directx_graphics_infrastructure::GraphicsAnalysis",
-directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "#directx_graphics_infrastructure::InfoQueue",
-directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "#directx_graphics_infrastructure::KeyedMutex",
-directx_graphics_infrastructure::UnknownRef::Output(_) => "#directx_graphics_infrastructure::Output",
-directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "#directx_graphics_infrastructure::OutputDuplication",
-directx_graphics_infrastructure::UnknownRef::Resource(_) => "#directx_graphics_infrastructure::Resource",
-directx_graphics_infrastructure::UnknownRef::Surface(_) => "#directx_graphics_infrastructure::Surface",
-directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "#directx_graphics_infrastructure::SwapChain",
-directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "#directx_graphics_infrastructure::SwapChainMedia",
-directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+directx_graphics_infrastructure::UnknownRef::Adapter(_) => "directx_graphics_infrastructure::Adapter",
+directx_graphics_infrastructure::UnknownRef::Debug(_) => "directx_graphics_infrastructure::Debug",
+directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "directx_graphics_infrastructure::DecodeSwapChain",
+directx_graphics_infrastructure::UnknownRef::Device(_) => "directx_graphics_infrastructure::Device",
+directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "directx_graphics_infrastructure::DisplayControl",
+directx_graphics_infrastructure::UnknownRef::Factory(_) => "directx_graphics_infrastructure::Factory",
+directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "directx_graphics_infrastructure::FactoryMedia",
+directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "directx_graphics_infrastructure::GraphicsAnalysis",
+directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "directx_graphics_infrastructure::InfoQueue",
+directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "directx_graphics_infrastructure::KeyedMutex",
+directx_graphics_infrastructure::UnknownRef::Output(_) => "directx_graphics_infrastructure::Output",
+directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "directx_graphics_infrastructure::OutputDuplication",
+directx_graphics_infrastructure::UnknownRef::Resource(_) => "directx_graphics_infrastructure::Resource",
+directx_graphics_infrastructure::UnknownRef::Surface(_) => "directx_graphics_infrastructure::Surface",
+directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_infrastructure::SwapChain",
+directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
+directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
         }
         Ok(Default::default())
@@ -5184,54 +5182,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Output3 for HostileOutput<A> {
                 "concerned_device",
                 match &concerned_device {
                     directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                        "#directx_graphics_infrastructure::Adapter"
+                        "directx_graphics_infrastructure::Adapter"
                     }
                     directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                        "#directx_graphics_infrastructure::Debug"
+                        "directx_graphics_infrastructure::Debug"
                     }
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                        "#directx_graphics_infrastructure::DecodeSwapChain"
+                        "directx_graphics_infrastructure::DecodeSwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                        "#directx_graphics_infrastructure::Device"
+                        "directx_graphics_infrastructure::Device"
                     }
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                        "#directx_graphics_infrastructure::DisplayControl"
+                        "directx_graphics_infrastructure::DisplayControl"
                     }
                     directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                        "#directx_graphics_infrastructure::Factory"
+                        "directx_graphics_infrastructure::Factory"
                     }
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                        "#directx_graphics_infrastructure::FactoryMedia"
+                        "directx_graphics_infrastructure::FactoryMedia"
                     }
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                        "#directx_graphics_infrastructure::GraphicsAnalysis"
+                        "directx_graphics_infrastructure::GraphicsAnalysis"
                     }
                     directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                        "#directx_graphics_infrastructure::InfoQueue"
+                        "directx_graphics_infrastructure::InfoQueue"
                     }
                     directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                        "#directx_graphics_infrastructure::KeyedMutex"
+                        "directx_graphics_infrastructure::KeyedMutex"
                     }
                     directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                        "#directx_graphics_infrastructure::Output"
+                        "directx_graphics_infrastructure::Output"
                     }
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                        "#directx_graphics_infrastructure::OutputDuplication"
+                        "directx_graphics_infrastructure::OutputDuplication"
                     }
                     directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                        "#directx_graphics_infrastructure::Resource"
+                        "directx_graphics_infrastructure::Resource"
                     }
                     directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                        "#directx_graphics_infrastructure::Surface"
+                        "directx_graphics_infrastructure::Surface"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                        "#directx_graphics_infrastructure::SwapChain"
+                        "directx_graphics_infrastructure::SwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                        "#directx_graphics_infrastructure::SwapChainMedia"
+                        "directx_graphics_infrastructure::SwapChainMedia"
                     }
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                 },
             );
         }
@@ -5312,23 +5310,23 @@ impl<A: Hostile> directx_graphics_infrastructure::Output1 for HostileOutput<A> {
             );
             if let Some(given) = &concerned_device {
                 chose(directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "concerned_device", match &given {
-directx_graphics_infrastructure::UnknownRef::Adapter(_) => "#directx_graphics_infrastructure::Adapter",
-directx_graphics_infrastructure::UnknownRef::Debug(_) => "#directx_graphics_infrastructure::Debug",
-directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "#directx_graphics_infrastructure::DecodeSwapChain",
-directx_graphics_infrastructure::UnknownRef::Device(_) => "#directx_graphics_infrastructure::Device",
-directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "#directx_graphics_infrastructure::DisplayControl",
-directx_graphics_infrastructure::UnknownRef::Factory(_) => "#directx_graphics_infrastructure::Factory",
-directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "#directx_graphics_infrastructure::FactoryMedia",
-directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "#directx_graphics_infrastructure::GraphicsAnalysis",
-directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "#directx_graphics_infrastructure::InfoQueue",
-directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "#directx_graphics_infrastructure::KeyedMutex",
-directx_graphics_infrastructure::UnknownRef::Output(_) => "#directx_graphics_infrastructure::Output",
-directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "#directx_graphics_infrastructure::OutputDuplication",
-directx_graphics_infrastructure::UnknownRef::Resource(_) => "#directx_graphics_infrastructure::Resource",
-directx_graphics_infrastructure::UnknownRef::Surface(_) => "#directx_graphics_infrastructure::Surface",
-directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "#directx_graphics_infrastructure::SwapChain",
-directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "#directx_graphics_infrastructure::SwapChainMedia",
-directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+directx_graphics_infrastructure::UnknownRef::Adapter(_) => "directx_graphics_infrastructure::Adapter",
+directx_graphics_infrastructure::UnknownRef::Debug(_) => "directx_graphics_infrastructure::Debug",
+directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => "directx_graphics_infrastructure::DecodeSwapChain",
+directx_graphics_infrastructure::UnknownRef::Device(_) => "directx_graphics_infrastructure::Device",
+directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => "directx_graphics_infrastructure::DisplayControl",
+directx_graphics_infrastructure::UnknownRef::Factory(_) => "directx_graphics_infrastructure::Factory",
+directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => "directx_graphics_infrastructure::FactoryMedia",
+directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => "directx_graphics_infrastructure::GraphicsAnalysis",
+directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => "directx_graphics_infrastructure::InfoQueue",
+directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => "directx_graphics_infrastructure::KeyedMutex",
+directx_graphics_infrastructure::UnknownRef::Output(_) => "directx_graphics_infrastructure::Output",
+directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => "directx_graphics_infrastructure::OutputDuplication",
+directx_graphics_infrastructure::UnknownRef::Resource(_) => "directx_graphics_infrastructure::Resource",
+directx_graphics_infrastructure::UnknownRef::Surface(_) => "directx_graphics_infrastructure::Surface",
+directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_infrastructure::SwapChain",
+directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
+directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
             }
         }
@@ -5356,54 +5354,54 @@ directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
                 "device",
                 match &device {
                     directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                        "#directx_graphics_infrastructure::Adapter"
+                        "directx_graphics_infrastructure::Adapter"
                     }
                     directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                        "#directx_graphics_infrastructure::Debug"
+                        "directx_graphics_infrastructure::Debug"
                     }
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                        "#directx_graphics_infrastructure::DecodeSwapChain"
+                        "directx_graphics_infrastructure::DecodeSwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                        "#directx_graphics_infrastructure::Device"
+                        "directx_graphics_infrastructure::Device"
                     }
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                        "#directx_graphics_infrastructure::DisplayControl"
+                        "directx_graphics_infrastructure::DisplayControl"
                     }
                     directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                        "#directx_graphics_infrastructure::Factory"
+                        "directx_graphics_infrastructure::Factory"
                     }
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                        "#directx_graphics_infrastructure::FactoryMedia"
+                        "directx_graphics_infrastructure::FactoryMedia"
                     }
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                        "#directx_graphics_infrastructure::GraphicsAnalysis"
+                        "directx_graphics_infrastructure::GraphicsAnalysis"
                     }
                     directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                        "#directx_graphics_infrastructure::InfoQueue"
+                        "directx_graphics_infrastructure::InfoQueue"
                     }
                     directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                        "#directx_graphics_infrastructure::KeyedMutex"
+                        "directx_graphics_infrastructure::KeyedMutex"
                     }
                     directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                        "#directx_graphics_infrastructure::Output"
+                        "directx_graphics_infrastructure::Output"
                     }
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                        "#directx_graphics_infrastructure::OutputDuplication"
+                        "directx_graphics_infrastructure::OutputDuplication"
                     }
                     directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                        "#directx_graphics_infrastructure::Resource"
+                        "directx_graphics_infrastructure::Resource"
                     }
                     directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                        "#directx_graphics_infrastructure::Surface"
+                        "directx_graphics_infrastructure::Surface"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                        "#directx_graphics_infrastructure::SwapChain"
+                        "directx_graphics_infrastructure::SwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                        "#directx_graphics_infrastructure::SwapChainMedia"
+                        "directx_graphics_infrastructure::SwapChainMedia"
                     }
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                 },
             );
         }
@@ -5485,54 +5483,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
                     "concerned_device",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -5564,54 +5562,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
                 "device",
                 match &device {
                     directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                        "#directx_graphics_infrastructure::Adapter"
+                        "directx_graphics_infrastructure::Adapter"
                     }
                     directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                        "#directx_graphics_infrastructure::Debug"
+                        "directx_graphics_infrastructure::Debug"
                     }
                     directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                        "#directx_graphics_infrastructure::DecodeSwapChain"
+                        "directx_graphics_infrastructure::DecodeSwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                        "#directx_graphics_infrastructure::Device"
+                        "directx_graphics_infrastructure::Device"
                     }
                     directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                        "#directx_graphics_infrastructure::DisplayControl"
+                        "directx_graphics_infrastructure::DisplayControl"
                     }
                     directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                        "#directx_graphics_infrastructure::Factory"
+                        "directx_graphics_infrastructure::Factory"
                     }
                     directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                        "#directx_graphics_infrastructure::FactoryMedia"
+                        "directx_graphics_infrastructure::FactoryMedia"
                     }
                     directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                        "#directx_graphics_infrastructure::GraphicsAnalysis"
+                        "directx_graphics_infrastructure::GraphicsAnalysis"
                     }
                     directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                        "#directx_graphics_infrastructure::InfoQueue"
+                        "directx_graphics_infrastructure::InfoQueue"
                     }
                     directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                        "#directx_graphics_infrastructure::KeyedMutex"
+                        "directx_graphics_infrastructure::KeyedMutex"
                     }
                     directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                        "#directx_graphics_infrastructure::Output"
+                        "directx_graphics_infrastructure::Output"
                     }
                     directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                        "#directx_graphics_infrastructure::OutputDuplication"
+                        "directx_graphics_infrastructure::OutputDuplication"
                     }
                     directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                        "#directx_graphics_infrastructure::Resource"
+                        "directx_graphics_infrastructure::Resource"
                     }
                     directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                        "#directx_graphics_infrastructure::Surface"
+                        "directx_graphics_infrastructure::Surface"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                        "#directx_graphics_infrastructure::SwapChain"
+                        "directx_graphics_infrastructure::SwapChain"
                     }
                     directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                        "#directx_graphics_infrastructure::SwapChainMedia"
+                        "directx_graphics_infrastructure::SwapChainMedia"
                     }
-                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                    directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                 },
             );
             chose(
@@ -5739,54 +5737,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -6130,54 +6128,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -6646,54 +6644,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -7301,54 +7299,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -8393,54 +8391,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -9357,43 +9355,43 @@ pub const OBJECT_PATHS: [(&str, &str); 0] = [];
 pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA, "data.len()", &["0", "1", "more"]),
     (directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE, "unknown", &["given", "none"]),
-    (directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE, "unknown", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE, "unknown", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, "shared_resource", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED, "enabled", &["false", "true"]),
-    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.stereo", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.windowed", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "restrict_to_output", &["given", "none"]),
-    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
-    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "window", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "window", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.stereo", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "restrict_to_output", &["given", "none"]),
-    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.stereo", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "restrict_to_output", &["given", "none"]),
-    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.windowed", &["false", "true"]),
-    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.stereo", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "restrict_to_output", &["given", "none"]),
-    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "restrict_to_output", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY, "b_enable", &["false"]),
     (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY, "b_enable", &["false"]),
     (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID, "b_enable", &["false"]),
     (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT, "b_mute", &["false", "true"]),
-    (directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, "device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, "supported_formats.len()", &["0", "1", "more"]),
-    (directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT, "concerned_device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
-    (directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT, "concerned_device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT, "concerned_device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT, "concerned_device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "mode_to_match.stereo", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "concerned_device", &["given", "none"]),
-    (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "concerned_device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
-    (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT, "device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "concerned_device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, "concerned_device", &["given", "none"]),
-    (directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, "concerned_device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
-    (directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP, "device", &["#directx_graphics_infrastructure::Adapter", "#directx_graphics_infrastructure::Debug", "#directx_graphics_infrastructure::DecodeSwapChain", "#directx_graphics_infrastructure::Device", "#directx_graphics_infrastructure::DisplayControl", "#directx_graphics_infrastructure::Factory", "#directx_graphics_infrastructure::FactoryMedia", "#directx_graphics_infrastructure::GraphicsAnalysis", "#directx_graphics_infrastructure::InfoQueue", "#directx_graphics_infrastructure::KeyedMutex", "#directx_graphics_infrastructure::Output", "#directx_graphics_infrastructure::OutputDuplication", "#directx_graphics_infrastructure::Resource", "#directx_graphics_infrastructure::Surface", "#directx_graphics_infrastructure::SwapChain", "#directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, "concerned_device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP, "exclusive", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA, "meta_data", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA, "meta_data.len()", &["0", "1", "more"]),
@@ -9636,82 +9634,6 @@ impl Objects {
         .iter()
         .filter(|held| **held)
         .count()
-    }
-}
-
-impl Objects {
-    /// The kinds an object is held of, as `CHOICES` names them.
-    pub fn held(&self) -> Vec<&'static str> {
-        [
-            (
-                self.k61.is_some(),
-                "#directx_graphics_infrastructure::Adapter",
-            ),
-            (
-                self.k62.is_some(),
-                "#directx_graphics_infrastructure::Debug",
-            ),
-            (
-                self.k63.is_some(),
-                "#directx_graphics_infrastructure::DecodeSwapChain",
-            ),
-            (
-                self.k64.is_some(),
-                "#directx_graphics_infrastructure::Device",
-            ),
-            (
-                self.k65.is_some(),
-                "#directx_graphics_infrastructure::DisplayControl",
-            ),
-            (
-                self.k66.is_some(),
-                "#directx_graphics_infrastructure::Factory",
-            ),
-            (
-                self.k67.is_some(),
-                "#directx_graphics_infrastructure::FactoryMedia",
-            ),
-            (
-                self.k68.is_some(),
-                "#directx_graphics_infrastructure::InfoQueue",
-            ),
-            (
-                self.k69.is_some(),
-                "#directx_graphics_infrastructure::KeyedMutex",
-            ),
-            (
-                self.k70.is_some(),
-                "#directx_graphics_infrastructure::Output",
-            ),
-            (
-                self.k71.is_some(),
-                "#directx_graphics_infrastructure::OutputDuplication",
-            ),
-            (
-                self.k72.is_some(),
-                "#directx_graphics_infrastructure::Resource",
-            ),
-            (
-                self.k73.is_some(),
-                "#directx_graphics_infrastructure::Surface",
-            ),
-            (
-                self.k74.is_some(),
-                "#directx_graphics_infrastructure::SwapChain",
-            ),
-            (
-                self.k75.is_some(),
-                "#directx_graphics_infrastructure::SwapChainMedia",
-            ),
-            (
-                self.k76.is_some(),
-                "#directx_graphics_infrastructure::GraphicsAnalysis",
-            ),
-        ]
-        .iter()
-        .filter(|(held, _)| *held)
-        .map(|(_, kind)| *kind)
-        .collect()
     }
 }
 

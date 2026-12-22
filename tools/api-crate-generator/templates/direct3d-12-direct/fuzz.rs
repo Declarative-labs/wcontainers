@@ -126,13 +126,13 @@ const ALLOWED: [(&str, &str, &str); 9] = [
 ];
 
 /// Every choice of every part of an argument that `CHOICES` lists reaches the implementation through both glues, and no
-/// other: an optional value given and none, a list of no, one and more elements, a reference naming each kind held, a
+/// other: an optional value given and none, a list of no, one and more elements, a reference naming each kind, a
 /// union holding each member, each text and each Boolean.
 #[test]
 fn a_fuzz_makes_every_choice_of_every_argument() {
     let mut objects = Objects::new();
     make_all(&mut objects);
-    let listed = choices_listed(&objects.held());
+    let listed = choices_listed();
     for (place, part, choice) in ALLOWED {
         assert!(listed.contains(&(place.to_string(), part.to_string(), choice.to_string())), "{place}: {part} may be {choice}, which CHOICES leaves out");
     }

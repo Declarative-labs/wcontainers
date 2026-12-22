@@ -32,7 +32,7 @@ const REFERENCE_OF_EVERY_KIND: &str = "::UnknownRef";
 const SLICE_STARTS: [&str; 2] = ["&[", "&'_ ["];
 const ARRAY_LENGTH: char = ';';
 /// The kind of an object that is neither side's own.
-const FOREIGN: &str = "#foreign";
+const FOREIGN: &str = "foreign";
 /// The texts told apart: an empty one and any other.
 const TEXTS: [&str; 2] = ["empty", "text"];
 /// The lengths of a list told apart: none, one element, and more (whose elements a glue may mix up).
@@ -77,23 +77,13 @@ fn length(elements: usize) -> &'static str {
     }
 }
 
-/// Returns every choice `CHOICES` lists, in order, but those naming a kind (`#`) of which no object is `held`: the fuzz
-/// cannot pass one.
-pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
-    let mut listed: Vec<(String, String, String)> = CHOICES
-        .iter()
-        .flat_map(|(place, part, choices)| choices.iter().map(|choice| (place.to_string(), part.to_string(), choice.to_string())))
-        .filter(|(_, _, choice)| !choice.starts_with('#') || held.contains(&choice.as_str()))
-        .collect();
+/// Returns every choice `CHOICES` lists, in order.
+pub fn choices_listed() -> Vec<(String, String, String)> {
+    let mut listed: Vec<(String, String, String)> = CHOICES.iter().flat_map(|(place, part, choices)| choices.iter().map(|choice| (place.to_string(), part.to_string(), choice.to_string()))).collect();
     listed.sort();
     listed
 }
 "#;
-
-/// Returns how a choice names the kind `name` of the API of alias `api`: `#api::Kind`.
-pub(super) fn kind_text(api: &str, name: &str) -> String {
-    format!("#{api}::{name}")
-}
 
 /// Returns the element type of a list by reference or owned; none for a fixed array or any other type.
 fn element_of(ty: &str) -> Option<&str> {
@@ -180,7 +170,7 @@ impl Writer<'_, '_> {
 
     /// Returns the lines noting the kind a reference of several kinds, `value` of the enum `path`, names.
     fn noted_reference(&self, place: &str, part: &str, value: &str, path: &str, choices: &mut Vec<Choice>) -> String {
-        let named = |kind: &crate::emit::Kind| (kind.name.clone(), kind_text(&alias(self.g.apis[kind.api]), &kind.name));
+        let named = |kind: &crate::emit::Kind| (kind.name.clone(), format!("{}::{}", alias(self.g.apis[kind.api]), kind.name));
         let kinds: BTreeSet<(String, String)> = match path.strip_suffix(REFERENCE_OF_EVERY_KIND) {
             Some(api) => self.g.kinds.iter().filter(|kind| alias(self.g.apis[kind.api]) == api).map(named).collect(),
             None => self.g.kinds_deriving(&self.enum_interface(path)).into_iter().map(|kind| named(&self.g.kinds[kind])).collect(),

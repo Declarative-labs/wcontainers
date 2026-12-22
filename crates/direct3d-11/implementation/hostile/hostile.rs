@@ -857,9 +857,8 @@ fn length(elements: usize) -> &'static str {
     }
 }
 
-/// Returns every choice `CHOICES` lists, in order, but those naming a kind (`#`) of which no object is `held`: the fuzz
-/// cannot pass one.
-pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
+/// Returns every choice `CHOICES` lists, in order.
+pub fn choices_listed() -> Vec<(String, String, String)> {
     let mut listed: Vec<(String, String, String)> = CHOICES
         .iter()
         .flat_map(|(place, part, choices)| {
@@ -867,7 +866,6 @@ pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
                 .iter()
                 .map(|choice| (place.to_string(), part.to_string(), choice.to_string()))
         })
-        .filter(|(_, _, choice)| !choice.starts_with('#') || held.contains(&choice.as_str()))
         .collect();
     listed.sort();
     listed
@@ -3584,91 +3582,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileAuthenticatedChannel<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -3829,91 +3823,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBlendState<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -4063,91 +4053,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBuffer<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -4200,54 +4186,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileBuffer<A> {
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -4852,91 +4838,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassInstance<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -5097,91 +5079,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassLinkage<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -5305,91 +5283,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCommandList<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -5506,91 +5480,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileComputeShader<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -5724,91 +5694,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCounter<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -5964,91 +5930,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCryptoSession<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -6316,91 +6278,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilState<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -6533,91 +6491,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilView<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -7525,10 +7479,10 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -7557,10 +7511,10 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -7589,10 +7543,10 @@ impl<A: Hostile> direct3d_11::Device3 for HostileDevice<A> {
                 direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -8775,10 +8729,10 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -8807,10 +8761,10 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -8839,10 +8793,10 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -8871,10 +8825,10 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                 direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -9832,91 +9786,87 @@ impl<A: Hostile> direct3d_11::Device for HostileDevice<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -10007,54 +9957,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -10735,10 +10685,10 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
                 "tiled_resource",
                 match &tiled_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -10806,20 +10756,20 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILE_MAPPINGS,
                 "dest_tiled_resource",
                 match &dest_tiled_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILE_MAPPINGS,
                 "source_tiled_resource",
                 match &source_tiled_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -10856,10 +10806,10 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILES,
                 "tiled_resource",
                 match &tiled_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -10934,89 +10884,77 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                     "tiled_resource_or_view_access_before_barrier",
                     match &given {
                         direct3d_11::DeviceChildRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::DeviceChildRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::DeviceChildRef::Buffer(_) => "#direct3d_11::Buffer",
+                        direct3d_11::DeviceChildRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::DeviceChildRef::Buffer(_) => "direct3d_11::Buffer",
                         direct3d_11::DeviceChildRef::ClassInstance(_) => {
-                            "#direct3d_11::ClassInstance"
+                            "direct3d_11::ClassInstance"
                         }
-                        direct3d_11::DeviceChildRef::ClassLinkage(_) => {
-                            "#direct3d_11::ClassLinkage"
-                        }
-                        direct3d_11::DeviceChildRef::CommandList(_) => "#direct3d_11::CommandList",
+                        direct3d_11::DeviceChildRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::DeviceChildRef::CommandList(_) => "direct3d_11::CommandList",
                         direct3d_11::DeviceChildRef::ComputeShader(_) => {
-                            "#direct3d_11::ComputeShader"
+                            "direct3d_11::ComputeShader"
                         }
-                        direct3d_11::DeviceChildRef::Counter(_) => "#direct3d_11::Counter",
+                        direct3d_11::DeviceChildRef::Counter(_) => "direct3d_11::Counter",
                         direct3d_11::DeviceChildRef::CryptoSession(_) => {
-                            "#direct3d_11::CryptoSession"
+                            "direct3d_11::CryptoSession"
                         }
                         direct3d_11::DeviceChildRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::DeviceChildRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
                         direct3d_11::DeviceChildRef::DeviceContext(_) => {
-                            "#direct3d_11::DeviceContext"
+                            "direct3d_11::DeviceContext"
                         }
                         direct3d_11::DeviceChildRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::DeviceChildRef::DomainShader(_) => {
-                            "#direct3d_11::DomainShader"
-                        }
-                        direct3d_11::DeviceChildRef::Fence(_) => "#direct3d_11::Fence",
+                        direct3d_11::DeviceChildRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::DeviceChildRef::Fence(_) => "direct3d_11::Fence",
                         direct3d_11::DeviceChildRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
+                            "direct3d_11::GeometryShader"
                         }
-                        direct3d_11::DeviceChildRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::DeviceChildRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::DeviceChildRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::DeviceChildRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::DeviceChildRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::DeviceChildRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::DeviceChildRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::DeviceChildRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::DeviceChildRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::DeviceChildRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::DeviceChildRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::DeviceChildRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::DeviceChildRef::SamplerState(_) => {
-                            "#direct3d_11::SamplerState"
-                        }
+                        direct3d_11::DeviceChildRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::DeviceChildRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::DeviceChildRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::DeviceChildRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::DeviceChildRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                        direct3d_11::DeviceChildRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::DeviceChildRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::DeviceChildRef::Texture3D(_) => "direct3d_11::Texture3D",
                         direct3d_11::DeviceChildRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
-                        direct3d_11::DeviceChildRef::VertexShader(_) => {
-                            "#direct3d_11::VertexShader"
-                        }
-                        direct3d_11::DeviceChildRef::VideoContext(_) => {
-                            "#direct3d_11::VideoContext"
-                        }
-                        direct3d_11::DeviceChildRef::VideoDecoder(_) => {
-                            "#direct3d_11::VideoDecoder"
-                        }
+                        direct3d_11::DeviceChildRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::DeviceChildRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::DeviceChildRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::DeviceChildRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
                         direct3d_11::DeviceChildRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
+                            "direct3d_11::VideoProcessor"
                         }
                         direct3d_11::DeviceChildRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::DeviceChildRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::DeviceChildRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
                     },
                 );
@@ -11036,89 +10974,77 @@ impl<A: Hostile> direct3d_11::DeviceContext2 for HostileDeviceContext<A> {
                     "tiled_resource_or_view_access_after_barrier",
                     match &given {
                         direct3d_11::DeviceChildRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::DeviceChildRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::DeviceChildRef::Buffer(_) => "#direct3d_11::Buffer",
+                        direct3d_11::DeviceChildRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::DeviceChildRef::Buffer(_) => "direct3d_11::Buffer",
                         direct3d_11::DeviceChildRef::ClassInstance(_) => {
-                            "#direct3d_11::ClassInstance"
+                            "direct3d_11::ClassInstance"
                         }
-                        direct3d_11::DeviceChildRef::ClassLinkage(_) => {
-                            "#direct3d_11::ClassLinkage"
-                        }
-                        direct3d_11::DeviceChildRef::CommandList(_) => "#direct3d_11::CommandList",
+                        direct3d_11::DeviceChildRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::DeviceChildRef::CommandList(_) => "direct3d_11::CommandList",
                         direct3d_11::DeviceChildRef::ComputeShader(_) => {
-                            "#direct3d_11::ComputeShader"
+                            "direct3d_11::ComputeShader"
                         }
-                        direct3d_11::DeviceChildRef::Counter(_) => "#direct3d_11::Counter",
+                        direct3d_11::DeviceChildRef::Counter(_) => "direct3d_11::Counter",
                         direct3d_11::DeviceChildRef::CryptoSession(_) => {
-                            "#direct3d_11::CryptoSession"
+                            "direct3d_11::CryptoSession"
                         }
                         direct3d_11::DeviceChildRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::DeviceChildRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
                         direct3d_11::DeviceChildRef::DeviceContext(_) => {
-                            "#direct3d_11::DeviceContext"
+                            "direct3d_11::DeviceContext"
                         }
                         direct3d_11::DeviceChildRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::DeviceChildRef::DomainShader(_) => {
-                            "#direct3d_11::DomainShader"
-                        }
-                        direct3d_11::DeviceChildRef::Fence(_) => "#direct3d_11::Fence",
+                        direct3d_11::DeviceChildRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::DeviceChildRef::Fence(_) => "direct3d_11::Fence",
                         direct3d_11::DeviceChildRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
+                            "direct3d_11::GeometryShader"
                         }
-                        direct3d_11::DeviceChildRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::DeviceChildRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::DeviceChildRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::DeviceChildRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::DeviceChildRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::DeviceChildRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::DeviceChildRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::DeviceChildRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::DeviceChildRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::DeviceChildRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::DeviceChildRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::DeviceChildRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::DeviceChildRef::SamplerState(_) => {
-                            "#direct3d_11::SamplerState"
-                        }
+                        direct3d_11::DeviceChildRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::DeviceChildRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::DeviceChildRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::DeviceChildRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::DeviceChildRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                        direct3d_11::DeviceChildRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::DeviceChildRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::DeviceChildRef::Texture3D(_) => "direct3d_11::Texture3D",
                         direct3d_11::DeviceChildRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
-                        direct3d_11::DeviceChildRef::VertexShader(_) => {
-                            "#direct3d_11::VertexShader"
-                        }
-                        direct3d_11::DeviceChildRef::VideoContext(_) => {
-                            "#direct3d_11::VideoContext"
-                        }
-                        direct3d_11::DeviceChildRef::VideoDecoder(_) => {
-                            "#direct3d_11::VideoDecoder"
-                        }
+                        direct3d_11::DeviceChildRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::DeviceChildRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::DeviceChildRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::DeviceChildRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
                         direct3d_11::DeviceChildRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
+                            "direct3d_11::VideoProcessor"
                         }
                         direct3d_11::DeviceChildRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::DeviceChildRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::DeviceChildRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
                     },
                 );
@@ -11205,20 +11131,20 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
                 "dst_resource",
                 match &dst_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
                 "src_resource",
                 match &src_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -11258,10 +11184,10 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
                 "dst_resource",
                 match &dst_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -11813,22 +11739,22 @@ impl<A: Hostile> direct3d_11::DeviceContext1 for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
                 "view",
                 match &view {
-                    direct3d_11::ViewRef::DepthStencilView(_) => "#direct3d_11::DepthStencilView",
-                    direct3d_11::ViewRef::RenderTargetView(_) => "#direct3d_11::RenderTargetView",
+                    direct3d_11::ViewRef::DepthStencilView(_) => "direct3d_11::DepthStencilView",
+                    direct3d_11::ViewRef::RenderTargetView(_) => "direct3d_11::RenderTargetView",
                     direct3d_11::ViewRef::ShaderResourceView(_) => {
-                        "#direct3d_11::ShaderResourceView"
+                        "direct3d_11::ShaderResourceView"
                     }
                     direct3d_11::ViewRef::UnorderedAccessView(_) => {
-                        "#direct3d_11::UnorderedAccessView"
+                        "direct3d_11::UnorderedAccessView"
                     }
                     direct3d_11::ViewRef::VideoDecoderOutputView(_) => {
-                        "#direct3d_11::VideoDecoderOutputView"
+                        "direct3d_11::VideoDecoderOutputView"
                     }
                     direct3d_11::ViewRef::VideoProcessorInputView(_) => {
-                        "#direct3d_11::VideoProcessorInputView"
+                        "direct3d_11::VideoProcessorInputView"
                     }
                     direct3d_11::ViewRef::VideoProcessorOutputView(_) => {
-                        "#direct3d_11::VideoProcessorOutputView"
+                        "direct3d_11::VideoProcessorOutputView"
                     }
                 },
             );
@@ -12120,10 +12046,10 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_MAP,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
         }
@@ -12146,10 +12072,10 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
         }
@@ -12525,9 +12451,9 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_BEGIN,
                 "async_",
                 match &async_ {
-                    direct3d_11::AsynchronousRef::Counter(_) => "#direct3d_11::Counter",
-                    direct3d_11::AsynchronousRef::Predicate(_) => "#direct3d_11::Predicate",
-                    direct3d_11::AsynchronousRef::Query(_) => "#direct3d_11::Query",
+                    direct3d_11::AsynchronousRef::Counter(_) => "direct3d_11::Counter",
+                    direct3d_11::AsynchronousRef::Predicate(_) => "direct3d_11::Predicate",
+                    direct3d_11::AsynchronousRef::Query(_) => "direct3d_11::Query",
                 },
             );
         }
@@ -12540,9 +12466,9 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_END,
                 "async_",
                 match &async_ {
-                    direct3d_11::AsynchronousRef::Counter(_) => "#direct3d_11::Counter",
-                    direct3d_11::AsynchronousRef::Predicate(_) => "#direct3d_11::Predicate",
-                    direct3d_11::AsynchronousRef::Query(_) => "#direct3d_11::Query",
+                    direct3d_11::AsynchronousRef::Counter(_) => "direct3d_11::Counter",
+                    direct3d_11::AsynchronousRef::Predicate(_) => "direct3d_11::Predicate",
+                    direct3d_11::AsynchronousRef::Query(_) => "direct3d_11::Query",
                 },
             );
         }
@@ -12571,9 +12497,9 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_DATA,
                 "async_",
                 match &async_ {
-                    direct3d_11::AsynchronousRef::Counter(_) => "#direct3d_11::Counter",
-                    direct3d_11::AsynchronousRef::Predicate(_) => "#direct3d_11::Predicate",
-                    direct3d_11::AsynchronousRef::Query(_) => "#direct3d_11::Query",
+                    direct3d_11::AsynchronousRef::Counter(_) => "direct3d_11::Counter",
+                    direct3d_11::AsynchronousRef::Predicate(_) => "direct3d_11::Predicate",
+                    direct3d_11::AsynchronousRef::Query(_) => "direct3d_11::Query",
                 },
             );
             chose(
@@ -13029,20 +12955,20 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
                 "dst_resource",
                 match &dst_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
                 "src_resource",
                 match &src_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -13067,20 +12993,20 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_RESOURCE,
                 "dst_resource",
                 match &dst_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_RESOURCE,
                 "src_resource",
                 match &src_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
         }
@@ -13112,10 +13038,10 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
                 "dst_resource",
                 match &dst_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
@@ -13223,10 +13149,10 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_SET_RESOURCE_MIN_LOD,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
         }
@@ -13241,10 +13167,10 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_RESOURCE_MIN_LOD,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
         }
@@ -13275,20 +13201,20 @@ impl<A: Hostile> direct3d_11::DeviceContext for HostileDeviceContext<A> {
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_RESOLVE_SUBRESOURCE,
                 "dst_resource",
                 match &dst_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
             chose(
                 direct3d_11::names::ID3D11_DEVICE_CONTEXT_RESOLVE_SUBRESOURCE,
                 "src_resource",
                 match &src_resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
         }
@@ -14574,91 +14500,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContext<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -14841,91 +14763,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDomainShader<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -15079,91 +14997,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileFence<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -15280,91 +15194,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileGeometryShader<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -15481,91 +15391,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileHullShader<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -16071,91 +15977,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileInputLayout<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -16327,91 +16229,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePixelShader<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -16547,91 +16445,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePredicate<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -16776,91 +16670,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileQuery<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -17036,91 +16926,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRasterizerState<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -17359,91 +17245,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRenderTargetView<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -17576,91 +17458,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileSamplerState<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -17802,91 +17680,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileShaderResourceView<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -18081,85 +17955,81 @@ impl<A: Hostile> direct3d_11::ShaderTraceFactory for HostileShaderTraceFactory<A
                 "shader",
                 match &shader {
                     direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                        "#direct3d_11::AuthenticatedChannel"
+                        "direct3d_11::AuthenticatedChannel"
                     }
-                    direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                    direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                    direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                    direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                    direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                    direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                    direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                    direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                    direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                    direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                    direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                    direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                    direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                    direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                    direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                    direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                     direct3d_11::UnknownRef::DepthStencilState(_) => {
-                        "#direct3d_11::DepthStencilState"
+                        "direct3d_11::DepthStencilState"
                     }
-                    direct3d_11::UnknownRef::DepthStencilView(_) => {
-                        "#direct3d_11::DepthStencilView"
-                    }
-                    direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                    direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                    direct3d_11::UnknownRef::DepthStencilView(_) => "direct3d_11::DepthStencilView",
+                    direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                    direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                     direct3d_11::UnknownRef::DeviceContextState(_) => {
-                        "#direct3d_11::DeviceContextState"
+                        "direct3d_11::DeviceContextState"
                     }
-                    direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                    direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                    direct3d_11::UnknownRef::GeometryShader(_) => "#direct3d_11::GeometryShader",
-                    direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                    direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                    direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                    direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                    direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                    direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                    direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
-                    direct3d_11::UnknownRef::RasterizerState(_) => "#direct3d_11::RasterizerState",
+                    direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                    direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                    direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                    direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                    direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                    direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                    direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                    direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                    direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                    direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
+                    direct3d_11::UnknownRef::RasterizerState(_) => "direct3d_11::RasterizerState",
                     direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                        "#direct3d_11::RefDefaultTrackingOptions"
+                        "direct3d_11::RefDefaultTrackingOptions"
                     }
                     direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                        "#direct3d_11::RefTrackingOptions"
+                        "direct3d_11::RefTrackingOptions"
                     }
-                    direct3d_11::UnknownRef::RenderTargetView(_) => {
-                        "#direct3d_11::RenderTargetView"
-                    }
-                    direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                    direct3d_11::UnknownRef::RenderTargetView(_) => "direct3d_11::RenderTargetView",
+                    direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                     direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                        "#direct3d_11::ShaderResourceView"
+                        "direct3d_11::ShaderResourceView"
                     }
-                    direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                    direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                     direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                        "#direct3d_11::ShaderTraceFactory"
+                        "direct3d_11::ShaderTraceFactory"
                     }
-                    direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                    direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                    direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                    direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                    direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                    direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                     direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                        "#direct3d_11::UnorderedAccessView"
+                        "direct3d_11::UnorderedAccessView"
                     }
                     direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                        "#direct3d_11::UserDefinedAnnotation"
+                        "direct3d_11::UserDefinedAnnotation"
                     }
-                    direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                    direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                    direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                    direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                    direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                    direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                     direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                        "#direct3d_11::VideoDecoderOutputView"
+                        "direct3d_11::VideoDecoderOutputView"
                     }
-                    direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                    direct3d_11::UnknownRef::VideoProcessor(_) => "#direct3d_11::VideoProcessor",
+                    direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                    direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                     direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                        "#direct3d_11::VideoProcessorEnumerator"
+                        "direct3d_11::VideoProcessorEnumerator"
                     }
                     direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                        "#direct3d_11::VideoProcessorInputView"
+                        "direct3d_11::VideoProcessorInputView"
                     }
                     direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                        "#direct3d_11::VideoProcessorOutputView"
+                        "direct3d_11::VideoProcessorOutputView"
                     }
-                    direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                    direct3d_11::UnknownRef::Unknown(_) => "foreign",
                 },
             );
         }
@@ -18357,91 +18227,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture1D<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -18494,54 +18360,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture1D<A>
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -19176,91 +19042,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture2D<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -19313,54 +19175,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture2D<A>
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -20229,91 +20091,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture3D<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -20366,54 +20224,54 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileTexture3D<A>
                     "unknown",
                     match &given {
                         directx_graphics_infrastructure::UnknownRef::Adapter(_) => {
-                            "#directx_graphics_infrastructure::Adapter"
+                            "directx_graphics_infrastructure::Adapter"
                         }
                         directx_graphics_infrastructure::UnknownRef::Debug(_) => {
-                            "#directx_graphics_infrastructure::Debug"
+                            "directx_graphics_infrastructure::Debug"
                         }
                         directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(_) => {
-                            "#directx_graphics_infrastructure::DecodeSwapChain"
+                            "directx_graphics_infrastructure::DecodeSwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::Device(_) => {
-                            "#directx_graphics_infrastructure::Device"
+                            "directx_graphics_infrastructure::Device"
                         }
                         directx_graphics_infrastructure::UnknownRef::DisplayControl(_) => {
-                            "#directx_graphics_infrastructure::DisplayControl"
+                            "directx_graphics_infrastructure::DisplayControl"
                         }
                         directx_graphics_infrastructure::UnknownRef::Factory(_) => {
-                            "#directx_graphics_infrastructure::Factory"
+                            "directx_graphics_infrastructure::Factory"
                         }
                         directx_graphics_infrastructure::UnknownRef::FactoryMedia(_) => {
-                            "#directx_graphics_infrastructure::FactoryMedia"
+                            "directx_graphics_infrastructure::FactoryMedia"
                         }
                         directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(_) => {
-                            "#directx_graphics_infrastructure::GraphicsAnalysis"
+                            "directx_graphics_infrastructure::GraphicsAnalysis"
                         }
                         directx_graphics_infrastructure::UnknownRef::InfoQueue(_) => {
-                            "#directx_graphics_infrastructure::InfoQueue"
+                            "directx_graphics_infrastructure::InfoQueue"
                         }
                         directx_graphics_infrastructure::UnknownRef::KeyedMutex(_) => {
-                            "#directx_graphics_infrastructure::KeyedMutex"
+                            "directx_graphics_infrastructure::KeyedMutex"
                         }
                         directx_graphics_infrastructure::UnknownRef::Output(_) => {
-                            "#directx_graphics_infrastructure::Output"
+                            "directx_graphics_infrastructure::Output"
                         }
                         directx_graphics_infrastructure::UnknownRef::OutputDuplication(_) => {
-                            "#directx_graphics_infrastructure::OutputDuplication"
+                            "directx_graphics_infrastructure::OutputDuplication"
                         }
                         directx_graphics_infrastructure::UnknownRef::Resource(_) => {
-                            "#directx_graphics_infrastructure::Resource"
+                            "directx_graphics_infrastructure::Resource"
                         }
                         directx_graphics_infrastructure::UnknownRef::Surface(_) => {
-                            "#directx_graphics_infrastructure::Surface"
+                            "directx_graphics_infrastructure::Surface"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChain(_) => {
-                            "#directx_graphics_infrastructure::SwapChain"
+                            "directx_graphics_infrastructure::SwapChain"
                         }
                         directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => {
-                            "#directx_graphics_infrastructure::SwapChainMedia"
+                            "directx_graphics_infrastructure::SwapChainMedia"
                         }
-                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "#foreign",
+                        directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -20945,85 +20803,81 @@ impl<A: Hostile> direct3d_11::TracingDevice for HostileTracingDevice<A> {
                 "shader",
                 match &shader {
                     direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                        "#direct3d_11::AuthenticatedChannel"
+                        "direct3d_11::AuthenticatedChannel"
                     }
-                    direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                    direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                    direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                    direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                    direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                    direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                    direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                    direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                    direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                    direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                    direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                    direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                    direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                    direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                    direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                    direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                     direct3d_11::UnknownRef::DepthStencilState(_) => {
-                        "#direct3d_11::DepthStencilState"
+                        "direct3d_11::DepthStencilState"
                     }
-                    direct3d_11::UnknownRef::DepthStencilView(_) => {
-                        "#direct3d_11::DepthStencilView"
-                    }
-                    direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                    direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                    direct3d_11::UnknownRef::DepthStencilView(_) => "direct3d_11::DepthStencilView",
+                    direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                    direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                     direct3d_11::UnknownRef::DeviceContextState(_) => {
-                        "#direct3d_11::DeviceContextState"
+                        "direct3d_11::DeviceContextState"
                     }
-                    direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                    direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                    direct3d_11::UnknownRef::GeometryShader(_) => "#direct3d_11::GeometryShader",
-                    direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                    direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                    direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                    direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                    direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                    direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                    direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
-                    direct3d_11::UnknownRef::RasterizerState(_) => "#direct3d_11::RasterizerState",
+                    direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                    direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                    direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                    direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                    direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                    direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                    direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                    direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                    direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                    direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
+                    direct3d_11::UnknownRef::RasterizerState(_) => "direct3d_11::RasterizerState",
                     direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                        "#direct3d_11::RefDefaultTrackingOptions"
+                        "direct3d_11::RefDefaultTrackingOptions"
                     }
                     direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                        "#direct3d_11::RefTrackingOptions"
+                        "direct3d_11::RefTrackingOptions"
                     }
-                    direct3d_11::UnknownRef::RenderTargetView(_) => {
-                        "#direct3d_11::RenderTargetView"
-                    }
-                    direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                    direct3d_11::UnknownRef::RenderTargetView(_) => "direct3d_11::RenderTargetView",
+                    direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                     direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                        "#direct3d_11::ShaderResourceView"
+                        "direct3d_11::ShaderResourceView"
                     }
-                    direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                    direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                     direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                        "#direct3d_11::ShaderTraceFactory"
+                        "direct3d_11::ShaderTraceFactory"
                     }
-                    direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                    direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                    direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                    direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                    direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                    direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                     direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                        "#direct3d_11::UnorderedAccessView"
+                        "direct3d_11::UnorderedAccessView"
                     }
                     direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                        "#direct3d_11::UserDefinedAnnotation"
+                        "direct3d_11::UserDefinedAnnotation"
                     }
-                    direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                    direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                    direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                    direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                    direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                    direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                     direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                        "#direct3d_11::VideoDecoderOutputView"
+                        "direct3d_11::VideoDecoderOutputView"
                     }
-                    direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                    direct3d_11::UnknownRef::VideoProcessor(_) => "#direct3d_11::VideoProcessor",
+                    direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                    direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                     direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                        "#direct3d_11::VideoProcessorEnumerator"
+                        "direct3d_11::VideoProcessorEnumerator"
                     }
                     direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                        "#direct3d_11::VideoProcessorInputView"
+                        "direct3d_11::VideoProcessorInputView"
                     }
                     direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                        "#direct3d_11::VideoProcessorOutputView"
+                        "direct3d_11::VideoProcessorOutputView"
                     }
-                    direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                    direct3d_11::UnknownRef::Unknown(_) => "foreign",
                 },
             );
         }
@@ -21162,91 +21016,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileUnorderedAccessView<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -21363,91 +21213,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVertexShader<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -23193,91 +23039,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoContext<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -23421,91 +23263,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoder<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -23636,91 +23474,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoderOutputView<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -24000,10 +23834,10 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER_OUTPUT_VIEW,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
         }
@@ -24029,10 +23863,10 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_INPUT_VIEW,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
         }
@@ -24058,10 +23892,10 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                 direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_OUTPUT_VIEW,
                 "resource",
                 match &resource {
-                    direct3d_11::ResourceRef::Buffer(_) => "#direct3d_11::Buffer",
-                    direct3d_11::ResourceRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                    direct3d_11::ResourceRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                    direct3d_11::ResourceRef::Texture3D(_) => "#direct3d_11::Texture3D",
+                    direct3d_11::ResourceRef::Buffer(_) => "direct3d_11::Buffer",
+                    direct3d_11::ResourceRef::Texture1D(_) => "direct3d_11::Texture1D",
+                    direct3d_11::ResourceRef::Texture2D(_) => "direct3d_11::Texture2D",
+                    direct3d_11::ResourceRef::Texture3D(_) => "direct3d_11::Texture3D",
                 },
             );
         }
@@ -24255,91 +24089,87 @@ impl<A: Hostile> direct3d_11::VideoDevice for HostileVideoDevice<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -24492,91 +24322,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessor<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -24794,91 +24620,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorEnumerator<A>
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -25009,91 +24831,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorInputView<A> 
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -25224,91 +25042,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorOutputView<A>
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -25425,91 +25239,87 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContextState<A> {
                     "data",
                     match &given {
                         direct3d_11::UnknownRef::AuthenticatedChannel(_) => {
-                            "#direct3d_11::AuthenticatedChannel"
+                            "direct3d_11::AuthenticatedChannel"
                         }
-                        direct3d_11::UnknownRef::BlendState(_) => "#direct3d_11::BlendState",
-                        direct3d_11::UnknownRef::Buffer(_) => "#direct3d_11::Buffer",
-                        direct3d_11::UnknownRef::ClassInstance(_) => "#direct3d_11::ClassInstance",
-                        direct3d_11::UnknownRef::ClassLinkage(_) => "#direct3d_11::ClassLinkage",
-                        direct3d_11::UnknownRef::CommandList(_) => "#direct3d_11::CommandList",
-                        direct3d_11::UnknownRef::ComputeShader(_) => "#direct3d_11::ComputeShader",
-                        direct3d_11::UnknownRef::Counter(_) => "#direct3d_11::Counter",
-                        direct3d_11::UnknownRef::CryptoSession(_) => "#direct3d_11::CryptoSession",
-                        direct3d_11::UnknownRef::Debug(_) => "#direct3d_11::Debug",
+                        direct3d_11::UnknownRef::BlendState(_) => "direct3d_11::BlendState",
+                        direct3d_11::UnknownRef::Buffer(_) => "direct3d_11::Buffer",
+                        direct3d_11::UnknownRef::ClassInstance(_) => "direct3d_11::ClassInstance",
+                        direct3d_11::UnknownRef::ClassLinkage(_) => "direct3d_11::ClassLinkage",
+                        direct3d_11::UnknownRef::CommandList(_) => "direct3d_11::CommandList",
+                        direct3d_11::UnknownRef::ComputeShader(_) => "direct3d_11::ComputeShader",
+                        direct3d_11::UnknownRef::Counter(_) => "direct3d_11::Counter",
+                        direct3d_11::UnknownRef::CryptoSession(_) => "direct3d_11::CryptoSession",
+                        direct3d_11::UnknownRef::Debug(_) => "direct3d_11::Debug",
                         direct3d_11::UnknownRef::DepthStencilState(_) => {
-                            "#direct3d_11::DepthStencilState"
+                            "direct3d_11::DepthStencilState"
                         }
                         direct3d_11::UnknownRef::DepthStencilView(_) => {
-                            "#direct3d_11::DepthStencilView"
+                            "direct3d_11::DepthStencilView"
                         }
-                        direct3d_11::UnknownRef::Device(_) => "#direct3d_11::Device",
-                        direct3d_11::UnknownRef::DeviceContext(_) => "#direct3d_11::DeviceContext",
+                        direct3d_11::UnknownRef::Device(_) => "direct3d_11::Device",
+                        direct3d_11::UnknownRef::DeviceContext(_) => "direct3d_11::DeviceContext",
                         direct3d_11::UnknownRef::DeviceContextState(_) => {
-                            "#direct3d_11::DeviceContextState"
+                            "direct3d_11::DeviceContextState"
                         }
-                        direct3d_11::UnknownRef::DomainShader(_) => "#direct3d_11::DomainShader",
-                        direct3d_11::UnknownRef::Fence(_) => "#direct3d_11::Fence",
-                        direct3d_11::UnknownRef::GeometryShader(_) => {
-                            "#direct3d_11::GeometryShader"
-                        }
-                        direct3d_11::UnknownRef::HullShader(_) => "#direct3d_11::HullShader",
-                        direct3d_11::UnknownRef::InfoQueue(_) => "#direct3d_11::InfoQueue",
-                        direct3d_11::UnknownRef::InputLayout(_) => "#direct3d_11::InputLayout",
-                        direct3d_11::UnknownRef::Multithread(_) => "#direct3d_11::Multithread",
-                        direct3d_11::UnknownRef::PixelShader(_) => "#direct3d_11::PixelShader",
-                        direct3d_11::UnknownRef::Predicate(_) => "#direct3d_11::Predicate",
-                        direct3d_11::UnknownRef::Query(_) => "#direct3d_11::Query",
+                        direct3d_11::UnknownRef::DomainShader(_) => "direct3d_11::DomainShader",
+                        direct3d_11::UnknownRef::Fence(_) => "direct3d_11::Fence",
+                        direct3d_11::UnknownRef::GeometryShader(_) => "direct3d_11::GeometryShader",
+                        direct3d_11::UnknownRef::HullShader(_) => "direct3d_11::HullShader",
+                        direct3d_11::UnknownRef::InfoQueue(_) => "direct3d_11::InfoQueue",
+                        direct3d_11::UnknownRef::InputLayout(_) => "direct3d_11::InputLayout",
+                        direct3d_11::UnknownRef::Multithread(_) => "direct3d_11::Multithread",
+                        direct3d_11::UnknownRef::PixelShader(_) => "direct3d_11::PixelShader",
+                        direct3d_11::UnknownRef::Predicate(_) => "direct3d_11::Predicate",
+                        direct3d_11::UnknownRef::Query(_) => "direct3d_11::Query",
                         direct3d_11::UnknownRef::RasterizerState(_) => {
-                            "#direct3d_11::RasterizerState"
+                            "direct3d_11::RasterizerState"
                         }
                         direct3d_11::UnknownRef::RefDefaultTrackingOptions(_) => {
-                            "#direct3d_11::RefDefaultTrackingOptions"
+                            "direct3d_11::RefDefaultTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RefTrackingOptions(_) => {
-                            "#direct3d_11::RefTrackingOptions"
+                            "direct3d_11::RefTrackingOptions"
                         }
                         direct3d_11::UnknownRef::RenderTargetView(_) => {
-                            "#direct3d_11::RenderTargetView"
+                            "direct3d_11::RenderTargetView"
                         }
-                        direct3d_11::UnknownRef::SamplerState(_) => "#direct3d_11::SamplerState",
+                        direct3d_11::UnknownRef::SamplerState(_) => "direct3d_11::SamplerState",
                         direct3d_11::UnknownRef::ShaderResourceView(_) => {
-                            "#direct3d_11::ShaderResourceView"
+                            "direct3d_11::ShaderResourceView"
                         }
-                        direct3d_11::UnknownRef::ShaderTrace(_) => "#direct3d_11::ShaderTrace",
+                        direct3d_11::UnknownRef::ShaderTrace(_) => "direct3d_11::ShaderTrace",
                         direct3d_11::UnknownRef::ShaderTraceFactory(_) => {
-                            "#direct3d_11::ShaderTraceFactory"
+                            "direct3d_11::ShaderTraceFactory"
                         }
-                        direct3d_11::UnknownRef::SwitchToRef(_) => "#direct3d_11::SwitchToRef",
-                        direct3d_11::UnknownRef::Texture1D(_) => "#direct3d_11::Texture1D",
-                        direct3d_11::UnknownRef::Texture2D(_) => "#direct3d_11::Texture2D",
-                        direct3d_11::UnknownRef::Texture3D(_) => "#direct3d_11::Texture3D",
-                        direct3d_11::UnknownRef::TracingDevice(_) => "#direct3d_11::TracingDevice",
+                        direct3d_11::UnknownRef::SwitchToRef(_) => "direct3d_11::SwitchToRef",
+                        direct3d_11::UnknownRef::Texture1D(_) => "direct3d_11::Texture1D",
+                        direct3d_11::UnknownRef::Texture2D(_) => "direct3d_11::Texture2D",
+                        direct3d_11::UnknownRef::Texture3D(_) => "direct3d_11::Texture3D",
+                        direct3d_11::UnknownRef::TracingDevice(_) => "direct3d_11::TracingDevice",
                         direct3d_11::UnknownRef::UnorderedAccessView(_) => {
-                            "#direct3d_11::UnorderedAccessView"
+                            "direct3d_11::UnorderedAccessView"
                         }
                         direct3d_11::UnknownRef::UserDefinedAnnotation(_) => {
-                            "#direct3d_11::UserDefinedAnnotation"
+                            "direct3d_11::UserDefinedAnnotation"
                         }
-                        direct3d_11::UnknownRef::VertexShader(_) => "#direct3d_11::VertexShader",
-                        direct3d_11::UnknownRef::VideoContext(_) => "#direct3d_11::VideoContext",
-                        direct3d_11::UnknownRef::VideoDecoder(_) => "#direct3d_11::VideoDecoder",
+                        direct3d_11::UnknownRef::VertexShader(_) => "direct3d_11::VertexShader",
+                        direct3d_11::UnknownRef::VideoContext(_) => "direct3d_11::VideoContext",
+                        direct3d_11::UnknownRef::VideoDecoder(_) => "direct3d_11::VideoDecoder",
                         direct3d_11::UnknownRef::VideoDecoderOutputView(_) => {
-                            "#direct3d_11::VideoDecoderOutputView"
+                            "direct3d_11::VideoDecoderOutputView"
                         }
-                        direct3d_11::UnknownRef::VideoDevice(_) => "#direct3d_11::VideoDevice",
-                        direct3d_11::UnknownRef::VideoProcessor(_) => {
-                            "#direct3d_11::VideoProcessor"
-                        }
+                        direct3d_11::UnknownRef::VideoDevice(_) => "direct3d_11::VideoDevice",
+                        direct3d_11::UnknownRef::VideoProcessor(_) => "direct3d_11::VideoProcessor",
                         direct3d_11::UnknownRef::VideoProcessorEnumerator(_) => {
-                            "#direct3d_11::VideoProcessorEnumerator"
+                            "direct3d_11::VideoProcessorEnumerator"
                         }
                         direct3d_11::UnknownRef::VideoProcessorInputView(_) => {
-                            "#direct3d_11::VideoProcessorInputView"
+                            "direct3d_11::VideoProcessorInputView"
                         }
                         direct3d_11::UnknownRef::VideoProcessorOutputView(_) => {
-                            "#direct3d_11::VideoProcessorOutputView"
+                            "direct3d_11::VideoProcessorOutputView"
                         }
-                        direct3d_11::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_11::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -26770,55 +26580,55 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         "data",
         &[
-            "#direct3d_11::AuthenticatedChannel",
-            "#direct3d_11::BlendState",
-            "#direct3d_11::Buffer",
-            "#direct3d_11::ClassInstance",
-            "#direct3d_11::ClassLinkage",
-            "#direct3d_11::CommandList",
-            "#direct3d_11::ComputeShader",
-            "#direct3d_11::Counter",
-            "#direct3d_11::CryptoSession",
-            "#direct3d_11::Debug",
-            "#direct3d_11::DepthStencilState",
-            "#direct3d_11::DepthStencilView",
-            "#direct3d_11::Device",
-            "#direct3d_11::DeviceContext",
-            "#direct3d_11::DeviceContextState",
-            "#direct3d_11::DomainShader",
-            "#direct3d_11::Fence",
-            "#direct3d_11::GeometryShader",
-            "#direct3d_11::HullShader",
-            "#direct3d_11::InfoQueue",
-            "#direct3d_11::InputLayout",
-            "#direct3d_11::Multithread",
-            "#direct3d_11::PixelShader",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
-            "#direct3d_11::RasterizerState",
-            "#direct3d_11::RefDefaultTrackingOptions",
-            "#direct3d_11::RefTrackingOptions",
-            "#direct3d_11::RenderTargetView",
-            "#direct3d_11::SamplerState",
-            "#direct3d_11::ShaderResourceView",
-            "#direct3d_11::ShaderTrace",
-            "#direct3d_11::ShaderTraceFactory",
-            "#direct3d_11::SwitchToRef",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
-            "#direct3d_11::TracingDevice",
-            "#direct3d_11::UnorderedAccessView",
-            "#direct3d_11::UserDefinedAnnotation",
-            "#direct3d_11::VertexShader",
-            "#direct3d_11::VideoContext",
-            "#direct3d_11::VideoDecoder",
-            "#direct3d_11::VideoDecoderOutputView",
-            "#direct3d_11::VideoDevice",
-            "#direct3d_11::VideoProcessor",
-            "#direct3d_11::VideoProcessorEnumerator",
-            "#direct3d_11::VideoProcessorInputView",
-            "#direct3d_11::VideoProcessorOutputView",
+            "direct3d_11::AuthenticatedChannel",
+            "direct3d_11::BlendState",
+            "direct3d_11::Buffer",
+            "direct3d_11::ClassInstance",
+            "direct3d_11::ClassLinkage",
+            "direct3d_11::CommandList",
+            "direct3d_11::ComputeShader",
+            "direct3d_11::Counter",
+            "direct3d_11::CryptoSession",
+            "direct3d_11::Debug",
+            "direct3d_11::DepthStencilState",
+            "direct3d_11::DepthStencilView",
+            "direct3d_11::Device",
+            "direct3d_11::DeviceContext",
+            "direct3d_11::DeviceContextState",
+            "direct3d_11::DomainShader",
+            "direct3d_11::Fence",
+            "direct3d_11::GeometryShader",
+            "direct3d_11::HullShader",
+            "direct3d_11::InfoQueue",
+            "direct3d_11::InputLayout",
+            "direct3d_11::Multithread",
+            "direct3d_11::PixelShader",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
+            "direct3d_11::RasterizerState",
+            "direct3d_11::RefDefaultTrackingOptions",
+            "direct3d_11::RefTrackingOptions",
+            "direct3d_11::RenderTargetView",
+            "direct3d_11::SamplerState",
+            "direct3d_11::ShaderResourceView",
+            "direct3d_11::ShaderTrace",
+            "direct3d_11::ShaderTraceFactory",
+            "direct3d_11::SwitchToRef",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
+            "direct3d_11::TracingDevice",
+            "direct3d_11::UnorderedAccessView",
+            "direct3d_11::UserDefinedAnnotation",
+            "direct3d_11::VertexShader",
+            "direct3d_11::VideoContext",
+            "direct3d_11::VideoDecoder",
+            "direct3d_11::VideoDecoderOutputView",
+            "direct3d_11::VideoDevice",
+            "direct3d_11::VideoProcessor",
+            "direct3d_11::VideoProcessorEnumerator",
+            "direct3d_11::VideoProcessorInputView",
+            "direct3d_11::VideoProcessorOutputView",
         ],
     ),
     (
@@ -26835,22 +26645,22 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         "unknown",
         &[
-            "#directx_graphics_infrastructure::Adapter",
-            "#directx_graphics_infrastructure::Debug",
-            "#directx_graphics_infrastructure::DecodeSwapChain",
-            "#directx_graphics_infrastructure::Device",
-            "#directx_graphics_infrastructure::DisplayControl",
-            "#directx_graphics_infrastructure::Factory",
-            "#directx_graphics_infrastructure::FactoryMedia",
-            "#directx_graphics_infrastructure::GraphicsAnalysis",
-            "#directx_graphics_infrastructure::InfoQueue",
-            "#directx_graphics_infrastructure::KeyedMutex",
-            "#directx_graphics_infrastructure::Output",
-            "#directx_graphics_infrastructure::OutputDuplication",
-            "#directx_graphics_infrastructure::Resource",
-            "#directx_graphics_infrastructure::Surface",
-            "#directx_graphics_infrastructure::SwapChain",
-            "#directx_graphics_infrastructure::SwapChainMedia",
+            "directx_graphics_infrastructure::Adapter",
+            "directx_graphics_infrastructure::Debug",
+            "directx_graphics_infrastructure::DecodeSwapChain",
+            "directx_graphics_infrastructure::Device",
+            "directx_graphics_infrastructure::DisplayControl",
+            "directx_graphics_infrastructure::Factory",
+            "directx_graphics_infrastructure::FactoryMedia",
+            "directx_graphics_infrastructure::GraphicsAnalysis",
+            "directx_graphics_infrastructure::InfoQueue",
+            "directx_graphics_infrastructure::KeyedMutex",
+            "directx_graphics_infrastructure::Output",
+            "directx_graphics_infrastructure::OutputDuplication",
+            "directx_graphics_infrastructure::Resource",
+            "directx_graphics_infrastructure::Surface",
+            "directx_graphics_infrastructure::SwapChain",
+            "directx_graphics_infrastructure::SwapChainMedia",
         ],
     ),
     (
@@ -26887,10 +26697,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -26902,10 +26712,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -26917,10 +26727,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27017,10 +26827,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27032,10 +26842,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27047,10 +26857,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27062,10 +26872,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27237,55 +27047,55 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA_INTERFACE,
         "data",
         &[
-            "#direct3d_11::AuthenticatedChannel",
-            "#direct3d_11::BlendState",
-            "#direct3d_11::Buffer",
-            "#direct3d_11::ClassInstance",
-            "#direct3d_11::ClassLinkage",
-            "#direct3d_11::CommandList",
-            "#direct3d_11::ComputeShader",
-            "#direct3d_11::Counter",
-            "#direct3d_11::CryptoSession",
-            "#direct3d_11::Debug",
-            "#direct3d_11::DepthStencilState",
-            "#direct3d_11::DepthStencilView",
-            "#direct3d_11::Device",
-            "#direct3d_11::DeviceContext",
-            "#direct3d_11::DeviceContextState",
-            "#direct3d_11::DomainShader",
-            "#direct3d_11::Fence",
-            "#direct3d_11::GeometryShader",
-            "#direct3d_11::HullShader",
-            "#direct3d_11::InfoQueue",
-            "#direct3d_11::InputLayout",
-            "#direct3d_11::Multithread",
-            "#direct3d_11::PixelShader",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
-            "#direct3d_11::RasterizerState",
-            "#direct3d_11::RefDefaultTrackingOptions",
-            "#direct3d_11::RefTrackingOptions",
-            "#direct3d_11::RenderTargetView",
-            "#direct3d_11::SamplerState",
-            "#direct3d_11::ShaderResourceView",
-            "#direct3d_11::ShaderTrace",
-            "#direct3d_11::ShaderTraceFactory",
-            "#direct3d_11::SwitchToRef",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
-            "#direct3d_11::TracingDevice",
-            "#direct3d_11::UnorderedAccessView",
-            "#direct3d_11::UserDefinedAnnotation",
-            "#direct3d_11::VertexShader",
-            "#direct3d_11::VideoContext",
-            "#direct3d_11::VideoDecoder",
-            "#direct3d_11::VideoDecoderOutputView",
-            "#direct3d_11::VideoDevice",
-            "#direct3d_11::VideoProcessor",
-            "#direct3d_11::VideoProcessorEnumerator",
-            "#direct3d_11::VideoProcessorInputView",
-            "#direct3d_11::VideoProcessorOutputView",
+            "direct3d_11::AuthenticatedChannel",
+            "direct3d_11::BlendState",
+            "direct3d_11::Buffer",
+            "direct3d_11::ClassInstance",
+            "direct3d_11::ClassLinkage",
+            "direct3d_11::CommandList",
+            "direct3d_11::ComputeShader",
+            "direct3d_11::Counter",
+            "direct3d_11::CryptoSession",
+            "direct3d_11::Debug",
+            "direct3d_11::DepthStencilState",
+            "direct3d_11::DepthStencilView",
+            "direct3d_11::Device",
+            "direct3d_11::DeviceContext",
+            "direct3d_11::DeviceContextState",
+            "direct3d_11::DomainShader",
+            "direct3d_11::Fence",
+            "direct3d_11::GeometryShader",
+            "direct3d_11::HullShader",
+            "direct3d_11::InfoQueue",
+            "direct3d_11::InputLayout",
+            "direct3d_11::Multithread",
+            "direct3d_11::PixelShader",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
+            "direct3d_11::RasterizerState",
+            "direct3d_11::RefDefaultTrackingOptions",
+            "direct3d_11::RefTrackingOptions",
+            "direct3d_11::RenderTargetView",
+            "direct3d_11::SamplerState",
+            "direct3d_11::ShaderResourceView",
+            "direct3d_11::ShaderTrace",
+            "direct3d_11::ShaderTraceFactory",
+            "direct3d_11::SwitchToRef",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
+            "direct3d_11::TracingDevice",
+            "direct3d_11::UnorderedAccessView",
+            "direct3d_11::UserDefinedAnnotation",
+            "direct3d_11::VertexShader",
+            "direct3d_11::VideoContext",
+            "direct3d_11::VideoDecoder",
+            "direct3d_11::VideoDecoderOutputView",
+            "direct3d_11::VideoDevice",
+            "direct3d_11::VideoProcessor",
+            "direct3d_11::VideoProcessorEnumerator",
+            "direct3d_11::VideoProcessorInputView",
+            "direct3d_11::VideoProcessorOutputView",
         ],
     ),
     (
@@ -27302,10 +27112,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
         "tiled_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27347,20 +27157,20 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILE_MAPPINGS,
         "dest_tiled_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILE_MAPPINGS,
         "source_tiled_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27372,10 +27182,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILES,
         "tiled_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27392,43 +27202,43 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT2_TILED_RESOURCE_BARRIER,
         "tiled_resource_or_view_access_before_barrier",
         &[
-            "#direct3d_11::AuthenticatedChannel",
-            "#direct3d_11::BlendState",
-            "#direct3d_11::Buffer",
-            "#direct3d_11::ClassInstance",
-            "#direct3d_11::ClassLinkage",
-            "#direct3d_11::CommandList",
-            "#direct3d_11::ComputeShader",
-            "#direct3d_11::Counter",
-            "#direct3d_11::CryptoSession",
-            "#direct3d_11::DepthStencilState",
-            "#direct3d_11::DepthStencilView",
-            "#direct3d_11::DeviceContext",
-            "#direct3d_11::DeviceContextState",
-            "#direct3d_11::DomainShader",
-            "#direct3d_11::Fence",
-            "#direct3d_11::GeometryShader",
-            "#direct3d_11::HullShader",
-            "#direct3d_11::InputLayout",
-            "#direct3d_11::PixelShader",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
-            "#direct3d_11::RasterizerState",
-            "#direct3d_11::RenderTargetView",
-            "#direct3d_11::SamplerState",
-            "#direct3d_11::ShaderResourceView",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
-            "#direct3d_11::UnorderedAccessView",
-            "#direct3d_11::VertexShader",
-            "#direct3d_11::VideoContext",
-            "#direct3d_11::VideoDecoder",
-            "#direct3d_11::VideoDecoderOutputView",
-            "#direct3d_11::VideoProcessor",
-            "#direct3d_11::VideoProcessorEnumerator",
-            "#direct3d_11::VideoProcessorInputView",
-            "#direct3d_11::VideoProcessorOutputView",
+            "direct3d_11::AuthenticatedChannel",
+            "direct3d_11::BlendState",
+            "direct3d_11::Buffer",
+            "direct3d_11::ClassInstance",
+            "direct3d_11::ClassLinkage",
+            "direct3d_11::CommandList",
+            "direct3d_11::ComputeShader",
+            "direct3d_11::Counter",
+            "direct3d_11::CryptoSession",
+            "direct3d_11::DepthStencilState",
+            "direct3d_11::DepthStencilView",
+            "direct3d_11::DeviceContext",
+            "direct3d_11::DeviceContextState",
+            "direct3d_11::DomainShader",
+            "direct3d_11::Fence",
+            "direct3d_11::GeometryShader",
+            "direct3d_11::HullShader",
+            "direct3d_11::InputLayout",
+            "direct3d_11::PixelShader",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
+            "direct3d_11::RasterizerState",
+            "direct3d_11::RenderTargetView",
+            "direct3d_11::SamplerState",
+            "direct3d_11::ShaderResourceView",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
+            "direct3d_11::UnorderedAccessView",
+            "direct3d_11::VertexShader",
+            "direct3d_11::VideoContext",
+            "direct3d_11::VideoDecoder",
+            "direct3d_11::VideoDecoderOutputView",
+            "direct3d_11::VideoProcessor",
+            "direct3d_11::VideoProcessorEnumerator",
+            "direct3d_11::VideoProcessorInputView",
+            "direct3d_11::VideoProcessorOutputView",
         ],
     ),
     (
@@ -27440,43 +27250,43 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT2_TILED_RESOURCE_BARRIER,
         "tiled_resource_or_view_access_after_barrier",
         &[
-            "#direct3d_11::AuthenticatedChannel",
-            "#direct3d_11::BlendState",
-            "#direct3d_11::Buffer",
-            "#direct3d_11::ClassInstance",
-            "#direct3d_11::ClassLinkage",
-            "#direct3d_11::CommandList",
-            "#direct3d_11::ComputeShader",
-            "#direct3d_11::Counter",
-            "#direct3d_11::CryptoSession",
-            "#direct3d_11::DepthStencilState",
-            "#direct3d_11::DepthStencilView",
-            "#direct3d_11::DeviceContext",
-            "#direct3d_11::DeviceContextState",
-            "#direct3d_11::DomainShader",
-            "#direct3d_11::Fence",
-            "#direct3d_11::GeometryShader",
-            "#direct3d_11::HullShader",
-            "#direct3d_11::InputLayout",
-            "#direct3d_11::PixelShader",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
-            "#direct3d_11::RasterizerState",
-            "#direct3d_11::RenderTargetView",
-            "#direct3d_11::SamplerState",
-            "#direct3d_11::ShaderResourceView",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
-            "#direct3d_11::UnorderedAccessView",
-            "#direct3d_11::VertexShader",
-            "#direct3d_11::VideoContext",
-            "#direct3d_11::VideoDecoder",
-            "#direct3d_11::VideoDecoderOutputView",
-            "#direct3d_11::VideoProcessor",
-            "#direct3d_11::VideoProcessorEnumerator",
-            "#direct3d_11::VideoProcessorInputView",
-            "#direct3d_11::VideoProcessorOutputView",
+            "direct3d_11::AuthenticatedChannel",
+            "direct3d_11::BlendState",
+            "direct3d_11::Buffer",
+            "direct3d_11::ClassInstance",
+            "direct3d_11::ClassLinkage",
+            "direct3d_11::CommandList",
+            "direct3d_11::ComputeShader",
+            "direct3d_11::Counter",
+            "direct3d_11::CryptoSession",
+            "direct3d_11::DepthStencilState",
+            "direct3d_11::DepthStencilView",
+            "direct3d_11::DeviceContext",
+            "direct3d_11::DeviceContextState",
+            "direct3d_11::DomainShader",
+            "direct3d_11::Fence",
+            "direct3d_11::GeometryShader",
+            "direct3d_11::HullShader",
+            "direct3d_11::InputLayout",
+            "direct3d_11::PixelShader",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
+            "direct3d_11::RasterizerState",
+            "direct3d_11::RenderTargetView",
+            "direct3d_11::SamplerState",
+            "direct3d_11::ShaderResourceView",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
+            "direct3d_11::UnorderedAccessView",
+            "direct3d_11::VertexShader",
+            "direct3d_11::VideoContext",
+            "direct3d_11::VideoDecoder",
+            "direct3d_11::VideoDecoderOutputView",
+            "direct3d_11::VideoProcessor",
+            "direct3d_11::VideoProcessorEnumerator",
+            "direct3d_11::VideoProcessorInputView",
+            "direct3d_11::VideoProcessorOutputView",
         ],
     ),
     (
@@ -27493,20 +27303,20 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
         "dst_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
         "src_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27518,10 +27328,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
         "dst_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27658,13 +27468,13 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
         "view",
         &[
-            "#direct3d_11::DepthStencilView",
-            "#direct3d_11::RenderTargetView",
-            "#direct3d_11::ShaderResourceView",
-            "#direct3d_11::UnorderedAccessView",
-            "#direct3d_11::VideoDecoderOutputView",
-            "#direct3d_11::VideoProcessorInputView",
-            "#direct3d_11::VideoProcessorOutputView",
+            "direct3d_11::DepthStencilView",
+            "direct3d_11::RenderTargetView",
+            "direct3d_11::ShaderResourceView",
+            "direct3d_11::UnorderedAccessView",
+            "direct3d_11::VideoDecoderOutputView",
+            "direct3d_11::VideoProcessorInputView",
+            "direct3d_11::VideoProcessorOutputView",
         ],
     ),
     (
@@ -27736,20 +27546,20 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_MAP,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -27841,27 +27651,27 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_BEGIN,
         "async_",
         &[
-            "#direct3d_11::Counter",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
+            "direct3d_11::Counter",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_END,
         "async_",
         &[
-            "#direct3d_11::Counter",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
+            "direct3d_11::Counter",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_DATA,
         "async_",
         &[
-            "#direct3d_11::Counter",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
+            "direct3d_11::Counter",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
         ],
     ),
     (
@@ -28008,20 +27818,20 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
         "dst_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
         "src_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -28033,30 +27843,30 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_RESOURCE,
         "dst_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_RESOURCE,
         "src_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
         "dst_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -28073,40 +27883,40 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_SET_RESOURCE_MIN_LOD,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_RESOURCE_MIN_LOD,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_RESOLVE_SUBRESOURCE,
         "dst_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_DEVICE_CONTEXT_RESOLVE_SUBRESOURCE,
         "src_resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -28303,110 +28113,110 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_SHADER_TRACE_FACTORY_CREATE_SHADER_TRACE,
         "shader",
         &[
-            "#direct3d_11::AuthenticatedChannel",
-            "#direct3d_11::BlendState",
-            "#direct3d_11::Buffer",
-            "#direct3d_11::ClassInstance",
-            "#direct3d_11::ClassLinkage",
-            "#direct3d_11::CommandList",
-            "#direct3d_11::ComputeShader",
-            "#direct3d_11::Counter",
-            "#direct3d_11::CryptoSession",
-            "#direct3d_11::Debug",
-            "#direct3d_11::DepthStencilState",
-            "#direct3d_11::DepthStencilView",
-            "#direct3d_11::Device",
-            "#direct3d_11::DeviceContext",
-            "#direct3d_11::DeviceContextState",
-            "#direct3d_11::DomainShader",
-            "#direct3d_11::Fence",
-            "#direct3d_11::GeometryShader",
-            "#direct3d_11::HullShader",
-            "#direct3d_11::InfoQueue",
-            "#direct3d_11::InputLayout",
-            "#direct3d_11::Multithread",
-            "#direct3d_11::PixelShader",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
-            "#direct3d_11::RasterizerState",
-            "#direct3d_11::RefDefaultTrackingOptions",
-            "#direct3d_11::RefTrackingOptions",
-            "#direct3d_11::RenderTargetView",
-            "#direct3d_11::SamplerState",
-            "#direct3d_11::ShaderResourceView",
-            "#direct3d_11::ShaderTrace",
-            "#direct3d_11::ShaderTraceFactory",
-            "#direct3d_11::SwitchToRef",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
-            "#direct3d_11::TracingDevice",
-            "#direct3d_11::UnorderedAccessView",
-            "#direct3d_11::UserDefinedAnnotation",
-            "#direct3d_11::VertexShader",
-            "#direct3d_11::VideoContext",
-            "#direct3d_11::VideoDecoder",
-            "#direct3d_11::VideoDecoderOutputView",
-            "#direct3d_11::VideoDevice",
-            "#direct3d_11::VideoProcessor",
-            "#direct3d_11::VideoProcessorEnumerator",
-            "#direct3d_11::VideoProcessorInputView",
-            "#direct3d_11::VideoProcessorOutputView",
+            "direct3d_11::AuthenticatedChannel",
+            "direct3d_11::BlendState",
+            "direct3d_11::Buffer",
+            "direct3d_11::ClassInstance",
+            "direct3d_11::ClassLinkage",
+            "direct3d_11::CommandList",
+            "direct3d_11::ComputeShader",
+            "direct3d_11::Counter",
+            "direct3d_11::CryptoSession",
+            "direct3d_11::Debug",
+            "direct3d_11::DepthStencilState",
+            "direct3d_11::DepthStencilView",
+            "direct3d_11::Device",
+            "direct3d_11::DeviceContext",
+            "direct3d_11::DeviceContextState",
+            "direct3d_11::DomainShader",
+            "direct3d_11::Fence",
+            "direct3d_11::GeometryShader",
+            "direct3d_11::HullShader",
+            "direct3d_11::InfoQueue",
+            "direct3d_11::InputLayout",
+            "direct3d_11::Multithread",
+            "direct3d_11::PixelShader",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
+            "direct3d_11::RasterizerState",
+            "direct3d_11::RefDefaultTrackingOptions",
+            "direct3d_11::RefTrackingOptions",
+            "direct3d_11::RenderTargetView",
+            "direct3d_11::SamplerState",
+            "direct3d_11::ShaderResourceView",
+            "direct3d_11::ShaderTrace",
+            "direct3d_11::ShaderTraceFactory",
+            "direct3d_11::SwitchToRef",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
+            "direct3d_11::TracingDevice",
+            "direct3d_11::UnorderedAccessView",
+            "direct3d_11::UserDefinedAnnotation",
+            "direct3d_11::VertexShader",
+            "direct3d_11::VideoContext",
+            "direct3d_11::VideoDecoder",
+            "direct3d_11::VideoDecoderOutputView",
+            "direct3d_11::VideoDevice",
+            "direct3d_11::VideoProcessor",
+            "direct3d_11::VideoProcessorEnumerator",
+            "direct3d_11::VideoProcessorInputView",
+            "direct3d_11::VideoProcessorOutputView",
         ],
     ),
     (
         direct3d_11::names::ID3D11_TRACING_DEVICE_SET_SHADER_TRACKING_OPTIONS,
         "shader",
         &[
-            "#direct3d_11::AuthenticatedChannel",
-            "#direct3d_11::BlendState",
-            "#direct3d_11::Buffer",
-            "#direct3d_11::ClassInstance",
-            "#direct3d_11::ClassLinkage",
-            "#direct3d_11::CommandList",
-            "#direct3d_11::ComputeShader",
-            "#direct3d_11::Counter",
-            "#direct3d_11::CryptoSession",
-            "#direct3d_11::Debug",
-            "#direct3d_11::DepthStencilState",
-            "#direct3d_11::DepthStencilView",
-            "#direct3d_11::Device",
-            "#direct3d_11::DeviceContext",
-            "#direct3d_11::DeviceContextState",
-            "#direct3d_11::DomainShader",
-            "#direct3d_11::Fence",
-            "#direct3d_11::GeometryShader",
-            "#direct3d_11::HullShader",
-            "#direct3d_11::InfoQueue",
-            "#direct3d_11::InputLayout",
-            "#direct3d_11::Multithread",
-            "#direct3d_11::PixelShader",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
-            "#direct3d_11::RasterizerState",
-            "#direct3d_11::RefDefaultTrackingOptions",
-            "#direct3d_11::RefTrackingOptions",
-            "#direct3d_11::RenderTargetView",
-            "#direct3d_11::SamplerState",
-            "#direct3d_11::ShaderResourceView",
-            "#direct3d_11::ShaderTrace",
-            "#direct3d_11::ShaderTraceFactory",
-            "#direct3d_11::SwitchToRef",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
-            "#direct3d_11::TracingDevice",
-            "#direct3d_11::UnorderedAccessView",
-            "#direct3d_11::UserDefinedAnnotation",
-            "#direct3d_11::VertexShader",
-            "#direct3d_11::VideoContext",
-            "#direct3d_11::VideoDecoder",
-            "#direct3d_11::VideoDecoderOutputView",
-            "#direct3d_11::VideoDevice",
-            "#direct3d_11::VideoProcessor",
-            "#direct3d_11::VideoProcessorEnumerator",
-            "#direct3d_11::VideoProcessorInputView",
-            "#direct3d_11::VideoProcessorOutputView",
+            "direct3d_11::AuthenticatedChannel",
+            "direct3d_11::BlendState",
+            "direct3d_11::Buffer",
+            "direct3d_11::ClassInstance",
+            "direct3d_11::ClassLinkage",
+            "direct3d_11::CommandList",
+            "direct3d_11::ComputeShader",
+            "direct3d_11::Counter",
+            "direct3d_11::CryptoSession",
+            "direct3d_11::Debug",
+            "direct3d_11::DepthStencilState",
+            "direct3d_11::DepthStencilView",
+            "direct3d_11::Device",
+            "direct3d_11::DeviceContext",
+            "direct3d_11::DeviceContextState",
+            "direct3d_11::DomainShader",
+            "direct3d_11::Fence",
+            "direct3d_11::GeometryShader",
+            "direct3d_11::HullShader",
+            "direct3d_11::InfoQueue",
+            "direct3d_11::InputLayout",
+            "direct3d_11::Multithread",
+            "direct3d_11::PixelShader",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
+            "direct3d_11::RasterizerState",
+            "direct3d_11::RefDefaultTrackingOptions",
+            "direct3d_11::RefTrackingOptions",
+            "direct3d_11::RenderTargetView",
+            "direct3d_11::SamplerState",
+            "direct3d_11::ShaderResourceView",
+            "direct3d_11::ShaderTrace",
+            "direct3d_11::ShaderTraceFactory",
+            "direct3d_11::SwitchToRef",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
+            "direct3d_11::TracingDevice",
+            "direct3d_11::UnorderedAccessView",
+            "direct3d_11::UserDefinedAnnotation",
+            "direct3d_11::VertexShader",
+            "direct3d_11::VideoContext",
+            "direct3d_11::VideoDecoder",
+            "direct3d_11::VideoDecoderOutputView",
+            "direct3d_11::VideoDevice",
+            "direct3d_11::VideoProcessor",
+            "direct3d_11::VideoProcessorEnumerator",
+            "direct3d_11::VideoProcessorInputView",
+            "direct3d_11::VideoProcessorOutputView",
         ],
     ),
     (
@@ -28673,30 +28483,30 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER_OUTPUT_VIEW,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_INPUT_VIEW,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
         direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_OUTPUT_VIEW,
         "resource",
         &[
-            "#direct3d_11::Buffer",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
+            "direct3d_11::Buffer",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
         ],
     ),
     (
@@ -28733,55 +28543,55 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA_INTERFACE,
         "data",
         &[
-            "#direct3d_11::AuthenticatedChannel",
-            "#direct3d_11::BlendState",
-            "#direct3d_11::Buffer",
-            "#direct3d_11::ClassInstance",
-            "#direct3d_11::ClassLinkage",
-            "#direct3d_11::CommandList",
-            "#direct3d_11::ComputeShader",
-            "#direct3d_11::Counter",
-            "#direct3d_11::CryptoSession",
-            "#direct3d_11::Debug",
-            "#direct3d_11::DepthStencilState",
-            "#direct3d_11::DepthStencilView",
-            "#direct3d_11::Device",
-            "#direct3d_11::DeviceContext",
-            "#direct3d_11::DeviceContextState",
-            "#direct3d_11::DomainShader",
-            "#direct3d_11::Fence",
-            "#direct3d_11::GeometryShader",
-            "#direct3d_11::HullShader",
-            "#direct3d_11::InfoQueue",
-            "#direct3d_11::InputLayout",
-            "#direct3d_11::Multithread",
-            "#direct3d_11::PixelShader",
-            "#direct3d_11::Predicate",
-            "#direct3d_11::Query",
-            "#direct3d_11::RasterizerState",
-            "#direct3d_11::RefDefaultTrackingOptions",
-            "#direct3d_11::RefTrackingOptions",
-            "#direct3d_11::RenderTargetView",
-            "#direct3d_11::SamplerState",
-            "#direct3d_11::ShaderResourceView",
-            "#direct3d_11::ShaderTrace",
-            "#direct3d_11::ShaderTraceFactory",
-            "#direct3d_11::SwitchToRef",
-            "#direct3d_11::Texture1D",
-            "#direct3d_11::Texture2D",
-            "#direct3d_11::Texture3D",
-            "#direct3d_11::TracingDevice",
-            "#direct3d_11::UnorderedAccessView",
-            "#direct3d_11::UserDefinedAnnotation",
-            "#direct3d_11::VertexShader",
-            "#direct3d_11::VideoContext",
-            "#direct3d_11::VideoDecoder",
-            "#direct3d_11::VideoDecoderOutputView",
-            "#direct3d_11::VideoDevice",
-            "#direct3d_11::VideoProcessor",
-            "#direct3d_11::VideoProcessorEnumerator",
-            "#direct3d_11::VideoProcessorInputView",
-            "#direct3d_11::VideoProcessorOutputView",
+            "direct3d_11::AuthenticatedChannel",
+            "direct3d_11::BlendState",
+            "direct3d_11::Buffer",
+            "direct3d_11::ClassInstance",
+            "direct3d_11::ClassLinkage",
+            "direct3d_11::CommandList",
+            "direct3d_11::ComputeShader",
+            "direct3d_11::Counter",
+            "direct3d_11::CryptoSession",
+            "direct3d_11::Debug",
+            "direct3d_11::DepthStencilState",
+            "direct3d_11::DepthStencilView",
+            "direct3d_11::Device",
+            "direct3d_11::DeviceContext",
+            "direct3d_11::DeviceContextState",
+            "direct3d_11::DomainShader",
+            "direct3d_11::Fence",
+            "direct3d_11::GeometryShader",
+            "direct3d_11::HullShader",
+            "direct3d_11::InfoQueue",
+            "direct3d_11::InputLayout",
+            "direct3d_11::Multithread",
+            "direct3d_11::PixelShader",
+            "direct3d_11::Predicate",
+            "direct3d_11::Query",
+            "direct3d_11::RasterizerState",
+            "direct3d_11::RefDefaultTrackingOptions",
+            "direct3d_11::RefTrackingOptions",
+            "direct3d_11::RenderTargetView",
+            "direct3d_11::SamplerState",
+            "direct3d_11::ShaderResourceView",
+            "direct3d_11::ShaderTrace",
+            "direct3d_11::ShaderTraceFactory",
+            "direct3d_11::SwitchToRef",
+            "direct3d_11::Texture1D",
+            "direct3d_11::Texture2D",
+            "direct3d_11::Texture3D",
+            "direct3d_11::TracingDevice",
+            "direct3d_11::UnorderedAccessView",
+            "direct3d_11::UserDefinedAnnotation",
+            "direct3d_11::VertexShader",
+            "direct3d_11::VideoContext",
+            "direct3d_11::VideoDecoder",
+            "direct3d_11::VideoDecoderOutputView",
+            "direct3d_11::VideoDevice",
+            "direct3d_11::VideoProcessor",
+            "direct3d_11::VideoProcessorEnumerator",
+            "direct3d_11::VideoProcessorInputView",
+            "direct3d_11::VideoProcessorOutputView",
         ],
     ),
     (
@@ -29255,136 +29065,6 @@ impl Objects {
         .iter()
         .filter(|held| **held)
         .count()
-    }
-}
-
-impl Objects {
-    /// The kinds an object is held of, as `CHOICES` names them.
-    pub fn held(&self) -> Vec<&'static str> {
-        [
-            (self.k0.is_some(), "#direct3d_common::Blob"),
-            (self.k1.is_some(), "#direct3d_common::DestructionNotifier"),
-            (self.k2.is_some(), "#direct3d_11::AuthenticatedChannel"),
-            (self.k3.is_some(), "#direct3d_11::BlendState"),
-            (self.k4.is_some(), "#direct3d_11::Buffer"),
-            (self.k5.is_some(), "#direct3d_11::ClassInstance"),
-            (self.k6.is_some(), "#direct3d_11::ClassLinkage"),
-            (self.k7.is_some(), "#direct3d_11::CommandList"),
-            (self.k8.is_some(), "#direct3d_11::ComputeShader"),
-            (self.k9.is_some(), "#direct3d_11::Counter"),
-            (self.k10.is_some(), "#direct3d_11::CryptoSession"),
-            (self.k11.is_some(), "#direct3d_11::Debug"),
-            (self.k12.is_some(), "#direct3d_11::DepthStencilState"),
-            (self.k13.is_some(), "#direct3d_11::DepthStencilView"),
-            (self.k14.is_some(), "#direct3d_11::Device"),
-            (self.k15.is_some(), "#direct3d_11::DeviceContext"),
-            (self.k16.is_some(), "#direct3d_11::DomainShader"),
-            (self.k17.is_some(), "#direct3d_11::Fence"),
-            (self.k18.is_some(), "#direct3d_11::GeometryShader"),
-            (self.k19.is_some(), "#direct3d_11::HullShader"),
-            (self.k20.is_some(), "#direct3d_11::InfoQueue"),
-            (self.k21.is_some(), "#direct3d_11::InputLayout"),
-            (self.k22.is_some(), "#direct3d_11::Multithread"),
-            (self.k23.is_some(), "#direct3d_11::PixelShader"),
-            (self.k24.is_some(), "#direct3d_11::Predicate"),
-            (self.k25.is_some(), "#direct3d_11::Query"),
-            (self.k26.is_some(), "#direct3d_11::RasterizerState"),
-            (
-                self.k27.is_some(),
-                "#direct3d_11::RefDefaultTrackingOptions",
-            ),
-            (self.k28.is_some(), "#direct3d_11::RefTrackingOptions"),
-            (self.k29.is_some(), "#direct3d_11::RenderTargetView"),
-            (self.k30.is_some(), "#direct3d_11::SamplerState"),
-            (self.k31.is_some(), "#direct3d_11::ShaderResourceView"),
-            (self.k32.is_some(), "#direct3d_11::ShaderTrace"),
-            (self.k33.is_some(), "#direct3d_11::ShaderTraceFactory"),
-            (self.k34.is_some(), "#direct3d_11::SwitchToRef"),
-            (self.k35.is_some(), "#direct3d_11::Texture1D"),
-            (self.k36.is_some(), "#direct3d_11::Texture2D"),
-            (self.k37.is_some(), "#direct3d_11::Texture3D"),
-            (self.k38.is_some(), "#direct3d_11::TracingDevice"),
-            (self.k39.is_some(), "#direct3d_11::UnorderedAccessView"),
-            (self.k40.is_some(), "#direct3d_11::VertexShader"),
-            (self.k41.is_some(), "#direct3d_11::VideoContext"),
-            (self.k42.is_some(), "#direct3d_11::VideoDecoder"),
-            (self.k43.is_some(), "#direct3d_11::VideoDecoderOutputView"),
-            (self.k44.is_some(), "#direct3d_11::VideoDevice"),
-            (self.k45.is_some(), "#direct3d_11::VideoProcessor"),
-            (self.k46.is_some(), "#direct3d_11::VideoProcessorEnumerator"),
-            (self.k47.is_some(), "#direct3d_11::VideoProcessorInputView"),
-            (self.k48.is_some(), "#direct3d_11::VideoProcessorOutputView"),
-            (self.k49.is_some(), "#direct3d_11::DeviceContextState"),
-            (self.k50.is_some(), "#direct3d_11::UserDefinedAnnotation"),
-            (
-                self.k61.is_some(),
-                "#directx_graphics_infrastructure::Adapter",
-            ),
-            (
-                self.k62.is_some(),
-                "#directx_graphics_infrastructure::Debug",
-            ),
-            (
-                self.k63.is_some(),
-                "#directx_graphics_infrastructure::DecodeSwapChain",
-            ),
-            (
-                self.k64.is_some(),
-                "#directx_graphics_infrastructure::Device",
-            ),
-            (
-                self.k65.is_some(),
-                "#directx_graphics_infrastructure::DisplayControl",
-            ),
-            (
-                self.k66.is_some(),
-                "#directx_graphics_infrastructure::Factory",
-            ),
-            (
-                self.k67.is_some(),
-                "#directx_graphics_infrastructure::FactoryMedia",
-            ),
-            (
-                self.k68.is_some(),
-                "#directx_graphics_infrastructure::InfoQueue",
-            ),
-            (
-                self.k69.is_some(),
-                "#directx_graphics_infrastructure::KeyedMutex",
-            ),
-            (
-                self.k70.is_some(),
-                "#directx_graphics_infrastructure::Output",
-            ),
-            (
-                self.k71.is_some(),
-                "#directx_graphics_infrastructure::OutputDuplication",
-            ),
-            (
-                self.k72.is_some(),
-                "#directx_graphics_infrastructure::Resource",
-            ),
-            (
-                self.k73.is_some(),
-                "#directx_graphics_infrastructure::Surface",
-            ),
-            (
-                self.k74.is_some(),
-                "#directx_graphics_infrastructure::SwapChain",
-            ),
-            (
-                self.k75.is_some(),
-                "#directx_graphics_infrastructure::SwapChainMedia",
-            ),
-            (
-                self.k76.is_some(),
-                "#directx_graphics_infrastructure::GraphicsAnalysis",
-            ),
-        ]
-        .iter()
-        .filter(|(held, _)| *held)
-        .map(|(_, kind)| *kind)
-        .collect()
     }
 }
 

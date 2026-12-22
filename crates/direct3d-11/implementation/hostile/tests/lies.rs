@@ -1014,7 +1014,7 @@ const ALLOWED: [(&str, &str, &str); 9] = [
     (
         ID3D11_DEVICE_CONTEXT_GET_DATA,
         "async_",
-        "#direct3d_11::Query",
+        "direct3d_11::Query",
     ),
     (
         ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
@@ -1049,7 +1049,7 @@ const ALLOWED: [(&str, &str, &str); 9] = [
     (
         ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
         "dst_resource",
-        "#direct3d_11::Texture3D",
+        "direct3d_11::Texture3D",
     ),
 ];
 
@@ -1165,13 +1165,12 @@ fn describe_resources(objects: &mut Objects, smallest: bool) {
 
 /// Every choice of every part of an argument that the hostile crates' `CHOICES` list reaches the implementation through
 /// both glues, and no other: an optional value given and none, a list of no, one and more elements, a reference naming
-/// each kind held, a union holding each member, each text and each Boolean.
+/// each kind, a union holding each member, each text and each Boolean.
 #[test]
 fn a_fuzz_makes_every_choice_of_every_argument() {
     let _serial = serial();
     quiet();
     let mut objects = world();
-    let held = objects.held();
     hostile::note_choices(true);
     wcontainers_directx_graphics_infrastructure_hostile::note_choices(true);
     wcontainers_direct3d_common_hostile::note_choices(true);
@@ -1180,23 +1179,23 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
             (
                 "Direct3D 11",
                 hostile::choices_reached(),
-                hostile::choices_listed(&held),
+                hostile::choices_listed(),
             ),
             (
                 "DXGI",
                 wcontainers_directx_graphics_infrastructure_hostile::choices_reached(),
-                wcontainers_directx_graphics_infrastructure_hostile::choices_listed(&held),
+                wcontainers_directx_graphics_infrastructure_hostile::choices_listed(),
             ),
             (
                 "d3dcommon",
                 wcontainers_direct3d_common_hostile::choices_reached(),
-                wcontainers_direct3d_common_hostile::choices_listed(&held),
+                wcontainers_direct3d_common_hostile::choices_listed(),
             ),
         ]
     };
-    assert_allowed(&hostile::choices_listed(&held), &ALLOWED);
+    assert_allowed(&hostile::choices_listed(), &ALLOWED);
     assert_allowed(
-        &wcontainers_directx_graphics_infrastructure_hostile::choices_listed(&held),
+        &wcontainers_directx_graphics_infrastructure_hostile::choices_listed(),
         &ALLOWED_OF_DXGI,
     );
     let mut rng = Rng::new(1);

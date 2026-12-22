@@ -829,9 +829,8 @@ fn length(elements: usize) -> &'static str {
     }
 }
 
-/// Returns every choice `CHOICES` lists, in order, but those naming a kind (`#`) of which no object is `held`: the fuzz
-/// cannot pass one.
-pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
+/// Returns every choice `CHOICES` lists, in order.
+pub fn choices_listed() -> Vec<(String, String, String)> {
     let mut listed: Vec<(String, String, String)> = CHOICES
         .iter()
         .flat_map(|(place, part, choices)| {
@@ -839,7 +838,6 @@ pub fn choices_listed(held: &[&str]) -> Vec<(String, String, String)> {
                 .iter()
                 .map(|choice| (place.to_string(), part.to_string(), choice.to_string()))
         })
-        .filter(|(_, _, choice)| !choice.starts_with('#') || held.contains(&choice.as_str()))
         .collect();
     listed.sort();
     listed
@@ -1520,7 +1518,7 @@ impl<A: Hostile> direct3d_12::CommandQueue for HostileCommandQueue<A> {
                         "command_lists[]",
                         match &given {
                             direct3d_12::CommandListRef::GraphicsCommandList(_) => {
-                                "#direct3d_12::GraphicsCommandList"
+                                "direct3d_12::GraphicsCommandList"
                             }
                         },
                     );
@@ -3700,22 +3698,20 @@ impl direct3d_12::Direct3D12 for HostileLibrary {
                     "adapter",
                     match &given {
                         direct3d_12::UnknownRef::CommandAllocator(_) => {
-                            "#direct3d_12::CommandAllocator"
+                            "direct3d_12::CommandAllocator"
                         }
-                        direct3d_12::UnknownRef::CommandQueue(_) => "#direct3d_12::CommandQueue",
-                        direct3d_12::UnknownRef::DescriptorHeap(_) => {
-                            "#direct3d_12::DescriptorHeap"
-                        }
-                        direct3d_12::UnknownRef::Device(_) => "#direct3d_12::Device",
-                        direct3d_12::UnknownRef::Fence(_) => "#direct3d_12::Fence",
+                        direct3d_12::UnknownRef::CommandQueue(_) => "direct3d_12::CommandQueue",
+                        direct3d_12::UnknownRef::DescriptorHeap(_) => "direct3d_12::DescriptorHeap",
+                        direct3d_12::UnknownRef::Device(_) => "direct3d_12::Device",
+                        direct3d_12::UnknownRef::Fence(_) => "direct3d_12::Fence",
                         direct3d_12::UnknownRef::GraphicsCommandList(_) => {
-                            "#direct3d_12::GraphicsCommandList"
+                            "direct3d_12::GraphicsCommandList"
                         }
-                        direct3d_12::UnknownRef::PipelineState(_) => "#direct3d_12::PipelineState",
-                        direct3d_12::UnknownRef::QueryHeap(_) => "#direct3d_12::QueryHeap",
-                        direct3d_12::UnknownRef::Resource(_) => "#direct3d_12::Resource",
-                        direct3d_12::UnknownRef::RootSignature(_) => "#direct3d_12::RootSignature",
-                        direct3d_12::UnknownRef::Unknown(_) => "#foreign",
+                        direct3d_12::UnknownRef::PipelineState(_) => "direct3d_12::PipelineState",
+                        direct3d_12::UnknownRef::QueryHeap(_) => "direct3d_12::QueryHeap",
+                        direct3d_12::UnknownRef::Resource(_) => "direct3d_12::Resource",
+                        direct3d_12::UnknownRef::RootSignature(_) => "direct3d_12::RootSignature",
+                        direct3d_12::UnknownRef::Unknown(_) => "foreign",
                     },
                 );
             }
@@ -3884,7 +3880,7 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
         "command_lists[]",
-        &["#direct3d_12::GraphicsCommandList"],
+        &["direct3d_12::GraphicsCommandList"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -4145,16 +4141,16 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::D3D12_CREATE_DEVICE,
         "adapter",
         &[
-            "#direct3d_12::CommandAllocator",
-            "#direct3d_12::CommandQueue",
-            "#direct3d_12::DescriptorHeap",
-            "#direct3d_12::Device",
-            "#direct3d_12::Fence",
-            "#direct3d_12::GraphicsCommandList",
-            "#direct3d_12::PipelineState",
-            "#direct3d_12::QueryHeap",
-            "#direct3d_12::Resource",
-            "#direct3d_12::RootSignature",
+            "direct3d_12::CommandAllocator",
+            "direct3d_12::CommandQueue",
+            "direct3d_12::DescriptorHeap",
+            "direct3d_12::Device",
+            "direct3d_12::Fence",
+            "direct3d_12::GraphicsCommandList",
+            "direct3d_12::PipelineState",
+            "direct3d_12::QueryHeap",
+            "direct3d_12::Resource",
+            "direct3d_12::RootSignature",
         ],
     ),
 ];
@@ -4393,30 +4389,6 @@ impl Objects {
         .iter()
         .filter(|held| **held)
         .count()
-    }
-}
-
-impl Objects {
-    /// The kinds an object is held of, as `CHOICES` names them.
-    pub fn held(&self) -> Vec<&'static str> {
-        [
-            (self.k0.is_some(), "#direct3d_common::Blob"),
-            (self.k1.is_some(), "#direct3d_common::DestructionNotifier"),
-            (self.k51.is_some(), "#direct3d_12::CommandAllocator"),
-            (self.k52.is_some(), "#direct3d_12::CommandQueue"),
-            (self.k53.is_some(), "#direct3d_12::DescriptorHeap"),
-            (self.k54.is_some(), "#direct3d_12::Device"),
-            (self.k55.is_some(), "#direct3d_12::Fence"),
-            (self.k56.is_some(), "#direct3d_12::GraphicsCommandList"),
-            (self.k57.is_some(), "#direct3d_12::PipelineState"),
-            (self.k58.is_some(), "#direct3d_12::QueryHeap"),
-            (self.k59.is_some(), "#direct3d_12::Resource"),
-            (self.k60.is_some(), "#direct3d_12::RootSignature"),
-        ]
-        .iter()
-        .filter(|(held, _)| *held)
-        .map(|(_, kind)| *kind)
-        .collect()
     }
 }
 

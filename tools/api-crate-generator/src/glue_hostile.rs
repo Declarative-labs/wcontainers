@@ -1854,8 +1854,6 @@ impl Writer<'_, '_> {
         text.push_str(&buffer_empty);
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
         let _ = writeln!(text, "        }}\n    }}\n\n    /// How many kinds have an object.\n    pub fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", held.join(", "));
-        let named: Vec<String> = scope.iter().map(|&k| format!("(self.k{k}.is_some(), {:?})", super::choices::kind_text(&alias(g.apis[g.kinds[k].api]), &g.kinds[k].name))).collect();
-        let _ = writeln!(text, "impl Objects {{\n    /// The kinds an object is held of, as `CHOICES` names them.\n    pub fn held(&self) -> Vec<&'static str> {{\n        [{}].iter().filter(|(held, _)| *held).map(|(_, kind)| *kind).collect()\n    }}\n}}\n", named.join(", "));
         let _ = writeln!(text, "impl Default for Objects {{\n    fn default() -> Objects {{\n        Objects::new()\n    }}\n}}\n");
         // The API's own kinds by name, so that a test can take one and give one it made with a valid description.
         let _ = writeln!(text, "impl Objects {{");
