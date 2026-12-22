@@ -96,8 +96,9 @@ const SHADERS: &[(&str, &str)] = &[
     ("ComputeShader", "ReceivedCompute"),
 ];
 
-/// Fields of the plain structures the trait does not carry, each with its reason (READ in p_state.h and at the
-/// callers the plan names).
+/// Fields of the plain structures the trait does not carry, each with its reason.
+///
+/// (READ in p_state.h and at the callers the plan names.)
 const FIELDS_LEFT_OUT: &[(&str, &str, &str)] = &[
     ("pipe_resource", "screen", "the screen that made it: the glue's own, the implementation is the screen"),
     ("pipe_resource", "reference", "Mesa's count: the glue's, as every count (Role::Counts)"),
@@ -121,8 +122,9 @@ const FIELDS_LEFT_OUT: &[(&str, &str, &str)] = &[
     ("pipe_vertex_buffer.buffer", "user", "client memory as a vertex buffer: refused, the driver reports no user vertex buffers"),
 ];
 
-/// Fields holding client memory that Mesa may pass whatever the driver reports, each carried as the bytes read during
-/// the call (the glue copies them: their length from the call, as given), with the reason it cannot be refused.
+/// Fields holding client memory that Mesa may pass whatever the driver reports, each with the reason it is not refused.
+///
+/// Each is carried as the bytes read during the call (the glue copies them: their length from the call, as given).
 const CLIENT_MEMORY: &[(&str, &str, &str)] = &[
     (
         "pipe_draw_info.index",
@@ -140,19 +142,21 @@ pub(crate) fn client_memory(structure: &str, field: &str) -> Option<&'static str
     CLIENT_MEMORY.iter().find(|(s, f, _)| *s == structure && *f == field).map(|(_, _, reason)| *reason)
 }
 
-/// The handle of an object of a kind as plain data and the methods name it: a counted kind's `Arc`, which the
-/// implementation may clone to keep, any other by reference for the call.
+/// Returns the handle of an object of a kind as plain data and the methods name it.
+///
+/// It is a counted kind's `Arc`, which the implementation may clone to keep, any other by reference for the call.
 fn handle(kind: &str, ty: &str) -> String {
     if COUNTED.contains(&kind) { format!("Arc<{ty}>") } else { ty.to_string() }
 }
 
-/// A field's declared type, its `const` dropped.
+/// Returns a field's declared type, its `const` dropped.
 pub(crate) fn declared_type(base: &str) -> String {
     base.trim_start_matches(CONST_PREFIX).to_string()
 }
 
-/// Parameters Mesa passes as NULL (READ at the callers): a single value becomes an `Option`, a list `Option<&[T]>` with
-/// its count kept (None unbinds that many slots).
+/// Parameters Mesa passes as NULL (READ at the callers).
+///
+/// A single value becomes an `Option`, a list `Option<&[T]>` with its count kept (None unbinds that many slots).
 const NULLABLE: &[(&str, &str, &str)] = &[
     ("draw_vbo", "indirect", "NULL for a direct draw (cso_context.h:314)"),
     ("clear", "scissor_state", "NULL for an unscissored clear (st_cb_clear.c:521)"),
@@ -165,8 +169,9 @@ const NULLABLE: &[(&str, &str, &str)] = &[
     ("render_condition", "query", "NULL ends the condition (main/condrender.c:99, st_cb_readpixels.c:148)"),
 ];
 
-/// Parameters declared `unsigned` that hold an enumeration's values (READ at each in Mesa 26.3.1's headers): each
-/// takes that enumeration's type in the trait.
+/// Parameters declared `unsigned` that hold an enumeration's values (READ at each in Mesa 26.3.1's headers).
+///
+/// Each takes that enumeration's type in the trait.
 const PARAM_VALUES: &[(&str, &str, &str, &str)] = &[
     ("create_query", "query_type", "pipe_query_type", "PIPE_QUERY_x (p_context.h:253, the values of enum pipe_query_type)"),
     ("buffer_map", "usage", "pipe_map_flags", "a combination of PIPE_MAP_x (p_context.h:920)"),
@@ -176,7 +181,7 @@ const PARAM_VALUES: &[(&str, &str, &str, &str)] = &[
     ("flush", "flags", "pipe_flush_flags", "PIPE_FLUSH_x (p_context.h:840, the values of enum pipe_flush_flags)"),
 ];
 
-/// The trait's type of a parameter `PARAM_VALUES` names.
+/// Returns the trait's type of a parameter `PARAM_VALUES` names.
 fn param_value(header: &Header, pointer: &str, param: &str) -> Option<String> {
     let (_, _, enumeration, _) = PARAM_VALUES.iter().find(|(p, name, _, _)| *p == pointer && *name == param)?;
     header.value_type(enumeration).map(|(ty, _)| ty)
@@ -201,13 +206,13 @@ fn counted_list(function: &CFunction, at: usize) -> Option<&CParam> {
     function.params[at + 1..].iter().find(|later| later.pointers >= 1 && !later.base.contains(c_types::UNSIGNED))
 }
 
-/// Whether a parameter is the count of the list just before it (draw_vbo's `draws, num_draws`).
+/// Returns whether a parameter is the count of the list just before it (draw_vbo's `draws, num_draws`).
 fn counts_the_list_before(function: &CFunction, at: usize) -> bool {
     let param = &function.params[at];
     param.pointers == 0 && param.name.starts_with(COUNT_PREFIX) && at > 0 && function.params[at - 1].pointers == 1 && !function.params[at - 1].base.strip_prefix(CONST_PREFIX).is_some_and(|base| base.starts_with(c_types::UNSIGNED))
 }
 
-/// The number type of a C scalar.
+/// Returns the number type of a C scalar.
 pub(crate) fn number(base: &str) -> Option<&'static str> {
     Some(match base {
         c_types::UNSIGNED | c_types::U32 | c_types::UINT | c_types::UNSIGNED_INT => rust_types::U32,
@@ -226,7 +231,9 @@ pub(crate) fn number(base: &str) -> Option<&'static str> {
     })
 }
 
-/// `pipe_draw_info.index` to `DrawInfoIndex`; a name Rust's prelude has (`pipe_box`) keeps the `Pipe`.
+/// Returns a structure's Rust name: `pipe_draw_info.index`'s is `DrawInfoIndex`.
+///
+/// A name Rust's prelude has (`pipe_box`) keeps the `Pipe`.
 pub(crate) fn type_name(c: &str) -> String {
     let bare = c.trim_start_matches(GALLIUM_STRUCTURE_PREFIX);
     let name: String = bare
@@ -247,7 +254,7 @@ pub(crate) fn type_name(c: &str) -> String {
     }
 }
 
-/// A Rust keyword gets a trailing underscore.
+/// Returns a field's Rust name: a Rust keyword gets a trailing underscore.
 pub(crate) fn field_name(c: &str) -> String {
     crate::names::escaped(c.to_string())
 }
@@ -283,8 +290,9 @@ pub(crate) fn left_out(structure: &str, field: &str) -> Option<&'static str> {
     FIELDS_LEFT_OUT.iter().find(|(s, f, _)| *s == structure && *f == field).map(|(_, _, reason)| *reason)
 }
 
-/// The owned type of a structure, its handles named `prefix` + kind (`Self::Resource` in the trait, `Resource` inside
-/// another structure).
+/// Returns the owned type of a structure, its handles named `prefix` + kind.
+///
+/// (`Self::Resource` in the trait, `Resource` inside another structure.)
 fn owned(name: &str, header: &Header, prefix: &str) -> String {
     let mut kinds = Vec::new();
     kinds_named(name, header, &mut kinds, &[]);
@@ -306,7 +314,7 @@ struct Structures<'h> {
 
 impl Structures<'_> {
 
-    /// The Rust type of one field, writing the structures it holds.
+    /// Returns the Rust type of one field, writing the structures it holds.
     fn field_type(&mut self, structure: &str, field: &CParam) -> Option<String> {
         let base = declared_type(&field.base);
         let base = base.as_str();
@@ -393,12 +401,12 @@ impl Structures<'_> {
 /// Clippy's most arguments for a function (`too_many_arguments`).
 const MOST_ARGUMENTS: usize = 7;
 
-/// The trait each pointer's method goes on.
+/// Returns whether a pointer's method goes on the screen's trait, not on the context's.
 fn on_screen(entry: &Entry) -> bool {
     entry.structure == PIPE_SCREEN
 }
 
-/// The kinds of objects a method reads or takes in place of a C handle: one method per kind.
+/// Returns the kinds of objects a method reads or takes in place of a C handle: one method per kind.
 fn split_kinds(entry: &Entry) -> Vec<Option<&'static str>> {
     // A turn that also reads another kind (end_query: an active query turned back, an end-only query only ended) is one
     // method for the turned kind and one for the read kind.
@@ -417,8 +425,9 @@ fn split_kinds(entry: &Entry) -> Vec<Option<&'static str>> {
     vec![None]
 }
 
-/// A method's name for one of its kinds: the pointer's, with the kind for the kinds after the first; the transfer
-/// helper's vtable (u_transfer_helper.h), whose names are pipe_context's own, as `helper_`.
+/// Returns a method's name for one of its kinds: the pointer's, with the kind for the kinds after the first.
+///
+/// The transfer helper's vtable (u_transfer_helper.h), whose names are pipe_context's own, is named `helper_`.
 fn method_name(entry: &Entry, kind: Option<&str>, first: bool) -> String {
     let pointer = if entry.structure == TRANSFER_TABLE { format!("helper_{}", entry.pointer) } else { entry.pointer.to_string() };
     match kind {
@@ -427,7 +436,9 @@ fn method_name(entry: &Entry, kind: Option<&str>, first: bool) -> String {
     }
 }
 
-/// `Self::Resource` in the context's trait is `<Self::Gallium as Gallium>::Resource`.
+/// Returns a kind's type in a method: `Self::Resource` in the screen's trait.
+///
+/// In the context's trait it is `<Self::Screen as Gallium>::Resource`.
 fn kind_type(kind: &str, screen: bool) -> String {
     if kind == CONTEXT && !screen {
         return THE_CONTEXT.to_string();
@@ -435,12 +446,12 @@ fn kind_type(kind: &str, screen: bool) -> String {
     if screen { format!("Self::{kind}") } else { format!("<Self::Screen as Gallium>::{kind}") }
 }
 
-/// A kind's handle in a method: `Arc<..>` for a counted kind.
+/// Returns a kind's handle in a method: `Arc<..>` for a counted kind.
 fn handle_type(kind: &str, screen: bool) -> String {
     handle(kind, &kind_type(kind, screen))
 }
 
-/// The handles' type parameters of an owned structure in a method.
+/// Returns an owned structure's type in a method, with its handles' type parameters.
 fn owned_in_method(name: &str, header: &Header, screen: bool) -> String {
     let mut kinds = Vec::new();
     kinds_named(name, header, &mut kinds, &[]);
@@ -452,7 +463,7 @@ fn owned_in_method(name: &str, header: &Header, screen: bool) -> String {
     }
 }
 
-/// One method's parameters and return, from the pointer's C form and roles.
+/// Returns one method's parameters and return, from the pointer's C form and roles.
 fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &Header, structures: &mut Structures<'_>) -> Result<(Vec<String>, String), String> {
     let screen = on_screen(entry);
     let mut params = Vec::new();

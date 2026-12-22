@@ -38,33 +38,37 @@ const SERVED_MANIFEST_END: &str = "wcontainers-volatile-bytes = { path = \"../..
 /// The stand-in for the API value in a signature written for `Serve`, replaced once the signature is written.
 const SERVED_API: &str = "SERVED_API";
 
-/// The served crate's base, the same in every served crate. (A kind an implementation never makes is
-/// `core::convert::Infallible`, of which no value exists, so no method of it is ever called.)
+/// The served crate's base, the same in every served crate.
+///
+/// (A kind an implementation never makes is `core::convert::Infallible`, of which no value exists, so no method of it is
+/// ever called.)
 const SERVED_BASE: &str = r#"
 /// The API value of an implementation `S`: every trait of the API, each method calling `S`'s function for it.
 pub struct Served<S>(pub S);
 "#;
 
-/// What one kind is named in the served crate: the API's own kinds by their names, another API's prefixed with its
-/// top-level trait's name (two APIs may name a kind alike: DXGI's `Device` and Direct3D 11's).
+/// Returns a kind's name in the served crate, another API's prefixed with its top-level trait's name.
+///
+/// (Two APIs may name a kind alike: DXGI's `Device` and Direct3D 11's.)
 fn kind_prefix(writer: &Writer<'_, '_>, kind: usize, api: usize) -> String {
     let k = &writer.g.kinds[kind];
     if k.api == api { k.name.clone() } else { format!("{}{}", writer.g.apis[k.api].top_trait.unwrap_or_default(), k.name) }
 }
 
-/// The name of the type for the memory a Map lends, of API `of` in the served crate of API `api`.
+/// Returns the name of the type for the memory a Map lends, of API `of` in the served crate of API `api`.
 fn mapped_name(writer: &Writer<'_, '_>, of: usize, api: usize) -> String {
     if of == api { MAPPED.to_string() } else { format!("{}{MAPPED}", writer.g.apis[of].top_trait.unwrap_or_default()) }
 }
 
-/// Whether API `api` lends memory for a Map (an exception line), so that its top-level trait names a `Mapped` type.
+/// Returns whether API `api` lends memory for a Map, so that its top-level trait names a `Mapped` type.
 fn lends(writer: &Writer<'_, '_>, api: usize) -> bool {
     writer.g.apis[api].exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. }))
 }
 
-/// What a function left out answers: E_NOTIMPL for a method with a status, nothing for one without a result, or a value
-/// that holds nothing (`nothing`); none for a type of which no such value can be made, which fails the generator rather
-/// than write a panic.
+/// Returns what a function left out answers.
+///
+/// It is E_NOTIMPL for a method with a status, nothing for one without a result, or a value that holds nothing
+/// (`nothing`); none for a type of which no such value can be made, which fails the generator rather than write a panic.
 fn refusal(writer: &Writer<'_, '_>, result: &str) -> Option<String> {
     if result.starts_with(rust_types::RESULT_START) {
         Some(NOT_IMPLEMENTED.to_string())
@@ -75,14 +79,15 @@ fn refusal(writer: &Writer<'_, '_>, result: &str) -> Option<String> {
     }
 }
 
-/// A value of `ty` that holds nothing, written with no literal: no object, an empty list, and every number, flag and
-/// enumeration its type's default (a structure's or C union's every field so, a union's members all reading the same
-/// zero bytes).
+/// Returns a value of `ty` that holds nothing, written with no literal.
+///
+/// It is no object, an empty list, and every number, flag and enumeration its type's default (a structure's or C union's
+/// every field so, a union's members all reading the same zero bytes).
 fn nothing(writer: &Writer<'_, '_>, ty: &str) -> Option<String> {
     rust_types::holding_nothing(ty, &|ty| nothing_of_one(writer, ty))
 }
 
-/// `nothing`'s value of a type that is no list, optional value, tuple or fixed array.
+/// Returns `nothing`'s value of a type that is no list, optional value, tuple or fixed array.
 fn nothing_of_one(writer: &Writer<'_, '_>, ty: &str) -> Option<String> {
     if writer.struct_values.borrow().get(ty).is_some_and(|value| value == rust_types::DEFAULT_VALUE) {
         return Some(rust_types::DEFAULT_VALUE.to_string());
@@ -98,8 +103,10 @@ fn nothing_of_one(writer: &Writer<'_, '_>, ty: &str) -> Option<String> {
     Some(rust_types::DEFAULT_VALUE.to_string())
 }
 
-/// One method to serve: its trait's method name, its inputs and result as the trait writes them (`Self::Api`), and as
-/// `Serve` writes them (`SERVED_API`).
+/// One method to serve.
+///
+/// It is its trait's method name, its inputs and result as the trait writes them (`Self::Api`), and as `Serve` writes
+/// them (`SERVED_API`).
 struct ServedMethod {
     rust_name: String,
     inputs: Vec<(String, String)>,
@@ -110,7 +117,7 @@ struct ServedMethod {
 }
 
 impl Writer<'_, '_> {
-    /// The APIs a served crate of API `api` implements: its own, then each it extends.
+    /// Returns the APIs a served crate of API `api` implements: its own, then each it extends.
     ///
     /// Each is named once, and never its own: `supertraits_of` refuses both.
     fn served_apis(&self, api: usize) -> Vec<usize> {
@@ -119,8 +126,9 @@ impl Writer<'_, '_> {
         apis
     }
 
-    /// The traits a kind's object implements, each with the API whose trait it is: the chains of its newest interfaces,
-    /// then those of the faces it answers.
+    /// Returns the traits a kind's object implements, each with the API whose trait it is.
+    ///
+    /// They are the chains of its newest interfaces, then those of the faces it answers.
     fn served_traits(&self, kind: usize) -> Vec<(Key, usize)> {
         let g = self.g;
         let k = &g.kinds[kind];
@@ -137,7 +145,7 @@ impl Writer<'_, '_> {
         traits
     }
 
-    /// The methods of one trait a kind implements, each with both signatures.
+    /// Returns the methods of one trait a kind implements, each with both signatures.
     fn served_methods(&self, interface_key: &Key, trait_api: usize) -> Vec<ServedMethod> {
         let mut methods = Vec::new();
         for slot in self.slots(interface_key).iter().filter(|slot| self.own_method(slot, interface_key)) {
@@ -147,15 +155,17 @@ impl Writer<'_, '_> {
         methods
     }
 
-    /// Both signatures of one method or export of API `api`, whose trait names the API value `api_type`.
+    /// Returns both signatures of one method or export of API `api`, whose trait names the API value `api_type`.
     fn served_method(&self, method: &Method, rust_name: &str, api: usize, api_type: &str, place: String) -> ServedMethod {
         let (inputs, result) = self.trait_signature(method, api, api_type, &place);
         let (serve_inputs, serve_result) = self.trait_signature(method, api, SERVED_API, &place);
         ServedMethod { rust_name: rust_name.to_string(), inputs, result, serve_inputs, serve_result, place }
     }
 
-    /// A type written for `Serve`: each kind of the API value named by its wrapper, the memory a Map lends by `Serve`'s
-    /// type, and the API value as `Served<Self>`.
+    /// Returns a type as written for `Serve`.
+    ///
+    /// Each kind of the API value is named by its wrapper, the memory a Map lends by `Serve`'s type, and the API value as
+    /// `Served<Self>`.
     fn serve_type(&self, ty: &str, api: usize) -> String {
         let g = self.g;
         // Each name a top-level trait gives a type, by the path it is written through: the type `Serve` writes for it.
@@ -192,8 +202,10 @@ impl Writer<'_, '_> {
         out.replace(SERVED_API, "Served<Self>")
     }
 
-    /// The names API `of`'s top-level trait binds to a kind in the served crate of API `api`, each with its kind: the
-    /// API's own bound objects, or (an API it extends) the names `api` binds in it, as the recorder binds them.
+    /// Returns the names API `of`'s top-level trait binds to a kind in the served crate of API `api`, each with its kind.
+    ///
+    /// They are the API's own bound objects, or (an API it extends) the names `api` binds in it, as the recorder binds
+    /// them.
     fn bound_names(&self, of: usize, api: usize) -> Vec<(&'static str, usize)> {
         let g = self.g;
         let kind_named = |kind: &str| g.interface_api.keys().find(|k| k.1 == kind).and_then(|k| g.kind_of.get(k)).copied();
@@ -208,7 +220,7 @@ impl Writer<'_, '_> {
             .collect()
     }
 
-    /// The text of API `api`'s served crate.
+    /// Returns the text of API `api`'s served crate.
     pub(super) fn served(&self, api: usize) -> String {
         let g = self.g;
         let spec = g.apis[api];
@@ -283,7 +295,7 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// One method of a trait impl, calling `Serve`'s function `function`, and that function with its refusal.
+    /// Writes one method of a trait impl, calling `Serve`'s function `function`, and that function with its refusal.
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
     fn served_function(&self, impl_text: &mut String, serve_text: &mut String, method: &ServedMethod, function: &str, receiver: &str, target: &str, api: usize) {
         let parameters: String = method.inputs.iter().map(|(name, ty)| format!(", {name}: {ty}")).collect();
@@ -336,7 +348,7 @@ mod failure_tests {
     use super::super::with_writer_of;
     use super::ServedMethod;
 
-    /// A served function answering a type it can write no refusal of fails generation, naming its place.
+    /// Checks that a served function answering a type it can write no refusal of fails generation, naming its place.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_served_answer_of_no_refusal_fails_generation() {
@@ -348,7 +360,7 @@ mod failure_tests {
         });
     }
 
-    /// A tuple's parts are its own, each whole: a comma inside a part's brackets parts nothing.
+    /// Checks that a tuple's parts are its own, each whole: a comma inside a part's brackets parts nothing.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_tuple_holding_nothing_holds_nothing_in_each_whole_part() {
@@ -364,7 +376,7 @@ mod failure_tests {
         ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
     };
 
-    /// An API's bound object is a name of its own top trait, never of the top trait of an API it extends.
+    /// Checks that an API's bound object is a name of its own top trait, never of the top trait of an API it extends.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_bound_object_is_named_in_its_own_apis_top_trait_only() {
