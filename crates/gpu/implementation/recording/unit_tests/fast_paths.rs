@@ -1368,3 +1368,51 @@ fn resolve_queries_reads_them_back_and_writes_them_in_order() {
     assert_ne!(got[8..], [0; 8]);
     healthy(&mut r);
 }
+
+/// A set's layout key names its textures of formats that cannot be filtered, each by its binding's place past the
+/// first of a texture; a texture bound outside those places has no bit.
+#[test]
+fn a_sets_layout_key_names_its_unfilterable_textures() {
+    let mut r = with_caps(|c| c.formats.uses[Format::R32Float as usize].remove(FormatUse::FILTER));
+    let mut view = |format| {
+        let desc = TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 1,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        };
+        let t = r.create_texture(&desc).unwrap();
+        let whole = TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: 0,
+            layer_count: 1,
+            stencil: false,
+        };
+        r.create_view(&t, &whole).unwrap()
+    };
+    let [filtered, plain] = [Format::Rgba8Unorm, Format::R32Float].map(&mut view);
+    let mut key = |bound: &[(u32, &crate::Id)]| {
+        let entries: Vec<_> = bound
+            .iter()
+            .map(|&(binding, view)| BindingEntry {
+                binding,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(view),
+            })
+            .collect();
+        let set = r.create_binding_set(&entries).unwrap();
+        r.binding_layout_key(&set).unfilterable_textures
+    };
+    assert_eq!(key(&[(32, &filtered), (40, &filtered)]), 0);
+    assert_eq!(key(&[(32, &plain), (33, &filtered), (35, &plain)]), 0b1001);
+    assert_eq!(key(&[(31, &plain), (159, &plain), (160, &plain)]), 1 << 127);
+}

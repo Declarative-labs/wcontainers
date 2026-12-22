@@ -328,3 +328,122 @@ fn a_traced_device_refuses_to_write_a_resource_table() {
         ))
     );
 }
+
+/// The calls that wait, ask, prepare or free are recorded with the rest, once each; preparing a combination of
+/// objects the stream holds as other kinds fails when replayed, and nothing else does.
+#[test]
+fn a_stream_holds_every_call_that_waits_asks_prepares_or_frees() {
+    use wcontainers_gpu::resource::{BindingLayoutKey, QueryKind};
+    use wcontainers_gpu::state::{TargetLayout, Topology};
+    use wcontainers_gpu::{MAX_BINDING_SETS, MAX_COLOR_TARGETS, Object, PrepareDesc};
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("gpu-trace-waits.stream");
+    {
+        let mut b = <Traced<Recorder> as StandaloneGpu>::new(TracedConfig {
+            inner: RecorderConfig { caps: None },
+            file: Some(path.clone()),
+        })
+        .expect("a recorder and the stream file");
+        let times = b.create_query_set(QueryKind::Timestamp, 1);
+        let times = times.expect("create_query_set");
+        assert_eq!(b.write_timestamp(&times, 0), Ok(()));
+        let read = b.read_queries(&times, 0, 1).expect("read_queries");
+        b.wait_read(&read);
+        assert_eq!(b.read_state(&read), ReadState::Ready);
+        let fence = b.submit();
+        b.wait_fence(&fence);
+        assert!(b.fence_done(&fence));
+        b.prepare(&PrepareDesc {
+            program: &times,
+            blend: &times,
+            depth_stencil: &times,
+            raster: &times,
+            vertex_layout: &times,
+            targets: TargetLayout {
+                colors: [None; MAX_COLOR_TARGETS],
+                depth_stencil: None,
+                samples: 1,
+            },
+            topology: Topology::TriangleList,
+            layouts: [BindingLayoutKey::default(); MAX_BINDING_SETS],
+        });
+        b.destroy(Object::QuerySet(times));
+    }
+    let stream = std::fs::read(&path).expect("the stream file");
+    let mut b =
+        <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None }).expect("a recorder");
+    let frame = Replay::new(stream)
+        .frame(&mut b, None, &mut |_, _| {})
+        .expect("a frame")
+        .expect("the stream decodes");
+    let kinds: Vec<(&str, u32)> = frame.kinds.iter().map(|k| (k.0.as_str(), k.1)).collect();
+    let once = [
+        "create_query_set",
+        "write_timestamp",
+        "read_queries",
+        "wait_read",
+        "read_state",
+        "submit",
+        "wait_fence",
+        "fence_done",
+        "prepare",
+        "destroy",
+    ];
+    assert_eq!(kinds, once.map(|name| (name, 1)));
+    let [failure] = &frame.failures[..] else {
+        panic!("{:?}", frame.failures);
+    };
+    assert!(failure.starts_with("prepare: "), "{failure}");
+}
+
+/// A traced device keeps one set of helpers over its life, says how many objects it numbered, and gives a set's
+/// layout key as its back end does: here the third texture's bit, whose format cannot be filtered.
+#[test]
+fn a_traced_device_answers_as_the_one_it_wraps() {
+    use wcontainers_gpu::caps::FormatUse;
+    use wcontainers_gpu::format::Format;
+    use wcontainers_gpu::resource::{
+        BindingEntry, BindingResource, TextureDesc, TextureDimension, TextureUsage,
+        TextureViewDesc, ViewDimension,
+    };
+    use wcontainers_gpu::shader::StageSet;
+    let mut caps = unrecorded(None).caps().clone();
+    let format = Format::R32Float;
+    caps.formats.uses[format as usize].remove(FormatUse::FILTER);
+    let mut b = unrecorded(Some(caps));
+    let helpers = core::ptr::from_mut(b.helpers());
+    assert!(core::ptr::eq(helpers, b.helpers()));
+    let texture = b.create_texture(&TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples: 1,
+        usage: TextureUsage::SAMPLE,
+        cube: false,
+        reinterpret: false,
+    });
+    let texture = texture.expect("create_texture");
+    let view = b.create_view(
+        &texture,
+        &TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: 0,
+            layer_count: 1,
+            stencil: false,
+        },
+    );
+    let view = view.expect("create_view");
+    let set = b.create_binding_set(&[BindingEntry {
+        binding: 34,
+        stages: StageSet::FRAGMENT,
+        resource: BindingResource::Texture(&view),
+    }]);
+    let set = set.expect("create_binding_set");
+    assert_eq!(b.binding_layout_key(&set).unfilterable_textures, 0b100);
+    assert_eq!(format!("{b:?}"), "Traced(3 objects)");
+}

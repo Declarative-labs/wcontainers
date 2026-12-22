@@ -1987,8 +1987,22 @@ impl Gpu for Recorder {
         made
     }
 
-    fn binding_layout_key(&self, _: &Id) -> BindingLayoutKey {
-        BindingLayoutKey::default()
+    fn binding_layout_key(&self, set: &Id) -> BindingLayoutKey {
+        let mut key = BindingLayoutKey::default();
+        let Ok(Obj::BindingSet(entries, _)) = object_of(self, *set) else {
+            return key;
+        };
+        let first = SLOT_KINDS[SlotKind::Texture as usize].first_binding;
+        for (binding, _, bound) in entries {
+            if let Bound::Texture(view) = bound
+                && let Ok(view) = view_obj(self, *view)
+                && !self.caps.formats.uses[view.desc.format as usize].contains(FormatUse::FILTER)
+                && let Some(bit) = binding.checked_sub(first)
+            {
+                key.unfilterable_textures |= 1u128.checked_shl(bit).unwrap_or(0);
+            }
+        }
+        key
     }
 
     fn create_query_set(&mut self, kind: QueryKind, count: u32) -> Result<Id, GpuError> {
