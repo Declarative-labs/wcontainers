@@ -189,6 +189,7 @@ pub fn patch_constants_keep_their_registers<T: ShaderConverters>(subject: T) {
     let (mut patch, mut located, mut at) = (Vec::new(), Vec::new(), 5);
     while at < words.len() {
         let length = (words[at] >> 16) as usize;
+        assert!(length > 0, "an instruction of no words at word {at}");
         match words[at..at + length] {
             [first, target, PATCH] if first as u16 as u32 == DECORATE => patch.push(target),
             [first, target, LOCATION, location] if first as u16 as u32 == DECORATE => {
