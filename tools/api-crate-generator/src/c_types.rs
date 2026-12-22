@@ -85,4 +85,10 @@ mod tests {
         assert_eq!([rust_types::F32, rust_types::F64].map(of_rust).map(Option::unwrap_or_default).concat(), "floatdouble");
         assert_eq!([rust_types::BOOL, "u128", ""].map(of_rust), [None; 3]);
     }
+
+    /// Checks each unsigned integer's spelling by its size's name: `unsigned`, then the size (C11 6.7.2).
+    #[test]
+    fn an_unsigned_integer_is_spelled_by_its_size() {
+        assert_eq!([super::UNSIGNED_INT, super::UNSIGNED_CHAR, super::UNSIGNED_SHORT], ["int", "char", "short"].map(|size| format!("unsigned {size}")));
+    }
 }

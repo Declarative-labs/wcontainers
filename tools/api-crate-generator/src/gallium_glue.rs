@@ -186,7 +186,7 @@ fn rust_field_type(field: &Field) -> String {
 /// Returns the C declaration of a flat field.
 fn c_field(field: &Field) -> String {
     let ty = match &field.kind {
-        Kind::Number { rust, .. } => c_types::of_rust(rust).unwrap_or(c_types::USIZE).to_string(),
+        Kind::Number { rust, .. } => c_types::of_rust(rust).unwrap_or_default().to_string(),
         Kind::Flag => c_types::U8.to_string(),
         Kind::Object(_) | Kind::Memory(_) => c_types::USIZE.to_string(),
         Kind::Color => c_types::U32.to_string(),
@@ -607,7 +607,7 @@ mod made_up_lengths {
 mod made_up_fields {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, MemoryLength, Writer, field_layouts, fields, keys_of, memory_length, owned_value};
+    use super::{Field, Kind, MemoryLength, Writer, c_field, field_layouts, fields, keys_of, memory_length, owned_value};
     use crate::cheader::read;
 
     /// Returns a made-up field of a kind and array lengths.
@@ -635,6 +635,15 @@ mod made_up_fields {
     fn a_memory_length_is_found_by_structure_and_field() {
         let found = [("pipe_draw_info.index", "user"), ("pipe_constant_buffer", "user_buffer"), ("pipe_constant_buffer", "user"), ("pipe_draw_info.index", "user_buffer")].map(|(structure, field)| memory_length(structure, field));
         assert_eq!(found, [Some(MemoryLength::IndexBytes), Some(MemoryLength::Fields("buffer_offset", "buffer_size")), None, None]);
+    }
+
+    /// Checks that a number's C field has the C type of its Rust one, and a number C has no type of has none.
+    ///
+    /// A field of no type is no C, so flat.h does not compile.
+    #[test]
+    fn a_number_is_declared_by_its_c_type_or_none() {
+        let declared = |rust: &'static str| c_field(&field("x", Kind::Number { rust, bits: None, value: None }, vec![]));
+        assert_eq!([crate::rust_types::I16, "u128"].map(declared), ["int16_t x;", " x;"]);
     }
 
     /// Checks the kind of each field.

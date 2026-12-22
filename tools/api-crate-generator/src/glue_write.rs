@@ -2036,9 +2036,9 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         files.push(("mapped.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/mapped.rs"))));
         files.push(("mapped_tests.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/mapped_tests.rs"))));
     }
-    // Every interface crate, and every other API's direct crate.
+    // Every interface crate, and every direct crate.
     let mut aliases = interface_aliases(g);
-    aliases.extend(g.apis.iter().enumerate().filter(|(position, _)| *position != api).map(|(_, other)| (direct_alias(other.folder), format!("{}_direct", package(other).replace('-', "_")))));
+    aliases.extend(g.apis.iter().map(|other| (direct_alias(other.folder), format!("{}_direct", package(other).replace('-', "_")))));
     let mut all = String::new();
     for (name, text) in &files {
         let text = with_aliases(text, &aliases);

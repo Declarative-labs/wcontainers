@@ -188,7 +188,7 @@ impl Writer<'_, '_> {
     /// (src/api.rs `Hold::Refuses`), or a line of src/api.rs `NEVER_CROSSES`.
     fn never_crosses(&self, place: &str, part: &str, choice: &str) -> bool {
         let refused = self.g.holds_of(place).iter().any(|hold| matches!(hold, crate::api::Hold::Refuses { param, when: "{}", .. } if crate::names::value_name(param) == part && choice == TRUTHS[1]));
-        refused || crate::api::NEVER_CROSSES.iter().any(|(method, argument, chosen, _)| (*method, *argument, *chosen) == (place, part, choice))
+        refused || crate::api::NEVER_CROSSES.contains(&(place, part, choice))
     }
 
     /// Returns the hostile crate's `CHOICES`, of every choice listed (`listed_choices`).

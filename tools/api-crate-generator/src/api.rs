@@ -1134,18 +1134,17 @@ pub const SUITE_DIFFERENT: &[(&str, &str)] = &[
     ("ID3D11ClassInstance::GetClassLinkage", "the serving glue answers the class linkage it made the class instance with, never asking the implementation; the method takes no argument"),
 ];
 
-/// The choices of an argument (src/glue_choices.rs) no call through both glues hands the implementation, each with why: the
-/// method, the part of its arguments, the choice.
-pub const NEVER_CROSSES: &[(&str, &str, &str, &str)] = &[
-    ("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews", "uav_initial_counts.len()", "0", "C has one form of no counts, a null pointer, which reads as none given"),
-    ("ID3D11Device::CreateBuffer", "initial_data.sys_mem.len()", "0", NO_BYTES),
-    ("ID3D11Device::CreateTexture1D", "initial_data[].sys_mem.len()", "0", NO_BYTES),
-    ("ID3D11Device::CreateTexture2D", "initial_data[].sys_mem.len()", "0", NO_BYTES),
-    ("ID3D11Device::CreateTexture3D", "initial_data[].sys_mem.len()", "0", NO_BYTES),
+/// The choices of an argument (src/glue_choices.rs) no call through both glues hands the implementation: the method, the
+/// part of its arguments, the choice.
+pub const NEVER_CROSSES: &[(&str, &str, &str)] = &[
+    // C has one form of no counts, a null pointer, which reads as none given.
+    ("ID3D11DeviceContext::OMSetRenderTargetsAndUnorderedAccessViews", "uav_initial_counts.len()", "0"),
+    // The serving glue hands the bytes the resource's description names, at least one.
+    ("ID3D11Device::CreateBuffer", "initial_data.sys_mem.len()", "0"),
+    ("ID3D11Device::CreateTexture1D", "initial_data[].sys_mem.len()", "0"),
+    ("ID3D11Device::CreateTexture2D", "initial_data[].sys_mem.len()", "0"),
+    ("ID3D11Device::CreateTexture3D", "initial_data[].sys_mem.len()", "0"),
 ];
-
-/// Why no subresource of no bytes crosses (`NEVER_CROSSES`).
-const NO_BYTES: &str = "the serving glue hands the bytes the resource's description names, at least one";
 
 /// Arguments the hostile crates' fuzz passes beside the suite's (`SUITE_ARGUMENTS`): the smallest resources, of one byte,
 /// and a texture of two levels, whose initial bytes a glue may cut or mix up; and an upload into an empty box, which
