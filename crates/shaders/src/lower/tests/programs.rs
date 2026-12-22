@@ -9,6 +9,8 @@ use crate::evaluator::{End, Level, Machine, Texture, Value, b, f, i, parts, slop
 use alloc::string::ToString;
 use wcontainers_gpu::format::Format;
 
+mod geometry;
+
 const VOID: Ty = Ty {
     dims: Vec::new(),
     members: Vec::new(),
