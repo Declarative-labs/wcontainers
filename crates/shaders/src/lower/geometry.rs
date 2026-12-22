@@ -622,7 +622,7 @@ impl GeometryPass<'_> {
                 m,
                 OUT_VARIABLE,
                 AddressSpace::Storage {
-                    access: StorageAccess::LOAD | StorageAccess::STORE,
+                    access: super::READ_WRITE,
                 },
                 Some(stage::binding(stage::GEOMETRY_BINDING)),
                 word_array,
@@ -721,26 +721,23 @@ impl GeometryPass<'_> {
                     Some((vertex, b.mul(vertex, words)))
                 }
             };
-            let mut slots: Vec<(Expr, ScalarKind)> = Vec::new();
+            // The record's slots, each its bits.
+            let mut slots: Vec<Expr> = Vec::new();
             let position = self
                 .built_ins(Side::Output)
                 .find(|io| io.builtin == Some(builtin::POSITION) && io.stream == stream as u32)
-                .map(|io| (io.var, io.ty.basic().map(|m| m.scalar)));
-            if let Some((pos_var, pos_scalar)) = position {
-                let pos_scalar = Lowering::scalar(
-                    pos_scalar.ok_or(unsupported(crate::refusal::BUILT_IN_ARRAY))?,
-                )?;
+                .map(|io| (io.var, io.ty.basic()));
+            if let Some((pos_var, member)) = position {
+                member.ok_or(unsupported(crate::refusal::BUILT_IN_ARRAY))?;
                 let p = b.global(pos_var);
-                let p = b.load(p);
-                slots.push((p, pos_scalar.kind));
+                slots.push(b.load(p));
             } else {
                 // A shader feeding only stream output writes no position: the record carries (0, 0, 0,
                 // -1), outside every clip volume, as a vertex program without one does.
                 let vec4 = build::vec4(&mut *self.module, Scalar::F32);
                 let zero = b.expr(naga::Expression::Literal(naga::Literal::F32(0.0)));
                 let below = b.expr(naga::Expression::Literal(naga::Literal::F32(-1.0)));
-                let p = b.compose(vec4, alloc::vec![zero, zero, zero, below]);
-                slots.push((p, ScalarKind::Float));
+                slots.push(b.compose(vec4, alloc::vec![zero, zero, zero, below]));
             }
             for &loc in &outputs {
                 let v = self.location_vec4(&mut b, loc, stream as u32)?;
@@ -756,19 +753,14 @@ impl GeometryPass<'_> {
                         Some(var) => {
                             let p = b.global(var);
                             let v = b.load(p);
-                            match self.module.global_variables[var].ty {
-                                ty if self.module.types[ty].inner.scalar() == Some(Scalar::U32) => {
-                                    v
-                                }
-                                _ => b.bitcast(v, ScalarKind::Uint),
-                            }
+                            b.bitcast(v, ScalarKind::Uint)
                         }
                         None => b.u32(0),
                     });
                 }
                 let zero = b.u32(0);
                 comps.extend([zero, zero]);
-                slots.push((b.compose(uvec4, comps), ScalarKind::Uint));
+                slots.push(b.compose(uvec4, comps));
             }
             let vec4 = build::vec4(&mut *self.module, Scalar::F32);
             for (k, outputs) in [&clips, &culls].into_iter().enumerate() {
@@ -778,21 +770,13 @@ impl GeometryPass<'_> {
                         0 => {
                             let p = b.global(var);
                             let v = b.load(p);
-                            match self.module.global_variables[var].ty {
-                                ty if self.module.types[ty].inner.scalar() == Some(Scalar::U32) => {
-                                    v
-                                }
-                                _ => b.bitcast(v, ScalarKind::Uint),
-                            }
+                            b.bitcast(v, ScalarKind::Uint)
                         }
                         _ => b.u32(0),
                     };
                     let uvec4 = build::vec4(&mut *self.module, Scalar::U32);
                     let zero = b.u32(0);
-                    slots.push((
-                        b.compose(uvec4, alloc::vec![v, zero, zero, zero]),
-                        ScalarKind::Uint,
-                    ));
+                    slots.push(b.compose(uvec4, alloc::vec![v, zero, zero, zero]));
                 }
                 let mut distances = Vec::new();
                 for &(var, count) in outputs {
@@ -819,15 +803,12 @@ impl GeometryPass<'_> {
                     while comps.len() < build::VEC4 as usize {
                         comps.push(b.expr(naga::Expression::Literal(naga::Literal::F32(0.0))));
                     }
-                    slots.push((b.compose(vec4, comps), ScalarKind::Float));
+                    slots.push(b.compose(vec4, comps));
                 }
             }
             let slots: Vec<Expr> = slots
                 .into_iter()
-                .map(|(v, kind)| match kind {
-                    ScalarKind::Uint => v,
-                    _ => b.bitcast(v, ScalarKind::Uint),
-                })
+                .map(|v| b.bitcast(v, ScalarKind::Uint))
                 .collect();
             match (keeps, place, state.form) {
                 (Some(keeps), _, Form::Replay(r)) => {
@@ -911,12 +892,7 @@ impl GeometryPass<'_> {
 
     /// A location's output declarations' current values as one four-component value of their scalar
     /// type (zero where none is declared).
-    fn location_vec4(
-        &mut self,
-        b: &mut Builder,
-        loc: u32,
-        stream: u32,
-    ) -> Result<(Expr, ScalarKind)> {
+    fn location_vec4(&mut self, b: &mut Builder, loc: u32, stream: u32) -> Result<Expr> {
         let decls: Vec<usize> = (0..self.values.len())
             .filter(|&i| {
                 let v = &self.values[i];
@@ -930,7 +906,7 @@ impl GeometryPass<'_> {
             let zero = b.u32(0);
             let uvec4 = build::vec4(&mut *self.module, Scalar::U32);
             let comps = alloc::vec![zero; build::VEC4 as usize];
-            return Ok((b.compose(uvec4, comps), ScalarKind::Uint));
+            return Ok(b.compose(uvec4, comps));
         };
         let first = self.values[first].row()?;
         let s = Lowering::scalar(first.scalar)?;
@@ -973,7 +949,7 @@ impl GeometryPass<'_> {
             comps.push(v);
         }
         let ty = build::vec4(self.module, s);
-        Ok((b.compose(ty, comps), s.kind))
+        Ok(b.compose(ty, comps))
     }
 
     /// The compute entry point: one invocation per input primitive and geometry instance (x) and API
@@ -1440,10 +1416,7 @@ impl GeometryPass<'_> {
             let from = b.load(written);
             let to = b.u32(2 * max);
             b.each(&mut *self.module, from, to, |b, i| {
-                let inv = match stream {
-                    0 => invocation,
-                    _ => stream_invocation(b, state, stream, gs_instances),
-                };
+                let inv = stream_invocation(b, state, stream, gs_instances);
                 let maxe = b.u32(2 * max);
                 let base = b.mul(inv, maxe);
                 let values = b.global(state.values);
@@ -1462,10 +1435,7 @@ impl GeometryPass<'_> {
             let from = b.load(emitted);
             let to = b.u32(max);
             b.each(&mut *self.module, from, to, |b, i| {
-                let inv = match stream {
-                    0 => invocation,
-                    _ => stream_invocation(b, state, stream, gs_instances),
-                };
+                let inv = stream_invocation(b, state, stream, gs_instances);
                 let maxe = b.u32(max);
                 let first = b.mul(inv, maxe);
                 let vertex = b.add(first, i);

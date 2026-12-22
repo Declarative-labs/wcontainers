@@ -236,7 +236,14 @@ fn every_vertex_format_is_fetched_as_direct3d_converts_it() {
     for format in FORMATS {
         let program = fetching(natural(format), format);
         assert_eq!(program.functions(), ["shader", "pull_2"]);
-        let (_, _, size) = fields(format);
+        let (_, each, size) = fields(format);
+        // A field within a byte lies in one word, a wider one may run into the next.
+        let reads: usize = each.iter().map(|&(_, w)| if w > 8 { 2 } else { 1 }).sum();
+        let mut functions = program.module.functions.iter().map(|(_, f)| f);
+        let pull = functions.find(|f| f.name.as_deref() == Some("pull_2"));
+        let expressions = pull.expect("the function").expressions.iter();
+        let accesses = expressions.filter(|(_, e)| matches!(e, Expression::Access { .. }));
+        assert_eq!(accesses.count(), reads, "{format:?}");
         for seed in 0..12 {
             let bytes = bytes(seed, 40);
             for offset in 0..5 {

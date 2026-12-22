@@ -46,14 +46,15 @@ const PULLED_BUFFER: &str = "pulled_";
 pub(crate) fn layout(format: VertexFormat) -> (Kind, Vec<Component>, u32) {
     use Kind::*;
     use VertexFormat as V;
-    // A format packed into one word, its fields from bit 0 up.
+    // A format packed into one word, its fields from bit 0 up, each named from the byte it starts in.
     let packed = |kind, widths: &[u32]| {
-        let mut shift = 0;
+        let mut end = 0;
         let c = widths
             .iter()
             .map(|&bits| {
-                shift += bits;
-                (0, shift - bits, bits)
+                let start = end;
+                end += bits;
+                (start / u8::BITS, start % u8::BITS, bits)
             })
             .collect();
         (kind, c, build::WORD)
@@ -532,8 +533,8 @@ fn unorm(
     let rotated = binary(f, body, And, rotated, mask);
     // Repeated from bit 31 down.
     let mut window = None;
-    let mut top = WORD_BITS as i32 - bits as i32;
-    while top > -(bits as i32) {
+    for copy in 1..=WORD_BITS.div_ceil(bits) {
+        let top = WORD_BITS as i32 - (copy * bits) as i32;
         let part = if top >= 0 {
             let by = u(f, top as u32);
             binary(f, body, ShiftLeft, rotated, by)
@@ -545,7 +546,6 @@ fn unorm(
             None => part,
             Some(w) => binary(f, body, naga::BinaryOperator::InclusiveOr, w, part),
         });
-        top -= bits as i32;
     }
     let window = window.unwrap();
     // The leading one at bit 31 is 2^-1 before the leading zeros.

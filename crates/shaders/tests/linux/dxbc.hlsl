@@ -511,3 +511,22 @@ float4 ps_depth_zero_level(float4 p : SV_Position) : SV_Target {
 float4 ps_depth_negative_level(float4 p : SV_Position) : SV_Target {
     return shadow.SampleCmp(shadow_compare, p.xy, 0.5) + shadow.SampleLevel(shadow_plain, p.xy, -1.0);
 }
+
+// Four words of a raw buffer read at once, and the first of them read again apart; and one of four rows of a
+// constant buffer chosen by comparing an index with each of theirs.
+ByteAddressBuffer overlapped : register(t0);
+cbuffer Rows : register(b0) { float4 row0; float4 row1; float4 row2; float4 row3; };
+RWStructuredBuffer<uint4> overlapped_out : register(u0);
+[numthreads(1, 1, 1)]
+void cs_overlapping_loads(uint3 id : SV_DispatchThreadID) {
+    overlapped_out[0] = overlapped.Load4(id.x * 16);
+    overlapped_out[1] = uint4(overlapped.Load(id.x * 16), 0, 0, 1);
+}
+[numthreads(1, 1, 1)]
+void cs_chosen_rows(uint3 id : SV_DispatchThreadID) {
+    float4 v = row0;
+    if (id.x == 1) { v = row1; }
+    if (id.x == 2) { v = row2; }
+    if (id.x == 3) { v = row3; }
+    overlapped_out[0] = asuint(v);
+}

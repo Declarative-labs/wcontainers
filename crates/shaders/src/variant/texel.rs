@@ -806,7 +806,6 @@ pub(super) fn encode(f: &mut Function, body: &mut Block, kind: Kind, v: Expr, bi
         )
     };
     match kind {
-        Kind::Uint if bits == u32::BITS => v,
         Kind::Uint => {
             let max = lit(f, Literal::U32(((1u64 << bits) - 1) as u32));
             math(f, body, MathFunction::Min, [v, max])
@@ -927,7 +926,7 @@ fn small_float(f: &mut Function, body: &mut Block, v: Expr, bits: u32) -> Expr {
     let nan = binary(f, body, B::InclusiveOr, top, quiet);
     let nan = binary(f, body, B::InclusiveOr, nan, fraction);
     // The largest finite value.
-    let largest = lit(f, ((SMALL_FLOAT_EXPONENT_MASK - 1) << m) | ((1 << m) - 1));
+    let largest = lit(f, ((SMALL_FLOAT_EXPONENT_MASK - 1) << m) + ((1 << m) - 1));
     // Normal: the exponent rebiased from f32's.
     let rebias = lit(f, rebias);
     let ne = binary(f, body, B::Subtract, e, rebias);

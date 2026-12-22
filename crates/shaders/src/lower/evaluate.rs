@@ -151,7 +151,9 @@ impl Lowering<'_> {
         if !used_otherwise
             && !shared
             && location.is_some()
-            && io.interpolation & (interp::FLAT | interp::CENTROID) == 0
+            && [interp::FLAT, interp::CENTROID]
+                .iter()
+                .all(|mode| io.interpolation & mode == 0)
         {
             io.interpolation |= interp::SAMPLE;
         }

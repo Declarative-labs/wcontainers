@@ -85,9 +85,10 @@ pub(crate) fn output_modes(asked: &[(u32, Interpolation)], location: u32) -> u64
         Interpolation::Linear => interp::NO_PERSPECTIVE,
         Interpolation::Flat => interp::FLAT,
         Interpolation::PerspectiveCentroid => interp::CENTROID,
-        Interpolation::LinearCentroid => interp::NO_PERSPECTIVE | interp::CENTROID,
+        // Bits apart, so their sum is both.
+        Interpolation::LinearCentroid => interp::NO_PERSPECTIVE + interp::CENTROID,
         Interpolation::PerspectiveSample => interp::SAMPLE,
-        Interpolation::LinearSample => interp::NO_PERSPECTIVE | interp::SAMPLE,
+        Interpolation::LinearSample => interp::NO_PERSPECTIVE + interp::SAMPLE,
     }
 }
 
@@ -254,7 +255,6 @@ struct Lowering<'a> {
     main: u32,
     helpers: Option<Handle<GlobalVariable>>,
     early_tests: bool,
-    conservative: Option<naga::ConservativeDepth>,
     workgroup: [u32; 3],
     /// Images and samplers used in depth comparisons, by declaring id.
     compared: HashSet<u32>,
@@ -357,7 +357,6 @@ impl<'a> Lowering<'a> {
             main,
             helpers: None,
             early_tests: false,
-            conservative: None,
             workgroup: [1; 3],
             compared: HashSet::default(),
             atomic: HashMap::default(),
@@ -664,12 +663,8 @@ impl<'a> Lowering<'a> {
                 }
             }
             code::SET_PS_EARLY_FRAGMENT_TEST => self.early_tests = true,
-            code::SET_PS_DEPTH_GREATER_EQUAL => {
-                self.conservative = Some(naga::ConservativeDepth::GreaterEqual)
-            }
-            code::SET_PS_DEPTH_LESS_EQUAL => {
-                self.conservative = Some(naga::ConservativeDepth::LessEqual)
-            }
+            // Conservative depth is only a hint, which WGSL has no form for.
+            code::SET_PS_DEPTH_GREATER_EQUAL | code::SET_PS_DEPTH_LESS_EQUAL => {}
             code::DCL_INPUT
             | code::DCL_INPUT_BUILT_IN
             | code::DCL_OUTPUT
@@ -1194,12 +1189,9 @@ impl<'a> Lowering<'a> {
         i: usize,
         b: u64,
     ) -> Result<()> {
-        let input = |c: u16| matches!(c, code::DCL_INPUT | code::DCL_INPUT_BUILT_IN);
+        // A pixel program gives no distances out (`check_builtin`).
         let clips: Vec<usize> = (0..self.io.len())
-            .filter(|&j| {
-                let (other, ref io) = self.io[j];
-                io.builtin == Some(b) && self.ir.op(other).is_ok_and(|o| input(o.code))
-            })
+            .filter(|&j| self.io[j].1.builtin == Some(b))
             .collect();
         if clips[0] != i {
             return Ok(());
@@ -1769,10 +1761,8 @@ impl<'a> Lowering<'a> {
             SourceStage::Pixel => naga::ShaderStage::Fragment,
             _ => naga::ShaderStage::Compute,
         };
-        // Early tests are the reflection's to report (WGSL cannot force them), and conservative depth is
-        // only a hint WGSL has no form for.
+        // Early tests are the reflection's to report (WGSL cannot force them).
         let early_depth_test = None;
-        let _ = self.conservative;
         self.reflection.extras = match self.stage {
             SourceStage::Pixel => StageExtras::Pixel {
                 early_tests: self.early_tests,
@@ -3281,11 +3271,11 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                 self.store(b, var, &ty, r[1], r[2])?;
                 return Ok(());
             }
+            c::BUFFER_LOAD if op.flags & ir::flag::SPARSE_FEEDBACK != 0 => {
+                return Err(unsupported(crate::refusal::SPARSE_FEEDBACK));
+            }
             c::BUFFER_LOAD => match self.texel(r[0])? {
                 Some(dcl) => {
-                    if op.ty.members.len() > 1 {
-                        return Err(unsupported(crate::refusal::SPARSE_FEEDBACK));
-                    }
                     let index = self.get_as(b, r[1], Scalar::U32)?;
                     let want = op
                         .ty
@@ -4230,7 +4220,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
     fn offset_index(&mut self, b: &mut Block, start: Index, k: u32) -> Index {
         match start {
             Index::Const(c) => Index::Const(c + k),
-            Index::Dyn(_) if k == 0 => start,
             Index::Dyn(h) => {
                 let kk = self.lit(b, Literal::U32(k));
                 Index::Dyn(self.bin(b, BinaryOperator::Add, h, kk))
@@ -4273,27 +4262,30 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
                 )
             }
             Place::Element(p, element, comp) => {
-                let v = match comp {
-                    None if element.size == want.size => {
-                        self.add(b, Expression::Load { pointer: p })
-                    }
-                    None if element.size > want.size => {
+                let past_end = unsupported(crate::refusal::VECTOR_LOAD_ACROSS_ELEMENTS);
+                // The first component taken: a vector named whole gives its first ones.
+                let first = match comp {
+                    None => Some(0),
+                    Some(Index::Const(c)) => Some(c),
+                    Some(Index::Dyn(_)) => None,
+                };
+                let v = match (first, comp) {
+                    (Some(first), _) => {
+                        if first + u32::from(want.size) > u32::from(element.size) {
+                            return Err(past_end);
+                        }
                         let whole = self.add(b, Expression::Load { pointer: p });
-                        self.e.swizzle(&mut self.f, b, whole, 0, want.size)?
-                    }
-                    Some(Index::Const(c)) if c + want.size as u32 <= element.size as u32 => {
-                        let whole = self.add(b, Expression::Load { pointer: p });
-                        if element.size == 1 {
+                        if element.size == want.size {
                             whole
                         } else {
-                            self.e.swizzle(&mut self.f, b, whole, c, want.size)?
+                            self.e.swizzle(&mut self.f, b, whole, first, want.size)?
                         }
                     }
-                    Some(Index::Dyn(i)) if want.size == 1 => {
+                    (_, Some(Index::Dyn(i))) if want.size == 1 => {
                         let q = self.add(b, Expression::Access { base: p, index: i });
                         self.add(b, Expression::Load { pointer: q })
                     }
-                    _ => return Err(unsupported(crate::refusal::VECTOR_LOAD_ACROSS_ELEMENTS)),
+                    _ => return Err(past_end),
                 };
                 (v, element)
             }

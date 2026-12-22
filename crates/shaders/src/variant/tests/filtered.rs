@@ -184,21 +184,74 @@ fn a_nearest_sample_reads_the_texel_it_falls_in() {
         let got = taken(&value, slot, false, &PLAIN, &VariantKey::default());
         assert_eq!(got, want, "{value}");
     }
-    for (value, want) in [
-        (
-            format!("vec4<f32>(textureSampleLevel(depth, s, {xy}, 0))"),
-            [9, 5, 0],
-        ),
-        (
-            format!("vec4<f32>(textureSampleLevel(depth, s, {xy}, 1))"),
-            [4, 2, 1],
-        ),
+    for (value, slot, [x, y, layer], level) in [
+        (format!("depth, s, {xy}, 0"), DEPTH, [9, 5, 0], 0),
+        (format!("depth, s, {xy}, 1"), DEPTH, [4, 2, 0], 1),
+        (format!("depths, s, {xy}, 2, 1"), DEPTHS, [4, 2, 2], 1),
     ] {
-        let [x, y, level] = want;
-        let want = depth_of(texel([x, y, 0], level));
-        let got = taken(&value, DEPTH, true, &PLAIN, &VariantKey::default());
+        let value = format!("vec4<f32>(textureSampleLevel({value}))");
+        let want = depth_of(texel([x, y, layer], level));
+        let got = taken(&value, slot, true, &PLAIN, &VariantKey::default());
         assert_eq!(got, [want; 4], "{value}");
     }
+}
+
+/// Textures of two shapes in one program are each read through the library's function for their own, and a
+/// texture stored as the integers of a normalised format through one that decodes them.
+#[test]
+fn each_texture_is_filtered_by_its_own_shapes_function() {
+    let xy = "vec2<f32>(0.6, 0.7)";
+    let value = format!(
+        "textureSampleLevel(t, s, {xy}, 0.0) + textureSampleLevel(layered, s, {xy}, 2, 0.0)
+         + textureSampleLevel(volume, s, vec3<f32>(0.6, 0.7, 0.8), 0.0)"
+    );
+    let program =
+        sampling(&value, true, &[(T, S), (LAYERED, S), (VOLUME, S)]).rewritten(&VariantKey {
+            filter_in_shader: 1 << LAYERED | 1 << VOLUME,
+            decoded: alloc::vec![(T, wcontainers_gpu::format::Format::Rgba8Unorm)],
+            ..Default::default()
+        });
+    assert!(program.functions().contains(&"decode_texel"));
+    let [layered, volume] = ["layered", "volume"].map(|n| Machine::new(&program.module).named(n));
+    let mut machine = program
+        .machine(|value| helper_value(&PLAIN, value))
+        .textured(move |t| match t {
+            Texture::Load { image, layer, .. } => match (*image == layered, layer) {
+                (true, Some(layer)) => {
+                    assert_eq!(layer, &i(2));
+                    vec4([1.0, 2.0, 3.0, 4.0])
+                }
+                (false, None) if *image == volume => vec4([10.0, 20.0, 30.0, 40.0]),
+                _ => parts(u, &[51, 102, 153, 255]),
+            },
+            Texture::Size { image, .. } if *image == volume => parts(u, &SIZE),
+            Texture::Size { .. } => parts(u, &SIZE[..2]),
+            Texture::Levels(_) => u(LEVELS),
+            Texture::Layers(_) => u(SIZE[2]),
+            other => panic!("{other:?}"),
+        });
+    let end = machine.enter(program.arguments(|_| coordinate()));
+    let got = located(&program.outputs(end), 0).floats();
+    let want = [51.0f32, 102.0, 153.0, 255.0].map(|c| c / 255.0);
+    let want: Vec<f32> = want
+        .iter()
+        .zip([[1.0, 10.0], [2.0, 20.0], [3.0, 30.0], [4.0, 40.0]])
+        .map(|(c, [a, b])| c + a + b)
+        .collect();
+    assert_eq!(got, want);
+}
+
+/// A cube is not filtered in the program, whose faces meet at edges the library does not know, and is
+/// refused by its own name.
+#[test]
+fn a_cube_is_refused_by_its_own_name() {
+    let refused =
+        sampling("textureSample(cube, s, v.xyz)", true, &[(CUBE, S)]).refused(&VariantKey {
+            filter_in_shader: 1 << CUBE,
+            ..Default::default()
+        });
+    let name = crate::refusal::FILTER_IN_SHADER_ON_CUBE;
+    assert_eq!(refused, Some(ConvertError::Unsupported(name)));
 }
 
 /// The level a sample takes, by each way a program names it: from the coordinate's own slopes, those

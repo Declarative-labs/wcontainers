@@ -176,7 +176,9 @@ fn a_mapped_depth_view_maps_the_depth_and_its_constants() {
                 "textureSample(depth, s, v.xy)",
                 "textureSampleLevel(depth, s, v.xy, 1)",
             ] {
-                let wide = format!("vec4<f32>({read}, 0.0, 0.0, 1.0)");
+                // Beside a vector of the program's own, whose components are all one.
+                let own = "vec4<f32>(1.0, v.w, 1.0, 1.0)";
+                let wide = format!("{own} * vec4<f32>({read}, 0.0, 0.0, 1.0)");
                 let program = sampling(&wide, called, &[]).rewritten(&key(DEPTH, map));
                 let (_, out) = done(&program, |_| f(depth));
                 assert_eq!(out, mapped(whole, map), "{read} {map:?}");

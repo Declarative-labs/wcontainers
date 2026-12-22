@@ -50,18 +50,6 @@ pub(super) fn texel(
     vec4f: naga::Handle<Type>,
 ) -> Result<Expr> {
     let (kind, bits) = decoding(format)?;
-    let raw = match kind {
-        Kind::Snorm => push(
-            f,
-            body,
-            Expression::As {
-                expr: raw,
-                kind: ScalarKind::Uint,
-                convert: None,
-            },
-        ),
-        _ => raw,
-    };
     let mut components = Vec::new();
     for i in 0..build::VEC4 {
         components.push(match bits.get(i as usize) {

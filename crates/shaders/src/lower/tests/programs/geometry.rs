@@ -913,3 +913,102 @@ fn geometry_distance_outputs_are_floats() {
         }
     }
 }
+
+/// A geometry program's reflection: each register of an input or output of rows at its own location, each
+/// system value as its semantic; the numbers a record holds are not inputs of the stage before, but the
+/// primitive's, and an output of a later stream only its position and its registers.
+#[test]
+fn a_geometry_programs_values_are_reflected_by_register_and_semantic() {
+    let (i, o) = (code::DCL_INPUT_BUILT_IN, code::DCL_OUTPUT_BUILT_IN);
+    let p = geometry(
+        (primitive::LINES, primitive::POINTS),
+        (1, 1),
+        0b11,
+        &[
+            declared("a", code::DCL_INPUT, array(F32, 2, &[3, 2]), &[4, 1]),
+            declared("b", i, array(F32, 4, &[2]), &[builtin::POSITION]),
+            declared("c", i, ty(U32, 1), &[builtin::PRIMITIVE_ID]),
+            declared("d", i, ty(U32, 1), &[builtin::GS_INSTANCE_ID]),
+            declared("e", i, ty(U32, 1), &[builtin::GS_VERTEX_COUNT_IN]),
+            declared("f", code::DCL_OUTPUT, array(U32, 1, &[2]), &[7, 3, 0]),
+            declared("g", o, ty(F32, 4), &[builtin::POSITION, 0]),
+            declared("h", o, ty(U32, 1), &[builtin::LAYER_INDEX, 0]),
+            declared("j", o, ty(U32, 1), &[builtin::VIEWPORT_INDEX, 0]),
+            declared("k", o, ty(U32, 1), &[builtin::PRIMITIVE_ID, 0]),
+            declared("l", o, ty(F32, 4), &[builtin::POSITION, 1]),
+            declared("m", o, ty(U32, 1), &[builtin::LAYER_INDEX, 1]),
+            declared("n", code::DCL_OUTPUT, ty(F32, 3), &[2, 0, 1]),
+        ],
+        &[returns()],
+    );
+    let (_, reflection) = p.lowered(&VariantKey::default());
+    let of = |values: &[StageValue]| -> Vec<(Option<SystemValue>, u32, u8, u8)> {
+        let each = values.iter();
+        each.map(|v| (v.system, v.location, v.mask, v.stream))
+            .collect()
+    };
+    use SystemValue as S;
+    assert_eq!(
+        of(&reflection.inputs),
+        [
+            (None, 4, 0b110, 0),
+            (None, 5, 0b110, 0),
+            (None, 6, 0b110, 0),
+            (Some(S::Position), 0, 0b1111, 0),
+            (Some(S::PrimitiveId), 0, 1, 0),
+        ]
+    );
+    assert_eq!(
+        of(&reflection.outputs),
+        [
+            (None, 7, 0b1000, 0),
+            (None, 8, 0b1000, 0),
+            (Some(S::Position), 0, 0b1111, 0),
+            (Some(S::RenderTargetArrayIndex), 0, 1, 0),
+            (Some(S::ViewportArrayIndex), 0, 1, 0),
+            (Some(S::PrimitiveId), 0, 1, 0),
+            (Some(S::Position), 0, 0b1111, 1),
+            (None, 2, 0b111, 1),
+        ]
+    );
+}
+
+/// Direct3D has four streams, and several of points alone; the tessellator's points are bound only for a
+/// program reading its primitive's number, which they hold.
+#[test]
+fn streams_past_the_first_are_of_points() {
+    let several = |streams: u64, output: u64| {
+        geometry(
+            (primitive::POINTS, output),
+            (1, 1),
+            streams,
+            &[],
+            &[returns()],
+        )
+        .refused(&VariantKey::default())
+    };
+    for output in [primitive::POINTS, primitive::LINES, primitive::TRIANGLES] {
+        assert_eq!(several(0b1, output), None);
+        for streams in [0b10, 0b11, 0b1000] {
+            let want = match output {
+                primitive::POINTS => None,
+                _ => refusal(crate::refusal::GEOMETRY_STREAMS),
+            };
+            assert_eq!(several(streams, output), want, "{streams:b} {output}");
+        }
+        let past = broken(crate::lower::geometry::STREAM_PAST_DIRECT3D);
+        assert_eq!(several(0b1_0000, output), past);
+    }
+    for (which, bound) in [
+        (builtin::PRIMITIVE_ID, true),
+        (builtin::GS_INSTANCE_ID, false),
+    ] {
+        let number = declared("n", code::DCL_INPUT_BUILT_IN, ty(U32, 1), &[which]);
+        let ends = (primitive::POINTS, primitive::POINTS);
+        let p = geometry(ends, (1, 1), 1, &[number], &[returns()]);
+        let (m, _) = p.lowered(&VariantKey::default());
+        let mut globals = m.global_variables.iter();
+        let found = globals.any(|(_, g)| g.name.as_deref() == Some("stage_points"));
+        assert_eq!(found, bound, "{which}");
+    }
+}

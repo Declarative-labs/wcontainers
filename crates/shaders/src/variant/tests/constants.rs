@@ -201,6 +201,8 @@ fn constant_textures_take_the_texture_bindings_left() {
     };
     assert_eq!(bound(None), [moved(32, 2), moved(33, 5)]);
     let own = |at: u32| (SlotKind::Texture, at, None);
+    // A texture in the slot one of the buffers has among the constants stays as it is.
+    assert_eq!(bound(Some(34)), [own(34), moved(35, 2), moved(36, 5)]);
     assert_eq!(bound(Some(40)), [own(40), moved(41, 2), moved(42, 5)]);
     assert_eq!(bound(Some(157)), [own(157), moved(158, 2), moved(159, 5)]);
     assert_eq!(

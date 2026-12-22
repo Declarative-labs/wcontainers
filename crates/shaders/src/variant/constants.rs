@@ -50,8 +50,7 @@ pub(super) fn constants_as_texture(
     // stay valid until compaction drops them), and its texture.
     let mut moved = Vec::new();
     for b in &mut reflection.bindings {
-        if b.kind != SlotKind::Uniform || b.added.is_some() || !in_set(slots.into(), slot_number(b))
-        {
+        if b.kind != SlotKind::Uniform || !in_set(slots.into(), slot_number(b)) {
             continue;
         }
         if next

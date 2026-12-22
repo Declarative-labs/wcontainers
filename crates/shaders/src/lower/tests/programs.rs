@@ -151,7 +151,13 @@ impl Program {
 
     /// The program lowered for `variant`.
     fn made(&self, variant: &VariantKey) -> (Module, Reflection) {
-        let (m, reflection, _) = lower(&self.ir, variant).unwrap_or_else(|e| panic!("{e}"));
+        let (m, reflection, stage) = lower(&self.ir, variant).unwrap_or_else(|e| panic!("{e}"));
+        let runs = match stage {
+            ShaderStage::Vertex => naga::ShaderStage::Vertex,
+            ShaderStage::Fragment => naga::ShaderStage::Fragment,
+            ShaderStage::Compute => naga::ShaderStage::Compute,
+        };
+        assert_eq!(m.entry_points[0].stage, runs);
         (m, reflection)
     }
 
@@ -2208,6 +2214,57 @@ fn a_multisampled_array_is_read_as_a_texture_a_layer() {
         assert_eq!(
             split(slots + 1).err(),
             refusal(crate::refusal::BINDINGS_BEYOND_LIMIT)
+        );
+    }
+}
+
+/// A load with sparse feedback (`Load` with its status) is refused by name, of a structured buffer, a
+/// typed one or a texture.
+#[test]
+fn a_load_with_its_status_is_refused_by_name() {
+    let status = Ty {
+        dims: Vec::new(),
+        members: vec![ty(U32, 1).members[0], ty(F32, 4).members[0]],
+    };
+    let variant = VariantKey {
+        texel_buffers: TexelBufferRoute::Storage,
+        texel_formats: vec![(0, Format::Rgba32Float)],
+        ..Default::default()
+    };
+    for (k, held, load, refs) in [
+        (
+            kind::BUFFER_RAW,
+            array(U32, 1, &[0]),
+            code::BUFFER_LOAD,
+            &["t", "1"][..],
+        ),
+        (
+            kind::BUFFER_TYPED,
+            ty(F32, 1),
+            code::BUFFER_LOAD,
+            &["t", "1"],
+        ),
+        (
+            kind::IMAGE_2D,
+            ty(F32, 1),
+            code::IMAGE_LOAD,
+            &["t", "0", "", "1,2", "", ""],
+        ),
+    ] {
+        let mut p = compute(
+            &[resource("view", code::DCL_SRV, held, &[0, 0, 1, k])],
+            &[
+                descriptor("t", "view"),
+                op("x", load, status.clone(), refs, &[]),
+                returns(),
+            ],
+        );
+        let x = p.id("x") as usize - 1;
+        p.ir.ops[x].flags = ir::flag::SPARSE_FEEDBACK;
+        assert_eq!(
+            p.refused(&variant),
+            refusal(crate::refusal::SPARSE_FEEDBACK),
+            "{k}"
         );
     }
 }

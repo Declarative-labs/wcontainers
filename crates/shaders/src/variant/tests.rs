@@ -683,6 +683,7 @@ const TEXTURES: &str = "
     @group(1) @binding(37) var volume: texture_3d<f32>;
     @group(1) @binding(38) var cube: texture_cube<f32>;
     @group(1) @binding(39) var depth: texture_depth_2d;
+    @group(1) @binding(40) var depths: texture_depth_2d_array;
     @group(1) @binding(18) var s: sampler;
     @group(1) @binding(25) var other: sampler;
     @group(1) @binding(26) var compared: sampler_comparison;
@@ -694,7 +695,9 @@ const OTHER: u32 = 9;
 const T: u32 = 3;
 const LAYERED: u32 = 4;
 const VOLUME: u32 = 5;
+const CUBE: u32 = 6;
 const DEPTH: u32 = 7;
+const DEPTHS: u32 = 8;
 
 /// A pixel program of [`TEXTURES`] giving `value`, an expression of its coordinate `v`, taken in a
 /// function the entry point calls or in the entry point itself.
@@ -890,6 +893,12 @@ fn mirror_once_folds_the_axes_that_ask_for_it() {
             2,
             Level::Exact(f(3.0)),
         ),
+        (
+            "textureSampleGrad(t, s, v.xy, vec2<f32>(0.5, 0.25), vec2<f32>(-0.125, 1.5))",
+            T,
+            2,
+            Level::Gradient(parts(f, &[0.5, 0.25]), parts(f, &[-0.125, 1.5])),
+        ),
         ("textureSample(volume, s, v.xyz)", VOLUME, 3, slopes(3, 1.0)),
     ] {
         let program = sampling(value, true, &[(slot, S)]).rewritten(&VariantKey {
@@ -934,7 +943,7 @@ fn mirror_once_folds_the_axes_that_ask_for_it() {
 #[test]
 fn a_cubes_coordinate_is_not_mirrored() {
     let program =
-        sampling("textureSample(cube, s, v.xyz)", true, &[(6, S)]).rewritten(&VariantKey {
+        sampling("textureSample(cube, s, v.xyz)", true, &[(CUBE, S)]).rewritten(&VariantKey {
             mirror_once_in_shader: 1 << S,
             ..Default::default()
         });
@@ -1185,6 +1194,20 @@ fn stored_integers_read_as_their_normalised_format() {
                 decoded: alloc::vec![(T, format)],
                 ..Default::default()
             });
+        let m = &program.module;
+        let ty = m.global_variables[Machine::new(m).named("t")].ty;
+        let TypeInner::Image {
+            class: ImageClass::Sampled { kind, .. },
+            ..
+        } = m.types[ty].inner
+        else {
+            panic!("{:?}", m.types[ty])
+        };
+        let integers = match signed {
+            true => naga::ScalarKind::Sint,
+            false => naga::ScalarKind::Uint,
+        };
+        assert_eq!(kind, integers, "{format:?}");
         // The components the stored format lacks read zero and one, of the integer kind.
         let mut held: Vec<i32> = texel.to_vec();
         held.extend_from_slice(&[0, 0, 0, 1][texel.len()..]);
@@ -1414,4 +1437,104 @@ fn storage_offsets_move_the_programs_own_views_alone() {
     assert_eq!(machine.global("plain").words(), plain);
     assert_eq!(machine.global("items").list()[2].words(), [8, 221, 222]);
     assert_eq!(machine.global("items").list()[0].words(), [200, 201, 202]);
+}
+
+/// Clip distances take one sample or four, and a program run once a pixel into four: another count, none
+/// known, and one run per sample are each refused by name.
+#[test]
+fn clip_distances_take_one_sample_or_four() {
+    let refused = |samples: u8, per_sample: bool| {
+        let mut program = program(ShaderStage::Fragment, &[], "@fragment fn main() {}");
+        if let StageExtras::Pixel {
+            per_sample: own, ..
+        } = &mut program.reflection.extras
+        {
+            *own = per_sample;
+        }
+        program.refused(&VariantKey {
+            samples,
+            linked: LinkedValues {
+                location: 0,
+                clip_distances: 1,
+            },
+            ..flags(VariantFlags::CLIP_DISTANCE)
+        })
+    };
+    let name = |name| Some(ConvertError::Unsupported(name));
+    for per_sample in [false, true] {
+        assert_eq!(refused(0, per_sample), name(crate::refusal::SAMPLE_COUNT));
+        assert_eq!(refused(1, per_sample), None);
+        let other = name(crate::refusal::CLIP_DISTANCE_SAMPLES);
+        assert_eq!(refused(2, per_sample), other);
+    }
+    assert_eq!(refused(4, false), None);
+    assert_eq!(
+        refused(4, true),
+        name(crate::refusal::CLIP_DISTANCE_PER_SAMPLE)
+    );
+}
+
+/// Constant buffers read as storage buffers take the storage bindings past the highest the program uses,
+/// up to the last of the kind's, each saying which slot it was; a value past the array the program declares
+/// reads the buffer bound, and one past the kind's bindings is refused by name.
+#[test]
+fn constant_storage_takes_the_storage_bindings_left() {
+    let beside = |storage: u32| {
+        program(
+            ShaderStage::Compute,
+            &[],
+            &format!(
+                "struct Block {{ first: vec4<f32>, rows: array<vec4<f32>, 2> }}
+                 @group(0) @binding({storage}) var<storage, read> own: array<u32>;
+                 @group(0) @binding(2) var<uniform> a: array<vec4<f32>, 3>;
+                 @group(0) @binding(5) var<uniform> b: Block;
+                 @group(0) @binding(6) var<uniform> c: vec4<f32>;
+                 var<workgroup> at: u32;
+                 var<workgroup> o: array<vec4<f32>, 3>;
+                 @compute @workgroup_size(1) fn main() {{
+                     o[0] = a[at];
+                     o[1] = b.rows[at];
+                     o[2] = b.first + c + f32(own[0]);
+                 }}"
+            ),
+        )
+    };
+    let key = VariantKey {
+        constants_as_storage: 1 << 2 | 1 << 5,
+        ..Default::default()
+    };
+    for at in [160, 162, 221] {
+        let program = beside(at).rewritten(&key);
+        let bindings = program.reflection.bindings.iter();
+        let got: Vec<_> = bindings.map(|b| (b.kind, b.binding, b.added)).collect();
+        let moved = |at: u32, slot: u32| {
+            let added = Some(AddedBinding::ConstantsAsStorage(slot));
+            (SlotKind::Storage, at, added)
+        };
+        let want = [
+            (SlotKind::Storage, at, None),
+            moved(at + 1, 2),
+            moved(at + 2, 5),
+            (SlotKind::Uniform, 6, None),
+        ];
+        assert_eq!(got, want);
+        // The rows of a and b hold 10 and 20 on; both arrays are read at element 6.
+        let mut machine = Machine::new(&program.module);
+        let row = |v: u32| vec4([v as f32; 4]);
+        let rows = |first: u32| Value::Parts((first..first + 9).map(row).collect());
+        machine.set("a", rows(10));
+        machine.set("b", Value::Parts(alloc::vec![row(1), rows(20)]));
+        machine.set("c", row(2));
+        machine.set("own", parts(u, &[4]));
+        machine.set("at", u(6));
+        machine.enter(Vec::new());
+        let want = Value::Parts([16, 26, 7].map(row).to_vec());
+        assert_eq!(machine.global("o"), &want);
+    }
+    let beyond = Some(ConvertError::Unsupported(
+        crate::refusal::BINDINGS_BEYOND_LIMIT,
+    ));
+    for at in [222, 223] {
+        assert_eq!(beside(at).refused(&key), beyond, "{at}");
+    }
 }

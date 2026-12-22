@@ -180,6 +180,12 @@ fn words(bytes: &[u8]) -> Vec<u32> {
     whole.map(|w| u32::from_le_bytes(*w)).collect()
 }
 
+/// Words of the scalar `atomic`, unsigned where there is none.
+fn words_held(atomic: Option<Scalar>, words: &[u32]) -> Value {
+    let kind = atomic.map_or(ScalarKind::Uint, |s| s.kind);
+    parts(|w| Value::Scalar(kind, [w; crate::evaluator::LANES]), words)
+}
+
 /// What an element at byte `from` reads, each channel's bits: its fields converted, zero in a colour
 /// the format lacks and one in an alpha it lacks; zero in every field with no element there.
 fn element(format: F, bytes: &[u8], from: Option<usize>) -> [u32; 4] {
@@ -204,10 +210,33 @@ fn every_formats_elements_load_from_their_words() {
     for format in FORMATS {
         let (held, _, size) = stored(format);
         let natural = scalar_of(held).kind;
-        for declared in [natural, ScalarKind::Uint, ScalarKind::Float] {
-            let program = view(format, declared, None, TexelPlace::Words, |b, m, r| {
+        // Words atomic operations are done on are of the texels' own kind, signed or not.
+        let atomic = [
+            (natural, None),
+            (ScalarKind::Uint, None),
+            (ScalarKind::Float, None),
+            (natural, Some(Scalar::U32)),
+            (natural, Some(Scalar::I32)),
+        ];
+        for (declared, atomic) in atomic {
+            let program = view(format, declared, atomic, TexelPlace::Words, |b, m, r| {
                 b.load(m, r);
             });
+            let whole = stored(format).1.iter().all(|&(.., width)| width == 32);
+            let (_, load) = program.module.functions.iter().next().expect("the load");
+            let cut = load.expressions.iter().any(|(_, e)| {
+                matches!(
+                    e,
+                    Expression::Binary {
+                        op: naga::BinaryOperator::And,
+                        ..
+                    }
+                )
+            });
+            assert_eq!(
+                cut, !whole,
+                "{format:?}: a field of a whole word is taken as it is"
+            );
             for seed in 0..10 {
                 let bytes = bytes(seed, 128);
                 // Elements of whole words may start at any word.
@@ -217,7 +246,7 @@ fn every_formats_elements_load_from_their_words() {
                 };
                 let count = 2 + seed % 3;
                 let mut machine = program.machine(placed(offset as u32, count));
-                machine.set(WORDS, parts(u, &words(&bytes)));
+                machine.set(WORDS, words_held(atomic, &words(&bytes)));
                 for index in 0..count + 2 {
                     let from = offset + index as usize * size;
                     let from = (index < count).then_some(from);
@@ -363,8 +392,16 @@ fn every_formats_elements_store_into_their_words() {
     for format in FORMATS {
         let (held, fields, size) = stored(format);
         let natural = scalar_of(held).kind;
-        for declared in [natural, ScalarKind::Uint] {
-            let atomic = TexelBuffer::narrow(size as u32).then_some(Scalar::U32);
+        let narrow = TexelBuffer::narrow(size as u32);
+        let words_of = [
+            (natural, narrow.then_some(Scalar::U32)),
+            (ScalarKind::Uint, narrow.then_some(Scalar::U32)),
+            (
+                natural,
+                Some(if narrow { Scalar::U32 } else { Scalar::I32 }),
+            ),
+        ];
+        for (declared, atomic) in words_of {
             let program = view(format, declared, atomic, TexelPlace::Words, |b, m, r| {
                 b.store(m, r);
             });
@@ -386,7 +423,7 @@ fn every_formats_elements_store_into_their_words() {
                 let count = 3;
                 let index = k as u32 % 5;
                 let mut machine = program.machine(placed(offset as u32, count));
-                machine.set(WORDS, parts(u, &words(&before)));
+                machine.set(WORDS, words_held(atomic, &words(&before)));
                 let arguments = alloc::vec![u(index), of_bits(declared, value)];
                 assert_eq!(machine.run("texels_0_165_store", arguments), None);
                 let after: Vec<u8> = machine
@@ -552,4 +589,23 @@ fn a_storage_textures_texels_lie_as_its_layout_says() {
     }
     let size = machine.run("texels_0_165_size", Vec::new());
     assert_eq!(size, Some(parts(u, &[width, height, layers])));
+}
+
+/// Atomic operations take a view of one 32-bit component alone: of several, of a narrower or a wider one
+/// they are refused by name.
+#[test]
+fn atomics_take_one_32_bit_component() {
+    let taken = |format: F| {
+        let atomic = Some(Scalar::U32);
+        let kind = scalar_of(stored(format).0).kind;
+        let answer = core::cell::Cell::new(false);
+        view(format, kind, atomic, TexelPlace::Words, |b, _, _| {
+            answer.set(b.atomic_scalar().is_ok());
+        });
+        answer.get()
+    };
+    for format in FORMATS {
+        let one = matches!(format, F::R32Uint | F::R32Sint | F::R32Float);
+        assert_eq!(taken(format), one, "{format:?}");
+    }
 }
