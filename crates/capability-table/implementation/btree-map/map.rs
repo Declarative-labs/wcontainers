@@ -2534,6 +2534,136 @@ impl<Value> Node<Value> {
         }
     }
 
+    /// Shows that a key at most `key`, which is in the range of the child at `at`, is in that child or at most the key before it.
+    proof fn lemma_keys_at_most(&self, at: int, key: u64, other: u64)
+        requires
+            self.is_locally_well_formed(),
+            self.in_range(at, key),
+            self.contents@.contains_key(other),
+            other <= key,
+        ensures
+            self.child_contents(at).contains_key(other) || (at > 0 && other <= self.key(at - 1)),
+    {
+        reveal(Node::is_locally_well_formed);
+        if self.has_entry_key(other) {
+            let entry = choose|entry: int|
+                0 <= entry < self.entries@.len() && #[trigger] self.key(entry) == other;
+            if entry > at {
+                self.lemma_sorted(at, entry);
+            }
+            if entry < at - 1 {
+                self.lemma_sorted(entry, at - 1);
+            }
+        } else {
+            assert(self.has_child_key(other));
+            let child = choose|child: int|
+                0 <= child <= self.entries@.len() && #[trigger] self.child_contents(
+                    child,
+                ).contains_key(other);
+            assert(self.in_range(child, other));
+            if child - 1 > at {
+                self.lemma_sorted(at, child - 1);
+            }
+            if child < at - 1 {
+                self.lemma_sorted(child, at - 1);
+            }
+        }
+    }
+
+    /// Finds the entry with the greatest key that is at most `key`.
+    fn last_at_most(&self, key: u64) -> (found: Option<(u64, &Value)>)
+        requires
+            self.is_well_formed(),
+        ensures
+            match found {
+                Some((found_key, value)) => {
+                    &&& self.contents@.contains_key(found_key)
+                    &&& self.contents@[found_key] == *value
+                    &&& found_key <= key
+                    &&& forall|other: u64| #[trigger]
+                        self.contents@.contains_key(other) && other <= key ==> other <= found_key
+                },
+                None => forall|other: u64| #[trigger]
+                    self.contents@.contains_key(other) ==> other > key,
+            },
+        decreases self.height@,
+        no_unwind
+    {
+        proof {
+            self.lemma_unfold();
+        }
+        match self.find(key) {
+            Ok(at) => {
+                proof {
+                    reveal(Node::is_locally_well_formed);
+                }
+                Some((key, &self.entries.as_slice()[at].value))
+            },
+            Err(at) => {
+                let child = if at < self.entries.len() {
+                    &self.entries.as_slice()[at].before
+                } else {
+                    &self.last
+                };
+                let below = match child {
+                    Some(child) => {
+                        proof {
+                            assert(self.child(at as int) == Some(*child));
+                        }
+                        child.last_at_most(key)
+                    },
+                    None => None,
+                };
+                proof {
+                    let inside = self.child_contents(at as int);
+                    assert(match below {
+                        Some((found_key, value)) => {
+                            &&& inside.contains_key(found_key)
+                            &&& inside[found_key] == *value
+                            &&& found_key <= key
+                            &&& forall|other: u64| #[trigger]
+                                inside.contains_key(other) && other <= key ==> other <= found_key
+                        },
+                        None => forall|other: u64| #[trigger]
+                            inside.contains_key(other) ==> other > key,
+                    });
+                    self.lemma_child_facts(at as int);
+                    assert forall|other: u64| #[trigger]
+                        self.contents@.contains_key(other) && other
+                            <= key implies self.child_contents(at as int).contains_key(other) || (at
+                        > 0 && other <= self.key(at - 1)) by {
+                        self.lemma_keys_at_most(at as int, key, other);
+                    }
+                }
+                match below {
+                    Some(found) => {
+                        proof {
+                            assert(self.in_range(at as int, found.0));
+                            assert forall|other: u64| #[trigger]
+                                self.contents@.contains_key(other) && other <= key implies other
+                                <= found.0 by {}
+                        }
+                        Some(found)
+                    },
+                    None => {
+                        if at > 0 {
+                            proof {
+                                self.lemma_entry_in_contents(at - 1);
+                                assert forall|other: u64| #[trigger]
+                                    self.contents@.contains_key(other) && other <= key implies other
+                                    <= self.key(at - 1) by {}
+                            }
+                            let entry = &self.entries.as_slice()[at - 1];
+                            Some((entry.key, &entry.value))
+                        } else {
+                            None
+                        }
+                    },
+                }
+            },
+        }
+    }
+
     fn child_is_full(&self, at: usize) -> (full: bool)
         requires
             at <= self.entries@.len(),
@@ -3918,6 +4048,27 @@ impl<Value> BTreeMap<Value> {
             use_type_invariant(self);
         }
         self.root.get(*key)
+    }
+
+    /// Finds the entry with the greatest key that is at most `key`.
+    pub fn last_at_most(&self, key: &u64) -> (found: Option<(u64, &Value)>)
+        ensures
+            match found {
+                Some((found_key, value)) => {
+                    &&& self@.contains_key(found_key)
+                    &&& self@[found_key] == *value
+                    &&& found_key <= *key
+                    &&& forall|other: u64| #[trigger]
+                        self@.contains_key(other) && other <= *key ==> other <= found_key
+                },
+                None => forall|other: u64| #[trigger] self@.contains_key(other) ==> other > *key,
+            },
+        no_unwind
+    {
+        proof {
+            use_type_invariant(self);
+        }
+        self.root.last_at_most(*key)
     }
 
     // VERUS: no mutable borrow of a field of a type with a type invariant, so the root is taken out and put back.

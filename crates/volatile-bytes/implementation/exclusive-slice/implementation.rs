@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 use wcontainers_memory_write_logs::allocation_ownership::*;
 use wcontainers_memory_write_logs::allocation_ownership::{
-    AddressSpaceEvidence as _, AllocationAttachmentFractionToken as _,
+    AddressSpaceToken as _, AllocationAttachmentFractionToken as _,
 };
 use wcontainers_memory_write_logs::memory_allocation::MemoryWriteLogs as _;
 use wcontainers_memory_write_logs::memory_allocation::*;

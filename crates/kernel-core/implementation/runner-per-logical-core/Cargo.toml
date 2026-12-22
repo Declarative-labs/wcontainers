@@ -1,6 +1,6 @@
 [package]
-name = "wcontainers-kernel-core-vec"
-description = "A kernel core that keeps its address spaces in a Vec beside their capabilities and finds them with `==`."
+name = "wcontainers-kernel-core-runner-per-logical-core"
+description = "A kernel core that has the machine's memory and makes a task runner for each logical core, with that core's source of address spaces."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,9 +13,9 @@ path = "implementation.rs"
 
 [dependencies]
 wcontainers-address-space = { path = "../../../address-space" }
+wcontainers-core-account = { path = "../../../core-account" }
 wcontainers-capability-table = { path = "../../../capability-table" }
 wcontainers-guest-executor = { path = "../../../guest-executor" }
-wcontainers-infallible-clone = { path = "../../../infallible-clone" }
 wcontainers-interrupter = { path = "../../../interrupter" }
 wcontainers-kernel-core = { path = "../.." }
 wcontainers-logical-core = { path = "../../../logical-core" }
@@ -24,6 +24,7 @@ wcontainers-machine-owned = { path = "../../../machine-owned" }
 wcontainers-memory = { path = "../../../memory" }
 wcontainers-memory-capability-table = { path = "../../../memory-capability-table" }
 wcontainers-memory-shard = { path = "../../../memory-shard" }
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-precise-instruction-set = { path = "../../../precise-instruction-set" }
 wcontainers-processor-architecture = { path = "../../../processor-architecture" }
 wcontainers-processor = { path = "../../../processor" }

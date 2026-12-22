@@ -7,7 +7,7 @@ use vstd::prelude::*;
 use vstd::resource::map::GhostPersistentPointsTo;
 use wcontainers_memory_write_logs::allocation_ownership::*;
 use wcontainers_memory_write_logs::allocation_ownership::{
-    AddressSpaceEvidence as _, AllocationAttachmentFractionToken as _,
+    AddressSpaceToken as _, AllocationAttachmentFractionToken as _,
     AllocationOwnershipFractionToken as _,
 };
 use wcontainers_memory_write_logs::memory_allocation::MemoryWriteLogs as _;
@@ -17,7 +17,7 @@ use wcontainers_memory_write_logs::memory_writer::*;
 use wcontainers_memory_write_logs::writer_policy::*;
 use wcontainers_memory_write_logs::*;
 use wcontainers_memory_write_logs_atomic_invariant::{
-    AddressSpaceEvidence, AttachmentFractionToken, MemoryWriteLogs, MemoryWriter,
+    AddressSpaceToken, AttachmentFractionToken, MemoryWriteLogs, MemoryWriter,
 };
 
 use crate::{HeldLogs, KeepsLogs, LogsKey, PointerProof};
@@ -1612,7 +1612,7 @@ pub(crate) proof fn attach_view(
     tracked copy: &mut PointerProof,
     tracked logs: &mut MemoryWriteLogs,
     tracked memory_writer: &MemoryWriter,
-    tracked address_space: &AddressSpaceEvidence,
+    tracked address_space: &AddressSpaceToken,
     ownership_fraction: real,
 )
     requires

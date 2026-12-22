@@ -7,7 +7,9 @@ edition = "2024"
 path = "interface.rs"
 
 [dependencies]
+wcontainers-core-account = { path = "../core-account" }
 wcontainers-machine-owned = { path = "../machine-owned" }
+wcontainers-memory-write-logs = { path = "../memory-write-logs" }
 wcontainers-volatile-bytes = { path = "../volatile-bytes" }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
 

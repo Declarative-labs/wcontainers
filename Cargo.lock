@@ -3339,11 +3339,13 @@ dependencies = [
  "thiserror",
  "vstd",
  "wcontainers-capability-table",
+ "wcontainers-core-account",
  "wcontainers-infallible-clone",
  "wcontainers-infallible-partial-eq",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-shard",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -3528,6 +3530,25 @@ dependencies = [
  "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-pointer",
+]
+
+[[package]]
+name = "wcontainers-core-account"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-machine-owned",
+ "wcontainers-memory-write-logs",
+]
+
+[[package]]
+name = "wcontainers-core-account-atomic-invariant"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-core-account",
+ "wcontainers-machine-owned",
+ "wcontainers-memory-write-logs",
 ]
 
 [[package]]
@@ -4049,27 +4070,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-executor"
-version = "0.1.0"
-dependencies = [
- "thiserror",
- "wcontainers-abi",
- "wcontainers-behavior-source",
- "wcontainers-processor-architecture",
- "wcontainers-volatile-bytes",
-]
-
-[[package]]
-name = "wcontainers-executor-simulation"
-version = "0.1.0"
-dependencies = [
- "wcontainers-executor",
- "wcontainers-precise-instruction-set",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-arm64",
-]
-
-[[package]]
 name = "wcontainers-gallium"
 version = "0.1.0"
 dependencies = [
@@ -4274,6 +4274,7 @@ dependencies = [
  "vstd",
  "wcontainers-byte-array-ref",
  "wcontainers-memory-shard",
+ "wcontainers-memory-write-logs",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
  "wcontainers-sink",
@@ -4300,6 +4301,7 @@ dependencies = [
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-memory-write-logs",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
  "wcontainers-volatile-bytes",
@@ -4445,6 +4447,7 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
+ "wcontainers-core-account",
  "wcontainers-guest-executor",
  "wcontainers-interrupter",
  "wcontainers-logical-core",
@@ -4453,6 +4456,7 @@ dependencies = [
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-memory-write-logs",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor",
  "wcontainers-processor-architecture",
@@ -4460,14 +4464,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-kernel-core-vec"
+name = "wcontainers-kernel-core-runner-per-logical-core"
 version = "0.1.0"
 dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
+ "wcontainers-core-account",
  "wcontainers-guest-executor",
- "wcontainers-infallible-clone",
  "wcontainers-interrupter",
  "wcontainers-kernel-core",
  "wcontainers-logical-core",
@@ -4476,6 +4480,7 @@ dependencies = [
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-memory-write-logs",
  "wcontainers-precise-instruction-set",
  "wcontainers-processor",
  "wcontainers-processor-architecture",
@@ -4495,6 +4500,7 @@ dependencies = [
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4521,7 +4527,9 @@ name = "wcontainers-memory"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-core-account",
  "wcontainers-machine-owned",
+ "wcontainers-memory-write-logs",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4533,8 +4541,28 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
+ "wcontainers-core-account",
  "wcontainers-machine-owned",
  "wcontainers-memory",
+ "wcontainers-memory-write-logs",
+]
+
+[[package]]
+name = "wcontainers-memory-capability-table-btree-map"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-address-space",
+ "wcontainers-capability-table",
+ "wcontainers-capability-table-btree-map",
+ "wcontainers-core-account",
+ "wcontainers-infallible-clone",
+ "wcontainers-machine-owned",
+ "wcontainers-memory",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-write-logs",
+ "wcontainers-standard-library-assumptions",
 ]
 
 [[package]]
@@ -4721,53 +4749,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-precise-instruction-set-apple-m5"
-version = "0.1.0"
-dependencies = [
- "wcontainers-precise-instruction-set",
- "wcontainers-precise-instruction-set-conformance",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-arm64",
- "wcontainers-processor-architecture-recording",
-]
-
-[[package]]
 name = "wcontainers-precise-instruction-set-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-precise-instruction-set",
  "wcontainers-processor-architecture",
  "wcontainers-processor-architecture-conformance",
-]
-
-[[package]]
-name = "wcontainers-precise-instruction-set-measured"
-version = "0.1.0"
-dependencies = [
- "wcontainers-distinguishing-state-generator",
- "wcontainers-distinguishing-state-generator-input-domain",
- "wcontainers-executor",
- "wcontainers-executor-simulation",
- "wcontainers-instruction-input-domain-arm64",
- "wcontainers-precise-instruction-set",
- "wcontainers-precise-instruction-set-apple-m5",
- "wcontainers-precise-instruction-set-conformance",
- "wcontainers-precise-instruction-set-neoverse-v2",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-arm64",
- "wcontainers-processor-architecture-conformance",
- "wcontainers-processor-architecture-recording",
-]
-
-[[package]]
-name = "wcontainers-precise-instruction-set-neoverse-v2"
-version = "0.1.0"
-dependencies = [
- "wcontainers-precise-instruction-set",
- "wcontainers-precise-instruction-set-conformance",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-arm64",
- "wcontainers-processor-architecture-recording",
 ]
 
 [[package]]
@@ -4788,7 +4775,6 @@ name = "wcontainers-processor"
 version = "0.1.0"
 dependencies = [
  "vstd",
- "wcontainers-address-space",
  "wcontainers-logical-core",
  "wcontainers-machine-owned",
  "wcontainers-memory",
@@ -4833,21 +4819,6 @@ dependencies = [
  "rangemap",
  "wcontainers-processor-architecture",
  "wcontainers-sink",
-]
-
-[[package]]
-name = "wcontainers-processor-architecture-recording"
-version = "0.1.0"
-dependencies = [
- "wcontainers-distinguishing-state-generator",
- "wcontainers-distinguishing-state-generator-input-domain",
- "wcontainers-executor",
- "wcontainers-executor-simulation",
- "wcontainers-instruction-input-domain-arm64",
- "wcontainers-precise-instruction-set-apple-m5",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-arm64",
- "wcontainers-processor-architecture-conformance",
 ]
 
 [[package]]

@@ -1,5 +1,6 @@
 use vstd::prelude::*;
-use wcontainers_volatile_bytes::memory_allocation::MemoryAllocationIdentifier;
+use wcontainers_core_account::CoreAccount;
+use wcontainers_memory_write_logs::memory_allocation::MemoryAllocationIdentifier;
 
 verus! {
 
@@ -56,6 +57,28 @@ pub open spec fn accounts_for_allocations(
             later.skip(earlier.len() as int),
             allocation,
         ) as real
+}
+
+/// The fraction of the allocation that the logical core made and has not accounted for in an address space.
+pub open spec fn fraction_not_accounted_for(
+    allocation_log: Seq<MemoryAllocationChange>,
+    account: impl CoreAccount,
+    allocation: MemoryAllocationIdentifier,
+) -> real {
+    allocation_count_change(allocation_log, allocation) as real - account.fraction_placed(
+        allocation,
+    )
+}
+
+/// Whether the logical core has accounted in address spaces for every allocation it made or ended.
+pub open spec fn has_accounted_for_all(
+    allocation_log: Seq<MemoryAllocationChange>,
+    account: impl CoreAccount,
+) -> bool {
+    forall|allocation: MemoryAllocationIdentifier|
+        #![trigger fraction_not_accounted_for(allocation_log, account, allocation)]
+        #![trigger account.fraction_placed(allocation)]
+        fraction_not_accounted_for(allocation_log, account, allocation) == 0real
 }
 
 } // verus!

@@ -14,6 +14,9 @@ pub trait Machine<MemoryCapabilities: MemoryCapabilityTable<Self::Memory>>: Mach
 
     type Processor: Processor<Self::Memory, MemoryCapabilities>;
 
+    /// The memory of this machine.
+    spec fn memory(&self) -> Self::Memory;
+
     /// The processor of this machine.
     spec fn processor(&self) -> Self::Processor;
 
@@ -21,6 +24,8 @@ pub trait Machine<MemoryCapabilities: MemoryCapabilityTable<Self::Memory>>: Mach
     fn into_parts(self) -> (parts: (Self::Memory, Self::Processor))
         ensures
             parts.0.machine() == self.machine(),
+            parts.0 == self.memory(),
+            parts.0.cores_with_accounts().is_empty(),
             parts.1.machine() == self.machine(),
             parts.1 == self.processor(),
         no_unwind
