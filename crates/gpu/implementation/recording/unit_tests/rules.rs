@@ -4387,7 +4387,7 @@ fn a_block_wider_than_high_is_copied_by_its_own_axes() {
 }
 
 /// A copy between textures of 4 by 4 texel blocks moves whole blocks: two by two of them, of 16 bytes each, land
-/// in the blocks right of the first column of a texture three blocks wide and two high.
+/// right of the first column and below the first row of a texture three blocks wide and high.
 #[test]
 fn a_copy_of_blocks_moves_each_to_its_own_place() {
     let mut r = with_caps(|c| {
@@ -4395,10 +4395,10 @@ fn a_copy_of_blocks_moves_each_to_its_own_place() {
         c.formats.uses[at] = FormatUse::SAMPLE | FormatUse::COPY_OUT;
         c.formats.samples[at] = 1;
     });
-    let [from, into] = [8, 12].map(|width| {
+    let [from, into] = [8, 12].map(|side| {
         let made = r.create_texture(&TextureDesc {
-            width,
-            height: 8,
+            width: side,
+            height: side,
             usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
             ..texture_desc(Format::Bc3RgbaUnorm, 4)
         });
@@ -4411,12 +4411,12 @@ fn a_copy_of_blocks_moves_each_to_its_own_place() {
     };
     let data: Vec<u8> = (1..=64).collect();
     r.write_texture(&region(&from), whole, &data, 32, 2, WriteMode::Ordered);
-    let mut second = region(&into);
-    second.origin.x = 4;
-    r.copy_texture(&region(&from), &second, whole);
+    let mut inner = region(&into);
+    (inner.origin.x, inner.origin.y) = (4, 4);
+    r.copy_texture(&region(&from), &inner, whole);
     assert_eq!(r.violations, Vec::<String>::new());
     let row = |blocks: &[u8]| [&[0; 16], blocks].concat();
-    let want = [row(&data[..32]), row(&data[32..])].concat();
+    let want = [row(&[0; 32]), row(&data[..32]), row(&data[32..])].concat();
     assert_eq!(texture_bytes(&r, into), Some(want));
 }
 
