@@ -116,29 +116,28 @@ mod tests {
     }
 
     /// A program dxbc-spirv does not convert is refused with the first error it reports, not with a warning
-    /// before it or the error it ends with: `ps_textured` with its last instruction made of no words, and
-    /// with that instruction, its fourteenth, made an `else` of no `if` after a read of an input its
-    /// signature does not list, of which dxbc-spirv only warns.
+    /// before it or the error it ends with: `ps_filter` with its last instruction made of no words, and with
+    /// that instruction, its forty-ninth, made an `else` of no `if` after a sample of a cube at a texel
+    /// offset, of which dxbc-spirv only warns.
     #[test]
     fn a_program_is_refused_with_the_first_error_reported() {
-        let bytes = include_bytes!("../tests/own/ps_textured.dxbc");
+        let bytes = include_bytes!("../tests/own/ps_filter.dxbc");
         let refused = |bytes: &[u8]| match to_ir(bytes) {
             Err(ConvertError::Rejected(reason)) => reason,
             other => panic!("{other:?}"),
         };
         let cut = edited(bytes, b"SHEX", |code| {
-            assert_eq!(code[66], 0x0100_003e, "ret");
-            code[66] = 0x3e;
+            assert_eq!(code[250], 0x0100_003e, "ret");
+            code[250] = 0x3e;
         });
         assert_eq!(refused(&cut), "Invalid instruction length:0");
-        let unlisted = edited(bytes, b"ISGN", |signature| {
-            // The second element's register, after a header of two words and an element of six.
-            assert_eq!(signature[2 + 6 + 4], 1);
-            signature[2 + 6 + 4] = 9;
+        let cube = edited(bytes, b"SHEX", |code| {
+            assert_eq!(code[10], 0x0400_1858, "dcl_resource_texture2d");
+            code[10] = 0x0400_3058;
         });
-        assert!(to_ir(&unlisted).is_ok());
-        let unopened = edited(&unlisted, b"SHEX", |code| code[66] = 0x0100_0012);
-        assert_eq!(refused(&unopened), "Line 14: else");
+        assert!(to_ir(&cube).is_ok());
+        let unopened = edited(&cube, b"SHEX", |code| code[250] = 0x0100_0012);
+        assert_eq!(refused(&unopened), "Line 49: else");
     }
 
     /// A constant buffer declared at the largest size takes the size its bytecode declares for its

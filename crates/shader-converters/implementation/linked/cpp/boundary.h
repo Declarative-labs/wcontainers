@@ -104,12 +104,12 @@ inline void fill(uintptr_t* slots, const void* first, size_t first_count, const 
   slots[uint32_t(Slot::eReasonLength)] = reason ? std::strlen(reason) : 0;
 }
 
-// Keeps the first error dxbc-spirv reports on this thread while it lives, as the reason a call failed; it is
-// told of nothing less severe.
+// Keeps the first error dxbc-spirv reports on this thread while it lives, as the reason a call failed. A
+// message of one string arrives whatever its severity (`Logger::log` compares only the ones it formats).
 class ErrorLog : public dxbc_spv::util::Logger {
 public:
-  void message(dxbc_spv::util::LogLevel, const char* text) override {
-    if (first.empty())
+  void message(dxbc_spv::util::LogLevel severity, const char* text) override {
+    if (severity == dxbc_spv::util::LogLevel::eError && first.empty())
       first = text;
   }
   dxbc_spv::util::LogLevel getMinimumSeverity() override { return dxbc_spv::util::LogLevel::eError; }
