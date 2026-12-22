@@ -75,42 +75,27 @@ fn a_shader_past_the_memory_bound_ends_by_it() {
     );
 }
 
-/// A session has its shader and the slots its calls fill in the module's memory, whatever the shader's length: the
-/// longest shader taken leaves room for the slots, and one whose copy alone would fit is refused.
+/// A conversion waits while no more instances went back than it saw, until one does; one that saw fewer than have
+/// gone back by now does not wait, as one may be free.
 #[test]
-fn every_session_has_room_for_its_slots() {
-    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    let bytes = vec![0u8; MEMORY_BOUND];
-    let loaded = loaded();
-    let (mut taken, mut refused) = (0, MEMORY_BOUND);
-    while refused - taken > 1 {
-        let length = taken.midpoint(refused);
-        let mut store = Store::new(&loaded.engine, State::default());
-        store.limiter(|state| state);
-        store.set_fuel(FUEL_BOUND).expect("fuel is on");
-        match start(store, &loaded.module, &bytes[..length]) {
-            Ok(session) => {
-                assert!(session.input != 0 && session.slots != 0, "{length} bytes");
-                taken = length;
-            }
-            Err(_) => refused = length,
-        }
-    }
-    assert!(taken > MEMORY_BOUND / 2, "{taken} bytes");
-}
-
-/// A conversion that saw fewer instances go back than have by now does not wait: one may be free.
-#[test]
-fn an_instance_returned_since_ends_the_wait() {
+fn a_wait_ends_with_an_instance_that_went_back_since() {
     let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
     returned();
     let now = *RETURNED.0.lock().unwrap_or_else(|e| e.into_inner());
-    let (sent, passed) = mpsc::channel();
-    std::thread::spawn(move || {
-        wait_past(now - 1);
-        let _ = sent.send(());
-    });
-    assert_eq!(passed.recv_timeout(PATIENCE), Ok(()));
+    let waited = |seen: u64| {
+        let (sent, passed) = mpsc::channel();
+        std::thread::spawn(move || {
+            wait_past(seen);
+            let _ = sent.send(());
+        });
+        passed
+    };
+    assert_eq!(waited(now - 1).recv_timeout(PATIENCE), Ok(()));
+    let waiting = waited(now);
+    let early = waiting.recv_timeout(Duration::from_secs(1));
+    assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout));
+    returned();
+    assert_eq!(waiting.recv_timeout(PATIENCE), Ok(()));
 }
 
 /// The pool's instances go back when a thread's last value is dropped, while the thread lives on; and

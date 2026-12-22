@@ -42,6 +42,9 @@ const FUEL_BOUND: u64 = 1 << 40;
 /// The most of what the module writes to its standard error that a refusal keeps.
 const KEPT_ERROR_BYTES: usize = 4096;
 
+/// The bytes of the slots a boundary function fills, which the shader it reads follows.
+const SLOT_BYTES: usize = SLOT_COUNT * size_of::<u32>();
+
 /// The WASI module the C library imports from.
 const WASI: &str = "wasi_snapshot_preview1";
 
@@ -241,10 +244,9 @@ struct Session {
     instance: Instance,
     memory: Memory,
     free: TypedFunc<i32, ()>,
-    /// The shader in the module's memory, its length, and the slots the boundary fills.
-    input: i32,
-    length: i32,
+    /// The slots the boundary fills, in the module's memory, and the length of the shader after them.
     slots: i32,
+    length: i32,
     shader: Vec<u8>,
     /// Declared last, so it tells waiting conversions after the instance went back to the pool.
     _returned: Returned,
@@ -384,27 +386,25 @@ fn start(
         store.data_mut().memory = Some(memory);
         let allocate = instance.get_typed_func::<i32, i32>(&mut store, ALLOCATE)?;
         let free = instance.get_typed_func::<i32, ()>(&mut store, FREE)?;
-        let length = i32::try_from(data.len())
+        let length = i32::try_from(SLOT_BYTES + data.len())
             .map_err(|_| wasmtime::Error::msg("a shader larger than the module's memory"))?;
-        let input = allocate.call(&mut store, length)?;
-        let slots = allocate.call(&mut store, (SLOT_COUNT * size_of::<u32>()) as i32)?;
-        if input == 0 || slots == 0 {
+        let slots = allocate.call(&mut store, length)?;
+        if slots == 0 {
             return Err(wasmtime::Error::msg("the module's allocator gave nothing"));
         }
         memory
-            .write(&mut store, address(input), data)
+            .write(&mut store, address(slots) + SLOT_BYTES, data)
             .map_err(wasmtime::Error::from)?;
-        Ok((instance, memory, free, input, length, slots))
+        Ok((instance, memory, free, slots, length - SLOT_BYTES as i32))
     })();
     match parts {
-        Ok((instance, memory, free, input, length, slots)) => Ok(Session {
+        Ok((instance, memory, free, slots, length)) => Ok(Session {
             store,
             instance,
             memory,
             free,
-            input,
-            length,
             slots,
+            length,
             shader: data.to_vec(),
             _returned: Returned,
         }),
@@ -453,14 +453,14 @@ fn run(session: &mut Session, entry: Function, samples: u32) -> Result<Buffers, 
         instance,
         memory,
         free,
-        input,
-        length,
         slots,
+        length,
         ..
     } = session;
     let function = instance
         .get_typed_func::<(i32, i32, i32, i32), i32>(&mut *store, EXPORT_NAMES[entry as usize])?;
-    let status = function.call(&mut *store, (*input, *length, samples as i32, *slots))?;
+    let input = *slots + SLOT_BYTES as i32;
+    let status = function.call(&mut *store, (input, *length, samples as i32, *slots))?;
     let data = memory.data(&*store);
     let at = |slot: usize| word(data, address(*slots) + slot * size_of::<u32>());
     let given = [SLOT_FIRST, SLOT_SECOND, SLOT_REASON].map(&at);
