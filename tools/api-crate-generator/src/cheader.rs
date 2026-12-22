@@ -827,6 +827,14 @@ mod tests {
         assert_eq!(header.several_names.len(), 4);
     }
 
+    /// Checks that a comma inside an array length's parentheses separates no fields.
+    #[test]
+    fn a_comma_inside_an_array_length_separates_no_fields() {
+        let header = read(&["struct s { char a[MAX2(4, 8)], b; };".to_string()]);
+        let fields: Vec<(&str, Option<&str>)> = header.structures["s"].iter().map(|field| (field.name.as_str(), field.array.as_deref())).collect();
+        assert_eq!(fields, [("a", Some("MAX2(4, 8)")), ("b", None)]);
+    }
+
     /// Checks that only a `const` word at the end of the type, the pointer's own, leaves the type.
     ///
     /// A tag that begins with `const` keeps its whole name.

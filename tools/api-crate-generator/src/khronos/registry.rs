@@ -405,6 +405,10 @@ mod made_up_registries {
         let text = "<registry><feature api=\"gles2\" number=\"3.1\"><require><command name=\"glLater\"/></require></feature></registry>";
         let registry = read(text, "gles2").expect("the made-up registry reads");
         assert!(!registry.in_core("glLater", "gles2", "3.0"));
+        // A version of two digits is later than one of one, by its number, not its text.
+        let tenth = read(&text.replace("3.1", "10.0"), "gles2").expect("the made-up registry reads");
+        assert!(!tenth.in_core("glLater", "gles2", "3.2"));
+        assert!(tenth.in_core("glLater", "gles2", "10.0"));
         assert!(registry.in_core("glLater", "gles2", "3.1"));
     }
 }

@@ -2668,6 +2668,8 @@ mod dependency_tests {
             with_dependencies_named(&manifest, library, "use wcontainers_a_direct as d;"),
             format!("{head}[dependencies]\nwcontainers-a = {{ path = \"../a\" }}\nwcontainers-b = {{ path = \"../b\" }}\n\n[dev-dependencies]\nwcontainers-c = {{ path = \"../c\" }}\nwcontainers-a-direct = {{ path = \"../a/direct\" }}\n\n{lints}")
         );
+        // A name a test's longer one holds is not named by it: the dependency goes.
+        assert_eq!(with_dependencies_named(&manifest, library, "use wcontainers_a_directly as d;"), with_dependencies_named(&manifest, library, ""));
         let everything = "use wcontainers_a as a;\nuse wcontainers_a_direct as d;\nuse wcontainers_b as b;";
         assert_eq!(with_dependencies_named(&manifest, everything, ""), manifest);
         // Dev-dependencies that end the manifest gain the moved line at its end.

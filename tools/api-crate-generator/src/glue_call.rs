@@ -1706,4 +1706,13 @@ mod failure_tests {
             }
         });
     }
+
+    /// A tuple's parts are its own, each whole: a comma inside a part's brackets parts nothing.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_tuple_holding_nothing_holds_nothing_in_each_whole_part() {
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
+            assert_eq!(writer.nothing_of("(Option<Pair<u8, u16>>, Vec<u32>)").as_deref(), Some("(None, Vec::new())"));
+        });
+    }
 }

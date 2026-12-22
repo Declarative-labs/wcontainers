@@ -817,10 +817,30 @@ mod tests {
     }
 
     /// Checks that a method asked of a value through a combinator's closure is found by the closure's binding.
+    ///
+    /// The closure is read past brackets closed before it, and no further than the combinator's own last one.
     #[test]
     fn a_method_asked_through_a_closures_binding_is_found() {
         let body = "{ x.map_or(0, |bytes| bytes.len()) }";
         assert_eq!(on_value(body, 2, "x"), vec!["len"]);
+        assert_eq!(on_value("{ x.map_or(f(0), |bytes| bytes.len()) }", 2, "x"), vec!["len"]);
+        assert_eq!(on_value("{ x.map_or(f(0), 1) + g(|bytes| bytes.len()) }", 2, "x"), Vec::<&str>::new());
+    }
+
+    /// Checks that a method asked of a value's binding is found past a block closed before it, in the binding's own block.
+    #[test]
+    fn a_method_asked_of_a_binding_is_found_in_its_whole_block() {
+        let body = "{ if let Some(bytes) = x { if y { z() } bytes.len(); } bytes.write(w) }";
+        assert_eq!(on_value(body, body.find('x').expect("the value"), "x"), vec!["len"]);
+    }
+
+    /// Checks that a parameter's type is read to its own last bracket, past a tuple's.
+    #[test]
+    fn a_function_of_a_tuple_parameter_is_read_whole() {
+        let found = functions("fn f(a: (u8, u16), b: u32) { a.0 }");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].parameters, [("a", "(u8, u16)"), ("b", crate::rust_types::U32)].map(|(name, ty)| (name.to_string(), ty.to_string())));
+        assert_eq!(found[0].body, "{ a.0 }");
     }
 
     /// Checks that a line comment is cut at its `//` and a string's contents are blanked, its quotes kept.

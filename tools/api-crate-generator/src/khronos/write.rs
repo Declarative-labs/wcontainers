@@ -1139,6 +1139,14 @@ mod value_tests {
     use super::super::classify::Scalar;
     use super::super::sets::{EGL, OPENGL_ES};
 
+    /// A value of a core version is carried up to the set's last version by number, not by text: 10.0 is past 3.2.
+    #[test]
+    fn a_value_of_a_later_version_is_not_carried() {
+        let text = |number: &str| format!("<registry><feature api=\"gles2\" number=\"{number}\"><require><enum name=\"GL_MADE_UP\"/></require></feature></registry>");
+        let carried = |number: &str| super::values(&super::super::registry::read(&text(number), "gles2").expect("the made-up registry reads"), &OPENGL_ES).contains("GL_MADE_UP");
+        assert_eq!(["3.2", "3.3", "10.0"].map(carried), [true, false, false]);
+    }
+
     /// A value's number keeps the type of its suffix and registry.
     ///
     /// `ull` is u64, EGL's i32 (u32 past i32's largest), GL's u32; a negative or cast EGLint is i32; any other cast or
