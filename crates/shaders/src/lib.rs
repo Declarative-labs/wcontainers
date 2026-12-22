@@ -190,13 +190,15 @@ fn finished(
             .contains(VariantFlags::PRIMITIVE_ID_FROM_STAGE)
             .then(|| stage::primitive_id_location(variant));
         let mut module = stage::passthrough(&reflection, named_layer, numbered)?;
-        let last_vertex_stage = VariantFlags::CLIP_DISTANCE | VariantFlags::DEPTH_CLAMP;
+        let last_vertex_stage = VariantFlags::CLIP_DISTANCE.union(VariantFlags::DEPTH_CLAMP);
         if variant.flags.intersects(last_vertex_stage) {
             // The pass-through is the last vertex stage: it passes the distances and the unclamped
             // depth to the pixel program.
-            let passed_on = VariantFlags::LAYER_FROM_STAGE | VariantFlags::PRIMITIVE_ID_FROM_STAGE;
+            let kept = last_vertex_stage
+                .union(VariantFlags::LAYER_FROM_STAGE)
+                .union(VariantFlags::PRIMITIVE_ID_FROM_STAGE);
             let key = VariantKey {
-                flags: variant.flags & (last_vertex_stage | passed_on),
+                flags: variant.flags.intersection(kept),
                 linked: variant.linked,
                 ..VariantKey::default()
             };
@@ -332,9 +334,9 @@ const EARLY_TESTS_OUTSIDE_PIXEL: &str =
 /// program, the stage helper's pass-through, does not make.
 fn geometry_variant(variant: &VariantKey) -> Result<(), ConvertError> {
     let vertex_flags = VariantFlags::VIEWPORT_ADJUST
-        | VariantFlags::VIEWPORT_DEPTH_FLIP
-        | VariantFlags::CLIP_DEPTH_REWRITE
-        | VariantFlags::CULL_DISTANCE_LINKED;
+        .union(VariantFlags::VIEWPORT_DEPTH_FLIP)
+        .union(VariantFlags::CLIP_DEPTH_REWRITE)
+        .union(VariantFlags::CULL_DISTANCE_LINKED);
     if variant.flags.intersects(vertex_flags)
         || !variant.pulled.is_empty()
         || variant.draw_base != DrawBaseSource::None
@@ -547,6 +549,193 @@ mod tests {
             let module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
             assert_eq!(writes_storage(&module), writes, "{global}");
         }
+    }
+
+    /// A geometry shader refuses by name each rewrite its draw's own vertex program does not make, asked
+    /// alone, and takes the others.
+    #[test]
+    fn a_geometry_shader_refuses_each_vertex_rewrite_by_name() {
+        use wcontainers_gpu::state::VertexFormat;
+        let refused = Err(ConvertError::Unsupported(crate::refusal::GEOMETRY_VARIANT));
+        for flag in VariantFlags::all() {
+            let asked = [
+                VariantFlags::VIEWPORT_ADJUST,
+                VariantFlags::VIEWPORT_DEPTH_FLIP,
+                VariantFlags::CLIP_DEPTH_REWRITE,
+                VariantFlags::CULL_DISTANCE_LINKED,
+            ]
+            .contains(&flag);
+            let key = VariantKey {
+                flags: flag,
+                ..VariantKey::default()
+            };
+            let want = if asked { refused.clone() } else { Ok(()) };
+            assert_eq!(geometry_variant(&key), want, "{flag:?}");
+        }
+        for source in [DrawBaseSource::Arguments, DrawBaseSource::Helpers] {
+            let key = VariantKey {
+                draw_base: source,
+                ..VariantKey::default()
+            };
+            assert_eq!(geometry_variant(&key), refused);
+        }
+        let key = VariantKey {
+            pulled: vec![(0, VertexFormat::Float32x4)],
+            ..VariantKey::default()
+        };
+        assert_eq!(geometry_variant(&key), refused);
+    }
+
+    /// Early tests a pixel program forces are told in its reflection and leave the module, one that only
+    /// allows them loses the hint and tells none, and a module forcing them with the reflection of another
+    /// stage is malformed.
+    #[test]
+    fn forced_early_tests_move_into_the_reflection() {
+        let pixel = StageExtras::Pixel {
+            early_tests: false,
+            side_effects: false,
+            discards: false,
+            per_sample: false,
+        };
+        let told = |mode: &str, extras: &StageExtras| {
+            let wgsl = format!("{mode} @fragment fn main() {{}}");
+            let mut module = naga::front::wgsl::parse_str(&wgsl).expect("parses");
+            let mut reflection = Reflection {
+                stage: wcontainers_gpu::reflect::SourceStage::Pixel,
+                inputs: Vec::new(),
+                outputs: Vec::new(),
+                bindings: Vec::new(),
+                helpers: Vec::new(),
+                helper_size: 0,
+                sampled_pairs: Vec::new(),
+                extras: extras.clone(),
+                slow_paths: Vec::new(),
+            };
+            early_tests(&mut module, &mut reflection)?;
+            assert_eq!(module.entry_points[0].early_depth_test, None);
+            match reflection.extras {
+                StageExtras::Pixel { early_tests, .. } => Ok(Some(early_tests)),
+                _ => Ok(None),
+            }
+        };
+        assert_eq!(told("", &pixel), Ok(Some(false)));
+        assert_eq!(told("@early_depth_test(force)", &pixel), Ok(Some(true)));
+        assert_eq!(
+            told("@early_depth_test(less_equal)", &pixel),
+            Ok(Some(false))
+        );
+        assert_eq!(told("", &StageExtras::None), Ok(None));
+        assert_eq!(
+            told("@early_depth_test(force)", &StageExtras::None),
+            Err(ConvertError::Malformed(EARLY_TESTS_OUTSIDE_PIXEL.into()))
+        );
+    }
+
+    /// Each ability past WebGPU's core language is asked for by the programs that use it, alone, wherever
+    /// in their results or bindings the use stands.
+    #[test]
+    fn each_capability_is_asked_for_by_its_own_use() {
+        let clip = "enable clip_distances; struct O { @builtin(position) p: vec4<f32>,
+                    @builtin(clip_distances) d: array<f32, 2> }
+                    @vertex fn main() -> O { var o: O; return o; }";
+        let blend = "enable dual_source_blending;
+                     struct O { @location(0) @blend_src(0) a: vec4<f32>,
+                                @location(0) @blend_src(1) b: vec4<f32> }
+                     @fragment fn main() -> O { var o: O; return o; }";
+        let storage = |format: &str| {
+            format!(
+                "@group(0) @binding(0) var t: texture_storage_2d<{format}, write>;
+                 @compute @workgroup_size(1) fn main() {{ textureStore(t, vec2(0, 0), vec4(0.0)); }}"
+            )
+        };
+        let norm = Capabilities::STORAGE_TEXTURE_16BIT_NORM_FORMATS;
+        let none = Capabilities::empty();
+        let mut cases = vec![
+            (String::from("@fragment fn main() {}"), none),
+            (
+                String::from("@fragment fn main() -> @location(0) vec4<f32> { return vec4(0.0); }"),
+                none,
+            ),
+            (
+                String::from(
+                    "@vertex fn main() -> @builtin(position) vec4<f32> { return vec4(0.0); }",
+                ),
+                none,
+            ),
+            (String::from(clip), Capabilities::CLIP_DISTANCES),
+            (String::from(blend), Capabilities::DUAL_SOURCE_BLENDING),
+            (
+                String::from(
+                    "enable subgroups;
+                     @compute @workgroup_size(1) fn main() { _ = subgroupAdd(1u); }",
+                ),
+                Capabilities::SUBGROUP,
+            ),
+            (
+                String::from(
+                    "var<immediate> n: u32;
+                     @compute @workgroup_size(1) fn main() { _ = n; }",
+                ),
+                Capabilities::IMMEDIATES,
+            ),
+        ];
+        for format in [
+            "r16unorm",
+            "r16snorm",
+            "rg16unorm",
+            "rg16snorm",
+            "rgba16unorm",
+            "rgba16snorm",
+        ] {
+            cases.push((storage(format), norm));
+        }
+        for format in ["r32float", "rgba8unorm", "rgba16float"] {
+            cases.push((storage(format), none));
+        }
+        for (wgsl, more) in cases {
+            let mut module =
+                naga::front::wgsl::parse_str(&wgsl).unwrap_or_else(|e| panic!("{wgsl}: {e:?}"));
+            assert_eq!(capabilities(&module), WEBGPU_CAPABILITIES | more, "{wgsl}");
+            // Cull distances, which WGSL cannot write, in the place of the clip distances.
+            if more == Capabilities::CLIP_DISTANCES {
+                let types: Vec<_> = module.types.iter().map(|(h, t)| (h, t.clone())).collect();
+                for (h, mut ty) in types {
+                    if let naga::TypeInner::Struct { members, .. } = &mut ty.inner {
+                        members[1].binding =
+                            Some(naga::Binding::BuiltIn(naga::BuiltIn::CullDistance));
+                        module.types.replace(h, ty);
+                    }
+                }
+                let culls = WEBGPU_CAPABILITIES | Capabilities::CULL_DISTANCE;
+                assert_eq!(capabilities(&module), culls);
+            }
+        }
+    }
+
+    /// A rewrite this conversion does not build is refused by its name, a root signature's bytes among
+    /// them; a key asking none is taken.
+    #[test]
+    fn what_is_not_built_is_refused_by_name() {
+        let plain = VariantKey::default();
+        let name = |name| Err(ConvertError::Unsupported(name));
+        assert_eq!(unbuilt(&plain, None), Ok(()));
+        assert_eq!(
+            unbuilt(&plain, Some(&[])),
+            name(crate::refusal::ROOT_SIGNATURE_LAYOUT)
+        );
+        let packed = VariantKey {
+            storage_packed: 2,
+            ..plain.clone()
+        };
+        assert_eq!(unbuilt(&packed, None), name(crate::refusal::STORAGE_PACKED));
+        let provoking = VariantKey {
+            flags: VariantFlags::PROVOKING_LAST | VariantFlags::DEPTH_CLAMP,
+            ..plain
+        };
+        assert_eq!(
+            unbuilt(&provoking, None),
+            name(crate::refusal::PROVOKING_REWRITE)
+        );
     }
 
     /// A function is found by its name wherever it stands among the module's functions, and a name

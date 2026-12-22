@@ -249,9 +249,9 @@ fn small_float(raw: u32, bits: u32) -> f32 {
     let fraction = mantissa << (F32_FRACTION_BITS - m);
     let magnitude = match exponent {
         0 => mantissa as f32 / (1u64 << (SMALL_FLOAT_EXPONENT_BIAS - 1 + m)) as f32,
-        SMALL_FLOAT_EXPONENT_MASK => f32::from_bits(F32_EXPONENT_MASK | fraction),
+        SMALL_FLOAT_EXPONENT_MASK => f32::from_bits(F32_EXPONENT_MASK + fraction),
         e => f32::from_bits(
-            ((e + F32_EXPONENT_BIAS - SMALL_FLOAT_EXPONENT_BIAS) << F32_FRACTION_BITS) | fraction,
+            ((e + F32_EXPONENT_BIAS - SMALL_FLOAT_EXPONENT_BIAS) << F32_FRACTION_BITS) + fraction,
         ),
     };
     if signed && raw & (1 << (HALF_BITS - 1)) != 0 {

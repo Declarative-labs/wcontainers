@@ -579,7 +579,7 @@ pub fn checksum(container: &[u8]) -> Checksum {
         &mut last[..1]
     };
     tail.last_mut().expect("a block")[MD5_BLOCK - TOKEN_BYTES..]
-        .copy_from_slice(&((bits >> 2) | 1).to_le_bytes());
+        .copy_from_slice(&((bits >> 2) + 1).to_le_bytes());
     core.update_blocks(Array::cast_slice_from_core(tail));
     let mut out = Checksum::default();
     out.copy_from_slice(&core.serialize()[..size_of::<Checksum>()]);

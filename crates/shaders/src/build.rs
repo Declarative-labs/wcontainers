@@ -44,7 +44,7 @@ pub(crate) const HALF_MAX: f32 = {
     let fraction_bits = HALF_BITS - 1 - SMALL_FLOAT_EXPONENT_BITS;
     let fraction = ((1 << fraction_bits) - 1) << (F32_FRACTION_BITS - fraction_bits);
     f32::from_bits(
-        ((F32_EXPONENT_BIAS + SMALL_FLOAT_EXPONENT_BIAS) << F32_FRACTION_BITS) | fraction,
+        ((F32_EXPONENT_BIAS + SMALL_FLOAT_EXPONENT_BIAS) << F32_FRACTION_BITS) + fraction,
     )
 };
 /// The name of each program's helper constants and of their block's type.
