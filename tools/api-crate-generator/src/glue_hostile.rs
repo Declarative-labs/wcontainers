@@ -1545,10 +1545,9 @@ impl Writer<'_, '_> {
             && !bare.ends_with("::Guid")
             && let Some(fields) = codecs.shapes.fields_of(bare)
         {
-            let made = self.structure_random(bare, &fields, scope, codecs, counter);
-            // (A plain structure of a field the fuzzer cannot make, a C union's, is decoded whole from random bytes below.)
-            if made.is_some() || fields.iter().any(|(_, ty)| codecs.shapes.chosen_by_field(ty)) {
-                return made.map(|value| format!("{reference}{value}"));
+            // (A structure of a field the fuzzer cannot make has a decoder below, or is not made.)
+            if let Some(made) = self.structure_random(bare, &fields, scope, codecs, counter) {
+                return Some(format!("{reference}{made}"));
             }
         }
         if bare.contains("::structures::") {
@@ -2180,14 +2179,6 @@ impl Shapes {
         let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
         let (fields, union) = self.structs.get(path)?;
         (!union).then(|| fields.clone())
-    }
-
-    /// Returns whether a field of type `ty` keeps its structure from being decoded whole from bytes.
-    ///
-    /// Such a field points at memory of its own, holds an object, or is a union whose member another field picks: the fuzz
-    /// makes the structure field by field.
-    pub(super) fn chosen_by_field(&self, ty: &str) -> bool {
-        ty.starts_with("Vec<") || ty.starts_with("Option<") || ty.ends_with("CString") || self.variants_of(ty).is_some()
     }
 
     /// Returns a Rust expression of a known value of type `ty`, never the type's default where it has another value.
