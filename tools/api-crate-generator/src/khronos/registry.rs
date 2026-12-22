@@ -385,6 +385,15 @@ mod made_up_registries {
         assert_eq!(params, [("a", "GLuint", true, 1, false), ("b", "GLuint", true, 1, false), ("c", crate::c_types::CHAR, true, 1, false), ("d", crate::c_types::VOID, true, 2, true), ("e", "constants", false, 1, false), ("f", "GLuint", true, 0, false)]);
     }
 
+    /// Checks that what follows a parameter's name is no part of its type, where the type is plain text.
+    #[test]
+    fn a_length_after_the_name_is_no_part_of_the_type() {
+        let text = "<registry><commands><command><proto>void <name>glMade</name></proto><param>const char <name>a</name>[4]</param></command></commands></registry>";
+        let registry = read(text, "gles2").expect("the made-up registry reads");
+        let [param] = registry.commands["glMade"].params.as_slice() else { panic!("one parameter") };
+        assert_eq!((param.name.as_str(), param.ptype.as_str(), param.is_const, param.pointers), ("a", "char", true, 0));
+    }
+
     /// Checks that versions are compared by major number, then minor number.
     #[test]
     fn a_version_is_compared_major_then_minor() {
