@@ -34,6 +34,14 @@ pub(crate) const INT: &str = "int";
 pub(crate) const SHORT: &str = "short";
 /// The word a type starts with whose integer is unsigned, and alone the unsigned integer of no stated width.
 pub(crate) const UNSIGNED: &str = "unsigned";
+/// The unsigned integer of no stated width, by the name Linux's `<sys/types.h>` gives it.
+pub(crate) const UINT: &str = "uint";
+/// The spellings of an unsigned integer by its size's name.
+pub(crate) const UNSIGNED_INT: &str = "unsigned int";
+pub(crate) const UNSIGNED_CHAR: &str = "unsigned char";
+pub(crate) const UNSIGNED_SHORT: &str = "unsigned short";
+/// The Boolean, spelled as Rust's is.
+pub(crate) const BOOL: &str = rust_types::BOOL;
 /// The character.
 pub(crate) const CHAR: &str = "char";
 /// No value.

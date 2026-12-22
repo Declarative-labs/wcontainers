@@ -12,11 +12,12 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::cheader::{GALLIUM_VALUE_PREFIX, Header};
+use crate::gallium::SHADER_STAGE;
 use crate::rust_types;
 use crate::undo::FAILURE_SEPARATOR;
 
 /// Enumerations kept besides those named `pipe_*`.
-const ALSO: &[&str] = &["mesa_shader_stage", "mesa_prim"];
+const ALSO: &[&str] = &[SHADER_STAGE, "mesa_prim"];
 /// The first word of the name of every enumeration kept, which the Rust type drops.
 const KEPT_WORD: &str = "pipe";
 /// The start of the name the header reader gives an anonymous enumeration.

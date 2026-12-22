@@ -12,20 +12,78 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::c_types;
-use crate::cheader::{CFunction, CParam, Header};
-use crate::gallium::{CONTEXT, COUNTED, Entry, GALLIUM_STRUCTURE_PREFIX, PIPE_SCREEN, PLAN, Role};
+use crate::cheader::{CFunction, CONST_PREFIX, CParam, ENUM_PREFIX, Header, NAME_LIST_SEPARATOR, NESTED_NAME_SEPARATOR, STRUCT, STRUCT_PREFIX, UNION, UNION_PREFIX};
+use crate::complete::FIELD_SEPARATOR;
+use crate::gallium::{
+    COMPUTE_STATE, CONTEXT, CONTEXT_HANDLE, COUNTED, Entry, FENCE_HANDLE, GALLIUM_STRUCTURE_PREFIX, MAP_SUFFIX, PIPE_SCREEN, PLAN, QUERY_HANDLE, QUERY_RESULT, RESOURCE_HANDLE, Role, SAMPLER_VIEW_HANDLE, SCREEN,
+    SHADER_STAGE, SHADER_STATE, STREAM_OUTPUT_HANDLE, TRANSFER_HANDLE, TRANSFER_TABLE, FENCE, MAPPING, QUERY, RESOURCE, SAMPLER_VIEW, STREAM_OUTPUT_TARGET, is_mesa_data,
+};
 use crate::rust_types;
 use crate::tree::{CRATES_FOLDER, MANIFEST_FILE};
 
 /// The first line of every file written.
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers (p_defines.h, p_state.h, p_screen.h, p_context.h, u_transfer_helper.h; blend.h, shader_enums.h, u_formats.h and the build's u_format_gen.h for the values) and the plan in src/gallium.rs. Do not edit.\n";
 
+/// The marks a C name's words part at, a nested structure's from the one around it among them.
+const NAME_SEPARATORS: [char; 2] = [NESTED_NAME_SEPARATOR, '_'];
+/// Names of Rust's prelude and standard library a type of Mesa's may not take.
+const PRELUDE_NAMES: [&str; 5] = ["Box", "Option", "Result", "Vec", "String"];
+/// How Mesa names the count of a list.
+const COUNT_PREFIX: &str = "num_";
+const COUNT_NAMES: [&str; 2] = ["count", "nboxes"];
+/// Mesa's older name of `mesa_shader_stage`.
+const GL_SHADER_STAGE: &str = "gl_shader_stage";
+/// A color: a union of four-byte values, and the words the trait carries it as.
+const COLOR_UNION: &str = "pipe_color_union";
+const COLOR_HANDLE: &str = "union pipe_color_union";
+const COLOR_WORDS: &str = "[u32; 4]";
+/// The structures a method names in place of a handle.
+const RESOURCE_STRUCTURE: &str = "pipe_resource";
+const SAMPLER_VIEW_STRUCTURE: &str = "pipe_sampler_view";
+const BOX_STRUCTURE: &str = "pipe_box";
+const BOX_HANDLE: &str = "struct pipe_box";
+/// The pointers whose `void *` is the frontend's own value, carried as a number (src/gallium.rs `EXCEPTIONS`).
+const CARRIED_AS_A_NUMBER: [&str; 2] = ["context_create", "flush_frontbuffer"];
+/// Client memory in plain data, and a text a method returns.
+const CLIENT_BYTES: &str = "Option<&'a [u8]>";
+const OWNED_BYTES: &str = "Vec<u8>";
+/// What an owned structure derives: one of plain data alone, and one of references to objects.
+const DERIVED_BY_PLAIN_DATA: &str = "#[derive(Clone, Copy, Debug, PartialEq)]";
+const DERIVED_BY_REFERENCES: &str = "#[derive(Debug)]";
+/// What the comment of an owned structure adds for a union, and for one naming objects.
+const UNION_NOTE: &str = " A union in C: the glue fills the one member the structure around it selects, the others zero.";
+const REFERENCES_NOTE: &str = ", each object it names a reference of its kind";
+/// The context in its own trait, and the shader compiler among the screen's types.
+const THE_CONTEXT: &str = "Self";
+const COMPILER: &str = "Compiler";
+/// The parameter naming a shader's stage, and what a method taking it says of itself.
+const STAGE_PARAMETER: &str = "stage: values::MesaShaderStage";
+const STAGE_NOTE: &str = ", one by shader stage (MESA_SHADER_*, up to MESA_SHADER_MESH_STAGES)";
+/// The bound tying a context to its screen.
+const CONTEXT_BOUND: &str = ": GalliumContext<Screen = Self>";
+/// The crate's folder and files.
+const GALLIUM_FOLDER: &str = "gallium";
+const INTERFACE_FILE: &str = "interface.rs";
+const VALUES_FILE: &str = "values.rs";
+/// The interface's doc comment and imports.
+const INTERFACE_HEAD: &str = "//! Gallium, the driver interface Mesa's OpenGL calls in our driver, as safe traits: `Gallium` (the screen) and\n//! `GalliumContext` (a rendering context), limited to the function pointers our driver sets. Every object Mesa\n//! passes is a value of one of the implementation's kinds, made only by the methods that make it and given back only\n//! by those that take it by value; a shader of one stage is a type of its own, made from mesa-compiler's received\n//! program of that stage. Plain data is owned, each object it names a reference of its kind. A kind Mesa counts\n//! (Resource, Fence, SamplerView, StreamOutputTarget) is passed as an `Arc` of it: an implementation keeps one past\n//! the call by cloning the handle, and the object ends where its last handle is dropped. Declared values are\n//! `u32`, checked by the glue.\n\nuse std::sync::Arc;\n\npub mod values;\n\n";
+/// The type of a mapping made.
+const MAPPED_TYPE: &str = "/// A resource's bytes mapped for the CPU: the implementation's mapping and the bytes, a copy the glue lends Mesa until the unmap.\n#[derive(Debug)]\npub struct Mapped<Mapping> {\n    /// The implementation's mapping, given back at the unmap.\n    pub mapping: Mapping,\n    /// The mapped bytes as the implementation has them.\n    pub bytes: Vec<u8>,\n    /// Bytes from one row to the next.\n    pub stride: u32,\n    /// Bytes from one layer to the next.\n    pub layer_stride: u64,\n}\n\n";
+/// The end of the screen's trait and the start of the context's, before its methods.
+const CONTEXT_TRAIT_START: &str = "}\n\n/// A rendering context of a screen.\npub trait GalliumContext: Sized {\n    /// The screen it was made on.\n    type Screen: Gallium<Context = Self>;\n\n";
+/// The end of a trait.
+const TRAIT_END: &str = "}\n";
+/// The start of the screen's trait, before its kinds.
+const SCREEN_TRAIT_START: &str = "/// The screen: the library Mesa's frontend loads, holding the kinds of its objects.\npub trait Gallium: Sized {\n    /// The shader compiler the programs come from.\n    type Compiler: wcontainers_mesa_compiler::MesaCompiler;\n\n";
+/// The interface crate's manifest.
+const MANIFEST: &str = "[package]\nname = \"wcontainers-gallium\"\ndescription = \"Gallium, the driver interface Mesa's OpenGL calls, as safe traits.\"\nversion.workspace = true\nedition.workspace = true\nrust-version.workspace = true\nlicense.workspace = true\nrepository.workspace = true\npublish = false\n\n[lib]\npath = \"interface.rs\"\n\n[dependencies]\nwcontainers-mesa-compiler = { path = \"../mesa-compiler\" }\n\n[lints]\nworkspace = true\n";
+
 /// The C handle of each kind's objects, as Mesa passes it inside plain data.
 pub(crate) const HANDLE_KINDS: &[(&str, &str)] = &[
-    ("struct pipe_resource", "Resource"),
-    ("struct pipe_stream_output_target", "StreamOutputTarget"),
-    ("struct pipe_context", CONTEXT),
-    ("struct pipe_sampler_view", "SamplerView"),
+    (RESOURCE_HANDLE, RESOURCE),
+    (STREAM_OUTPUT_HANDLE, STREAM_OUTPUT_TARGET),
+    (CONTEXT_HANDLE, CONTEXT),
+    (SAMPLER_VIEW_HANDLE, SAMPLER_VIEW),
 ];
 
 /// Each shader kind's received program, by the mesa-compiler trait's type.
@@ -90,7 +148,7 @@ fn handle(kind: &str, ty: &str) -> String {
 
 /// A field's declared type, its `const` dropped.
 pub(crate) fn declared_type(base: &str) -> String {
-    base.trim_start_matches("const ").to_string()
+    base.trim_start_matches(CONST_PREFIX).to_string()
 }
 
 /// Parameters Mesa passes as NULL (READ at the callers): a single value becomes an `Option`, a list `Option<&[T]>` with
@@ -133,7 +191,7 @@ fn nullable(pointer: &str, param: &str) -> bool {
 /// The list is `counted_list`'s.
 fn is_count(function: &CFunction, at: usize) -> bool {
     let param = &function.params[at];
-    (param.name.starts_with("num_") || param.name == "count" || param.name == "nboxes") && counted_list(function, at).is_some()
+    (param.name.starts_with(COUNT_PREFIX) || COUNT_NAMES.contains(&param.name.as_str())) && counted_list(function, at).is_some()
 }
 
 /// Returns the list a count counts.
@@ -146,24 +204,24 @@ fn counted_list(function: &CFunction, at: usize) -> Option<&CParam> {
 /// Whether a parameter is the count of the list just before it (draw_vbo's `draws, num_draws`).
 fn counts_the_list_before(function: &CFunction, at: usize) -> bool {
     let param = &function.params[at];
-    param.pointers == 0 && param.name.starts_with("num_") && at > 0 && function.params[at - 1].pointers == 1 && !function.params[at - 1].base.starts_with("const unsigned")
+    param.pointers == 0 && param.name.starts_with(COUNT_PREFIX) && at > 0 && function.params[at - 1].pointers == 1 && !function.params[at - 1].base.strip_prefix(CONST_PREFIX).is_some_and(|base| base.starts_with(c_types::UNSIGNED))
 }
 
 /// The number type of a C scalar.
 pub(crate) fn number(base: &str) -> Option<&'static str> {
     Some(match base {
-        c_types::UNSIGNED | c_types::U32 | "uint" | "unsigned int" => rust_types::U32,
+        c_types::UNSIGNED | c_types::U32 | c_types::UINT | c_types::UNSIGNED_INT => rust_types::U32,
         c_types::INT | c_types::I32 => rust_types::I32,
-        c_types::U8 | "unsigned char" => rust_types::U8,
+        c_types::U8 | c_types::UNSIGNED_CHAR => rust_types::U8,
         c_types::I8 => rust_types::I8,
-        c_types::U16 | "unsigned short" => rust_types::U16,
+        c_types::U16 | c_types::UNSIGNED_SHORT => rust_types::U16,
         c_types::I16 | c_types::SHORT => rust_types::I16,
         c_types::U64 | c_types::USIZE | c_types::SIZE => rust_types::U64,
         c_types::I64 => rust_types::I64,
         c_types::F32 => rust_types::F32,
         c_types::F64 => rust_types::F64,
-        "bool" => rust_types::BOOL,
-        declared if declared.starts_with("enum ") || declared == "mesa_shader_stage" || declared == "gl_shader_stage" => rust_types::U32,
+        c_types::BOOL => rust_types::BOOL,
+        declared if declared.starts_with(ENUM_PREFIX) || declared == SHADER_STAGE || declared == GL_SHADER_STAGE => rust_types::U32,
         _ => return None,
     })
 }
@@ -172,14 +230,14 @@ pub(crate) fn number(base: &str) -> Option<&'static str> {
 pub(crate) fn type_name(c: &str) -> String {
     let bare = c.trim_start_matches(GALLIUM_STRUCTURE_PREFIX);
     let name: String = bare
-        .split(['.', '_'])
+        .split(NAME_SEPARATORS)
         .filter(|word| !word.is_empty())
         .map(|word| {
             let mut letters = word.chars();
             letters.next().map(|first| first.to_ascii_uppercase().to_string() + letters.as_str()).unwrap_or_default()
         })
         .collect();
-    if ["Box", "Option", "Result", "Vec", "String"].contains(&name.as_str()) {
+    if PRELUDE_NAMES.contains(&name.as_str()) {
         format!("Pipe{name}")
     } else if crate::gallium::KINDS.iter().any(|(kind, _)| *kind == name) {
         // Mesa's structure of a kind's own handle, passed as const, is a template for one (resource_create's).
@@ -204,7 +262,7 @@ pub(crate) fn kinds_named(name: &str, header: &Header, out: &mut Vec<&'static st
         if left_out(name, &field.name).is_some() {
             continue;
         }
-        let base = field.base.trim_start_matches("const ");
+        let base = field.base.trim_start_matches(CONST_PREFIX);
         if field.pointers == 1
             && client_memory(name, &field.name).is_none()
             && let Some((_, kind)) = HANDLE_KINDS.iter().find(|(handle, _)| *handle == base)
@@ -213,7 +271,7 @@ pub(crate) fn kinds_named(name: &str, header: &Header, out: &mut Vec<&'static st
                 out.push(kind);
             }
         } else if field.pointers == 0
-            && let Some(inner) = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union "))
+            && let Some(inner) = base.strip_prefix(STRUCT_PREFIX).or_else(|| base.strip_prefix(UNION_PREFIX))
             && !within.contains(&inner)
         {
             kinds_named(inner, header, out, &within);
@@ -234,7 +292,7 @@ fn owned(name: &str, header: &Header, prefix: &str) -> String {
         type_name(name)
     } else {
         let params: Vec<String> = kinds.iter().map(|kind| format!("{prefix}{kind}")).collect();
-        format!("{}<'a, {}>", type_name(name), params.join(", "))
+        format!("{}<'a, {}>", type_name(name), params.join(NAME_LIST_SEPARATOR))
     }
 }
 
@@ -258,10 +316,10 @@ impl Structures<'_> {
                     ty
                 } else if let Some(ty) = number(base) {
                     ty.to_string()
-                } else if let Some(inner) = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union ")) {
-                    if inner == "pipe_color_union" || (self.header.unions.iter().any(|union| union == inner) && !inner.contains('.')) {
+                } else if let Some(inner) = base.strip_prefix(STRUCT_PREFIX).or_else(|| base.strip_prefix(UNION_PREFIX)) {
+                    if inner == COLOR_UNION || (self.header.unions.iter().any(|union| union == inner) && !inner.contains(NESTED_NAME_SEPARATOR)) {
                         // A union of four-byte values (pipe_color_union): its words.
-                        "[u32; 4]".to_string()
+                        COLOR_WORDS.to_string()
                     } else {
                         self.write(inner);
                         owned(inner, self.header, "")
@@ -271,7 +329,7 @@ impl Structures<'_> {
                     return None;
                 }
             }
-            1 if client_memory(structure, &field.name).is_some() => "Option<&'a [u8]>".to_string(),
+            1 if client_memory(structure, &field.name).is_some() => CLIENT_BYTES.to_string(),
             1 => match HANDLE_KINDS.iter().find(|(handle, _)| *handle == base) {
                 Some((_, kind)) => format!("Option<&'a {}>", handle(kind, kind)),
                 None => {
@@ -307,7 +365,7 @@ impl Structures<'_> {
         };
         let mut kinds = Vec::new();
         kinds_named(name, self.header, &mut kinds, &[]);
-        let generics = if kinds.is_empty() { String::new() } else { format!("<'a, {}>", kinds.join(", ")) };
+        let generics = if kinds.is_empty() { String::new() } else { format!("<'a, {}>", kinds.join(NAME_LIST_SEPARATOR)) };
         let union = self.header.unions.iter().any(|union| union == name);
         let mut body = String::new();
         for field in &fields {
@@ -320,13 +378,13 @@ impl Structures<'_> {
             let memory = client_memory(name, &field.name).map(|reason| format!(": {reason}")).unwrap_or_default();
             let _ = writeln!(body, "    /// The `{}` of `{name}`{bits}{memory}.\n    pub {}: {ty},", field.name, field_name(&field.name));
         }
-        let what = if union { "union" } else { "struct" };
-        let union_note = if union { " A union in C: the glue fills the one member the structure around it selects, the others zero." } else { "" };
-        let derive = if kinds.is_empty() { "#[derive(Clone, Copy, Debug, PartialEq)]" } else { "#[derive(Debug)]" };
+        let what = if union { UNION } else { STRUCT };
+        let union_note = if union { UNION_NOTE } else { "" };
+        let derive = if kinds.is_empty() { DERIVED_BY_PLAIN_DATA } else { DERIVED_BY_REFERENCES };
         let _ = writeln!(
             self.text,
             "/// Mesa's `{what} {name}`, owned{}.{union_note}\n{derive}\npub struct {}{generics} {{\n{body}}}\n",
-            if kinds.is_empty() { String::new() } else { ", each object it names a reference of its kind".to_string() },
+            if kinds.is_empty() { "" } else { REFERENCES_NOTE },
             type_name(name)
         );
     }
@@ -362,7 +420,7 @@ fn split_kinds(entry: &Entry) -> Vec<Option<&'static str>> {
 /// A method's name for one of its kinds: the pointer's, with the kind for the kinds after the first; the transfer
 /// helper's vtable (u_transfer_helper.h), whose names are pipe_context's own, as `helper_`.
 fn method_name(entry: &Entry, kind: Option<&str>, first: bool) -> String {
-    let pointer = if entry.structure == "u_transfer_vtbl" { format!("helper_{}", entry.pointer) } else { entry.pointer.to_string() };
+    let pointer = if entry.structure == TRANSFER_TABLE { format!("helper_{}", entry.pointer) } else { entry.pointer.to_string() };
     match kind {
         Some(kind) if !first => format!("{pointer}_{}", crate::names::snake_case(kind)),
         _ => pointer,
@@ -372,7 +430,7 @@ fn method_name(entry: &Entry, kind: Option<&str>, first: bool) -> String {
 /// `Self::Resource` in the context's trait is `<Self::Gallium as Gallium>::Resource`.
 fn kind_type(kind: &str, screen: bool) -> String {
     if kind == CONTEXT && !screen {
-        return "Self".to_string();
+        return THE_CONTEXT.to_string();
     }
     if screen { format!("Self::{kind}") } else { format!("<Self::Screen as Gallium>::{kind}") }
 }
@@ -390,7 +448,7 @@ fn owned_in_method(name: &str, header: &Header, screen: bool) -> String {
         type_name(name)
     } else {
         let params: Vec<String> = kinds.iter().map(|kind| kind_type(kind, screen)).collect();
-        format!("{}<'_, {}>", type_name(name), params.join(", "))
+        format!("{}<'_, {}>", type_name(name), params.join(NAME_LIST_SEPARATOR))
     }
 }
 
@@ -418,8 +476,8 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
         .map(|(at, param)| if param.name.is_empty() { format!("arg{at}") } else { field_name(&param.name) })
         .collect();
     for (at, param) in function.params.iter().enumerate() {
-        let base = param.base.trim_start_matches("const ");
-        let is_const = param.base.starts_with("const ");
+        let base = param.base.trim_start_matches(CONST_PREFIX);
+        let is_const = param.base.starts_with(CONST_PREFIX);
         let name = &names[at];
         if at == 0 {
             continue;
@@ -442,7 +500,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
             }
         }
         let param_text = match (base, param.pointers) {
-            (c_types::VOID, 1) if !is_const && (entry.pointer == "context_create" || entry.pointer == "flush_frontbuffer") => {
+            (c_types::VOID, 1) if !is_const && CARRIED_AS_A_NUMBER.contains(&entry.pointer) => {
                 format!("{name}: u64")
             }
             (c_types::VOID, 1) if is_const => format!("{name}: &[u8]"),
@@ -459,7 +517,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                     None => return Err(format!("{}.{} {name}: void* with no kind", entry.structure, entry.pointer)),
                 }
             }
-            (c_types::VOID, 2) | ("struct pipe_sampler_view" | "struct pipe_stream_output_target", 2) => {
+            (c_types::VOID, 2) | (SAMPLER_VIEW_HANDLE | STREAM_OUTPUT_HANDLE, 2) => {
                 let k = entry.roles.iter().find_map(|role| if let Role::Binds(of) = role { Some(*of) } else { None }).ok_or("slots of no kind")?;
                 if nullable(entry.pointer, &param.name) {
                     format!("{name}: Option<&[Option<&{}>]>", handle_type(k, screen))
@@ -467,62 +525,62 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                     format!("{name}: &[Option<&{}>]", handle_type(k, screen))
                 }
             }
-            ("struct pipe_fence_handle", 2) => {
-                ret = format!("Option<{}>", kind_type("Fence", screen));
+            (FENCE_HANDLE, 2) => {
+                ret = format!("Option<{}>", kind_type(FENCE, screen));
                 continue;
             }
-            ("struct pipe_transfer", 2) => continue,
-            ("struct pipe_transfer", 1) => {
+            (TRANSFER_HANDLE, 2) => continue,
+            (TRANSFER_HANDLE, 1) => {
                 if entry.roles.iter().any(|role| matches!(role, Role::GivesBack(_))) {
-                    format!("{name}: {}, written: &[u8]", kind_type("Mapping", screen))
+                    format!("{name}: {}, written: &[u8]", kind_type(MAPPING, screen))
                 } else {
-                    format!("{name}: &{}, written: &[u8]", kind_type("Mapping", screen))
+                    format!("{name}: &{}, written: &[u8]", kind_type(MAPPING, screen))
                 }
             }
-            ("struct pipe_fence_handle", 1) => format!("{name}: &{}", handle_type("Fence", screen)),
-            ("struct pipe_context", 1) => format!("{name}: Option<&{}>", kind_type(CONTEXT, screen)),
-            ("struct pipe_query", 1) => {
+            (FENCE_HANDLE, 1) => format!("{name}: &{}", handle_type(FENCE, screen)),
+            (CONTEXT_HANDLE, 1) => format!("{name}: Option<&{}>", kind_type(CONTEXT, screen)),
+            (QUERY_HANDLE, 1) => {
                 let gives = entry.roles.iter().any(|role| matches!(role, Role::GivesBack(_)));
                 match (turns, kind) {
                     (Some((from, _)), _) => format!("{name}: {}", kind_type(from, screen)),
                     (None, Some(k)) if gives => format!("{name}: {}", kind_type(k, screen)),
                     (None, Some(k)) if nullable(entry.pointer, &param.name) && split_kinds(entry).first() == Some(&Some(k)) => format!("{name}: Option<&{}>", kind_type(k, screen)),
                     (None, Some(k)) => format!("{name}: &{}", kind_type(k, screen)),
-                    (None, None) => format!("{name}: &{}", kind_type("Query", screen)),
+                    (None, None) => format!("{name}: &{}", kind_type(QUERY, screen)),
                 }
             }
-            ("struct pipe_resource", 1) if is_const => {
-                structures.write("pipe_resource");
-                format!("{name}: &{}", owned_in_method("pipe_resource", header, screen))
+            (RESOURCE_HANDLE, 1) if is_const => {
+                structures.write(RESOURCE_STRUCTURE);
+                format!("{name}: &{}", owned_in_method(RESOURCE_STRUCTURE, header, screen))
             }
-            ("struct pipe_resource", 1) => {
-                format!("{name}: &{}", handle_type("Resource", screen))
+            (RESOURCE_HANDLE, 1) => {
+                format!("{name}: &{}", handle_type(RESOURCE, screen))
             }
-            ("struct pipe_sampler_view", 1) if is_const => {
-                structures.write("pipe_sampler_view");
-                format!("{name}: &{}", owned_in_method("pipe_sampler_view", header, screen))
+            (SAMPLER_VIEW_HANDLE, 1) if is_const => {
+                structures.write(SAMPLER_VIEW_STRUCTURE);
+                format!("{name}: &{}", owned_in_method(SAMPLER_VIEW_STRUCTURE, header, screen))
             }
-            ("struct pipe_sampler_view", 1) => {
-                format!("{name}: &{}", handle_type("SamplerView", screen))
+            (SAMPLER_VIEW_HANDLE, 1) => {
+                format!("{name}: &{}", handle_type(SAMPLER_VIEW, screen))
             }
-            ("struct pipe_stream_output_target", 1) => format!("{name}: &{}", handle_type("StreamOutputTarget", screen)),
-            ("struct pipe_shader_state" | "struct pipe_compute_state", 1) => {
+            (STREAM_OUTPUT_HANDLE, 1) => format!("{name}: &{}", handle_type(STREAM_OUTPUT_TARGET, screen)),
+            (SHADER_STATE | COMPUTE_STATE, 1) => {
                 let shader = made_kind().ok_or("a program for no shader kind")?;
                 let received = SHADERS.iter().find(|(kind, _)| *kind == shader).map(|(_, received)| *received).ok_or("no received program")?;
-                let inner = base.trim_start_matches("struct ");
+                let inner = base.trim_start_matches(STRUCT_PREFIX);
                 structures.write(inner);
-                let compiler = if screen { "Self::Compiler".to_string() } else { "<Self::Screen as Gallium>::Compiler".to_string() };
+                let compiler = kind_type(COMPILER, screen);
                 format!("program: <{compiler} as wcontainers_mesa_compiler::MesaCompiler>::{received}, {name}: &{}", owned_in_method(inner, header, screen))
             }
             (c_types::UNSIGNED, 1) if is_const => format!("{name}: &[u32]"),
-            ("union pipe_query_result", 1) => format!("{name}: &mut [u8]"),
-            ("union pipe_color_union", 1) => format!("{name}: &[u32; 4]"),
-            ("struct pipe_box", 1) if !is_const => {
-                structures.write("pipe_box");
+            (QUERY_RESULT, 1) => format!("{name}: &mut [u8]"),
+            (COLOR_HANDLE, 1) => format!("{name}: &[u32; 4]"),
+            (BOX_HANDLE, 1) if !is_const => {
+                structures.write(BOX_STRUCTURE);
                 format!("{name}: Option<&PipeBox>")
             }
-            (plain, 1) if plain.starts_with("struct pipe_") || plain.starts_with("union pipe_") => {
-                let inner = plain.trim_start_matches("struct ").trim_start_matches("union ");
+            (plain, 1) if is_mesa_data(plain) => {
+                let inner = plain.trim_start_matches(STRUCT_PREFIX).trim_start_matches(UNION_PREFIX);
                 structures.write(inner);
                 let counted = (0..at).any(|before| function.params[before].pointers == 0 && is_count(function, before))
                     || (at + 1 < function.params.len() && counts_the_list_before(function, at + 1));
@@ -534,8 +592,8 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                     (false, false) => format!("{name}: &{ty}"),
                 }
             }
-            (plain, 0) if plain.starts_with("struct pipe_") => {
-                let inner = plain.trim_start_matches("struct ");
+            (plain, 0) if plain.starts_with(STRUCT_PREFIX) && is_mesa_data(plain) => {
+                let inner = plain.trim_start_matches(STRUCT_PREFIX);
                 structures.write(inner);
                 format!("{name}: {}", owned_in_method(inner, header, screen))
             }
@@ -544,12 +602,12 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
         params.push(param_text);
     }
     // The return.
-    let rbase = function.ret.base.trim_start_matches("const ");
+    let rbase = function.ret.base.trim_start_matches(CONST_PREFIX);
     if ret.is_empty() {
         ret = match (rbase, function.ret.pointers) {
             (c_types::VOID, 0) => String::new(),
-            (c_types::CHAR, 1) => "Vec<u8>".to_string(),
-            (c_types::VOID, 1) if entry.pointer.ends_with("_map") => format!("Option<Mapped<{}>>", kind_type("Mapping", screen)),
+            (c_types::CHAR, 1) => OWNED_BYTES.to_string(),
+            (c_types::VOID, 1) if entry.pointer.ends_with(MAP_SUFFIX) => format!("Option<Mapped<{}>>", kind_type(MAPPING, screen)),
             (_, 1) => format!("Option<{}>", kind_type(made_kind().ok_or_else(|| format!("{}: returns an object of no kind", entry.pointer))?, screen)),
             // A turn that fails hands back what it took: Mesa keeps its handle (each turn's reason in the plan).
             (rust_types::BOOL, 0) => match turns {
@@ -608,9 +666,9 @@ fn methods_of(plan: &[Entry], header: &Header, structures: &mut Structures<'_>) 
                 Ok((params, ret)) => {
                     let name = method_name(entry, kind, at == 0);
                     // Clippy counts every parameter, the receiver among them, and each `a: A, b: B` of one param text.
-                    let arguments = 1 + params.iter().map(|param| param.matches(": ").count()).sum::<usize>();
+                    let arguments = 1 + params.iter().map(|param| param.matches(FIELD_SEPARATOR).count()).sum::<usize>();
                     written.push((on_screen(entry), name.clone(), params.clone(), ret.clone()));
-                    let receiver = std::iter::once("&self".to_string()).chain(params).collect::<Vec<_>>().join(", ");
+                    let receiver = std::iter::once(rust_types::RECEIVER.to_string()).chain(params).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR);
                     let arrow = if ret.is_empty() { String::new() } else { format!(" -> {ret}") };
                     let target = if on_screen(entry) { &mut screen_methods } else { &mut context_methods };
                     let of_kind = kind.map(|kind| format!(", on a {kind}")).unwrap_or_default();
@@ -648,18 +706,17 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     for filled in crate::gallium::FILLED {
         structures.write(filled.structure);
         let name = type_name(filled.structure);
-        let stage = if filled.by_stage { "stage: values::MesaShaderStage, " } else { "" };
-        let of_stage = if filled.by_stage { ", one by shader stage (MESA_SHADER_*, up to MESA_SHADER_MESH_STAGES)" } else { "" };
-        let _ = writeln!(
-            screen_methods,
-            "    /// Mesa's `pipe_screen.{}`{of_stage}, filled once when the screen is made and read from then on (first at {}): `caps`\n    /// holds {} for the implementation to change.\n    fn {}(&self, {stage}caps: &mut {name});\n",
-            filled.field, filled.reader, filled.defaults, filled.field
-        );
         let mut filled_params: Vec<String> = Vec::new();
         if filled.by_stage {
-            filled_params.push("stage: values::MesaShaderStage".to_string());
+            filled_params.push(STAGE_PARAMETER.to_string());
         }
         filled_params.push(format!("caps: &mut {name}"));
+        let of_stage = if filled.by_stage { STAGE_NOTE } else { "" };
+        let _ = writeln!(
+            screen_methods,
+            "    /// Mesa's `pipe_screen.{}`{of_stage}, filled once when the screen is made and read from then on (first at {}): `caps`\n    /// holds {} for the implementation to change.\n    fn {}(&self, {});\n",
+            filled.field, filled.reader, filled.defaults, filled.field, filled_params.join(NAME_LIST_SEPARATOR)
+        );
         written.push((true, filled.field.to_string(), filled_params, String::new()));
         methods += 1;
     }
@@ -668,28 +725,28 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
         return Err(format!("GALLIUM INTERFACE FAILED {}:\n  {}", failures.len(), failures.join("\n  ")));
     }
     let mut interface = String::from(HEADER);
-    interface.push_str("//! Gallium, the driver interface Mesa's OpenGL calls in our driver, as safe traits: `Gallium` (the screen) and\n//! `GalliumContext` (a rendering context), limited to the function pointers our driver sets. Every object Mesa\n//! passes is a value of one of the implementation's kinds, made only by the methods that make it and given back only\n//! by those that take it by value; a shader of one stage is a type of its own, made from mesa-compiler's received\n//! program of that stage. Plain data is owned, each object it names a reference of its kind. A kind Mesa counts\n//! (Resource, Fence, SamplerView, StreamOutputTarget) is passed as an `Arc` of it: an implementation keeps one past\n//! the call by cloning the handle, and the object ends where its last handle is dropped. Declared values are\n//! `u32`, checked by the glue.\n\nuse std::sync::Arc;\n\npub mod values;\n\n");
+    interface.push_str(INTERFACE_HEAD);
     let _ = writeln!(interface, "{}", structures.text);
-    interface.push_str("/// A resource's bytes mapped for the CPU: the implementation's mapping and the bytes, a copy the glue lends Mesa until the unmap.\n#[derive(Debug)]\npub struct Mapped<Mapping> {\n    /// The implementation's mapping, given back at the unmap.\n    pub mapping: Mapping,\n    /// The mapped bytes as the implementation has them.\n    pub bytes: Vec<u8>,\n    /// Bytes from one row to the next.\n    pub stride: u32,\n    /// Bytes from one layer to the next.\n    pub layer_stride: u64,\n}\n\n");
-    let kinds: Vec<&str> = crate::gallium::KINDS.iter().map(|(kind, _)| *kind).filter(|kind| *kind != "Screen").collect();
-    let _ = writeln!(interface, "/// The screen: the library Mesa's frontend loads, holding the kinds of its objects.\npub trait Gallium: Sized {{\n    /// The shader compiler the programs come from.\n    type Compiler: wcontainers_mesa_compiler::MesaCompiler;\n");
-    for (kind, what) in crate::gallium::KINDS.iter().filter(|(kind, _)| *kind != "Screen") {
-        let bound = if *kind == CONTEXT { ": GalliumContext<Screen = Self>" } else { "" };
+    interface.push_str(MAPPED_TYPE);
+    let kinds: Vec<&str> = crate::gallium::KINDS.iter().map(|(kind, _)| *kind).filter(|kind| *kind != SCREEN).collect();
+    interface.push_str(SCREEN_TRAIT_START);
+    for (kind, what) in crate::gallium::KINDS.iter().filter(|(kind, _)| *kind != SCREEN) {
+        let bound = if *kind == CONTEXT { CONTEXT_BOUND } else { "" };
         let _ = writeln!(interface, "    /// {}{}.\n    type {kind}{bound};\n", what[..1].to_uppercase(), &what[1..]);
     }
     interface.push_str(&screen_methods);
-    interface.push_str("}\n\n/// A rendering context of a screen.\npub trait GalliumContext: Sized {\n    /// The screen it was made on.\n    type Screen: Gallium<Context = Self>;\n\n");
+    interface.push_str(CONTEXT_TRAIT_START);
     interface.push_str(&context_methods);
-    interface.push_str("}\n");
-    let crate_folder = out.join(CRATES_FOLDER).join("gallium");
+    interface.push_str(TRAIT_END);
+    let crate_folder = out.join(CRATES_FOLDER).join(GALLIUM_FOLDER);
     std::fs::create_dir_all(&crate_folder).map_err(|error| error.to_string())?;
     let glue_report = crate::gallium_glue::generate(&header, &structures.written, &values, &crate_folder)?;
     let recording_report = crate::gallium_recording::generate(&written, &crate_folder)?;
-    std::fs::write(crate_folder.join("interface.rs"), &interface).map_err(|error| error.to_string())?;
-    std::fs::write(crate_folder.join("values.rs"), crate::gallium_values::rust(&values, HEADER)).map_err(|error| error.to_string())?;
+    std::fs::write(crate_folder.join(INTERFACE_FILE), &interface).map_err(|error| error.to_string())?;
+    std::fs::write(crate_folder.join(VALUES_FILE), crate::gallium_values::rust(&values, HEADER)).map_err(|error| error.to_string())?;
     std::fs::write(
         crate_folder.join(MANIFEST_FILE),
-        "[package]\nname = \"wcontainers-gallium\"\ndescription = \"Gallium, the driver interface Mesa's OpenGL calls, as safe traits.\"\nversion.workspace = true\nedition.workspace = true\nrust-version.workspace = true\nlicense.workspace = true\nrepository.workspace = true\npublish = false\n\n[lib]\npath = \"interface.rs\"\n\n[dependencies]\nwcontainers-mesa-compiler = { path = \"../mesa-compiler\" }\n\n[lints]\nworkspace = true\n",
+        MANIFEST,
     )
     .map_err(|error| error.to_string())?;
     let value_count: usize = values.enumerations.iter().map(|enumeration| enumeration.values.len()).sum::<usize>() + values.loose.len();
@@ -800,12 +857,12 @@ mod made_up_structures {
             entry(PIPE_CONTEXT, "odd_value", &[Role::Reads(&[])]),
             entry(PIPE_CONTEXT, "values_in", &[Role::Reads(&[])]),
             entry(PIPE_CONTEXT, "values_out", &[Role::Reads(&[])]),
-            entry(PIPE_CONTEXT, "view_it", &[Role::Reads(&["SamplerView"])]),
-            entry(PIPE_CONTEXT, "turn_it", &[Role::TurnsOrGivesBack("Query", "ActiveQuery", "its handle kept")]),
+            entry(PIPE_CONTEXT, "view_it", &[Role::Reads(&[crate::gallium::SAMPLER_VIEW])]),
+            entry(PIPE_CONTEXT, "turn_it", &[Role::TurnsOrGivesBack(crate::gallium::QUERY, "ActiveQuery", "its handle kept")]),
             entry(PIPE_CONTEXT, "absent", &[Role::Reads(&[])]),
             entry(PIPE_CONTEXT, "mesa_set", &[Role::MesaFills("u_default_set")]),
-            entry(PIPE_CONTEXT, "counted", &[Role::Counts("Fence")]),
-            entry("u_transfer_vtbl", "draw_again", &[Role::SameAs("pipe_context.draw_it")]),
+            entry(PIPE_CONTEXT, "counted", &[Role::Counts(crate::gallium::FENCE)]),
+            entry(crate::gallium::TRANSFER_TABLE, "draw_again", &[Role::SameAs("pipe_context.draw_it")]),
             entry(PIPE_CONTEXT, "set_shader_buffers", &[Role::Reads(&[])]),
             entry(PIPE_CONTEXT, "set_constant_buffer", &[Role::Reads(&[])]),
         ];
@@ -854,8 +911,8 @@ mod made_up_structures {
     #[test]
     fn each_scalar_has_its_number() {
         let scalars = [
-            crate::c_types::UNSIGNED, crate::c_types::U32, "uint", "unsigned int", crate::c_types::INT, crate::c_types::I32, crate::c_types::U8, "unsigned char", crate::c_types::I8, crate::c_types::U16, "unsigned short", crate::c_types::I16, crate::c_types::SHORT, crate::c_types::U64, crate::c_types::USIZE, crate::c_types::SIZE,
-            crate::c_types::I64, crate::c_types::F32, crate::c_types::F64, "bool", "enum pipe_format", "mesa_shader_stage", "gl_shader_stage", crate::c_types::CHAR, "struct pipe_box", "pipe_format",
+            crate::c_types::UNSIGNED, crate::c_types::U32, crate::c_types::UINT, crate::c_types::UNSIGNED_INT, crate::c_types::INT, crate::c_types::I32, crate::c_types::U8, crate::c_types::UNSIGNED_CHAR, crate::c_types::I8, crate::c_types::U16, crate::c_types::UNSIGNED_SHORT, crate::c_types::I16, crate::c_types::SHORT, crate::c_types::U64, crate::c_types::USIZE, crate::c_types::SIZE,
+            crate::c_types::I64, crate::c_types::F32, crate::c_types::F64, "bool", "enum pipe_format", crate::gallium::SHADER_STAGE, super::GL_SHADER_STAGE, crate::c_types::CHAR, "struct pipe_box", "pipe_format",
         ];
         let found = scalars.map(number);
         let expected = [
@@ -871,10 +928,10 @@ mod made_up_structures {
     /// a pointer to plain data (not to numbers) counts that one; a count is not its own list.
     #[test]
     fn a_count_counts_its_list() {
-        let function = |params: Vec<CParam>| CFunction { name: "made_up".to_string(), ret: param("return", crate::c_types::VOID, 0), params };
+        let function = |params: Vec<CParam>| CFunction { name: "made_up".to_string(), ret: param(crate::cheader::RETURN, crate::c_types::VOID, 0), params };
         let made_up = function(vec![
             param("num_views", crate::c_types::UNSIGNED, 0),
-            param("views", "struct pipe_sampler_view", 1),
+            param("views", crate::gallium::SAMPLER_VIEW_HANDLE, 1),
             param("draws", "const struct pipe_draw_start_count_bias", 1),
             param("num_draws", crate::c_types::UNSIGNED, 0),
             param("count", crate::c_types::UNSIGNED, 0),
@@ -888,7 +945,7 @@ mod made_up_structures {
         assert_eq!(lists, [Some("views"), None]);
         let counts_before: Vec<usize> = (0..made_up.params.len()).filter(|at| counts_the_list_before(&made_up, *at)).collect();
         assert_eq!(counts_before, [3]);
-        assert!(!is_count(&function(vec![param("num_out", "struct pipe_query", 2)]), 0));
+        assert!(!is_count(&function(vec![param("num_out", crate::gallium::QUERY_HANDLE, 2)]), 0));
     }
 
     /// Checks that Mesa's color union and a union declared on its own are four words.

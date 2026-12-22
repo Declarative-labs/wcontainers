@@ -25,7 +25,7 @@ const TESTS_FILE: &str = "_tests.rs";
 /// What a written table field the glue left null holds.
 const ABSENT_VALUE: &str = "Absent";
 /// What separates a written field's name from its value.
-const FIELD_SEPARATOR: &str = ": ";
+pub(crate) const FIELD_SEPARATOR: &str = ": ";
 /// What ends a written field.
 const FIELD_END: char = ',';
 /// What starts a written constant.

@@ -114,9 +114,9 @@ const COMMENT_SPACE: char = ' ';
 const LINE_END: char = '\n';
 
 /// The keyword that declares a structure (C11 6.7.2.1).
-const STRUCT: &str = "struct";
+pub(crate) const STRUCT: &str = "struct";
 /// The keyword that declares a union (C11 6.7.2.1).
-const UNION: &str = "union";
+pub(crate) const UNION: &str = "union";
 /// The keyword that declares an enumeration (C11 6.7.2.2).
 const ENUM: &str = "enum";
 /// The keyword that names a type (C11 6.7.8).
@@ -161,8 +161,8 @@ const BODY_START: char = '{';
 const BODY_END: char = '}';
 const ENUMERATOR_VALUE: char = '=';
 /// The words of C11 6.7.2 and 6.7.3 a type's text starts or ends with, and the basic types and tag keywords.
-const CONST_PREFIX: &str = "const ";
-const ENUM_PREFIX: &str = "enum ";
+pub(crate) const CONST_PREFIX: &str = "const ";
+pub(crate) const ENUM_PREFIX: &str = "enum ";
 pub(crate) const STRUCT_PREFIX: &str = "struct ";
 /// The words before a union's tag (C11 6.7.2.3).
 pub(crate) const UNION_PREFIX: &str = "union ";
@@ -176,7 +176,7 @@ const TYPE_DEFINING_KEYWORDS: &[&str] = &[STRUCT, UNION, ENUM, TYPEDEF];
 pub(crate) const HANDLE_PREFIX: &str = "wc_";
 const FREE_SUFFIX: &str = "_free";
 pub(crate) const GALLIUM_VALUE_PREFIX: &str = "PIPE_";
-const NESTED_NAME_SEPARATOR: char = '.';
+pub(crate) const NESTED_NAME_SEPARATOR: char = '.';
 const EXCLUSIVE_CACHELINE: &str = "EXCLUSIVE_CACHELINE(";
 const CACHE_LINE_SPACE: &str = "char __cl_space[MESA_CACHE_LINE_SIZE]";
 
@@ -614,7 +614,7 @@ const ROW_SHADER_READ: &str = "shader read: &Shader of its place";
 const ROW_SHADER_GIVEN_BACK: &str = "shader given back: the shader type's drop";
 const ROW_SHADER_TAKEN: &str = "shader taken: the shader of its place by value, given back by the bridge";
 const ROW_COMPILER_OPTIONS: &str = "the compiler's options for a Gallium screen: AC8's Gallium trait";
-const ROW_NOTHING: &str = "nothing";
+pub(crate) const ROW_NOTHING: &str = "nothing";
 const ROW_NUMBER: &str = "number or bool by value";
 const ROW_DECLARED_VALUE_RETURNED: &str = "a declared value returned: read as a number and checked";
 const ROW_DECLARED_VALUE: &str = "a declared value: a Rust enumeration";

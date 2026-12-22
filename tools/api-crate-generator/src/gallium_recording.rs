@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::cheader::{NAME_LIST_SEPARATOR, WORD_SEPARATOR};
-use crate::gallium::CONTEXT;
+use crate::gallium::{CONTEXT, SCREEN};
 use crate::names::PATH_SEPARATOR;
 use crate::rust_types;
 use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
@@ -27,8 +27,6 @@ const CONTEXT_IMPLEMENTATION_START: &str = "}\n\nimpl GalliumContext for Recordi
 const IMPLEMENTATION_END: &str = "}\n";
 /// The recording implementation's folder.
 const RECORDING_FOLDER: &str = "recording";
-/// The kind the screen's trait is, which is no `Object`.
-const SCREEN_KIND: &str = "Screen";
 /// The start of generic arguments, a comma inside which is the type's.
 const GENERIC_OPEN: char = '<';
 /// The end of generic arguments.
@@ -144,7 +142,7 @@ pub fn generate(methods: &[(bool, String, Vec<String>, String)], crate_folder: &
     }
     let kinds: String = crate::gallium::KINDS
         .iter()
-        .filter(|(kind, _)| *kind != SCREEN_KIND && *kind != CONTEXT)
+        .filter(|(kind, _)| *kind != SCREEN && *kind != CONTEXT)
         .map(|(kind, _)| format!("    type {kind} = Object;\n"))
         .collect();
     let source = format!("{HEADER}{RECORDING_TEMPLATE}{SCREEN_IMPLEMENTATION_START}{kinds}\n{screen}{CONTEXT_IMPLEMENTATION_START}{context}{IMPLEMENTATION_END}");

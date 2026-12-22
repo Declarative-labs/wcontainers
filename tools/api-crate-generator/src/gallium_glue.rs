@@ -15,8 +15,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::c_types;
-use crate::cheader::{CParam, Header};
-use crate::gallium::COUNTED;
+use crate::cheader::{CParam, ENUM_PREFIX, Header, STRUCT_PREFIX, UNION_PREFIX};
+use crate::gallium::{COUNTED, SHADER_STAGE};
 use crate::gallium_interface::{HANDLE_KINDS, client_memory, declared_type, field_name, kinds_named, left_out, number, type_name};
 use crate::rust_types;
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
@@ -146,7 +146,7 @@ fn kind_of(structure: &str, field: &CParam, header: &Header) -> Result<Kind, Str
                 Kind::Number { rust, bits, value: Some(ty) }
             } else if let Some(rust) = number(base) {
                 if rust == rust_types::BOOL { Kind::Flag } else { Kind::Number { rust, bits, value: None } }
-            } else if let Some(inner) = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union ")) {
+            } else if let Some(inner) = base.strip_prefix(STRUCT_PREFIX).or_else(|| base.strip_prefix(UNION_PREFIX)) {
                 if inner == "pipe_color_union" || (header.unions.iter().any(|union| union == inner) && !inner.contains('.')) {
                     Kind::Color
                 } else {
@@ -487,7 +487,7 @@ fn field_layouts(header: &Header, done: &BTreeSet<String>) -> Result<(String, St
             // An enumeration's size is the compiler's (Mesa packs some: `enum mesa_prim` is one byte under GCC and
             // Clang, p_state.h:864); the flat form holds it in 32 bits, so its size there is at least Mesa's.
             let declared_base = declared.iter().find(|declared| declared.name == field.c).map(|declared| declared_type(&declared.base)).unwrap_or_default();
-            let at_least = declared_base.starts_with("enum ") || declared_base == "mesa_shader_stage" || declared_base == "gl_shader_stage";
+            let at_least = declared_base.starts_with(ENUM_PREFIX) || declared_base == SHADER_STAGE || declared_base == "gl_shader_stage";
             let _ = writeln!(
                 rows,
                 "    FieldLayout {{ structure: \"{name}\", field: \"{}\", flat_offset: core::mem::offset_of!({}, {}), flat_size: core::mem::size_of::<{}>(), bits: {}, same_size: {same_size}, at_least: {at_least} }},",
@@ -563,7 +563,7 @@ mod made_up_lengths {
             };
             assert_eq!(
                 ["pipe_l1", "pipe_loop", "pipe_plain_loop", "pipe_start", "pipe_plain_start"].map(named),
-                [vec!["Resource"], vec!["SamplerView"], vec![], vec!["SamplerView"], vec![]]
+                [vec![crate::gallium::RESOURCE], vec![crate::gallium::SAMPLER_VIEW], vec![], vec![crate::gallium::SAMPLER_VIEW], vec![]]
             );
         });
     }
@@ -593,7 +593,7 @@ mod made_up_lengths {
         let header = read(&["struct pipe_made_up { const struct pipe_resource *read; struct pipe_sampler_view *view; unsigned count; };\n".to_string()]);
         let mut kinds = Vec::new();
         kinds_named("pipe_made_up", &header, &mut kinds, &[]);
-        assert_eq!(kinds, ["Resource", "SamplerView"]);
+        assert_eq!(kinds, [crate::gallium::RESOURCE, crate::gallium::SAMPLER_VIEW]);
     }
 
     /// Checks that a field's declared type drops its `const`, and only that.
@@ -651,7 +651,7 @@ mod made_up_fields {
     /// Checks the owned value of an array of arrays of objects: a check of each element, by reference inside.
     #[test]
     fn an_array_of_objects_is_checked_element_by_element() {
-        let views = field("views", Kind::Object("SamplerView"), vec![2, 3]);
+        let views = field("views", Kind::Object(crate::gallium::SAMPLER_VIEW), vec![2, 3]);
         assert_eq!(owned_value(&views, "self.views", &[], 0), "each(&self.views, |element0| each(element0, |element1| held.sampler_view(*element1)))?");
         let mut keys = String::new();
         keys_of(&views, "self.views", &[], 0, &mut keys);
