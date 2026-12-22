@@ -61,6 +61,19 @@ const TESSELLATOR_COUNTS_BINDING: u32 = 2;
 const TESSELLATOR_POINTS_BINDING: u32 = 3;
 const TESSELLATOR_INDICES_BINDING: u32 = 4;
 
+/// The bytes the counts, the points and the indices of `patches` patches take, each patch of at most
+/// `per_points` points and `per_indices` indices: two counts a patch past the draw's arguments, a record slot a
+/// point, and a word an index past the header.
+fn buffer_bytes(patches: u32, (per_points, per_indices): (u32, u32)) -> [u64; 3] {
+    let [patches, per_points, per_indices] = [patches, per_points, per_indices].map(u64::from);
+    let words = |count: u64| count * u64::from(WORD);
+    [
+        words(u64::from(tess::COUNTS_BASE) + 2 * patches),
+        patches * per_points * u64::from(RECORD_SLOT_BYTES),
+        words(patches * per_indices + u64::from(tess::INDEX_HEADER)),
+    ]
+}
+
 impl<B: Gpu> Tessellator<B> {
     pub fn new(backend: &mut B) -> Result<Self, StageError> {
         let shader = backend.create_shader(&super::tessellator_program()?)?;
@@ -88,20 +101,16 @@ impl<B: Gpu> Tessellator<B> {
         if t.domain > 2 || t.partitioning > 3 || t.output > 3 || (t.domain == 2 && t.output > 1) {
             return Err(StageError::Declaration);
         }
-        let (per_points, per_indices) = tess::patch_bounds(t.max_factor);
-        let patches64 = u64::from(patches.max(1));
+        let [counts_bytes, points_bytes, indices_bytes] =
+            buffer_bytes(patches.max(1), tess::patch_bounds(t.max_factor));
         let usage = BufferUsage::STORAGE.union(BufferUsage::COPY_SRC);
-        let counts_bytes = (u64::from(tess::COUNTS_BASE) + 2 * patches64) * u64::from(WORD);
         grow(
             backend,
             &mut self.counts,
             counts_bytes,
             usage.union(BufferUsage::INDIRECT),
         )?;
-        let points_bytes = patches64 * u64::from(per_points) * u64::from(RECORD_SLOT_BYTES);
         grow(backend, &mut self.points, points_bytes, usage)?;
-        let indices_bytes =
-            (patches64 * u64::from(per_indices) + u64::from(tess::INDEX_HEADER)) * u64::from(WORD);
         grow(
             backend,
             &mut self.indices,
@@ -261,6 +270,15 @@ pub(super) mod tests {
             b.destroy(Object::Buffer(object));
         }
         assert_eq!(b.violations().len(), made.len(), "{:?}", b.violations());
+    }
+
+    /// Three patches of at most five points and seven indices: six counts after the eight words the draw's
+    /// arguments take, fifteen slots of sixteen bytes, and twenty-one indices after
+    /// their header of four words.
+    #[test]
+    fn each_buffer_holds_the_most_its_patches_make() {
+        assert_eq!((tess::COUNTS_BASE, tess::INDEX_HEADER), (8, 4));
+        assert_eq!(buffer_bytes(3, (5, 7)), [14 * 4, 15 * 16, 25 * 4]);
     }
 
     /// Destroying the tessellator releases its program and the buffers its runs left.

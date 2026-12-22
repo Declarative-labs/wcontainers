@@ -152,29 +152,6 @@ fn depth_mapped(
     })
 }
 
-/// Whether global `g` of `module` is a depth texture.
-fn is_depth(module: &Module, g: Handle<GlobalVariable>) -> bool {
-    matches!(
-        module.types[module.global_variables[g].ty].inner,
-        TypeInner::Image {
-            class: ImageClass::Depth { .. },
-            ..
-        }
-    )
-}
-
-/// Whether `e` of `f` gathers a depth texture of `module`.
-fn gathers_depth(module: &Module, f: &Function, e: &Expression) -> bool {
-    match *e {
-        Expression::ImageSample {
-            image,
-            gather: Some(_),
-            ..
-        } => global_of(f, image).is_some_and(|g| is_depth(module, g)),
-        _ => false,
-    }
-}
-
 pub(super) fn swizzled(
     module: &mut Module,
     mappings: &[(u32, [ViewComponent; 4])],
@@ -183,15 +160,6 @@ pub(super) fn swizzled(
 ) -> Result<()> {
     use ViewComponent as C;
     const IDENTITY: [ViewComponent; 4] = [C::R, C::G, C::B, C::A];
-    if mappings.is_empty()
-        && !owners(module).iter().any(|(_, f)| {
-            f.expressions
-                .iter()
-                .any(|(_, e)| gathers_depth(module, f, e))
-        })
-    {
-        return Ok(());
-    }
     let mut sites = Vec::new();
     let mut gathers = Vec::new();
     let mut depths = Vec::new();
@@ -202,7 +170,6 @@ pub(super) fn swizzled(
                 Expression::ImageLoad { image, .. } => (image, None),
                 _ => continue,
             };
-            let resolved = gathers_depth(module, f, e);
             let g = match global_of(f, image) {
                 Some(g) => g,
                 None if mappings.is_empty() => continue,
@@ -211,7 +178,7 @@ pub(super) fn swizzled(
             let map = slot_of(module, reflection, g, SlotKind::Texture)
                 .and_then(|slot| mappings.iter().find(|(s, _)| *s == slot))
                 .map_or(IDENTITY, |&(_, map)| map);
-            if map == IDENTITY && !resolved {
+            if map == IDENTITY && gather.is_none() {
                 continue;
             }
             match module.types[module.global_variables[g].ty].inner {

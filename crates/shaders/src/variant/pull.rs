@@ -312,7 +312,7 @@ fn fetch(
             let high = binary(f_, b_, ShiftLeft, doubled, by);
             raw = binary(f_, b_, InclusiveOr, raw, high);
         }
-        if shift > 0 {
+        if shift != 0 {
             let field = u(f_, shift);
             raw = binary(f_, b_, ShiftRight, raw, field);
         }

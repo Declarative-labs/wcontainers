@@ -144,6 +144,23 @@ impl Program {
         self
     }
 
+    /// The program with its first texture an array of multisampled ones, which WGSL cannot declare.
+    fn arrayed_and_multisampled(mut self) -> Program {
+        let m = &mut self.module;
+        let g = m.global_variables.iter().next().expect("a texture").0;
+        let inner = TypeInner::Image {
+            dim: naga::ImageDimension::D2,
+            arrayed: true,
+            class: ImageClass::Sampled {
+                kind: naga::ScalarKind::Float,
+                multi: true,
+            },
+        };
+        let ty = m.types.insert(Type { name: None, inner }, Span::UNDEFINED);
+        m.global_variables[g].ty = ty;
+        self
+    }
+
     fn refused(mut self, variant: &VariantKey) -> Option<ConvertError> {
         let done = apply(&mut self.module, self.stage, variant, &mut self.reflection);
         done.err()
@@ -1648,4 +1665,26 @@ fn a_colour_gather_without_a_mapping_stays() {
     let program =
         sampling("textureGather(1, t, s, v.xy)", true, &[(T, S)]).rewritten(&VariantKey::default());
     assert_eq!(program.functions(), ["taken"]);
+}
+
+/// An array of multisampled textures is split into as many textures as its key says it has layers; one the key
+/// gives none, or does not name, is refused by name.
+#[test]
+fn a_multisampled_array_of_no_layers_is_refused() {
+    let refused = |layers: &[(u32, u32)]| {
+        program(
+            ShaderStage::Fragment,
+            &[],
+            "@group(1) @binding(35) var t: texture_2d<f32>;
+             @fragment fn main() -> @location(0) vec4<f32> { return textureLoad(t, vec2<i32>(1), 0); }",
+        )
+        .arrayed_and_multisampled()
+        .refused(&VariantKey {
+            texture_layers: layers.to_vec(),
+            ..Default::default()
+        })
+    };
+    let name = crate::refusal::MULTISAMPLED_ARRAY_TEXTURE;
+    assert_eq!(refused(&[(T, 0)]), Some(ConvertError::Unsupported(name)));
+    assert_eq!(refused(&[]), Some(ConvertError::Unsupported(name)));
 }

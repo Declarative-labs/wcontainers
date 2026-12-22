@@ -1764,6 +1764,17 @@ fn atomic_signedness_differs(spirv: &rspirv::dr::Module) -> bool {
 mod tests {
     use super::*;
 
+    /// A compute program has no stage values to lay out in registers, so its entry point stays the program's own.
+    #[test]
+    fn a_compute_programs_entry_point_is_its_own() {
+        let bytes = include_bytes!("../tests/linux/cs_float_to_int.dxil");
+        let made = crate::convert(crate::Source::Dxil(bytes), &VariantKey::default(), None);
+        let made = made.expect("converts");
+        let module = &made.modules[0].module;
+        let mut names = module.functions.iter().map(|(_, f)| f.name.as_deref());
+        assert!(names.all(|name| name != Some("shader")));
+    }
+
     /// Each f32 to integer conversion becomes a call of a helper of its own kind and vector size, so
     /// conversions of two sizes each call a helper taking and giving that size, in the entry point
     /// and in a function before it, and the module validates.
