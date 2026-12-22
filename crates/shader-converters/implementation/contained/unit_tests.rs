@@ -75,6 +75,44 @@ fn a_shader_past_the_memory_bound_ends_by_it() {
     );
 }
 
+/// A session has its shader and the slots its calls fill in the module's memory, whatever the shader's length: the
+/// longest shader taken leaves room for the slots, and one whose copy alone would fit is refused.
+#[test]
+fn every_session_has_room_for_its_slots() {
+    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let bytes = vec![0u8; MEMORY_BOUND];
+    let loaded = loaded();
+    let (mut taken, mut refused) = (0, MEMORY_BOUND);
+    while refused - taken > 1 {
+        let length = taken.midpoint(refused);
+        let mut store = Store::new(&loaded.engine, State::default());
+        store.limiter(|state| state);
+        store.set_fuel(FUEL_BOUND).expect("fuel is on");
+        match start(store, &loaded.module, &bytes[..length]) {
+            Ok(session) => {
+                assert!(session.input != 0 && session.slots != 0, "{length} bytes");
+                taken = length;
+            }
+            Err(_) => refused = length,
+        }
+    }
+    assert!(taken > MEMORY_BOUND / 2, "{taken} bytes");
+}
+
+/// A conversion that saw fewer instances go back than have by now does not wait: one may be free.
+#[test]
+fn an_instance_returned_since_ends_the_wait() {
+    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    returned();
+    let now = *RETURNED.0.lock().unwrap_or_else(|e| e.into_inner());
+    let (sent, passed) = mpsc::channel();
+    std::thread::spawn(move || {
+        wait_past(now - 1);
+        let _ = sent.send(());
+    });
+    assert_eq!(passed.recv_timeout(PATIENCE), Ok(()));
+}
+
 /// The pool's instances go back when a thread's last value is dropped, while the thread lives on; and
 /// a conversion that finds every instance taken waits, then starts once one goes back.
 #[test]

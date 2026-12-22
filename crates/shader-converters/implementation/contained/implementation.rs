@@ -269,6 +269,17 @@ fn returned() {
     returned.notify_one();
 }
 
+/// Waits until more instances went back to the pool than the `seen` counted before.
+fn wait_past(seen: u64) {
+    let (count, returned) = &RETURNED;
+    let count = count.lock().unwrap_or_else(|e| e.into_inner());
+    drop(
+        returned
+            .wait_while(count, |count| *count == seen)
+            .unwrap_or_else(|e| e.into_inner()),
+    );
+}
+
 thread_local! {
     static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
     /// How many `Conversion`s are open on this thread.
@@ -342,13 +353,7 @@ fn started(entry: Function, data: &[u8]) -> Result<Session, Failure> {
             .expect("fuel is on in the engine");
         match start(store, &loaded.module, data) {
             Err((_, e)) if e.downcast_ref::<PoolConcurrencyLimitError>().is_some() => {
-                let (count, returned) = &RETURNED;
-                let count = count.lock().unwrap_or_else(|e| e.into_inner());
-                drop(
-                    returned
-                        .wait_while(count, |count| *count == seen)
-                        .unwrap_or_else(|e| e.into_inner()),
-                );
+                wait_past(seen);
             }
             Err((store, e)) => {
                 let reason = ended(entry, &store, &e);
