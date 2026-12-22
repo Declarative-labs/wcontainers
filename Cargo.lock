@@ -3387,6 +3387,7 @@ dependencies = [
  "thiserror",
  "vstd",
  "wcontainers-infallible-closure",
+ "wcontainers-infallible-waker",
 ]
 
 [[package]]
@@ -3407,6 +3408,7 @@ dependencies = [
  "wcontainers-delivery-count",
  "wcontainers-delivery-order",
  "wcontainers-indexer",
+ "wcontainers-infallible-waker",
  "wcontainers-message",
 ]
 
@@ -3812,6 +3814,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-infallible-waker"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-infallible-clone",
+]
+
+[[package]]
+name = "wcontainers-infallible-waker-conformance"
+version = "0.1.0"
+dependencies = [
+ "wcontainers-infallible-clone",
+ "wcontainers-infallible-waker",
+]
+
+[[package]]
 name = "wcontainers-instruction-behavior-probe"
 version = "0.1.0"
 dependencies = [
@@ -4020,6 +4038,7 @@ dependencies = [
  "wcontainers-core-account",
  "wcontainers-infallible-clone",
  "wcontainers-infallible-closure",
+ "wcontainers-infallible-waker",
  "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory",

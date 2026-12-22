@@ -2,7 +2,7 @@
 
 use core::convert::Infallible;
 use core::num::NonZeroU64;
-use core::task::{Context, Poll};
+use core::task::Poll;
 use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_byte_sink::ByteSink;
@@ -10,6 +10,7 @@ use wcontainers_byte_source::ByteSource;
 use wcontainers_delivery_count::DeliveryCount;
 use wcontainers_delivery_order::DeliveryOrder;
 use wcontainers_indexer::Indexer;
+use wcontainers_infallible_waker::InfallibleContext;
 use wcontainers_message::Message;
 
 verus! {
@@ -231,7 +232,9 @@ pub trait ChannelReader<
 
     /// Reports a tag that has a waiting message and no view, exactly when there is one.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
-    fn poll_unviewed_tag(&mut self, context: &mut Context<'_>) -> (polled: Poll<Index::Tag>)
+    fn poll_unviewed_tag(&mut self, context: &mut InfallibleContext<'_>) -> (polled: Poll<
+        Index::Tag,
+    >)
         ensures
             final(self).indexer().config() == old(self).indexer().config(),
             final(self).channel_identifier() == old(self).channel_identifier(),
@@ -374,7 +377,7 @@ pub trait ChannelWriter<
 
     /// Returns Ok exactly when a `write` has nothing to wait for, and otherwise the reason.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
-    fn poll_writable(&mut self, context: &mut Context<'_>) -> (polled: Result<
+    fn poll_writable(&mut self, context: &mut InfallibleContext<'_>) -> (polled: Result<
         (),
         Self::NotWritableError,
     >)
@@ -389,7 +392,7 @@ pub trait ChannelWriter<
 
     /// Reports Ready exactly when every entry in `history().written` has been delivered or dropped.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
-    fn poll_delivered(&mut self, context: &mut Context<'_>) -> (polled: Poll<()>)
+    fn poll_delivered(&mut self, context: &mut InfallibleContext<'_>) -> (polled: Poll<()>)
         ensures
             final(self).history().channel_identifier == old(self).history().channel_identifier,
             final(self).history().written == old(self).history().written,
@@ -564,7 +567,7 @@ pub trait TagReader<M: Message, Count: DeliveryCount, Order: DeliveryOrder<Writt
 
     /// Returns Ok exactly when a `read` would read messages or return the close, and otherwise the reason.
     // VERUS: no clause on when a future becomes ready, so the wait is a poll step and not a future.
-    fn poll_readable(&mut self, context: &mut Context<'_>) -> (polled: Result<
+    fn poll_readable(&mut self, context: &mut InfallibleContext<'_>) -> (polled: Result<
         (),
         Self::NotReadableError,
     >)

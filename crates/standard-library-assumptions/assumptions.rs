@@ -130,32 +130,6 @@ pub assume_specification<T, const N: usize, F: FnMut(T) -> U, U>[ <[T; N]>::map:
             0 <= i < N ==> call_ensures(f, (array@[i],), mapped@[i]),
 ;
 
-// VERUS: no description of `core::task::Waker` in vstd yet, so the type is named to Verus here.
-#[verifier::external_type_specification]
-#[verifier::external_body]
-#[allow(dead_code, reason = "only Verus reads the type, and no code reads its field")]
-pub struct ExWaker(core::task::Waker);
-
-// VERUS: no description of `core::task::Context::waker` in vstd yet, so it is assumed here with no clause.
-#[allow(unsafe_code, reason = "the standard library's own promise for `waker`")]
-pub assume_specification<'a>[ core::task::Context::<'a>::waker ](
-    context: &core::task::Context<'a>,
-) -> &'a core::task::Waker
-;
-
-// VERUS: no description of `core::task::Waker::will_wake` in vstd yet, so it is assumed here with no clause.
-#[allow(unsafe_code, reason = "the standard library's own promise for `will_wake`")]
-pub assume_specification[ core::task::Waker::will_wake ](
-    waker: &core::task::Waker,
-    other: &core::task::Waker,
-) -> bool
-;
-
-// VERUS: no description of `core::task::Waker::wake` in vstd yet, so it is assumed here with no clause.
-#[allow(unsafe_code, reason = "the standard library's own promise for `wake`")]
-pub assume_specification[ core::task::Waker::wake ](waker: core::task::Waker)
-;
-
 // VERUS: no description of `core::alloc::AllocError` in vstd yet, so the type is named to Verus here.
 #[verifier::external_type_specification]
 #[allow(dead_code, reason = "only Verus reads the type, and no code reads its field")]

@@ -10,6 +10,7 @@ path = "interface.rs"
 wcontainers-infallible-closure = { path = "../infallible-closure" }
 thiserror = { version = "2.0.21", default-features = false }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+wcontainers-infallible-waker = { path = "../infallible-waker" }
 
 [package.metadata.verus]
 verify = true

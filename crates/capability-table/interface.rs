@@ -1,11 +1,12 @@
 #![no_std]
 
-use core::task::{Context, Poll};
+use core::task::Poll;
 use thiserror::Error;
 use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
 use vstd::resource::Loc;
 use wcontainers_infallible_closure::InfallibleClosure;
+use wcontainers_infallible_waker::InfallibleContext;
 
 verus! {
 
@@ -211,9 +212,12 @@ pub trait CapabilityTable<
     ;
 
     /// Hints whether a change of the config under the identifier may succeed now.
-    // VERUS: vstd states nothing on when a waker is woken, so no clause says the context is woken when the other table's change ends.
-    fn poll_changeable(&self, identifier: &Identifier, context: &mut Context<'_>) -> (changeable:
-        Poll<()>)
+    // VERUS: no clause can say that something happens later, so no clause says the context is woken when the other table's change ends.
+    fn poll_changeable(
+        &self,
+        identifier: &Identifier,
+        context: &mut InfallibleContext<'_>,
+    ) -> (changeable: Poll<()>)
         requires
             self.configs().contains_key(*identifier),
         ensures

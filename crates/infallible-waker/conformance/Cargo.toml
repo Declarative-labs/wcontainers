@@ -1,0 +1,15 @@
+[package]
+name = "wcontainers-infallible-waker-conformance"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "conformance.rs"
+
+[dev-dependencies]
+wcontainers-infallible-clone = { path = "../../infallible-clone" }
+wcontainers-infallible-waker = { path = ".." }
+
+[lints]
+workspace = true

@@ -10,7 +10,7 @@ mod common;
 mod map;
 
 use alloc::sync::Arc;
-use core::task::{Context, Poll};
+use core::task::Poll;
 use vstd::cell::pcell::{PCell, PointsTo};
 use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
@@ -24,6 +24,7 @@ use wcontainers_capability_table::{
 use wcontainers_core_account::{AddressSpaceAccount, AllocationAccountingLoc, CoreAccount};
 use wcontainers_infallible_clone::InfallibleClone;
 use wcontainers_infallible_closure::InfallibleClosure;
+use wcontainers_infallible_waker::InfallibleContext;
 use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
 use wcontainers_memory_capability_table::{MemoryCapabilityTable, PlacementError};
 
@@ -923,13 +924,11 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
         }
     }
 
-    // TODO: register the context's waker in the storage and answer `Pending` while another table's change is in progress,
-    // once `Context::waker`, the clone of a `Waker` and `Waker::wake` are described as never unwinding.
+    // TODO: register the context's waker in the storage and answer `Pending` while another table's change is in progress.
     /// Returns `Ready` and reads nothing, since a hint with no waker to wake would lose a wake-up.
-    #[allow(unused_variables, reason = "nothing is read until a waker can be kept")]
-    fn poll_changeable(&self, identifier: &u64, context: &mut Context<'_>) -> (changeable: Poll<
-        (),
-    >) {
+    #[allow(unused_variables, reason = "nothing is read until the waker is registered")]
+    fn poll_changeable(&self, identifier: &u64, context: &mut InfallibleContext<'_>) -> (changeable:
+        Poll<()>) {
         Poll::Ready(())
     }
 
