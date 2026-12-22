@@ -3,6 +3,8 @@ use vstd::prelude::*;
 verus! {
 
 /// A schema that defines a way to pass inputs into a function and to allow that function to return outputs, through registers.
+///
+/// We define "register" as whatever the fastest unit of storage the processor has access to.
 pub trait CallingConvention<ProcessorState> {
     /// Whether the processor is in a state that is ready for a call.
     ///
