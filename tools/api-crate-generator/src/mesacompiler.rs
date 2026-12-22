@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use crate::c_types;
 use crate::cheader::{CFunction, CParam, Header};
 use crate::rust_types;
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
@@ -188,12 +189,12 @@ enum FieldKind {
 
 fn number(base: &str) -> Option<(&'static str, &'static str)> {
     Some(match base {
-        "uint32_t" | "unsigned" => (rust_types::U32, rust_types::U32),
-        "int32_t" => (rust_types::I32, rust_types::I32),
-        "uint8_t" => (rust_types::U8, rust_types::U8),
-        "uint64_t" => (rust_types::U64, rust_types::U64),
-        "float" => (rust_types::F32, rust_types::F32),
-        "size_t" => (rust_types::USIZE, rust_types::U64),
+        c_types::U32 | c_types::UNSIGNED => (rust_types::U32, rust_types::U32),
+        c_types::I32 => (rust_types::I32, rust_types::I32),
+        c_types::U8 => (rust_types::U8, rust_types::U8),
+        c_types::U64 => (rust_types::U64, rust_types::U64),
+        c_types::F32 => (rust_types::F32, rust_types::F32),
+        c_types::SIZE => (rust_types::USIZE, rust_types::U64),
         enumeration if enumeration.starts_with("enum ") => (rust_types::U32, rust_types::U32),
         _ => return None,
     })
@@ -224,7 +225,7 @@ fn fields(name: &str, header: &Header) -> Result<Vec<(String, FieldKind)>, Strin
         let base = field.base.trim_start_matches("const ");
         let mut kind = match (field.pointers, base) {
             (0, _) => scalar_kind(base, header)?,
-            (1, "char") => FieldKind::Text,
+            (1, c_types::CHAR) => FieldKind::Text,
             (1, handle) if header.handle(handle).is_some() => FieldKind::Handle(handle.trim_start_matches("struct ").to_string()),
             (1, _) => {
                 let count = fields.get(at + 1).filter(|next| next.pointers == 0 && (next.name.ends_with("count") || next.name.ends_with("size")));
@@ -468,7 +469,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             let _ = writeln!(mirrors, "    pub(crate) {}: {},", crate::names::escaped(field.clone()), mirror_type(kind));
             if let FieldKind::Array { count, .. } = kind {
                 let count_base = header.structures[&name].iter().find(|f| &f.name == count).map(|f| f.base.clone()).unwrap_or_default();
-                let ty = if count_base == "size_t" { rust_types::USIZE } else { rust_types::U32 };
+                let ty = if count_base == c_types::SIZE { rust_types::USIZE } else { rust_types::U32 };
                 let _ = writeln!(mirrors, "    pub(crate) {count}: {ty},");
             }
         }
@@ -872,7 +873,7 @@ fn return_of(function: &CFunction, header: &Header) -> Result<(String, Option<St
     let ret = &function.ret;
     let base = ret.base.trim_start_matches("const ");
     Ok(match (base, ret.pointers) {
-        ("void", 0) => (String::new(), None),
+        (c_types::VOID, 0) => (String::new(), None),
         (handle, 1) if header.handle(handle).is_some() => (" -> *mut c_void".to_string(), Some(format!("Option<Self::{}>", handle_type(header.handle(handle).unwrap_or_default())))),
         // Mesa's options for a Gallium screen: declared, not offered.
         ("struct nir_shader_compiler_options", 1) => (" -> *const c_void".to_string(), None),

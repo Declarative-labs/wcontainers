@@ -12,14 +12,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use crate::c_types;
 use crate::cheader;
+
+/// What the names of Mesa's structures start with, and its two of function pointers (p_screen.h, p_context.h).
+pub(crate) const GALLIUM_STRUCTURE_PREFIX: &str = "pipe_";
+pub(crate) const PIPE_SCREEN: &str = "pipe_screen";
+pub(crate) const PIPE_CONTEXT: &str = "pipe_context";
+/// The pointer that ends a screen or a context.
+pub(crate) const DESTROY: &str = "destroy";
+/// The kind a context is.
+pub(crate) const CONTEXT: &str = "Context";
 
 /// The kinds of object the trait types, each an associated type.
 ///
 /// They are the library (the screen), what it makes, and the places a query and a mapping pass through.
 pub const KINDS: &[(&str, &str)] = &[
     ("Screen", "the library: made by the loader, given back by destroy"),
-    ("Context", "a rendering context"),
+    (CONTEXT, "a rendering context"),
     ("Resource", "a buffer or texture, counted (Mesa's pipe_reference): the implementation keeps one by cloning its handle, and the last handle dropped ends it"),
     ("Fence", "a point in a context's commands, counted (fence_reference): kept by cloning its handle"),
     ("Blend", "a blend state"),
@@ -87,101 +97,101 @@ pub struct Entry {
 
 /// Every function pointer in scope, with its roles and its caller.
 pub const PLAN: &[Entry] = &[
-    Entry { structure: "pipe_screen", pointer: "context_create", roles: &[Role::Makes(&["Context"])], caller: "mesa/state_tracker/st_manager.c:1023" },
-    Entry { structure: "pipe_screen", pointer: "destroy", roles: &[Role::GivesBack(&["Screen"])], caller: "gallium/frontends/dri/dri_screen.c:580" },
-    Entry { structure: "pipe_screen", pointer: "fence_finish", roles: &[Role::Reads(&["Fence"])], caller: "mesa/state_tracker/st_manager.c:819" },
-    Entry { structure: "pipe_screen", pointer: "fence_reference", roles: &[Role::Counts("Fence")], caller: "mesa/state_tracker/st_interop.c:440" },
-    Entry { structure: "pipe_screen", pointer: "flush_frontbuffer", roles: &[Role::Reads(&["Resource"])], caller: "gallium/frontends/dri/drisw.c:173" },
-    Entry { structure: "pipe_screen", pointer: "get_device_vendor", roles: &[Role::Reads(&[])], caller: "gallium/frontends/dri/dri_util.c:1140" },
-    Entry { structure: "pipe_screen", pointer: "get_name", roles: &[Role::Reads(&[])], caller: "mesa/main/getstring.c:149" },
-    Entry { structure: "pipe_screen", pointer: "get_vendor", roles: &[Role::Reads(&[])], caller: "mesa/main/getstring.c:143" },
-    Entry { structure: "pipe_screen", pointer: "is_format_supported", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_cb_eglimage.c:48" },
-    Entry { structure: "pipe_screen", pointer: "resource_create", roles: &[Role::Makes(&["Resource"])], caller: "mesa/state_tracker/st_texture.c:106" },
-    Entry { structure: "pipe_screen", pointer: "resource_destroy", roles: &[Role::Counts("Resource")], caller: "gallium/auxiliary/util/u_inlines.h:183" },
-    Entry { structure: "pipe_context", pointer: "begin_query", roles: &[Role::TurnsOrGivesBack("Query", "ActiveQuery", "a failed begin leaves q->pq set and free_queries destroys it, never begun (mesa/main/queryobj.c:239 to 247)")], caller: "mesa/main/performance_monitor.c:198" },
-    Entry { structure: "pipe_context", pointer: "bind_blend_state", roles: &[Role::Binds("Blend")], caller: "gallium/auxiliary/cso_cache/cso_context.c:449" },
-    Entry { structure: "pipe_context", pointer: "bind_compute_state", roles: &[Role::Binds("ComputeShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:525" },
-    Entry { structure: "pipe_context", pointer: "bind_depth_stencil_alpha_state", roles: &[Role::Binds("DepthStencilAlpha")], caller: "gallium/auxiliary/cso_cache/cso_context.c:510" },
-    Entry { structure: "pipe_context", pointer: "bind_fs_state", roles: &[Role::Binds("FragmentShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:513" },
-    Entry { structure: "pipe_context", pointer: "bind_gs_state", roles: &[Role::Binds("GeometryShader")], caller: "mesa/state_tracker/st_context.c:957" },
-    Entry { structure: "pipe_context", pointer: "bind_rasterizer_state", roles: &[Role::Binds("Rasterizer")], caller: "gallium/auxiliary/cso_cache/cso_context.c:450" },
-    Entry { structure: "pipe_context", pointer: "bind_sampler_states", roles: &[Role::Binds("Sampler")], caller: "gallium/auxiliary/cso_cache/cso_context.c:493" },
-    Entry { structure: "pipe_context", pointer: "bind_tcs_state", roles: &[Role::Binds("TessControlShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:521" },
-    Entry { structure: "pipe_context", pointer: "bind_tes_state", roles: &[Role::Binds("TessEvaluationShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:522" },
-    Entry { structure: "pipe_context", pointer: "bind_vertex_elements_state", roles: &[Role::Binds("VertexElements")], caller: "gallium/auxiliary/cso_cache/cso_context.c:531" },
-    Entry { structure: "pipe_context", pointer: "bind_vs_state", roles: &[Role::Binds("VertexShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:515" },
-    Entry { structure: "pipe_context", pointer: "blit", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_cb_readpixels.c:350" },
-    Entry { structure: "pipe_context", pointer: "buffer_map", roles: &[Role::Makes(&["Mapping"]), Role::Reads(&["Resource"])], caller: "gallium/auxiliary/util/u_inlines.h:530" },
-    Entry { structure: "pipe_context", pointer: "buffer_subdata", roles: &[Role::Reads(&["Resource"])], caller: "mesa/main/bufferobj.c:116" },
-    Entry { structure: "pipe_context", pointer: "buffer_unmap", roles: &[Role::GivesBack(&["Mapping"])], caller: "gallium/auxiliary/util/u_inlines.h:565" },
-    Entry { structure: "pipe_context", pointer: "clear", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_cb_clear.c:521" },
-    Entry { structure: "pipe_context", pointer: "clear_depth_stencil", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/util/u_threaded_context.c:5469" },
-    Entry { structure: "pipe_context", pointer: "clear_render_target", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/util/u_threaded_context.c:5422" },
-    Entry { structure: "pipe_context", pointer: "create_blend_state", roles: &[Role::Makes(&["Blend"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:649" },
-    Entry { structure: "pipe_context", pointer: "create_compute_state", roles: &[Role::Makes(&["ComputeShader"])], caller: "gallium/auxiliary/util/u_tests.c:844" },
-    Entry { structure: "pipe_context", pointer: "create_depth_stencil_alpha_state", roles: &[Role::Makes(&["DepthStencilAlpha"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:709" },
-    Entry { structure: "pipe_context", pointer: "create_fs_state", roles: &[Role::Makes(&["FragmentShader"])], caller: "mesa/state_tracker/st_program.c:573" },
-    Entry { structure: "pipe_context", pointer: "create_gs_state", roles: &[Role::Makes(&["GeometryShader"])], caller: "mesa/state_tracker/st_program.c:570" },
-    Entry { structure: "pipe_context", pointer: "create_query", roles: &[Role::Makes(&["Query", "EndOnlyQuery"])], caller: "mesa/main/performance_monitor.c:125" },
-    Entry { structure: "pipe_context", pointer: "create_rasterizer_state", roles: &[Role::Makes(&["Rasterizer"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:777" },
-    Entry { structure: "pipe_context", pointer: "create_sampler_state", roles: &[Role::Makes(&["Sampler"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:1591" },
-    Entry { structure: "pipe_context", pointer: "create_sampler_view", roles: &[Role::Makes(&["SamplerView"]), Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_sampler_view.c:524" },
-    Entry { structure: "pipe_context", pointer: "create_stream_output_target", roles: &[Role::Makes(&["StreamOutputTarget"]), Role::Reads(&["Resource"])], caller: "mesa/main/transformfeedback.c:445" },
-    Entry { structure: "pipe_context", pointer: "create_tcs_state", roles: &[Role::Makes(&["TessControlShader"])], caller: "mesa/state_tracker/st_program.c:564" },
-    Entry { structure: "pipe_context", pointer: "create_tes_state", roles: &[Role::Makes(&["TessEvaluationShader"])], caller: "mesa/state_tracker/st_program.c:567" },
-    Entry { structure: "pipe_context", pointer: "create_vertex_elements_state", roles: &[Role::Makes(&["VertexElements"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:1409" },
-    Entry { structure: "pipe_context", pointer: "create_vs_state", roles: &[Role::Makes(&["VertexShader"])], caller: "mesa/state_tracker/st_program.c:561" },
-    Entry { structure: "pipe_context", pointer: "delete_blend_state", roles: &[Role::GivesBack(&["Blend"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:46" },
-    Entry { structure: "pipe_context", pointer: "delete_compute_state", roles: &[Role::GivesBack(&["ComputeShader"])], caller: "mesa/state_tracker/st_context.c:312" },
-    Entry { structure: "pipe_context", pointer: "delete_depth_stencil_alpha_state", roles: &[Role::GivesBack(&["DepthStencilAlpha"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:52" },
-    Entry { structure: "pipe_context", pointer: "delete_fs_state", roles: &[Role::GivesBack(&["FragmentShader"])], caller: "mesa/state_tracker/st_context.c:296" },
-    Entry { structure: "pipe_context", pointer: "delete_gs_state", roles: &[Role::GivesBack(&["GeometryShader"])], caller: "mesa/state_tracker/st_context.c:300" },
-    Entry { structure: "pipe_context", pointer: "delete_rasterizer_state", roles: &[Role::GivesBack(&["Rasterizer"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:56" },
-    Entry { structure: "pipe_context", pointer: "delete_sampler_state", roles: &[Role::GivesBack(&["Sampler"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:49" },
-    Entry { structure: "pipe_context", pointer: "delete_tcs_state", roles: &[Role::GivesBack(&["TessControlShader"])], caller: "mesa/state_tracker/st_context.c:304" },
-    Entry { structure: "pipe_context", pointer: "delete_tes_state", roles: &[Role::GivesBack(&["TessEvaluationShader"])], caller: "mesa/state_tracker/st_context.c:308" },
-    Entry { structure: "pipe_context", pointer: "delete_vertex_elements_state", roles: &[Role::GivesBack(&["VertexElements"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:59" },
-    Entry { structure: "pipe_context", pointer: "delete_vs_state", roles: &[Role::GivesBack(&["VertexShader"])], caller: "mesa/state_tracker/st_context.c:292" },
-    Entry { structure: "pipe_context", pointer: "destroy", roles: &[Role::GivesBack(&["Context"])], caller: "mesa/state_tracker/st_context.c:370" },
-    Entry { structure: "pipe_context", pointer: "destroy_query", roles: &[Role::GivesBack(&["Query", "EndOnlyQuery", "ActiveQuery"])], caller: "mesa/main/performance_monitor.c:159" },
-    Entry { structure: "pipe_context", pointer: "draw_vbo", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/cso_cache/cso_context.h:314" },
-    Entry { structure: "pipe_context", pointer: "end_query", roles: &[Role::TurnsOrGivesBack("ActiveQuery", "Query", "a failed end leaves q->pq set, and st/mesa ends, reads or destroys that same query later (mesa/main/queryobj.c:277 to 282)"), Role::Reads(&["EndOnlyQuery"])], caller: "mesa/main/performance_monitor.c:223" },
-    Entry { structure: "pipe_context", pointer: "flush", roles: &[Role::Makes(&["Fence"])], caller: "mesa/state_tracker/st_interop.c:438" },
-    Entry { structure: "pipe_context", pointer: "flush_resource", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_interop.c:373" },
-    Entry { structure: "pipe_context", pointer: "generate_mipmap", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_gen_mipmap.c:145" },
-    Entry { structure: "pipe_context", pointer: "get_device_reset_status", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_cb_flush.c:162" },
-    Entry { structure: "pipe_context", pointer: "get_query_result", roles: &[Role::Reads(&["Query", "EndOnlyQuery"])], caller: "mesa/main/performance_monitor.c:259" },
-    Entry { structure: "pipe_context", pointer: "get_sample_position", roles: &[Role::MesaFills("u_default_get_sample_position")], caller: "mesa/main/multisample.c:96" },
-    Entry { structure: "pipe_context", pointer: "get_timestamp", roles: &[Role::Reads(&[])], caller: "mesa/main/queryobj.c:417" },
-    Entry { structure: "pipe_context", pointer: "launch_grid", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_pbo_compute.c:1170" },
-    Entry { structure: "pipe_context", pointer: "memory_barrier", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_cb_readpixels.c:245" },
-    Entry { structure: "pipe_context", pointer: "render_condition", roles: &[Role::Reads(&["Query", "EndOnlyQuery"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:1084" },
-    Entry { structure: "pipe_context", pointer: "resource_copy_region", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_texture.c:423" },
-    Entry { structure: "pipe_context", pointer: "resource_release", roles: &[Role::Counts("Resource")], caller: "gallium/auxiliary/util/u_inlines.h:209" },
-    Entry { structure: "pipe_context", pointer: "sampler_view_destroy", roles: &[Role::Counts("SamplerView")], caller: "gallium/auxiliary/util/u_inlines.h:248" },
-    Entry { structure: "pipe_context", pointer: "sampler_view_release", roles: &[Role::Counts("SamplerView")], caller: "mesa/state_tracker/st_sampler_view.c:92" },
-    Entry { structure: "pipe_context", pointer: "set_active_query_state", roles: &[Role::Reads(&[])], caller: "gallium/auxiliary/cso_cache/cso_context.c:1919" },
-    Entry { structure: "pipe_context", pointer: "set_blend_color", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_blend.c:367" },
-    Entry { structure: "pipe_context", pointer: "set_clip_state", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_clip.c:67" },
-    Entry { structure: "pipe_context", pointer: "set_constant_buffer", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_atom_constbuf.c:60" },
-    Entry { structure: "pipe_context", pointer: "set_framebuffer_state", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:538" },
-    Entry { structure: "pipe_context", pointer: "set_patch_vertices", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_tess.c:53" },
-    Entry { structure: "pipe_context", pointer: "set_polygon_stipple", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_stipple.c:86" },
-    Entry { structure: "pipe_context", pointer: "set_sample_mask", roles: &[Role::Reads(&[])], caller: "gallium/auxiliary/cso_cache/cso_context.c:573" },
-    Entry { structure: "pipe_context", pointer: "set_sampler_views", roles: &[Role::Binds("SamplerView")], caller: "mesa/state_tracker/st_cb_readpixels.c:184" },
-    Entry { structure: "pipe_context", pointer: "set_scissor_states", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_scissor.c:106" },
-    Entry { structure: "pipe_context", pointer: "set_shader_buffers", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_draw_hw_select.c:703" },
-    Entry { structure: "pipe_context", pointer: "set_shader_images", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_atom_image.c:161" },
-    Entry { structure: "pipe_context", pointer: "set_stencil_ref", roles: &[Role::Reads(&[])], caller: "gallium/auxiliary/cso_cache/cso_context.c:512" },
-    Entry { structure: "pipe_context", pointer: "set_stream_output_targets", roles: &[Role::Binds("StreamOutputTarget")], caller: "gallium/auxiliary/cso_cache/cso_context.c:535" },
-    Entry { structure: "pipe_context", pointer: "set_vertex_buffers", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:532" },
-    Entry { structure: "pipe_context", pointer: "set_viewport_states", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_viewport.c:81" },
-    Entry { structure: "pipe_context", pointer: "stream_output_target_destroy", roles: &[Role::Counts("StreamOutputTarget")], caller: "gallium/auxiliary/util/u_inlines.h:293" },
-    Entry { structure: "pipe_context", pointer: "texture_barrier", roles: &[Role::Reads(&[])], caller: "mesa/main/barrier.c:118" },
-    Entry { structure: "pipe_context", pointer: "texture_map", roles: &[Role::MesaFills("u_transfer_helper_transfer_map")], caller: "mesa/state_tracker/st_texture.c:364" },
-    Entry { structure: "pipe_context", pointer: "texture_subdata", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_texcompress_compute.c:534" },
-    Entry { structure: "pipe_context", pointer: "texture_unmap", roles: &[Role::MesaFills("u_transfer_helper_transfer_unmap")], caller: "mesa/state_tracker/st_texture.c:368" },
-    Entry { structure: "pipe_context", pointer: "transfer_flush_region", roles: &[Role::MesaFills("u_transfer_helper_transfer_flush_region")], caller: "gallium/auxiliary/util/u_inlines.h:589" },
+    Entry { structure: PIPE_SCREEN, pointer: "context_create", roles: &[Role::Makes(&[CONTEXT])], caller: "mesa/state_tracker/st_manager.c:1023" },
+    Entry { structure: PIPE_SCREEN, pointer: DESTROY, roles: &[Role::GivesBack(&["Screen"])], caller: "gallium/frontends/dri/dri_screen.c:580" },
+    Entry { structure: PIPE_SCREEN, pointer: "fence_finish", roles: &[Role::Reads(&["Fence"])], caller: "mesa/state_tracker/st_manager.c:819" },
+    Entry { structure: PIPE_SCREEN, pointer: "fence_reference", roles: &[Role::Counts("Fence")], caller: "mesa/state_tracker/st_interop.c:440" },
+    Entry { structure: PIPE_SCREEN, pointer: "flush_frontbuffer", roles: &[Role::Reads(&["Resource"])], caller: "gallium/frontends/dri/drisw.c:173" },
+    Entry { structure: PIPE_SCREEN, pointer: "get_device_vendor", roles: &[Role::Reads(&[])], caller: "gallium/frontends/dri/dri_util.c:1140" },
+    Entry { structure: PIPE_SCREEN, pointer: "get_name", roles: &[Role::Reads(&[])], caller: "mesa/main/getstring.c:149" },
+    Entry { structure: PIPE_SCREEN, pointer: "get_vendor", roles: &[Role::Reads(&[])], caller: "mesa/main/getstring.c:143" },
+    Entry { structure: PIPE_SCREEN, pointer: "is_format_supported", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_cb_eglimage.c:48" },
+    Entry { structure: PIPE_SCREEN, pointer: "resource_create", roles: &[Role::Makes(&["Resource"])], caller: "mesa/state_tracker/st_texture.c:106" },
+    Entry { structure: PIPE_SCREEN, pointer: "resource_destroy", roles: &[Role::Counts("Resource")], caller: "gallium/auxiliary/util/u_inlines.h:183" },
+    Entry { structure: PIPE_CONTEXT, pointer: "begin_query", roles: &[Role::TurnsOrGivesBack("Query", "ActiveQuery", "a failed begin leaves q->pq set and free_queries destroys it, never begun (mesa/main/queryobj.c:239 to 247)")], caller: "mesa/main/performance_monitor.c:198" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_blend_state", roles: &[Role::Binds("Blend")], caller: "gallium/auxiliary/cso_cache/cso_context.c:449" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_compute_state", roles: &[Role::Binds("ComputeShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:525" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_depth_stencil_alpha_state", roles: &[Role::Binds("DepthStencilAlpha")], caller: "gallium/auxiliary/cso_cache/cso_context.c:510" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_fs_state", roles: &[Role::Binds("FragmentShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:513" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_gs_state", roles: &[Role::Binds("GeometryShader")], caller: "mesa/state_tracker/st_context.c:957" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_rasterizer_state", roles: &[Role::Binds("Rasterizer")], caller: "gallium/auxiliary/cso_cache/cso_context.c:450" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_sampler_states", roles: &[Role::Binds("Sampler")], caller: "gallium/auxiliary/cso_cache/cso_context.c:493" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_tcs_state", roles: &[Role::Binds("TessControlShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:521" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_tes_state", roles: &[Role::Binds("TessEvaluationShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:522" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_vertex_elements_state", roles: &[Role::Binds("VertexElements")], caller: "gallium/auxiliary/cso_cache/cso_context.c:531" },
+    Entry { structure: PIPE_CONTEXT, pointer: "bind_vs_state", roles: &[Role::Binds("VertexShader")], caller: "gallium/auxiliary/cso_cache/cso_context.c:515" },
+    Entry { structure: PIPE_CONTEXT, pointer: "blit", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_cb_readpixels.c:350" },
+    Entry { structure: PIPE_CONTEXT, pointer: "buffer_map", roles: &[Role::Makes(&["Mapping"]), Role::Reads(&["Resource"])], caller: "gallium/auxiliary/util/u_inlines.h:530" },
+    Entry { structure: PIPE_CONTEXT, pointer: "buffer_subdata", roles: &[Role::Reads(&["Resource"])], caller: "mesa/main/bufferobj.c:116" },
+    Entry { structure: PIPE_CONTEXT, pointer: "buffer_unmap", roles: &[Role::GivesBack(&["Mapping"])], caller: "gallium/auxiliary/util/u_inlines.h:565" },
+    Entry { structure: PIPE_CONTEXT, pointer: "clear", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_cb_clear.c:521" },
+    Entry { structure: PIPE_CONTEXT, pointer: "clear_depth_stencil", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/util/u_threaded_context.c:5469" },
+    Entry { structure: PIPE_CONTEXT, pointer: "clear_render_target", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/util/u_threaded_context.c:5422" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_blend_state", roles: &[Role::Makes(&["Blend"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:649" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_compute_state", roles: &[Role::Makes(&["ComputeShader"])], caller: "gallium/auxiliary/util/u_tests.c:844" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_depth_stencil_alpha_state", roles: &[Role::Makes(&["DepthStencilAlpha"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:709" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_fs_state", roles: &[Role::Makes(&["FragmentShader"])], caller: "mesa/state_tracker/st_program.c:573" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_gs_state", roles: &[Role::Makes(&["GeometryShader"])], caller: "mesa/state_tracker/st_program.c:570" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_query", roles: &[Role::Makes(&["Query", "EndOnlyQuery"])], caller: "mesa/main/performance_monitor.c:125" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_rasterizer_state", roles: &[Role::Makes(&["Rasterizer"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:777" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_sampler_state", roles: &[Role::Makes(&["Sampler"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:1591" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_sampler_view", roles: &[Role::Makes(&["SamplerView"]), Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_sampler_view.c:524" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_stream_output_target", roles: &[Role::Makes(&["StreamOutputTarget"]), Role::Reads(&["Resource"])], caller: "mesa/main/transformfeedback.c:445" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_tcs_state", roles: &[Role::Makes(&["TessControlShader"])], caller: "mesa/state_tracker/st_program.c:564" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_tes_state", roles: &[Role::Makes(&["TessEvaluationShader"])], caller: "mesa/state_tracker/st_program.c:567" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_vertex_elements_state", roles: &[Role::Makes(&["VertexElements"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:1409" },
+    Entry { structure: PIPE_CONTEXT, pointer: "create_vs_state", roles: &[Role::Makes(&["VertexShader"])], caller: "mesa/state_tracker/st_program.c:561" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_blend_state", roles: &[Role::GivesBack(&["Blend"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:46" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_compute_state", roles: &[Role::GivesBack(&["ComputeShader"])], caller: "mesa/state_tracker/st_context.c:312" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_depth_stencil_alpha_state", roles: &[Role::GivesBack(&["DepthStencilAlpha"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:52" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_fs_state", roles: &[Role::GivesBack(&["FragmentShader"])], caller: "mesa/state_tracker/st_context.c:296" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_gs_state", roles: &[Role::GivesBack(&["GeometryShader"])], caller: "mesa/state_tracker/st_context.c:300" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_rasterizer_state", roles: &[Role::GivesBack(&["Rasterizer"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:56" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_sampler_state", roles: &[Role::GivesBack(&["Sampler"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:49" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_tcs_state", roles: &[Role::GivesBack(&["TessControlShader"])], caller: "mesa/state_tracker/st_context.c:304" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_tes_state", roles: &[Role::GivesBack(&["TessEvaluationShader"])], caller: "mesa/state_tracker/st_context.c:308" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_vertex_elements_state", roles: &[Role::GivesBack(&["VertexElements"])], caller: "gallium/auxiliary/cso_cache/cso_cache.c:59" },
+    Entry { structure: PIPE_CONTEXT, pointer: "delete_vs_state", roles: &[Role::GivesBack(&["VertexShader"])], caller: "mesa/state_tracker/st_context.c:292" },
+    Entry { structure: PIPE_CONTEXT, pointer: DESTROY, roles: &[Role::GivesBack(&[CONTEXT])], caller: "mesa/state_tracker/st_context.c:370" },
+    Entry { structure: PIPE_CONTEXT, pointer: "destroy_query", roles: &[Role::GivesBack(&["Query", "EndOnlyQuery", "ActiveQuery"])], caller: "mesa/main/performance_monitor.c:159" },
+    Entry { structure: PIPE_CONTEXT, pointer: "draw_vbo", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/cso_cache/cso_context.h:314" },
+    Entry { structure: PIPE_CONTEXT, pointer: "end_query", roles: &[Role::TurnsOrGivesBack("ActiveQuery", "Query", "a failed end leaves q->pq set, and st/mesa ends, reads or destroys that same query later (mesa/main/queryobj.c:277 to 282)"), Role::Reads(&["EndOnlyQuery"])], caller: "mesa/main/performance_monitor.c:223" },
+    Entry { structure: PIPE_CONTEXT, pointer: "flush", roles: &[Role::Makes(&["Fence"])], caller: "mesa/state_tracker/st_interop.c:438" },
+    Entry { structure: PIPE_CONTEXT, pointer: "flush_resource", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_interop.c:373" },
+    Entry { structure: PIPE_CONTEXT, pointer: "generate_mipmap", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_gen_mipmap.c:145" },
+    Entry { structure: PIPE_CONTEXT, pointer: "get_device_reset_status", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_cb_flush.c:162" },
+    Entry { structure: PIPE_CONTEXT, pointer: "get_query_result", roles: &[Role::Reads(&["Query", "EndOnlyQuery"])], caller: "mesa/main/performance_monitor.c:259" },
+    Entry { structure: PIPE_CONTEXT, pointer: "get_sample_position", roles: &[Role::MesaFills("u_default_get_sample_position")], caller: "mesa/main/multisample.c:96" },
+    Entry { structure: PIPE_CONTEXT, pointer: "get_timestamp", roles: &[Role::Reads(&[])], caller: "mesa/main/queryobj.c:417" },
+    Entry { structure: PIPE_CONTEXT, pointer: "launch_grid", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_pbo_compute.c:1170" },
+    Entry { structure: PIPE_CONTEXT, pointer: "memory_barrier", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_cb_readpixels.c:245" },
+    Entry { structure: PIPE_CONTEXT, pointer: "render_condition", roles: &[Role::Reads(&["Query", "EndOnlyQuery"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:1084" },
+    Entry { structure: PIPE_CONTEXT, pointer: "resource_copy_region", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_texture.c:423" },
+    Entry { structure: PIPE_CONTEXT, pointer: "resource_release", roles: &[Role::Counts("Resource")], caller: "gallium/auxiliary/util/u_inlines.h:209" },
+    Entry { structure: PIPE_CONTEXT, pointer: "sampler_view_destroy", roles: &[Role::Counts("SamplerView")], caller: "gallium/auxiliary/util/u_inlines.h:248" },
+    Entry { structure: PIPE_CONTEXT, pointer: "sampler_view_release", roles: &[Role::Counts("SamplerView")], caller: "mesa/state_tracker/st_sampler_view.c:92" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_active_query_state", roles: &[Role::Reads(&[])], caller: "gallium/auxiliary/cso_cache/cso_context.c:1919" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_blend_color", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_blend.c:367" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_clip_state", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_clip.c:67" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_constant_buffer", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_atom_constbuf.c:60" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_framebuffer_state", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:538" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_patch_vertices", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_tess.c:53" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_polygon_stipple", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_stipple.c:86" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_sample_mask", roles: &[Role::Reads(&[])], caller: "gallium/auxiliary/cso_cache/cso_context.c:573" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_sampler_views", roles: &[Role::Binds("SamplerView")], caller: "mesa/state_tracker/st_cb_readpixels.c:184" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_scissor_states", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_scissor.c:106" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_shader_buffers", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_draw_hw_select.c:703" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_shader_images", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_atom_image.c:161" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_stencil_ref", roles: &[Role::Reads(&[])], caller: "gallium/auxiliary/cso_cache/cso_context.c:512" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_stream_output_targets", roles: &[Role::Binds("StreamOutputTarget")], caller: "gallium/auxiliary/cso_cache/cso_context.c:535" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_vertex_buffers", roles: &[Role::Reads(&["Resource"])], caller: "gallium/auxiliary/cso_cache/cso_context.c:532" },
+    Entry { structure: PIPE_CONTEXT, pointer: "set_viewport_states", roles: &[Role::Reads(&[])], caller: "mesa/state_tracker/st_atom_viewport.c:81" },
+    Entry { structure: PIPE_CONTEXT, pointer: "stream_output_target_destroy", roles: &[Role::Counts("StreamOutputTarget")], caller: "gallium/auxiliary/util/u_inlines.h:293" },
+    Entry { structure: PIPE_CONTEXT, pointer: "texture_barrier", roles: &[Role::Reads(&[])], caller: "mesa/main/barrier.c:118" },
+    Entry { structure: PIPE_CONTEXT, pointer: "texture_map", roles: &[Role::MesaFills("u_transfer_helper_transfer_map")], caller: "mesa/state_tracker/st_texture.c:364" },
+    Entry { structure: PIPE_CONTEXT, pointer: "texture_subdata", roles: &[Role::Reads(&["Resource"])], caller: "mesa/state_tracker/st_texcompress_compute.c:534" },
+    Entry { structure: PIPE_CONTEXT, pointer: "texture_unmap", roles: &[Role::MesaFills("u_transfer_helper_transfer_unmap")], caller: "mesa/state_tracker/st_texture.c:368" },
+    Entry { structure: PIPE_CONTEXT, pointer: "transfer_flush_region", roles: &[Role::MesaFills("u_transfer_helper_transfer_flush_region")], caller: "gallium/auxiliary/util/u_inlines.h:589" },
     Entry { structure: "u_transfer_vtbl", pointer: "resource_create", roles: &[Role::SameAs("pipe_screen.resource_create")], caller: "gallium/auxiliary/util/u_transfer_helper.c:217" },
     Entry { structure: "u_transfer_vtbl", pointer: "resource_destroy", roles: &[Role::SameAs("pipe_screen.resource_destroy")], caller: "gallium/auxiliary/util/u_transfer_helper.c:227" },
     Entry { structure: "u_transfer_vtbl", pointer: "transfer_map", roles: &[Role::Makes(&["Mapping"]), Role::Reads(&["Resource"])], caller: "gallium/auxiliary/util/u_transfer_helper.c:376" },
@@ -230,8 +240,8 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
         let mut words = line.split_whitespace();
         let (Some(place), Some(pointer)) = (words.next(), words.next()) else { continue };
         let structure = match place {
-            "screen" => "pipe_screen",
-            "context" => "pipe_context",
+            "screen" => PIPE_SCREEN,
+            "context" => PIPE_CONTEXT,
             _ => "u_transfer_vtbl",
         };
         listed.insert((structure, pointer));
@@ -303,7 +313,7 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
         }
         let _ = writeln!(report, "KIND {kind} ({what}): made by [{makers}] given back by [{enders}] used by {users}");
     }
-    let total: usize = header.callbacks.get("pipe_screen").map_or(0, Vec::len) + header.callbacks.get("pipe_context").map_or(0, Vec::len);
+    let total: usize = header.callbacks.get(PIPE_SCREEN).map_or(0, Vec::len) + header.callbacks.get(PIPE_CONTEXT).map_or(0, Vec::len);
     let in_headers = plan.iter().filter(|entry| entry.structure != "u_transfer_vtbl").count();
     let _ = writeln!(report, "GALLIUM PLAN: {} pointers planned ({in_headers} of the {total} of pipe_screen and pipe_context, {} of u_transfer_vtbl), {} kinds", plan.len(), plan.len() - in_headers, KINDS.len());
     for entry in plan {
@@ -386,25 +396,25 @@ fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, head
     let makes = entry.roles.iter().any(|role| matches!(role, Role::Makes(_)));
     let kinds = kinds_of(entry);
     Some(match (base, param.pointers) {
-        ("void", 0) if returned => "nothing",
+        (c_types::VOID, 0) if returned => "nothing",
         ("struct pipe_context", 1) if first => "the context: &self",
         ("struct pipe_screen", 1) if first => "the library: &self",
-        ("void" | "struct pipe_resource" | "struct pipe_query" | "struct pipe_sampler_view" | "struct pipe_stream_output_target" | "struct pipe_context", 1)
+        (c_types::VOID | "struct pipe_resource" | "struct pipe_query" | "struct pipe_sampler_view" | "struct pipe_stream_output_target" | "struct pipe_context", 1)
             if returned && makes && !entry.pointer.ends_with("_map") =>
         {
             "an object made: returned by value, None where refused"
         }
-        ("void", 1) if returned => "the mapped bytes: a shadow the glue owns, lent to Mesa until the unmap",
-        ("void", 1) if is_const => "bytes read during the call, the count beside them",
-        ("void", 1) if !kinds.is_empty() => "an object of the pointer's kind: by value where it gives it back, Option<&> where it binds",
-        ("void", 2) | ("struct pipe_sampler_view" | "struct pipe_stream_output_target", 2) => "objects of a kind at slots, with their count",
+        (c_types::VOID, 1) if returned => "the mapped bytes: a shadow the glue owns, lent to Mesa until the unmap",
+        (c_types::VOID, 1) if is_const => "bytes read during the call, the count beside them",
+        (c_types::VOID, 1) if !kinds.is_empty() => "an object of the pointer's kind: by value where it gives it back, Option<&> where it binds",
+        (c_types::VOID, 2) | ("struct pipe_sampler_view" | "struct pipe_stream_output_target", 2) => "objects of a kind at slots, with their count",
         ("struct pipe_fence_handle", 2) => "a fence's place: the fence made by a flush, or the count's old and new fence",
         ("struct pipe_transfer", 2) => "a mapping out: returned with the mapped bytes",
         // A handle's own structure passed as const is a template (resource_create's, create_sampler_view's).
         ("struct pipe_resource" | "struct pipe_sampler_view", 1) if is_const => "a template naming objects, read during the call: each handle a reference of its kind, or none",
         (handle, 1) if HANDLES.contains(&handle) && !returned => "an object of the pointer's kinds: by reference, or by value where it gives it back",
-        ("unsigned" | "bool" | "uint64_t" | "uint32_t" | "uint8_t" | "double" | "uint" | "uintptr_t", 0) => "number by value",
-        ("unsigned", 1) if is_const => "numbers read during the call, the count beside them",
+        (c_types::UNSIGNED | "bool" | c_types::U64 | c_types::U32 | c_types::U8 | c_types::F64 | "uint" | c_types::USIZE, 0) => "number by value",
+        (c_types::UNSIGNED, 1) if is_const => "numbers read during the call, the count beside them",
         (declared, 0) if declared.starts_with("enum ") || declared == "mesa_shader_stage" => "a declared value, checked",
         ("struct pipe_shader_state" | "struct pipe_compute_state", 1) if is_const => "a program: mesa-compiler's Received taken from it, the rest plain data",
         (plain, 1) if is_const && (plain.starts_with("struct pipe_") || plain.starts_with("union pipe_")) && names_objects(header, plain) => {
@@ -412,8 +422,8 @@ fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, head
         }
         (plain, 1) if is_const && (plain.starts_with("struct pipe_") || plain.starts_with("union pipe_")) => "plain data read during the call, copied into owned values",
         (plain, 0) if plain.starts_with("struct pipe_") => "plain data by value",
-        ("char", 1) if is_const && returned => "text out: the driver's own text, copied",
-        ("float", 1) | ("union pipe_query_result", 1) if !is_const => "plain data out: written from the owned value returned",
+        (c_types::CHAR, 1) if is_const && returned => "text out: the driver's own text, copied",
+        (c_types::F32, 1) | ("union pipe_query_result", 1) if !is_const => "plain data out: written from the owned value returned",
         _ => return None,
     })
 }
@@ -446,7 +456,7 @@ fn plain_structures(plan: &[Entry], header: &cheader::Header) -> BTreeMap<String
             let base = param.base.trim_start_matches("const ");
             let Some(name) = base.strip_prefix("struct ").or_else(|| base.strip_prefix("union ")) else { continue };
             // A handle's own structure passed as const is a template (resource_create's, create_sampler_view's).
-            if (HANDLES.contains(&base) && !param.base.starts_with("const ")) || name == "pipe_screen" {
+            if (HANDLES.contains(&base) && !param.base.starts_with("const ")) || name == PIPE_SCREEN {
                 continue;
             }
             let mut handles = Vec::new();
@@ -489,7 +499,7 @@ fn collect_handles(header: &cheader::Header, name: &str, path: &str, within: &[&
 
 #[cfg(test)]
 mod made_up_plans {
-    use super::{Entry, Role, check, row};
+    use super::{CONTEXT, DESTROY, Entry, PIPE_CONTEXT, PIPE_SCREEN, Role, check, row};
     use crate::cheader::{self, CParam};
 
     /// Returns a planned pointer of a made-up plan.
@@ -517,9 +527,9 @@ mod made_up_plans {
     #[test]
     fn a_plans_pointers_are_found_in_their_structures() {
         const PLAN: &[Entry] = &[
-            entry("pipe_screen", "context_create", &[Role::Makes(&["Context"])]),
-            entry("pipe_context", "destroy", &[Role::GivesBack(&["Context"])]),
-            entry("pipe_context", "texture_barrier", &[Role::Reads(&["Nothing"])]),
+            entry(PIPE_SCREEN, "context_create", &[Role::Makes(&[CONTEXT])]),
+            entry(PIPE_CONTEXT, DESTROY, &[Role::GivesBack(&[CONTEXT])]),
+            entry(PIPE_CONTEXT, "texture_barrier", &[Role::Reads(&["Nothing"])]),
             entry("u_transfer_vtbl", "resource_create", &[Role::SameAs("pipe_screen.resource_create")]),
             entry("u_transfer_vtbl", "context_made", &[Role::SameAs("pipe_screen.context_create")]),
         ];
@@ -545,13 +555,13 @@ mod made_up_plans {
     #[test]
     fn a_pointer_planned_twice_is_reported() {
         const ONCE: &[Entry] = &[
-            entry("pipe_context", "end_context", &[Role::GivesBack(&["Context"])]),
-            entry("pipe_context", "copy_box", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "end_context", &[Role::GivesBack(&[CONTEXT])]),
+            entry(PIPE_CONTEXT, "copy_box", &[Role::Reads(&[])]),
         ];
         const TWICE: &[Entry] = &[
-            entry("pipe_context", "end_context", &[Role::GivesBack(&["Context"])]),
-            entry("pipe_context", "copy_box", &[Role::Reads(&[])]),
-            entry("pipe_context", "copy_box", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "end_context", &[Role::GivesBack(&[CONTEXT])]),
+            entry(PIPE_CONTEXT, "copy_box", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "copy_box", &[Role::Reads(&[])]),
         ];
         let in_scope = "context end_context\ncontext copy_box\n";
         let header = "struct pipe_context { void (*end_context)(struct pipe_context *ctx); void (*copy_box)(struct pipe_context *ctx); };\n";
@@ -583,11 +593,11 @@ mod made_up_plans {
     ///
     /// So a report built from the generator's plan in its place differs in every part.
     const MADE_UP: &[Entry] = &[
-        entry("pipe_screen", "make_context", &[Role::Makes(&["Context"])]),
-        entry("pipe_context", "end_context", &[Role::GivesBack(&["Context"])]),
-        entry("pipe_context", "make_buffer", &[Role::Makes(&["Resource"])]),
-        entry("pipe_context", "copy_box", &[Role::Reads(&["Resource"])]),
-        entry("pipe_context", "set_sample", &[Role::MesaFills("u_default_set_sample")]),
+        entry(PIPE_SCREEN, "make_context", &[Role::Makes(&[CONTEXT])]),
+        entry(PIPE_CONTEXT, "end_context", &[Role::GivesBack(&[CONTEXT])]),
+        entry(PIPE_CONTEXT, "make_buffer", &[Role::Makes(&["Resource"])]),
+        entry(PIPE_CONTEXT, "copy_box", &[Role::Reads(&["Resource"])]),
+        entry(PIPE_CONTEXT, "set_sample", &[Role::MesaFills("u_default_set_sample")]),
         entry("u_transfer_vtbl", "buffer_made", &[Role::SameAs("pipe_context.make_buffer")]),
         entry("u_transfer_vtbl", "buffer_again", &[Role::SameAs("u_transfer_vtbl.buffer_made")]),
     ];
@@ -644,7 +654,7 @@ mod made_up_plans {
             ]
         );
         let kind_line = |kind: &str| report.lines().find(|line| line.starts_with(&format!("KIND {kind} ("))).and_then(|line| line.rsplit_once("): ")).map(|(_, rest)| rest);
-        assert_eq!(kind_line("Context"), Some("made by [make_context] given back by [end_context] used by 0"));
+        assert_eq!(kind_line(CONTEXT), Some("made by [make_context] given back by [end_context] used by 0"));
         assert_eq!(kind_line("Resource"), Some("made by [make_buffer] given back by [] used by 1"));
         let mut problems: Vec<&str> = problems.lines().skip(1).map(str::trim).collect();
         // Of the kind problems, those of the two kinds the plan names (every other kind is made and given back by none).
@@ -701,10 +711,10 @@ mod made_up_plans {
     #[test]
     fn each_row_holds_only_under_its_condition() {
         const PLAN: &[Entry] = &[
-            entry("pipe_screen", "plain", &[Role::Reads(&[])]),
-            entry("pipe_screen", "resource_create", &[Role::Makes(&["Resource"])]),
+            entry(PIPE_SCREEN, "plain", &[Role::Reads(&[])]),
+            entry(PIPE_SCREEN, "resource_create", &[Role::Makes(&["Resource"])]),
             entry("u_transfer_vtbl", "resource_create", &[Role::SameAs("pipe_screen.resource_create")]),
-            entry("pipe_context", "bind_state", &[Role::Binds("Blend")]),
+            entry(PIPE_CONTEXT, "bind_state", &[Role::Binds("Blend")]),
         ];
         let header = cheader::read(&[String::new()]);
         let [plain, made, same, binds] = [&PLAN[0], &PLAN[1], &PLAN[2], &PLAN[3]];
@@ -714,23 +724,23 @@ mod made_up_plans {
         assert_eq!(at(same, "return", "struct pipe_resource", 1, false), made_row);
         assert_eq!(at(made, "return", "struct pipe_resource", 1, false), made_row);
         assert_eq!(at(plain, "return", "struct pipe_resource", 1, false), None);
-        assert_eq!(at(plain, "return", "void", 0, false), Some("nothing"));
-        assert_eq!(at(plain, "value", "void", 0, false), None);
+        assert_eq!(at(plain, "return", crate::c_types::VOID, 0, false), Some("nothing"));
+        assert_eq!(at(plain, "value", crate::c_types::VOID, 0, false), None);
         assert_eq!(at(plain, "screen", "struct pipe_screen", 1, true), Some("the library: &self"));
         assert_eq!(at(plain, "screen", "struct pipe_screen", 1, false), None);
         // A void pointer is an object only for a pointer of some kind.
-        assert_eq!(at(binds, "state", "void", 1, false), Some("an object of the pointer's kind: by value where it gives it back, Option<&> where it binds"));
-        assert_eq!(at(plain, "state", "void", 1, false), None);
+        assert_eq!(at(binds, "state", crate::c_types::VOID, 1, false), Some("an object of the pointer's kind: by value where it gives it back, Option<&> where it binds"));
+        assert_eq!(at(plain, "state", crate::c_types::VOID, 1, false), None);
         assert_eq!(at(plain, "values", "const unsigned", 1, false), Some("numbers read during the call, the count beside them"));
-        assert_eq!(at(plain, "values", "unsigned", 1, false), None);
+        assert_eq!(at(plain, "values", crate::c_types::UNSIGNED, 1, false), None);
         assert_eq!(at(plain, "state", "const struct pipe_shader_state", 1, false), Some("a program: mesa-compiler's Received taken from it, the rest plain data"));
         assert_eq!(at(plain, "state", "struct pipe_shader_state", 1, false), None);
         assert_eq!(at(plain, "state", "struct pipe_box", 0, false), Some("plain data by value"));
         assert_eq!(at(plain, "state", "struct wc_box", 0, false), None);
         assert_eq!(at(plain, "return", "const char", 1, false), Some("text out: the driver's own text, copied"));
         assert_eq!(at(plain, "name", "const char", 1, false), None);
-        assert_eq!(at(plain, "return", "char", 1, false), None);
-        assert_eq!(at(plain, "values", "float", 1, false), Some("plain data out: written from the owned value returned"));
+        assert_eq!(at(plain, "return", crate::c_types::CHAR, 1, false), None);
+        assert_eq!(at(plain, "values", crate::c_types::F32, 1, false), Some("plain data out: written from the owned value returned"));
         assert_eq!(at(plain, "values", "const float", 1, false), None);
     }
 
@@ -741,7 +751,7 @@ mod made_up_plans {
     #[test]
     fn the_same_pointer_is_looked_up_in_the_plan_given() {
         const READS: &[Entry] = &[
-            entry("pipe_screen", "resource_create", &[Role::Reads(&["Resource"])]),
+            entry(PIPE_SCREEN, "resource_create", &[Role::Reads(&["Resource"])]),
             entry("u_transfer_vtbl", "resource_create", &[Role::SameAs("pipe_screen.resource_create")]),
         ];
         let header = cheader::read(&[String::new()]);

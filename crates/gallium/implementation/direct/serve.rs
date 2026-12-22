@@ -107,24 +107,24 @@ impl<G: Servable> Served<G> {
             sampler: Map::default(),
             vertex_elements: Map::default(),
             table: Table {
-            context_create: context_create::<G>,
-            screen_destroy: screen_destroy::<G>,
-            context_destroy: context_destroy::<G>,
-            create_blend_state: create_blend_state::<G>,
-            bind_blend_state: bind_blend_state::<G>,
-            delete_blend_state: delete_blend_state::<G>,
-            create_depth_stencil_alpha_state: create_depth_stencil_alpha_state::<G>,
-            bind_depth_stencil_alpha_state: bind_depth_stencil_alpha_state::<G>,
-            delete_depth_stencil_alpha_state: delete_depth_stencil_alpha_state::<G>,
-            create_rasterizer_state: create_rasterizer_state::<G>,
-            bind_rasterizer_state: bind_rasterizer_state::<G>,
-            delete_rasterizer_state: delete_rasterizer_state::<G>,
-            create_sampler_state: create_sampler_state::<G>,
-            bind_sampler_states: bind_sampler_states::<G>,
-            delete_sampler_state: delete_sampler_state::<G>,
-            create_vertex_elements_state: create_vertex_elements_state::<G>,
-            bind_vertex_elements_state: bind_vertex_elements_state::<G>,
-            delete_vertex_elements_state: delete_vertex_elements_state::<G>,
+                context_create: context_create::<G>,
+                screen_destroy: screen_destroy::<G>,
+                context_destroy: context_destroy::<G>,
+                create_blend_state: create_blend_state::<G>,
+                bind_blend_state: bind_blend_state::<G>,
+                delete_blend_state: delete_blend_state::<G>,
+                create_depth_stencil_alpha_state: create_depth_stencil_alpha_state::<G>,
+                bind_depth_stencil_alpha_state: bind_depth_stencil_alpha_state::<G>,
+                delete_depth_stencil_alpha_state: delete_depth_stencil_alpha_state::<G>,
+                create_rasterizer_state: create_rasterizer_state::<G>,
+                bind_rasterizer_state: bind_rasterizer_state::<G>,
+                delete_rasterizer_state: delete_rasterizer_state::<G>,
+                create_sampler_state: create_sampler_state::<G>,
+                bind_sampler_states: bind_sampler_states::<G>,
+                delete_sampler_state: delete_sampler_state::<G>,
+                create_vertex_elements_state: create_vertex_elements_state::<G>,
+                bind_vertex_elements_state: bind_vertex_elements_state::<G>,
+                delete_vertex_elements_state: delete_vertex_elements_state::<G>,
             },
         }
     }
@@ -331,4 +331,3 @@ extern "C" fn delete_vertex_elements_state<G: Servable>(screen: usize, context: 
     context.delete_vertex_elements_state(object);
     1
 }
-

@@ -230,25 +230,13 @@ impl Writer<'_, '_> {
     /// object, zeros (a structure decoded from zero bytes); none for a type of which no such value can be written,
     /// which fails the generator rather than write a panic.
     pub(super) fn nothing_of(&self, ty: &str) -> Option<String> {
-        let ty = ty.trim();
-        if ty == "()" {
-            return Some("()".to_string());
-        }
-        if ty.starts_with("Vec<") {
-            return Some("Vec::new()".to_string());
-        }
-        if ty.starts_with("Option<") {
-            return Some("None".to_string());
-        }
+        rust_types::holding_nothing(ty, &|ty| self.nothing_of_one(ty))
+    }
+
+    /// `nothing_of`'s value of a type that is no list, optional value, tuple or fixed array.
+    fn nothing_of_one(&self, ty: &str) -> Option<String> {
         if ty == rust_types::BOOL {
             return Some("false".to_string());
-        }
-        if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
-            let parts: Option<Vec<String>> = super::record::split_types(inner).iter().map(|part| self.nothing_of(part)).collect();
-            return parts.map(|parts| format!("({})", parts.join(", ")));
-        }
-        if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
-            return self.nothing_of(element).map(|value| format!("core::array::from_fn(|_| {value})"));
         }
         if ty == self.g.outside_guid_path() {
             return Some("Default::default()".to_string());

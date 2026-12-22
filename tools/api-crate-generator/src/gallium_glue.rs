@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use crate::c_types;
 use crate::cheader::{CParam, Header};
 use crate::gallium::COUNTED;
 use crate::gallium_interface::{HANDLE_KINDS, client_memory, declared_type, field_name, kinds_named, left_out, number, type_name};
@@ -21,8 +22,8 @@ use crate::rust_types;
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
 /// The first line of every file written.
-const HEADER_RUST: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
-const HEADER_C: &str = "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n";
+pub(crate) const HEADER_RUST: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
+pub(crate) const HEADER_C: &str = "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n";
 
 /// How many bytes of client memory a field names, read by the glue during the call.
 ///
@@ -79,22 +80,6 @@ pub(crate) fn c_flat(name: &str) -> String {
 /// Its Rust mirror: `FlatDrawInfoIndex`.
 pub(crate) fn rust_flat(name: &str) -> String {
     format!("Flat{}", type_name(name))
-}
-
-fn c_number(rust: &str) -> &'static str {
-    match rust {
-        rust_types::U8 => "uint8_t",
-        rust_types::I8 => "int8_t",
-        rust_types::U16 => "uint16_t",
-        rust_types::I16 => "int16_t",
-        rust_types::U32 => "uint32_t",
-        rust_types::I32 => "int32_t",
-        rust_types::U64 => "uint64_t",
-        rust_types::I64 => "int64_t",
-        rust_types::F32 => "float",
-        rust_types::F64 => "double",
-        _ => "uintptr_t",
-    }
 }
 
 /// Returns the lengths of an array of arrays (`A][B`, as the reader keeps `[A][B]`), outermost first.
@@ -201,10 +186,10 @@ fn rust_field_type(field: &Field) -> String {
 /// Returns the C declaration of a flat field.
 fn c_field(field: &Field) -> String {
     let ty = match &field.kind {
-        Kind::Number { rust, .. } => c_number(rust).to_string(),
-        Kind::Flag => "uint8_t".to_string(),
-        Kind::Object(_) | Kind::Memory(_) => "uintptr_t".to_string(),
-        Kind::Color => "uint32_t".to_string(),
+        Kind::Number { rust, .. } => c_types::of_rust(rust).unwrap_or(c_types::USIZE).to_string(),
+        Kind::Flag => c_types::U8.to_string(),
+        Kind::Object(_) | Kind::Memory(_) => c_types::USIZE.to_string(),
+        Kind::Color => c_types::U32.to_string(),
         Kind::Nested(inner) => format!("struct {}", c_flat(inner)),
     };
     let mut dims: String = field.dims.iter().map(|length| format!("[{length}]")).collect();
@@ -614,7 +599,7 @@ mod made_up_lengths {
     /// Checks that a field's declared type drops its `const`, and only that.
     #[test]
     fn a_declared_type_drops_its_const() {
-        assert_eq!([declared_type("const struct pipe_box"), declared_type("unsigned")], ["struct pipe_box", "unsigned"]);
+        assert_eq!([declared_type("const struct pipe_box"), declared_type(crate::c_types::UNSIGNED)], ["struct pipe_box", crate::c_types::UNSIGNED]);
     }
 }
 
@@ -622,7 +607,7 @@ mod made_up_lengths {
 mod made_up_fields {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, MemoryLength, Writer, c_number, field_layouts, fields, keys_of, memory_length, owned_value};
+    use super::{Field, Kind, MemoryLength, Writer, field_layouts, fields, keys_of, memory_length, owned_value};
     use crate::cheader::read;
 
     /// Returns a made-up field of a kind and array lengths.
@@ -650,13 +635,6 @@ mod made_up_fields {
     fn a_memory_length_is_found_by_structure_and_field() {
         let found = [("pipe_draw_info.index", "user"), ("pipe_constant_buffer", "user_buffer"), ("pipe_constant_buffer", "user"), ("pipe_draw_info.index", "user_buffer")].map(|(structure, field)| memory_length(structure, field));
         assert_eq!(found, [Some(MemoryLength::IndexBytes), Some(MemoryLength::Fields("buffer_offset", "buffer_size")), None, None]);
-    }
-
-    /// Checks the C type of each Rust number, and `uintptr_t` for any other.
-    #[test]
-    fn each_number_has_its_c_type() {
-        let found = [crate::rust_types::U8, crate::rust_types::I8, crate::rust_types::U16, crate::rust_types::I16, crate::rust_types::U32, crate::rust_types::I32, crate::rust_types::U64, crate::rust_types::I64, crate::rust_types::F32, crate::rust_types::F64, crate::rust_types::USIZE].map(c_number);
-        assert_eq!(found, ["uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t", "int32_t", "uint64_t", "int64_t", "float", "double", "uintptr_t"]);
     }
 
     /// Checks the kind of each field.

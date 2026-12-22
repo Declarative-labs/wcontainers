@@ -6,6 +6,7 @@
 
 mod api;
 mod complete;
+mod c_types;
 mod cheader;
 mod mesacompiler;
 mod emit;

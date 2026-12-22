@@ -6,10 +6,11 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{ATOMIC_INVARIANT_DEPENDENCY, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, Part, Writer, direct_alias};
+use super::{ATOMIC_INVARIANT_DEPENDENCY, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, Part, Writer};
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
+use crate::rust_types;
 use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 /// A method's answer as the recorder's body answers it (recorder.rs).
@@ -503,27 +504,6 @@ fn recorded_bytes(counted: bool) -> String {
     RECORDED_BYTES.replace("@COUNTER@", counter).replace("@COUNTED@", counted_words).replace("@COUNTED_WRITE@", counted_write).replace("@COUNT_READ@", read).replace("@COUNT_WRITE@", write)
 }
 
-/// Splits a list of types at its top-level commas.
-pub(super) fn split_types(list: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let (mut depth, mut start) = (0_i32, 0);
-    for (at, ch) in list.char_indices() {
-        match ch {
-            '(' | '<' | '[' => depth += 1,
-            ')' | '>' | ']' => depth -= 1,
-            ',' if depth == 0 => {
-                parts.push(list[start..at].trim().to_string());
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    if !list[start..].trim().is_empty() {
-        parts.push(list[start..].trim().to_string());
-    }
-    parts
-}
-
 /// Whether the recorder of the API in `folder` names the objects it answers (`answer_next`, RECORDER_ANSWERS), as the
 /// tests written beside Direct3D 11's recorder (src/emit.rs RECORDER_TESTS) and Direct3D 12's descriptor test do.
 fn answers_named(folder: &str) -> bool {
@@ -559,28 +539,15 @@ impl Writer<'_, '_> {
     /// A value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default; none
     /// for an object or a structure it cannot make.
     pub(super) fn made_value(&self, ty: &str) -> Option<String> {
-        let ty = ty.trim();
-        if ty.starts_with("Vec<") {
-            return Some("Vec::new()".to_string());
-        }
-        if ty.starts_with("Option<") {
-            return Some("None".to_string());
-        }
-        if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
-            let parts: Option<Vec<String>> = split_types(inner).iter().map(|part| self.made_value(part)).collect();
-            return parts.map(|parts| format!("({})", parts.join(", ")));
-        }
-        if let Some(value) = self.struct_values.borrow().get(ty) {
-            return Some(value.clone());
-        }
-        // A fixed array: each element made.
-        if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
-            return self.made_value(element).map(|value| format!("core::array::from_fn(|_| {value})"));
-        }
-        if ty.contains("::structures::") || ty.contains(" as ") || ty.starts_with('<') || ty.starts_with('[') {
-            return None;
-        }
-        Some("Default::default()".to_string())
+        rust_types::holding_nothing(ty, &|ty| {
+            if let Some(value) = self.struct_values.borrow().get(ty) {
+                return Some(value.clone());
+            }
+            if ty.contains("::structures::") || ty.contains(" as ") || ty.starts_with('<') {
+                return None;
+            }
+            Some(rust_types::DEFAULT_VALUE.to_string())
+        })
     }
 
     /// Returns the recorder's known list of `number` elements of type `element`: one expression every element is, so it
@@ -608,10 +575,10 @@ impl Writer<'_, '_> {
             return Some("[]".to_string());
         }
         if ty.starts_with("Option<") {
-            return Some(crate::rust_types::NONE_TEXT.to_string());
+            return Some(rust_types::NONE_TEXT.to_string());
         }
-        if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
-            let parts: Option<Vec<String>> = split_types(inner).iter().map(|part| self.made_text(part)).collect();
+        if let Some(parts) = rust_types::tuple_parts(ty) {
+            let parts: Option<Vec<String>> = parts.iter().map(|part| self.made_text(part)).collect();
             return parts.map(|parts| format!("({})", parts.join(", ")));
         }
         // A structure the recorder makes, of `Default` or decoded from zero bytes, shows each field's zero (`zero_text`):
@@ -995,8 +962,8 @@ impl Writer<'_, '_> {
             }
         }
         // The type of the answer at a position of the result's tuple (or the whole result's).
-        let inner = result.strip_prefix("Result<").and_then(|rest| rest.strip_suffix('>')).map_or(result.to_string(), |rest| split_types(rest).first().cloned().unwrap_or_default());
-        let tuple_types = inner.trim().strip_prefix('(').and_then(|rest| rest.strip_suffix(')')).map(split_types).unwrap_or_default();
+        let inner = result.strip_prefix("Result<").and_then(|rest| rest.strip_suffix('>')).map_or(result.to_string(), |rest| rust_types::split_types(rest).first().cloned().unwrap_or_default());
+        let tuple_types = rust_types::tuple_parts(inner.trim()).unwrap_or_default();
         // (A tuple has two parts or more: the trait writes no tuple of one.)
         let type_at = |at: usize| if tuple_types.is_empty() { inner.clone() } else { tuple_types.get(at).cloned().unwrap_or_default() };
         let mut answers: Vec<String> = Vec::new();
@@ -1453,7 +1420,9 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     let text = writer.recorder(api);
     writer.recorders_answers.borrow_mut().append(&mut writer.recorded_answers.borrow_mut());
     writer.struct_values.borrow_mut().clear();
-    let mut text = with_recorder_imports(g, &text);
+    let mut aliases = super::write::interface_aliases(g);
+    aliases.extend(g.apis.iter().map(|other| (recorder_alias(other.folder), format!("{}_recorder", package(other).replace('-', "_")))));
+    let mut text = super::write::with_aliases(&text, &aliases);
     let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join("recorder");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
@@ -1491,30 +1460,6 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     Ok(format!("RECORDER {}: written\n", spec.folder))
-}
-
-/// Adds `use` lines for every crate of the set a recorder names by alias.
-fn with_recorder_imports(g: &crate::emit::Generator<'_>, text: &str) -> String {
-    let mut imports = Vec::new();
-    let named = |needle: &str| text.lines().any(|line| !line.starts_with("use ") && !line.starts_with("//") && line.contains(needle));
-    for api in g.apis.iter() {
-        if named(&format!("{}::", alias(api))) {
-            imports.push(format!("use {} as {};", package(api).replace('-', "_"), alias(api)));
-        }
-        if named(&format!("{}::", recorder_alias(api.folder))) {
-            imports.push(format!("use {}_recorder as {};", package(api).replace('-', "_"), recorder_alias(api.folder)));
-        }
-        let _ = direct_alias(api.folder);
-    }
-    let lines: Vec<&str> = text.lines().collect();
-    let at = lines.iter().position(|line| !(line.starts_with("//!") || line.starts_with("#![") || line.is_empty())).unwrap_or(lines.len());
-    let mut out = lines[..at].join("\n");
-    out.push('\n');
-    out.push_str(&imports.join("\n"));
-    out.push_str("\n\n");
-    out.push_str(&lines[at..].join("\n"));
-    out.push('\n');
-    out
 }
 
 #[cfg(test)]
@@ -1783,16 +1728,5 @@ mod made_value_guard_tests {
             assert_eq!(writer.made_value("(Option<Pair<u8, u16>>, Vec<u32>)").as_deref(), Some("(None, Vec::new())"));
             assert_eq!(writer.made_text("(Option<Pair<u8, u16>>, Vec<u32>)").as_deref(), Some("(None, [])"));
         });
-    }
-}
-
-#[cfg(test)]
-mod split_tests {
-    /// A list splits at its top-level commas only: none inside parentheses, angle brackets or square brackets.
-    #[test]
-    fn a_list_splits_at_its_top_level_commas_only() {
-        assert_eq!(super::split_types("A<B, C>, (D, E), [F; 2], G"), ["A<B, C>", "(D, E)", "[F; 2]", "G"]);
-        assert_eq!(super::split_types(crate::rust_types::U32), [crate::rust_types::U32]);
-        assert_eq!(super::split_types(" "), Vec::<String>::new());
     }
 }

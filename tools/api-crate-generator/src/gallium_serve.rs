@@ -11,10 +11,40 @@
 
 use std::fmt::Write as _;
 
-use crate::cheader::Header;
-use crate::gallium::{Entry, PLAN, Role};
-use crate::gallium_glue::{c_flat, rust_flat};
+use crate::c_types;
+use crate::cheader::{HANDLE_PREFIX, Header, NAME_LIST_SEPARATOR};
+use crate::gallium::{CONTEXT, DESTROY, Entry, GALLIUM_STRUCTURE_PREFIX, PIPE_CONTEXT, PIPE_SCREEN, PLAN, Role};
+use crate::gallium_glue::{HEADER_C, HEADER_RUST, c_flat, rust_flat};
+use crate::names;
 use crate::rust_types;
+
+/// Mesa's bounds of the slice's two lists (p_state.h).
+const MOST_SAMPLERS: &str = "PIPE_MAX_SAMPLERS";
+const MOST_ATTRIBUTES: &str = "PIPE_MAX_ATTRIBS";
+/// serve.rs and serve.c but what each planned pointer adds, whose place a marker holds.
+const SERVE_RUST: &str = include_str!("../templates/gallium/serve.rs");
+const SERVE_C: &str = include_str!("../templates/gallium/serve.c");
+/// The lines finding the screen a call names, and its context: each answers zero, which C reads as refused, where the
+/// key is not held.
+const FIND_SCREEN: &str = "    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n";
+const FIND_CONTEXT: &str = "    let Some(context) = served.contexts.get(context) else { return 0 };\n";
+/// The lines ending a screen, which leaves the registry first.
+const END_SCREEN: &str = "    let Some(served) = registry::take_screen::<Served<G>>(screen) else { return 0 };\n    served.screen.destroy();\n    1\n";
+/// What serve.c calls the table's owner in the function that fills it.
+const SCREEN_VARIABLE: &str = "screen";
+const CONTEXT_VARIABLE: &str = "pipe";
+
+/// A type as Rust and as C name it.
+type BothTypes = (&'static str, &'static str);
+/// An object's key, or a number the size of a pointer.
+const KEY: BothTypes = (rust_types::USIZE, c_types::USIZE);
+/// Whether a call was served.
+const SERVED: BothTypes = (rust_types::U8, c_types::U8);
+const UNSIGNED_NUMBER: BothTypes = (rust_types::U32, c_types::U32);
+const DECLARED_VALUE: BothTypes = (rust_types::I32, c_types::I32);
+/// The two bounded lists, declared in serve.rs and in serve.c.
+const KEYS_LIST: BothTypes = ("KeysList", "struct wc_keys");
+const VERTEX_ELEMENTS_LIST: BothTypes = ("VertexElementsList", "struct wc_vertex_elements");
 
 /// How the slice's pointers are served.
 #[derive(Clone, Copy)]
@@ -39,97 +69,102 @@ enum Served {
 
 /// The slice, in the table's order: (structure, pointer, how).
 const SLICE: &[(&str, &str, Served)] = &[
-    ("pipe_screen", "context_create", Served::ContextCreate),
-    ("pipe_screen", "destroy", Served::ScreenDestroy),
-    ("pipe_context", "destroy", Served::ContextDestroy),
-    ("pipe_context", "create_blend_state", Served::Make("Blend", "pipe_blend_state")),
-    ("pipe_context", "bind_blend_state", Served::Bind("Blend")),
-    ("pipe_context", "delete_blend_state", Served::Delete("Blend")),
-    ("pipe_context", "create_depth_stencil_alpha_state", Served::Make("DepthStencilAlpha", "pipe_depth_stencil_alpha_state")),
-    ("pipe_context", "bind_depth_stencil_alpha_state", Served::Bind("DepthStencilAlpha")),
-    ("pipe_context", "delete_depth_stencil_alpha_state", Served::Delete("DepthStencilAlpha")),
-    ("pipe_context", "create_rasterizer_state", Served::Make("Rasterizer", "pipe_rasterizer_state")),
-    ("pipe_context", "bind_rasterizer_state", Served::Bind("Rasterizer")),
-    ("pipe_context", "delete_rasterizer_state", Served::Delete("Rasterizer")),
-    ("pipe_context", "create_sampler_state", Served::Make("Sampler", "pipe_sampler_state")),
-    ("pipe_context", "bind_sampler_states", Served::BindSlots("Sampler", "PIPE_MAX_SAMPLERS")),
-    ("pipe_context", "delete_sampler_state", Served::Delete("Sampler")),
-    ("pipe_context", "create_vertex_elements_state", Served::MakeList("VertexElements", "pipe_vertex_element", "PIPE_MAX_ATTRIBS")),
-    ("pipe_context", "bind_vertex_elements_state", Served::Bind("VertexElements")),
-    ("pipe_context", "delete_vertex_elements_state", Served::Delete("VertexElements")),
+    (PIPE_SCREEN, "context_create", Served::ContextCreate),
+    (PIPE_SCREEN, DESTROY, Served::ScreenDestroy),
+    (PIPE_CONTEXT, DESTROY, Served::ContextDestroy),
+    (PIPE_CONTEXT, "create_blend_state", Served::Make("Blend", "pipe_blend_state")),
+    (PIPE_CONTEXT, "bind_blend_state", Served::Bind("Blend")),
+    (PIPE_CONTEXT, "delete_blend_state", Served::Delete("Blend")),
+    (PIPE_CONTEXT, "create_depth_stencil_alpha_state", Served::Make("DepthStencilAlpha", "pipe_depth_stencil_alpha_state")),
+    (PIPE_CONTEXT, "bind_depth_stencil_alpha_state", Served::Bind("DepthStencilAlpha")),
+    (PIPE_CONTEXT, "delete_depth_stencil_alpha_state", Served::Delete("DepthStencilAlpha")),
+    (PIPE_CONTEXT, "create_rasterizer_state", Served::Make("Rasterizer", "pipe_rasterizer_state")),
+    (PIPE_CONTEXT, "bind_rasterizer_state", Served::Bind("Rasterizer")),
+    (PIPE_CONTEXT, "delete_rasterizer_state", Served::Delete("Rasterizer")),
+    (PIPE_CONTEXT, "create_sampler_state", Served::Make("Sampler", "pipe_sampler_state")),
+    (PIPE_CONTEXT, "bind_sampler_states", Served::BindSlots("Sampler", MOST_SAMPLERS)),
+    (PIPE_CONTEXT, "delete_sampler_state", Served::Delete("Sampler")),
+    (PIPE_CONTEXT, "create_vertex_elements_state", Served::MakeList("VertexElements", "pipe_vertex_element", MOST_ATTRIBUTES)),
+    (PIPE_CONTEXT, "bind_vertex_elements_state", Served::Bind("VertexElements")),
+    (PIPE_CONTEXT, "delete_vertex_elements_state", Served::Delete("VertexElements")),
 ];
 
-/// The kinds the slice holds, each a map of the registry: (kind, field).
-const HELD: &[(&str, &str)] = &[
-    ("Context", "contexts"),
-    ("Blend", "blend"),
-    ("DepthStencilAlpha", "depth_stencil_alpha"),
-    ("Rasterizer", "rasterizer"),
-    ("Sampler", "sampler"),
-    ("VertexElements", "vertex_elements"),
-];
+/// The kinds of state the slice holds, each in a map of the registry named for it (`field_of`). (The contexts' map is
+/// serve.rs's own.)
+const STATES: &[&str] = &["Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements"];
 
-fn field_of(kind: &str) -> &'static str {
-    HELD.iter().find(|(held, _)| *held == kind).map_or("contexts", |(_, field)| field)
+/// Returns the registry's field holding the states of `kind`.
+fn field_of(kind: &str) -> String {
+    names::snake_case(kind)
 }
 
-/// Returns the table entry's name: the pointer's, the screen's destroy `screen_destroy`, the context's `context_destroy`.
+/// Returns the table entry's name: the pointer's, and for a screen's or a context's destroy, `screen_destroy` or
+/// `context_destroy`.
 fn entry_name(structure: &str, pointer: &str) -> String {
-    match (structure, pointer) {
-        ("pipe_screen", "destroy") => "screen_destroy".to_string(),
-        ("pipe_context", "destroy") => "context_destroy".to_string(),
+    match pointer {
+        DESTROY => format!("{}_{DESTROY}", structure.trim_start_matches(GALLIUM_STRUCTURE_PREFIX)),
         _ => pointer.to_string(),
     }
 }
 
-/// Returns the C and Rust types of one table entry.
-///
-/// They are the C return, the C parameters after the two keys, the Rust parameters after the two keys, and the Rust
-/// return.
-fn entry_types(how: Served) -> (String, String, String, &'static str) {
+/// One parameter of a table entry after the two keys: its name, and its type as Rust and as C name it.
+struct Passed {
+    name: &'static str,
+    rust: String,
+    c: String,
+}
+
+/// Returns the parameters of one table entry after the two keys.
+fn passed(how: Served) -> Vec<Passed> {
+    let value = |name, (rust, c): BothTypes| Passed { name, rust: rust.to_string(), c: c.to_string() };
     match how {
-        Served::ContextCreate => ("uintptr_t".into(), "uintptr_t priv, uint32_t flags".into(), "private: usize, flags: u32".into(), rust_types::USIZE),
-        Served::ScreenDestroy | Served::ContextDestroy => ("uint8_t".into(), String::new(), String::new(), rust_types::U8),
-        Served::Make(_, structure) => ("uintptr_t".into(), format!("struct {} state", c_flat(structure)), format!("state: {}", rust_flat(structure)), rust_types::USIZE),
-        Served::MakeList(..) => ("uintptr_t".into(), "struct wc_vertex_elements list".into(), "list: VertexElementsList".into(), rust_types::USIZE),
-        Served::Bind(_) | Served::Delete(_) => ("uint8_t".into(), "uintptr_t state".into(), "state: usize".into(), rust_types::U8),
-        Served::BindSlots(..) => ("uint8_t".into(), "int32_t shader, uint32_t start_slot, struct wc_keys slots".into(), "shader: i32, start_slot: u32, slots: KeysList".into(), rust_types::U8),
+        Served::ContextCreate => vec![value("private", KEY), value("flags", UNSIGNED_NUMBER)],
+        Served::ScreenDestroy | Served::ContextDestroy => Vec::new(),
+        Served::Make(_, structure) => vec![Passed { name: "state", rust: rust_flat(structure), c: format!("struct {}", c_flat(structure)) }],
+        Served::MakeList(..) => vec![value("list", VERTEX_ELEMENTS_LIST)],
+        Served::Bind(_) | Served::Delete(_) => vec![value("state", KEY)],
+        Served::BindSlots(..) => vec![value("shader", DECLARED_VALUE), value("start_slot", UNSIGNED_NUMBER), value("slots", KEYS_LIST)],
+    }
+}
+
+/// Returns the type of a table entry's answer: the key of what it made, or whether it was served.
+fn answered(how: Served) -> BothTypes {
+    match how {
+        Served::ContextCreate | Served::Make(..) | Served::MakeList(..) => KEY,
+        Served::ScreenDestroy | Served::ContextDestroy | Served::Bind(_) | Served::BindSlots(..) | Served::Delete(_) => SERVED,
     }
 }
 
 /// Returns the Rust function one entry points at, generic over the implementation.
 fn rust_function(structure: &str, pointer: &str, how: Served) -> String {
     let name = entry_name(structure, pointer);
-    let (_, _, params, ret) = entry_types(how);
-    let params = if params.is_empty() { String::new() } else { format!(", {params}") };
-    let (key_params, find_context) = match how {
-        Served::ContextCreate | Served::ScreenDestroy => ("screen: usize, _context: usize", ""),
-        _ => ("screen: usize, context: usize", "    let Some(context) = served.contexts.get(context) else { return 0 };\n"),
-    };
-    let find_screen = "    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n";
+    let params: String = passed(how).iter().map(|param| format!(", {}: {}", param.name, param.rust)).collect();
+    let (ret, _) = answered(how);
+    // (The screen's own two calls name no context.)
+    let context = if structure == PIPE_SCREEN { "_context" } else { "context" };
     let body = match how {
-        Served::ContextCreate => format!("{find_screen}    let Ok(private) = u64::try_from(private) else {{ return 0 }};\n    served.screen.context_create(private, flags).map_or(0, |made| served.contexts.insert(made))\n"),
-        Served::ScreenDestroy => "    let Some(served) = registry::take_screen::<Served<G>>(screen) else { return 0 };\n    served.screen.destroy();\n    1\n".to_string(),
-        Served::ContextDestroy => format!("{find_screen}    let Some(context) = served.contexts.take(context) else {{ return 0 }};\n    context.destroy();\n    1\n"),
+        Served::ContextCreate => format!("{FIND_SCREEN}    let Ok(private) = u64::try_from(private) else {{ return 0 }};\n    served.screen.context_create(private, flags).map_or(0, |made| served.contexts.insert(made))\n"),
+        Served::ScreenDestroy => END_SCREEN.to_string(),
+        Served::ContextDestroy => format!("{FIND_SCREEN}    let Some(context) = served.contexts.take(context) else {{ return 0 }};\n    context.destroy();\n    1\n"),
         Served::Make(kind, _) => format!(
-            "{find_screen}{find_context}    let held = Held::<G>::new();\n    let Some(owned) = state.owned(&held) else {{ return 0 }};\n    context.{pointer}(&owned).map_or(0, |made| served.{}.insert(made))\n",
+            "{FIND_SCREEN}{FIND_CONTEXT}    let held = Held::<G>::new();\n    let Some(owned) = state.owned(&held) else {{ return 0 }};\n    context.{pointer}(&owned).map_or(0, |made| served.{}.insert(made))\n",
             field_of(kind)
         ),
         Served::MakeList(kind, _, _) => format!(
-            "{find_screen}{find_context}    let held = Held::<G>::new();\n    let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else {{ return 0 }};\n    let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else {{ return 0 }};\n    context.{pointer}(&owned).map_or(0, |made| served.{}.insert(made))\n",
+            "{FIND_SCREEN}{FIND_CONTEXT}    let held = Held::<G>::new();\n    let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else {{ return 0 }};\n    let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else {{ return 0 }};\n    context.{pointer}(&owned).map_or(0, |made| served.{}.insert(made))\n",
             field_of(kind)
         ),
         Served::Bind(kind) => format!(
-            "{find_screen}{find_context}    let object = if state == 0 {{ None }} else {{\n        let Some(object) = served.{}.get(state) else {{ return 0 }};\n        Some(object)\n    }};\n    context.{pointer}(object.as_deref());\n    1\n",
+            "{FIND_SCREEN}{FIND_CONTEXT}    let object = if state == 0 {{ None }} else {{\n        let Some(object) = served.{}.get(state) else {{ return 0 }};\n        Some(object)\n    }};\n    context.{pointer}(object.as_deref());\n    1\n",
             field_of(kind)
         ),
         Served::BindSlots(kind, _) => format!(
-            "{find_screen}{find_context}    let Some(keys) = slots.keys.get(..usize::try_from(slots.count).unwrap_or(usize::MAX)) else {{ return 0 }};\n    let mut objects = Vec::with_capacity(keys.len());\n    for &key in keys {{\n        if key == 0 {{\n            objects.push(None);\n        }} else {{\n            let Some(object) = served.{}.get(key) else {{ return 0 }};\n            objects.push(Some(object));\n        }}\n    }}\n    let lent: Vec<_> = objects.iter().map(Option::as_deref).collect();\n    context.{pointer}(values::MesaShaderStage(shader), start_slot, &lent);\n    1\n",
+            "{FIND_SCREEN}{FIND_CONTEXT}    let Some(keys) = slots.keys.get(..usize::try_from(slots.count).unwrap_or(usize::MAX)) else {{ return 0 }};\n    let mut objects = Vec::with_capacity(keys.len());\n    for &key in keys {{\n        if key == 0 {{\n            objects.push(None);\n        }} else {{\n            let Some(object) = served.{}.get(key) else {{ return 0 }};\n            objects.push(Some(object));\n        }}\n    }}\n    let lent: Vec<_> = objects.iter().map(Option::as_deref).collect();\n    context.{pointer}(values::MesaShaderStage(shader), start_slot, &lent);\n    1\n",
             field_of(kind)
         ),
-        Served::Delete(kind) => format!("{find_screen}{find_context}    let Some(object) = served.{}.take(state) else {{ return 0 }};\n    context.{pointer}(object);\n    1\n", field_of(kind)),
+        Served::Delete(kind) => format!("{FIND_SCREEN}{FIND_CONTEXT}    let Some(object) = served.{}.take(state) else {{ return 0 }};\n    context.{pointer}(object);\n    1\n", field_of(kind)),
     };
-    format!("/// Mesa's `{structure}.{pointer}`, from its trampoline in serve.c.\nextern \"C\" fn {name}<G: Servable>({key_params}{params}) -> {ret} {{\n{body}}}\n")
+    format!("/// Mesa's `{structure}.{pointer}`, from its trampoline in serve.c.\nextern \"C\" fn {name}<G: Servable>(screen: usize, {context}: usize{params}) -> {ret} {{\n{body}}}\n")
 }
 
 /// Returns the C trampoline of one pointer.
@@ -173,59 +208,50 @@ fn slice_is_planned(plan: &[Entry]) -> Result<(), String> {
 pub fn generate(header: &Header) -> Result<(String, String, String), String> {
     let bound = |name: &str| header.known_numbers.get(name).copied().ok_or_else(|| format!("no value for {name}"));
     slice_is_planned(PLAN)?;
-    let samplers = bound("PIPE_MAX_SAMPLERS")?;
-    let attributes = bound("PIPE_MAX_ATTRIBS")?;
-    // Rust.
-    let mut rust = String::new();
     let mut table = String::new();
     let mut filled = String::new();
-    for (structure, pointer, how) in SLICE {
-        let name = entry_name(structure, pointer);
-        let (_, _, params, ret) = entry_types(*how);
-        let params = if params.is_empty() { String::new() } else { format!(", {}", params.split(", ").map(|param| param.split(": ").nth(1).unwrap_or_default()).collect::<Vec<_>>().join(", ")) };
-        let _ = writeln!(table, "    /// `{structure}.{pointer}`.\n    {name}: extern \"C\" fn(usize, usize{params}) -> {ret},");
-        let _ = writeln!(filled, "            {name}: {name}::<G>,");
-        rust.push_str(&rust_function(structure, pointer, *how));
-        rust.push('\n');
-    }
-    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| format!("{kind}: Send + Sync")).collect();
-    let maps: String = HELD.iter().skip(1).map(|(kind, field)| format!("    /// Each {kind} Mesa holds, by key.\n    pub {field}: Map<G::{kind}>,\n")).collect();
-    let new_maps: String = HELD.iter().skip(1).map(|(_, field)| format!("            {field}: Map::default(),\n")).collect();
-    let header_rust = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
-    let rust_file = format!(
-        "{header_rust}//! The serving glue's first slice: the screen's and the context's life and the five states. Each entry of `Table` is\n//! called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,\n//! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.\n\nuse wcontainers_gallium::{{Gallium, GalliumContext, values}};\n\nuse crate::flat::*;\nuse crate::held::Held;\nuse crate::registry::{{self, Map}};\n\n/// An implementation the glue can serve: its objects may be used from Mesa's threads.\npub trait Servable: Gallium<{}> + Send + Sync + 'static {{}}\n\nimpl<G: Gallium<{}> + Send + Sync + 'static> Servable for G {{}}\n\n/// A bounded list of keys (states at slots), as serve.c's `struct wc_keys`: `count` of them, at most {samplers}.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct KeysList {{\n    /// How many keys are given.\n    pub count: u32,\n    /// The keys (zero names none).\n    pub keys: [usize; {samplers}],\n}}\n\n/// A bounded list of vertex elements, as serve.c's `struct wc_vertex_elements`: `count` of them, at most {attributes}.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct VertexElementsList {{\n    /// How many elements are given.\n    pub count: u32,\n    /// The elements.\n    pub elements: [{}; {attributes}],\n}}\n\n/// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).\n#[repr(C)]\npub struct Table {{\n{table}}}\n\n/// A screen being served: the implementation, the objects Mesa holds by key, and the table its trampolines call.\npub struct Served<G: Servable> {{\n    /// The implementation.\n    pub screen: G,\n    /// Each context Mesa holds, by key.\n    pub contexts: Map<G::Context>,\n{maps}    /// The table serve.c's trampolines call; it lives as long as the screen is served.\n    pub table: Table,\n}}\n\nimpl<G: Servable> Served<G> {{\n    /// A screen of the implementation, with nothing held yet.\n    pub fn new(screen: G) -> Served<G> {{\n        Served {{\n            screen,\n            contexts: Map::default(),\n{new_maps}            table: Table {{\n{filled}            }},\n        }}\n    }}\n}}\n\n#[cfg(mesa)]\n#[expect(unsafe_code, reason = \"serve.c defines wc_screen_create as declared here\")]\nunsafe extern \"C\" {{\n    fn wc_screen_create(key: usize, table: *const Table) -> usize;\n}}\n\n/// Serves an implementation: the address of the `struct pipe_screen` Mesa calls (a number Rust never follows), or None\n/// where C could not allocate it.\n#[cfg(mesa)]\npub fn serve<G: Servable>(screen: G) -> Option<usize> {{\n    let served = std::sync::Arc::new(Served::new(screen));\n    let key = registry::keep_screen(std::sync::Arc::clone(&served));\n    #[expect(unsafe_code, reason = \"serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen\")]\n    // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.\n    let address = unsafe {{ wc_screen_create(key, &raw const served.table) }};\n    if address == 0 {{\n        let _ = registry::take_screen::<Served<G>>(key);\n        return None;\n    }}\n    Some(address)\n}}\n\n{rust}",
-        kinds_bound.join(", "),
-        kinds_bound.join(", "),
-        rust_flat("pipe_vertex_element"),
-    );
-    // C.
-    let mut c = String::new();
-    let _ = writeln!(c, "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table\n * by value; C frees what it allocated only when Rust answers that it was live. */\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n\n#include \"flat.h\"\n");
-    let _ = writeln!(c, "struct wc_keys {{\n    uint32_t count;\n    uintptr_t keys[PIPE_MAX_SAMPLERS];\n}};\n\nstruct wc_vertex_elements {{\n    uint32_t count;\n    struct {} elements[PIPE_MAX_ATTRIBS];\n}};\n", c_flat("pipe_vertex_element"));
+    let mut functions = String::new();
     let mut c_table = String::new();
-    for (structure, pointer, how) in SLICE {
-        let name = entry_name(structure, pointer);
-        let (ret, params, _, _) = entry_types(*how);
-        let params = if params.is_empty() { String::new() } else { format!(", {params}") };
-        let _ = writeln!(c_table, "    {ret} (*{name})(uintptr_t screen, uintptr_t context{params});");
-    }
-    let _ = writeln!(c, "/* Rust's table (serve.rs `Table`, the same order). */\nstruct wc_table {{\n{c_table}}};\n\nstruct wc_screen {{\n    struct pipe_screen base;\n    uintptr_t key;\n    const struct wc_table *table;\n}};\n\nstruct wc_context {{\n    struct pipe_context base;\n    uintptr_t key;\n    struct wc_screen *screen;\n}};\n\nstatic void wc_context_pointers(struct pipe_context *pipe);\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table);\nsize_t wc_table_size(void);\n");
+    let mut trampolines = String::new();
     let mut context_pointers = String::new();
     let mut screen_pointers = String::new();
     for (structure, pointer, how) in SLICE {
-        c.push_str(&c_trampoline(structure, pointer, *how));
-        c.push('\n');
-        let line = format!("    pipe->{pointer} = wc_{};\n", entry_name(structure, pointer));
-        if *structure == "pipe_screen" { screen_pointers.push_str(&line.replace("pipe->", "screen->")) } else { context_pointers.push_str(&line) }
+        let name = entry_name(structure, pointer);
+        let (ret, c_ret) = answered(*how);
+        let types: String = passed(*how).iter().map(|param| format!(", {}", param.rust)).collect();
+        let c_params: String = passed(*how).iter().map(|param| format!(", {} {}", param.c, param.name)).collect();
+        let _ = writeln!(table, "    /// `{structure}.{pointer}`.\n    {name}: extern \"C\" fn(usize, usize{types}) -> {ret},");
+        let _ = writeln!(filled, "                {name}: {name}::<G>,");
+        let _ = writeln!(functions, "\n{}", rust_function(structure, pointer, *how).trim_end());
+        let _ = writeln!(c_table, "    {c_ret} (*{name})(uintptr_t screen, uintptr_t context{c_params});");
+        let _ = writeln!(trampolines, "{}", c_trampoline(structure, pointer, *how));
+        let (owner, pointers) = if *structure == PIPE_SCREEN { (SCREEN_VARIABLE, &mut screen_pointers) } else { (CONTEXT_VARIABLE, &mut context_pointers) };
+        let _ = writeln!(pointers, "    {owner}->{pointer} = {HANDLE_PREFIX}{name};");
     }
-    let _ = writeln!(c, "static void wc_context_pointers(struct pipe_context *pipe)\n{{\n{context_pointers}}}\n\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)\n{{\n    struct wc_screen *s = calloc(1, sizeof *s);\n    if (!s || !table)\n        return 0;\n    s->key = key;\n    s->table = table;\n    struct pipe_screen *screen = &s->base;\n{screen_pointers}    return (uintptr_t)screen;\n}}\n\n/* The table's size, which the Rust side checks against its own. */\nsize_t wc_table_size(void)\n{{\n    return sizeof(struct wc_table);\n}}");
-    Ok((rust_file, c, format!("GALLIUM SERVED: {} pointers of the slice (of {} planned)\n", SLICE.len(), PLAN.len())))
+    let kinds_bound: Vec<String> = std::iter::once(CONTEXT).chain(STATES.iter().copied()).map(|kind| format!("{kind}: Send + Sync")).collect();
+    let maps: String = STATES.iter().map(|kind| format!("    /// Each {kind} Mesa holds, by key.\n    pub {}: Map<G::{kind}>,\n", field_of(kind))).collect();
+    let new_maps: String = STATES.iter().map(|kind| format!("            {}: Map::default(),\n", field_of(kind))).collect();
+    let rust = SERVE_RUST
+        .replace("KindsBound", &kinds_bound.join(NAME_LIST_SEPARATOR))
+        .replace("SAMPLERS", &bound(MOST_SAMPLERS)?.to_string())
+        .replace("ATTRIBUTES", &bound(MOST_ATTRIBUTES)?.to_string())
+        .replace("    // @TABLE@\n", &table)
+        .replace("    // @MAPS@\n", &maps)
+        .replace("            // @NEW_MAPS@\n", &new_maps)
+        .replace("                // @FILLED@\n", &filled);
+    let c = SERVE_C
+        .replace("@TABLE@", &c_table)
+        .replace("@TRAMPOLINES@", &trampolines)
+        .replace("@CONTEXT_POINTERS@", &context_pointers)
+        .replace("@SCREEN_POINTERS@", &screen_pointers);
+    let report = format!("GALLIUM SERVED: {} pointers of the slice (of {} planned)\n", SLICE.len(), PLAN.len());
+    Ok((format!("{HEADER_RUST}{rust}{functions}"), format!("{HEADER_C}{c}"), report))
 }
 
 #[cfg(test)]
 mod made_up_plans {
     use super::{SLICE, slice_is_planned};
-    use crate::gallium::{Entry, Role};
+    use crate::gallium::{Entry, PIPE_CONTEXT, PIPE_SCREEN, Role};
 
     /// Returns a planned pointer of a made-up plan.
     fn entry(structure: &'static str, pointer: &'static str, roles: &'static [Role]) -> Entry {
@@ -243,7 +269,7 @@ mod made_up_plans {
         const FILLS: &[Role] = &[Role::MesaFills("u_default_it")];
         // The decoys, then the slice's own entries, the first with `first` roles or none.
         let plan = |first: Option<&'static [Role]>| -> Vec<Entry> {
-            let decoys = SLICE.iter().map(|&(_, pointer, _)| entry("u_transfer_vtbl", pointer, SAME)).chain([entry("pipe_screen", "other", SAME), entry("pipe_context", "other", SAME)]);
+            let decoys = SLICE.iter().map(|&(_, pointer, _)| entry("u_transfer_vtbl", pointer, SAME)).chain([entry(PIPE_SCREEN, "other", SAME), entry(PIPE_CONTEXT, "other", SAME)]);
             let own = SLICE.iter().enumerate().filter_map(|(at, &(structure, pointer, _))| if at == 0 { first.map(|roles| entry(structure, pointer, roles)) } else { Some(entry(structure, pointer, READS)) });
             decoys.chain(own).collect()
         };

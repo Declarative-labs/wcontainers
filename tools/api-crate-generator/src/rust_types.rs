@@ -1,5 +1,7 @@
 //! Rust's names of its number types, `bool` and `None`.
 
+use crate::cheader::NAME_LIST_SEPARATOR;
+
 /// The 8-bit unsigned integer.
 pub(crate) const U8: &str = "u8";
 /// The 16-bit unsigned integer.
@@ -29,6 +31,20 @@ pub(crate) const F64: &str = "f64";
 /// No value.
 pub(crate) const NONE_TEXT: &str = "None";
 
+/// The starts of a list's, an optional value's and a fallible answer's types.
+pub(crate) const LIST_START: &str = "Vec<";
+pub(crate) const OPTION_START: &str = "Option<";
+pub(crate) const RESULT_START: &str = "Result<";
+/// The type, and the value, of nothing.
+pub(crate) const UNIT: &str = "()";
+/// A list of no element, and the value a type's `Default` gives.
+pub(crate) const EMPTY_LIST: &str = "Vec::new()";
+pub(crate) const DEFAULT_VALUE: &str = "Default::default()";
+/// The module of an interface crate's structures, in a structure's path.
+pub(crate) const STRUCTURES_MODULE: &str = "::structures::";
+/// A method's receiver.
+pub(crate) const RECEIVER: &str = "&self";
+
 /// Rust's integer types: the unsigned ones by width, then the signed ones.
 pub(crate) const INTEGERS: [&str; 10] = [U8, U16, U32, U64, USIZE, I8, I16, I32, I64, ISIZE];
 /// Rust's floating-point number types.
@@ -46,11 +62,59 @@ pub(crate) fn number_layout(name: &str) -> Option<(usize, usize)> {
     Some((size, size))
 }
 
+/// Splits a list of types at its top-level commas.
+pub(crate) fn split_types(list: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0_i32, 0);
+    for (at, ch) in list.char_indices() {
+        match ch {
+            '(' | '<' | '[' => depth += 1,
+            ')' | '>' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(list[start..at].trim().to_string());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    if !list[start..].trim().is_empty() {
+        parts.push(list[start..].trim().to_string());
+    }
+    parts
+}
+
+/// Returns the types a tuple's type `ty` holds, none for any other type.
+pub(crate) fn tuple_parts(ty: &str) -> Option<Vec<String>> {
+    ty.strip_prefix('(')?.strip_suffix(')').map(split_types)
+}
+
+/// Returns an expression of a value of type `ty` that holds nothing: a list of no element, no value, or a tuple or fixed
+/// array each part of which holds nothing.
+///
+/// Any other type's is `of_one`'s; none where a part has none.
+pub(crate) fn holding_nothing(ty: &str, of_one: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let ty = ty.trim();
+    if ty.starts_with(LIST_START) {
+        return Some(EMPTY_LIST.to_string());
+    }
+    if ty.starts_with(OPTION_START) {
+        return Some(NONE_TEXT.to_string());
+    }
+    if let Some(parts) = tuple_parts(ty) {
+        let values: Option<Vec<String>> = parts.iter().map(|part| holding_nothing(part, of_one)).collect();
+        return values.map(|values| format!("({})", values.join(NAME_LIST_SEPARATOR)));
+    }
+    if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
+        return holding_nothing(element, of_one).map(|value| format!("core::array::from_fn(|_| {value})"));
+    }
+    of_one(ty)
+}
+
 #[cfg(test)]
 mod tests {
     use std::any::type_name;
 
-    use super::{FLOATS, INTEGERS, number_layout};
+    use super::{FLOATS, INTEGERS, holding_nothing, number_layout, split_types};
 
     /// Checks that each name is the name Rust itself gives its type.
     #[test]
@@ -82,5 +146,25 @@ mod tests {
         assert_eq!(INTEGERS.map(number_layout), layouts.map(Some));
         assert_eq!(FLOATS.map(number_layout), [Some((size_of::<f32>(), align_of::<f32>())), Some((size_of::<f64>(), align_of::<f64>()))]);
         assert_eq!([super::BOOL, "u128", "", "u3"].map(number_layout), [None; 4]);
+    }
+
+    /// Checks that a list splits at its top-level commas only: none inside parentheses, angle brackets or square brackets.
+    #[test]
+    fn a_list_splits_at_its_top_level_commas_only() {
+        assert_eq!(split_types("A<B, C>, (D, E), [F; 2], G"), ["A<B, C>", "(D, E)", "[F; 2]", "G"]);
+        assert_eq!(split_types(super::U32), [super::U32]);
+        assert_eq!(split_types(" "), Vec::<String>::new());
+    }
+
+    /// Checks that a value holding nothing is empty at every level, its other parts given by the function passed.
+    ///
+    /// A part of no value leaves the whole without one.
+    #[test]
+    fn a_value_holding_nothing_is_empty_at_every_level() {
+        let of_one = |ty: &str| (ty != "X").then(|| format!("no {ty}"));
+        let made = ["Vec<X>", " Option<X> ", "()", "(A, Vec<(X, X)>)", "[[A; 2]; 3]", "A", "(A, X)", "[X; 2]", "X"].map(|ty| holding_nothing(ty, &of_one));
+        let nested = "core::array::from_fn(|_| core::array::from_fn(|_| no A))";
+        let expected = [Some("Vec::new()"), Some("None"), Some("()"), Some("(no A, Vec::new())"), Some(nested), Some("no A"), None, None, None];
+        assert_eq!(made.each_ref().map(Option::as_deref), expected);
     }
 }

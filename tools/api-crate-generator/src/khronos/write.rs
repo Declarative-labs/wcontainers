@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use super::classify::{Classified, Method, Part, Return, Scalar};
 use super::registry::{Param, Registry};
 use super::sets::Set;
+use crate::c_types;
 use crate::names;
 use crate::rust_types;
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
@@ -719,8 +720,8 @@ fn inside_type(command: &super::registry::Command) -> Result<String, String> {
     };
     let params: Result<Vec<String>, String> = command.params.iter().map(param).collect();
     let ret = match (command.ret.pointers, command.ret.ptype.as_str()) {
-        (0, "void") => String::new(),
-        (1, "void") | (0, "EGLContext") | (0, "__eglMustCastToProperFunctionPointerType") => " -> *mut c_void".to_string(),
+        (0, c_types::VOID) => String::new(),
+        (1, c_types::VOID) | (0, "EGLContext") | (0, "__eglMustCastToProperFunctionPointerType") => " -> *mut c_void".to_string(),
         (0, ptype) => format!(" -> {}", super::classify_scalar(ptype).map(|s| s.c).ok_or_else(|| format!("{}: returns {ptype}", command.name))?),
         _ => return Err(format!("{}: return", command.name)),
     };
@@ -986,22 +987,7 @@ const FAKE_BY_HAND: &[&str] = &[
 
 /// C's spelling of a type the entry points are declared with.
 fn c_of(rust: &str) -> String {
-    let scalar = |t: &str| -> &'static str {
-        match t {
-            rust_types::U32 => "uint32_t",
-            rust_types::I32 => "int32_t",
-            rust_types::U8 => "uint8_t",
-            rust_types::I8 => "int8_t",
-            rust_types::I16 => "int16_t",
-            rust_types::U16 => "uint16_t",
-            rust_types::F32 => "float",
-            rust_types::F64 => "double",
-            rust_types::I64 => "int64_t",
-            rust_types::U64 => "uint64_t",
-            rust_types::ISIZE => "intptr_t",
-            _ => "void",
-        }
-    };
+    let scalar = |t: &str| c_types::of_rust(t).unwrap_or(c_types::VOID);
     match rust {
         "*mut c_void" => "void *".to_string(),
         "*const c_void" => "const void *".to_string(),
@@ -1028,7 +1014,7 @@ fn fake_method(method: &Method) -> String {
     let name = &method.command.name;
     let types: Vec<String> = method.parts.iter().map(|part| c_of(&c_param_type(part))).collect();
     let params: Vec<String> = types.iter().enumerate().map(|(at, ty)| format!("{ty} p{at}")).collect();
-    let ret = c_return_type(&method.ret).map_or("void".to_string(), |r| c_of(&r));
+    let ret = c_return_type(&method.ret).map_or(c_types::VOID.to_string(), |r| c_of(&r));
     let mut body = String::new();
     for (at, part) in method.parts.iter().enumerate() {
         let size = |elem: &Scalar| format!("sizeof({})", c_of(elem.c));
@@ -1071,11 +1057,11 @@ fn fake_method(method: &Method) -> String {
     for at in 0..types.len() {
         let _ = writeln!(body, "    (void)p{at};");
     }
-    if ret != "void" {
+    if ret != c_types::VOID {
         let value = if ret.contains('*') { "fake_handle()".to_string() } else { format!("({ret})fake_value()") };
         let _ = writeln!(body, "    return {value};");
     }
-    format!("static {ret} fake_{name}({}) {{\n{body}}}\n", if params.is_empty() { "void".to_string() } else { params.join(", ") })
+    format!("static {ret} fake_{name}({}) {{\n{body}}}\n", if params.is_empty() { c_types::VOID.to_string() } else { params.join(", ") })
 }
 
 /// The fake's OpenGL ES part: each command not written by hand, and the table eglGetProcAddress answers from.
@@ -1182,18 +1168,8 @@ mod value_tests {
     #[test]
     fn each_type_is_spelled_as_c_declares_it() {
         let cases = [
-            (crate::rust_types::U32, "uint32_t"),
-            (crate::rust_types::I32, "int32_t"),
-            (crate::rust_types::U8, "uint8_t"),
-            (crate::rust_types::I8, "int8_t"),
-            (crate::rust_types::I16, "int16_t"),
-            (crate::rust_types::U16, "uint16_t"),
-            (crate::rust_types::F32, "float"),
-            (crate::rust_types::F64, "double"),
-            (crate::rust_types::I64, "int64_t"),
-            (crate::rust_types::U64, "uint64_t"),
-            (crate::rust_types::ISIZE, "intptr_t"),
-            (crate::rust_types::BOOL, "void"),
+            (crate::rust_types::U32, crate::c_types::U32),
+            (crate::rust_types::BOOL, crate::c_types::VOID),
             ("*mut c_void", "void *"),
             ("*const c_void", "const void *"),
             ("*const *const u8", "const uint8_t *const *"),
@@ -1312,7 +1288,7 @@ mod body_tests {
     fn an_inside_commands_type_takes_its_scalars_and_addresses_and_fails_on_any_other() {
         let param = |ptype: &str, pointers| Param { name: "p".to_string(), ptype: ptype.to_string(), pointers, ..Param::default() };
         let command = |params, ret| Command { name: "eglMadeUp".to_string(), ret, params };
-        let void = param("void", 0);
+        let void = param(crate::c_types::VOID, 0);
         assert_eq!(super::inside_type(&command(vec![param("EGLint", 0), param("EGLDisplay", 0), param("EGLint", 1)], void.clone())), Ok("unsafe extern \"system\" fn(i32, *mut c_void, *mut c_void)".to_string()));
         assert_eq!(super::inside_type(&command(vec![param("EGLMadeUp", 0)], void)), Err("eglMadeUp: EGLMadeUp".to_string()));
         assert_eq!(super::inside_type(&command(Vec::new(), param("EGLint", 0))), Ok("unsafe extern \"system\" fn() -> i32".to_string()));

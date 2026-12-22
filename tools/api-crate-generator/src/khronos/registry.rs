@@ -350,18 +350,18 @@ mod made_up_registries {
         assert_eq!(params, [("read", true, 1), ("written", false, 1)]);
         // The prototype gives the command its name, and its return is named `return`.
         let made = &registry.commands["glMade"];
-        assert_eq!((made.name.as_str(), made.ret.name.as_str(), made.ret.ptype.as_str()), ("glMade", "return", "void"));
+        assert_eq!((made.name.as_str(), made.ret.name.as_str(), made.ret.ptype.as_str()), ("glMade", "return", crate::c_types::VOID));
         // With no `<ptype>`, the type is the last word of the text that is no `const`, wherever the `const` stands.
         let text = "<registry><commands><command><proto>void <name>eglMade</name></proto><param>const char *const <name>names</name></param></command></commands></registry>";
         let registry = read(text, "egl").expect("the made-up registry reads");
         let names = &registry.commands["eglMade"].params[0];
-        assert_eq!((names.ptype.as_str(), names.is_const, names.pointers), ("char", true, 1));
+        assert_eq!((names.ptype.as_str(), names.is_const, names.pointers), (crate::c_types::CHAR, true, 1));
         // With no `<ptype>`, only a first word `const` makes the pointee const, every `*` is a level of pointer, and the
         // type is the last word that is no `const`.
         let text = "<registry><commands><command><proto>void <name>eglOther</name></proto><param>char *const <name>a</name></param><param>const void **<name>b</name></param><param>struct wl_display *<name>c</name></param></command></commands></registry>";
         let registry = read(text, "egl").expect("the made-up registry reads");
         let params: Vec<(&str, &str, bool, usize)> = registry.commands["eglOther"].params.iter().map(|param| (param.name.as_str(), param.ptype.as_str(), param.is_const, param.pointers)).collect();
-        assert_eq!(params, [("a", "char", false, 1), ("b", "void", true, 2), ("c", "wl_display", false, 1)]);
+        assert_eq!(params, [("a", crate::c_types::CHAR, false, 1), ("b", crate::c_types::VOID, true, 2), ("c", "wl_display", false, 1)]);
     }
 
     /// Checks that with a `<ptype>`, the stars after the type count the pointer levels and a `const` among them is an
@@ -382,7 +382,7 @@ mod made_up_registries {
         let text = "<registry><commands><command><proto>void <name>glMade</name></proto><param>volatile const <ptype>GLuint</ptype> *<name>a</name></param><param><ptype>GLuint</ptype> const *<name>b</name></param><param>char const *<name>c</name></param><param>const void *const*<name>d</name></param><param>struct constants *<name>e</name></param><param>const <ptype>GLuint</ptype> <name>f</name></param></command></commands></registry>";
         let registry = read(text, "gles2").expect("the made-up registry reads");
         let params: Vec<(&str, &str, bool, usize, bool)> = registry.commands["glMade"].params.iter().map(|param| (param.name.as_str(), param.ptype.as_str(), param.is_const, param.pointers, param.inner_const)).collect();
-        assert_eq!(params, [("a", "GLuint", true, 1, false), ("b", "GLuint", true, 1, false), ("c", "char", true, 1, false), ("d", "void", true, 2, true), ("e", "constants", false, 1, false), ("f", "GLuint", true, 0, false)]);
+        assert_eq!(params, [("a", "GLuint", true, 1, false), ("b", "GLuint", true, 1, false), ("c", crate::c_types::CHAR, true, 1, false), ("d", crate::c_types::VOID, true, 2, true), ("e", "constants", false, 1, false), ("f", "GLuint", true, 0, false)]);
     }
 
     /// Checks that versions are compared by major number, then minor number.

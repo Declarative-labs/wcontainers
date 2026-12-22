@@ -8,7 +8,8 @@ use super::{BYTES_HELPERS, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, MEMORY_WRITER_IM
 use crate::api::Exception;
 use crate::emit::{HEADER, HELD_BYTES_TYPE, Key, alias, package};
 use crate::metadata::Method;
-use crate::names;
+use crate::cheader::LINE_COMMENT_START;
+use crate::names::{self, PATH_SEPARATOR};
 use crate::rust_types;
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
@@ -2035,9 +2036,12 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         files.push(("mapped.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/mapped.rs"))));
         files.push(("mapped_tests.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/mapped_tests.rs"))));
     }
+    // Every interface crate, and every other API's direct crate.
+    let mut aliases = interface_aliases(g);
+    aliases.extend(g.apis.iter().enumerate().filter(|(position, _)| *position != api).map(|(_, other)| (direct_alias(other.folder), format!("{}_direct", package(other).replace('-', "_")))));
     let mut all = String::new();
     for (name, text) in &files {
-        let text = with_direct_imports(g, api, text);
+        let text = with_aliases(text, &aliases);
         all.push_str(&text);
         std::fs::write(folder.join(name), text).map_err(|error| format!("{name}: {error}"))?;
     }
@@ -2381,31 +2385,48 @@ fn system_test(folder: &str) -> Option<&'static str> {
     }
 }
 
-/// Adds `use` lines for every crate of the set a direct crate's file names by alias.
-fn with_direct_imports(g: &crate::emit::Generator<'_>, own: usize, text: &str) -> String {
-    let mut imports = Vec::new();
-    let named = |needle: &str| text.lines().any(|line| !line.starts_with("use ") && !line.starts_with("//") && line.contains(needle));
-    for (position, api) in g.apis.iter().enumerate() {
-        if named(&format!("{}::", alias(api))) {
-            imports.push(format!("use {} as {};", package(api).replace('-', "_"), alias(api)));
-        }
-        if position != own && named(&format!("{}::", direct_alias(api.folder))) {
-            imports.push(format!("use {}_direct as {};", package(api).replace('-', "_"), direct_alias(api.folder)));
-        }
-    }
+/// Returns the alias each interface crate of the set is named by in a generated file, with the crate's own name.
+pub(super) fn interface_aliases(g: &crate::emit::Generator<'_>) -> Vec<(String, String)> {
+    g.apis.iter().map(|api| (alias(api), package(api).replace('-', "_"))).collect()
+}
+
+/// Returns the file `text` with a `use` line for each of `crates` (its alias, its own name) the file names by its alias,
+/// after the file's doc comment and inner attributes.
+///
+/// A name in a `use` line or in a comment line is none.
+pub(super) fn with_aliases(text: &str, crates: &[(String, String)]) -> String {
+    let named = |alias: &str| {
+        let path = format!("{alias}{PATH_SEPARATOR}");
+        text.lines().any(|line| !line.starts_with(IMPORT_START) && !line.starts_with(LINE_COMMENT_START) && line.contains(&path))
+    };
+    let imports: String = crates.iter().filter(|(alias, _)| named(alias)).map(|(alias, own)| format!("{IMPORT_START}{own} as {alias};\n")).collect();
     if imports.is_empty() {
         return text.to_string();
     }
-    // After the file's doc comment and inner attributes.
-    let lines: Vec<&str> = text.lines().collect();
-    let at = lines.iter().position(|line| !(line.starts_with("//!") || line.starts_with("#![") || line.is_empty())).unwrap_or(lines.len());
-    let mut out = lines[..at].join("\n");
-    out.push('\n');
-    out.push_str(&imports.join("\n"));
-    out.push_str("\n\n");
-    out.push_str(&lines[at..].join("\n"));
-    out.push('\n');
-    out
+    let head: String = text.split_inclusive(LINE_END).take_while(|line| line.starts_with(FILE_COMMENT_START) || line.starts_with(FILE_ATTRIBUTE_START) || line.trim().is_empty()).collect();
+    format!("{head}{imports}\n{}", &text[head.len()..])
+}
+
+/// The start of an import, of a file's doc comment and of a file's attribute, and the end of a line.
+const IMPORT_START: &str = "use ";
+const FILE_COMMENT_START: &str = "//!";
+const FILE_ATTRIBUTE_START: &str = "#![";
+const LINE_END: char = '\n';
+
+#[cfg(test)]
+mod alias_tests {
+    use super::with_aliases;
+
+    /// A crate named by its alias in code gains its line after the file's comment and attributes; one named only in a
+    /// comment, in an import or as a part of no path gains none, and a file naming none is left as it is.
+    #[test]
+    fn a_crate_named_in_code_is_imported_after_the_files_head() {
+        let crates = ["a", "b", "c", "d"].map(|alias| (alias.to_string(), format!("crate_{alias}")));
+        let head = "//! Of b::X.\n#![allow(x)]\n\n";
+        let body = "use c::Y;\nfn f(x: a::X) { d(x) }\n// b::Z\n";
+        assert_eq!(with_aliases(&format!("{head}{body}"), &crates), format!("{head}use crate_a as a;\n\n{body}"));
+        assert_eq!(with_aliases(head, &crates), head);
+    }
 }
 
 /// The test of every kind's answers to QueryInterface (serve.rs `*_interfaces`), run on the recorder's types: each

@@ -11,8 +11,9 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
+use crate::c_types;
 use crate::cheader::{CFunction, CParam, Header};
-use crate::gallium::{COUNTED, Entry, PLAN, Role};
+use crate::gallium::{CONTEXT, COUNTED, Entry, GALLIUM_STRUCTURE_PREFIX, PIPE_SCREEN, PLAN, Role};
 use crate::rust_types;
 use crate::tree::{CRATES_FOLDER, MANIFEST_FILE};
 
@@ -23,7 +24,7 @@ const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's
 pub(crate) const HANDLE_KINDS: &[(&str, &str)] = &[
     ("struct pipe_resource", "Resource"),
     ("struct pipe_stream_output_target", "StreamOutputTarget"),
-    ("struct pipe_context", "Context"),
+    ("struct pipe_context", CONTEXT),
     ("struct pipe_sampler_view", "SamplerView"),
 ];
 
@@ -139,7 +140,7 @@ fn is_count(function: &CFunction, at: usize) -> bool {
 ///
 /// It is the first parameter after the count that points at something other than numbers.
 fn counted_list(function: &CFunction, at: usize) -> Option<&CParam> {
-    function.params[at + 1..].iter().find(|later| later.pointers >= 1 && !later.base.contains("unsigned"))
+    function.params[at + 1..].iter().find(|later| later.pointers >= 1 && !later.base.contains(c_types::UNSIGNED))
 }
 
 /// Whether a parameter is the count of the list just before it (draw_vbo's `draws, num_draws`).
@@ -151,16 +152,16 @@ fn counts_the_list_before(function: &CFunction, at: usize) -> bool {
 /// The number type of a C scalar.
 pub(crate) fn number(base: &str) -> Option<&'static str> {
     Some(match base {
-        "unsigned" | "uint32_t" | "uint" | "unsigned int" => rust_types::U32,
-        "int" | "int32_t" => rust_types::I32,
-        "uint8_t" | "unsigned char" => rust_types::U8,
-        "int8_t" => rust_types::I8,
-        "uint16_t" | "unsigned short" => rust_types::U16,
-        "int16_t" | "short" => rust_types::I16,
-        "uint64_t" | "uintptr_t" | "size_t" => rust_types::U64,
-        "int64_t" => rust_types::I64,
-        "float" => rust_types::F32,
-        "double" => rust_types::F64,
+        c_types::UNSIGNED | c_types::U32 | "uint" | "unsigned int" => rust_types::U32,
+        c_types::INT | c_types::I32 => rust_types::I32,
+        c_types::U8 | "unsigned char" => rust_types::U8,
+        c_types::I8 => rust_types::I8,
+        c_types::U16 | "unsigned short" => rust_types::U16,
+        c_types::I16 | c_types::SHORT => rust_types::I16,
+        c_types::U64 | c_types::USIZE | c_types::SIZE => rust_types::U64,
+        c_types::I64 => rust_types::I64,
+        c_types::F32 => rust_types::F32,
+        c_types::F64 => rust_types::F64,
         "bool" => rust_types::BOOL,
         declared if declared.starts_with("enum ") || declared == "mesa_shader_stage" || declared == "gl_shader_stage" => rust_types::U32,
         _ => return None,
@@ -169,7 +170,7 @@ pub(crate) fn number(base: &str) -> Option<&'static str> {
 
 /// `pipe_draw_info.index` to `DrawInfoIndex`; a name Rust's prelude has (`pipe_box`) keeps the `Pipe`.
 pub(crate) fn type_name(c: &str) -> String {
-    let bare = c.trim_start_matches("pipe_");
+    let bare = c.trim_start_matches(GALLIUM_STRUCTURE_PREFIX);
     let name: String = bare
         .split(['.', '_'])
         .filter(|word| !word.is_empty())
@@ -336,7 +337,7 @@ const MOST_ARGUMENTS: usize = 7;
 
 /// The trait each pointer's method goes on.
 fn on_screen(entry: &Entry) -> bool {
-    entry.structure == "pipe_screen"
+    entry.structure == PIPE_SCREEN
 }
 
 /// The kinds of objects a method reads or takes in place of a C handle: one method per kind.
@@ -370,7 +371,7 @@ fn method_name(entry: &Entry, kind: Option<&str>, first: bool) -> String {
 
 /// `Self::Resource` in the context's trait is `<Self::Gallium as Gallium>::Resource`.
 fn kind_type(kind: &str, screen: bool) -> String {
-    if kind == "Context" && !screen {
+    if kind == CONTEXT && !screen {
         return "Self".to_string();
     }
     if screen { format!("Self::{kind}") } else { format!("<Self::Screen as Gallium>::{kind}") }
@@ -441,11 +442,11 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
             }
         }
         let param_text = match (base, param.pointers) {
-            ("void", 1) if !is_const && (entry.pointer == "context_create" || entry.pointer == "flush_frontbuffer") => {
+            (c_types::VOID, 1) if !is_const && (entry.pointer == "context_create" || entry.pointer == "flush_frontbuffer") => {
                 format!("{name}: u64")
             }
-            ("void", 1) if is_const => format!("{name}: &[u8]"),
-            ("void", 1) => {
+            (c_types::VOID, 1) if is_const => format!("{name}: &[u8]"),
+            (c_types::VOID, 1) => {
                 // An object of the pointer's kind: given back by value, bound as an option.
                 let role_kind = entry.roles.iter().find_map(|role| match role {
                     Role::GivesBack(kinds) => Some((kind.unwrap_or(kinds[0]), true)),
@@ -458,7 +459,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                     None => return Err(format!("{}.{} {name}: void* with no kind", entry.structure, entry.pointer)),
                 }
             }
-            ("void", 2) | ("struct pipe_sampler_view" | "struct pipe_stream_output_target", 2) => {
+            (c_types::VOID, 2) | ("struct pipe_sampler_view" | "struct pipe_stream_output_target", 2) => {
                 let k = entry.roles.iter().find_map(|role| if let Role::Binds(of) = role { Some(*of) } else { None }).ok_or("slots of no kind")?;
                 if nullable(entry.pointer, &param.name) {
                     format!("{name}: Option<&[Option<&{}>]>", handle_type(k, screen))
@@ -479,7 +480,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                 }
             }
             ("struct pipe_fence_handle", 1) => format!("{name}: &{}", handle_type("Fence", screen)),
-            ("struct pipe_context", 1) => format!("{name}: Option<&{}>", kind_type("Context", screen)),
+            ("struct pipe_context", 1) => format!("{name}: Option<&{}>", kind_type(CONTEXT, screen)),
             ("struct pipe_query", 1) => {
                 let gives = entry.roles.iter().any(|role| matches!(role, Role::GivesBack(_)));
                 match (turns, kind) {
@@ -513,7 +514,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                 let compiler = if screen { "Self::Compiler".to_string() } else { "<Self::Screen as Gallium>::Compiler".to_string() };
                 format!("program: <{compiler} as wcontainers_mesa_compiler::MesaCompiler>::{received}, {name}: &{}", owned_in_method(inner, header, screen))
             }
-            ("unsigned", 1) if is_const => format!("{name}: &[u32]"),
+            (c_types::UNSIGNED, 1) if is_const => format!("{name}: &[u32]"),
             ("union pipe_query_result", 1) => format!("{name}: &mut [u8]"),
             ("union pipe_color_union", 1) => format!("{name}: &[u32; 4]"),
             ("struct pipe_box", 1) if !is_const => {
@@ -546,9 +547,9 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
     let rbase = function.ret.base.trim_start_matches("const ");
     if ret.is_empty() {
         ret = match (rbase, function.ret.pointers) {
-            ("void", 0) => String::new(),
-            ("char", 1) => "Vec<u8>".to_string(),
-            ("void", 1) if entry.pointer.ends_with("_map") => format!("Option<Mapped<{}>>", kind_type("Mapping", screen)),
+            (c_types::VOID, 0) => String::new(),
+            (c_types::CHAR, 1) => "Vec<u8>".to_string(),
+            (c_types::VOID, 1) if entry.pointer.ends_with("_map") => format!("Option<Mapped<{}>>", kind_type("Mapping", screen)),
             (_, 1) => format!("Option<{}>", kind_type(made_kind().ok_or_else(|| format!("{}: returns an object of no kind", entry.pointer))?, screen)),
             // A turn that fails hands back what it took: Mesa keeps its handle (each turn's reason in the plan).
             (rust_types::BOOL, 0) => match turns {
@@ -673,7 +674,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     let kinds: Vec<&str> = crate::gallium::KINDS.iter().map(|(kind, _)| *kind).filter(|kind| *kind != "Screen").collect();
     let _ = writeln!(interface, "/// The screen: the library Mesa's frontend loads, holding the kinds of its objects.\npub trait Gallium: Sized {{\n    /// The shader compiler the programs come from.\n    type Compiler: wcontainers_mesa_compiler::MesaCompiler;\n");
     for (kind, what) in crate::gallium::KINDS.iter().filter(|(kind, _)| *kind != "Screen") {
-        let bound = if *kind == "Context" { ": GalliumContext<Screen = Self>" } else { "" };
+        let bound = if *kind == CONTEXT { ": GalliumContext<Screen = Self>" } else { "" };
         let _ = writeln!(interface, "    /// {}{}.\n    type {kind}{bound};\n", what[..1].to_uppercase(), &what[1..]);
     }
     interface.push_str(&screen_methods);
@@ -772,7 +773,7 @@ mod made_up_structures {
 
     use super::{Methods, Structures, counted_list, counts_the_list_before, is_count, methods_of, number};
     use crate::cheader::{CFunction, CParam};
-    use crate::gallium::{Entry, Role};
+    use crate::gallium::{Entry, PIPE_CONTEXT, PIPE_SCREEN, Role};
 
     /// Returns a planned pointer of a made-up plan.
     const fn entry(structure: &'static str, pointer: &'static str, roles: &'static [Role]) -> Entry {
@@ -793,20 +794,20 @@ mod made_up_structures {
     #[test]
     fn a_made_up_plans_methods_and_failures() {
         const PLAN: &[Entry] = &[
-            entry("pipe_screen", "get_it", &[Role::Reads(&[])]),
-            entry("pipe_context", "draw_it", &[Role::Reads(&[])]),
-            entry("pipe_context", "odd", &[Role::Reads(&[])]),
-            entry("pipe_context", "odd_value", &[Role::Reads(&[])]),
-            entry("pipe_context", "values_in", &[Role::Reads(&[])]),
-            entry("pipe_context", "values_out", &[Role::Reads(&[])]),
-            entry("pipe_context", "view_it", &[Role::Reads(&["SamplerView"])]),
-            entry("pipe_context", "turn_it", &[Role::TurnsOrGivesBack("Query", "ActiveQuery", "its handle kept")]),
-            entry("pipe_context", "absent", &[Role::Reads(&[])]),
-            entry("pipe_context", "mesa_set", &[Role::MesaFills("u_default_set")]),
-            entry("pipe_context", "counted", &[Role::Counts("Fence")]),
+            entry(PIPE_SCREEN, "get_it", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "draw_it", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "odd", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "odd_value", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "values_in", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "values_out", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "view_it", &[Role::Reads(&["SamplerView"])]),
+            entry(PIPE_CONTEXT, "turn_it", &[Role::TurnsOrGivesBack("Query", "ActiveQuery", "its handle kept")]),
+            entry(PIPE_CONTEXT, "absent", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "mesa_set", &[Role::MesaFills("u_default_set")]),
+            entry(PIPE_CONTEXT, "counted", &[Role::Counts("Fence")]),
             entry("u_transfer_vtbl", "draw_again", &[Role::SameAs("pipe_context.draw_it")]),
-            entry("pipe_context", "set_shader_buffers", &[Role::Reads(&[])]),
-            entry("pipe_context", "set_constant_buffer", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "set_shader_buffers", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "set_constant_buffer", &[Role::Reads(&[])]),
         ];
         let header = crate::cheader::read(&[
             "struct pipe_screen { unsigned (*get_it)(struct pipe_screen *screen); };\nstruct pipe_context { void (*draw_it)(struct pipe_context *ctx, unsigned count); void (*odd)(struct pipe_context *ctx, struct wc_thing *thing); void (*odd_value)(struct pipe_context *ctx, struct wc_thing thing); void (*values_in)(struct pipe_context *ctx, const unsigned *values); void (*values_out)(struct pipe_context *ctx, unsigned *out); \
@@ -853,8 +854,8 @@ mod made_up_structures {
     #[test]
     fn each_scalar_has_its_number() {
         let scalars = [
-            "unsigned", "uint32_t", "uint", "unsigned int", "int", "int32_t", "uint8_t", "unsigned char", "int8_t", "uint16_t", "unsigned short", "int16_t", "short", "uint64_t", "uintptr_t", "size_t",
-            "int64_t", "float", "double", "bool", "enum pipe_format", "mesa_shader_stage", "gl_shader_stage", "char", "struct pipe_box", "pipe_format",
+            crate::c_types::UNSIGNED, crate::c_types::U32, "uint", "unsigned int", crate::c_types::INT, crate::c_types::I32, crate::c_types::U8, "unsigned char", crate::c_types::I8, crate::c_types::U16, "unsigned short", crate::c_types::I16, crate::c_types::SHORT, crate::c_types::U64, crate::c_types::USIZE, crate::c_types::SIZE,
+            crate::c_types::I64, crate::c_types::F32, crate::c_types::F64, "bool", "enum pipe_format", "mesa_shader_stage", "gl_shader_stage", crate::c_types::CHAR, "struct pipe_box", "pipe_format",
         ];
         let found = scalars.map(number);
         let expected = [
@@ -870,16 +871,16 @@ mod made_up_structures {
     /// a pointer to plain data (not to numbers) counts that one; a count is not its own list.
     #[test]
     fn a_count_counts_its_list() {
-        let function = |params: Vec<CParam>| CFunction { name: "made_up".to_string(), ret: param("return", "void", 0), params };
+        let function = |params: Vec<CParam>| CFunction { name: "made_up".to_string(), ret: param("return", crate::c_types::VOID, 0), params };
         let made_up = function(vec![
-            param("num_views", "unsigned", 0),
+            param("num_views", crate::c_types::UNSIGNED, 0),
             param("views", "struct pipe_sampler_view", 1),
             param("draws", "const struct pipe_draw_start_count_bias", 1),
-            param("num_draws", "unsigned", 0),
-            param("count", "unsigned", 0),
+            param("num_draws", crate::c_types::UNSIGNED, 0),
+            param("count", crate::c_types::UNSIGNED, 0),
             param("masks", "const unsigned", 1),
             param("values", "const unsigned", 1),
-            param("num_values", "unsigned", 0),
+            param("num_values", crate::c_types::UNSIGNED, 0),
         ]);
         let counts: Vec<usize> = (0..made_up.params.len()).filter(|at| is_count(&made_up, *at)).collect();
         assert_eq!(counts, [0]);

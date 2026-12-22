@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use super::registry::{Command, Param, Registry};
 use super::sets::{Form, Set};
 
+use crate::c_types;
 use crate::rust_types;
 
 /// A plain C value and the Rust type the trait gives it.
@@ -24,7 +25,7 @@ pub fn scalar(ptype: &str) -> Option<Scalar> {
         "GLenum" | "GLbitfield" | "GLuint" | "EGLenum" => same(rust_types::U32),
         "GLint" | "GLsizei" | "GLfixed" | "GLclampx" | "EGLint" => same(rust_types::I32),
         "GLbyte" => same(rust_types::I8),
-        "GLubyte" | "GLchar" | "char" => same(rust_types::U8),
+        "GLubyte" | "GLchar" | c_types::CHAR => same(rust_types::U8),
         "GLshort" => same(rust_types::I16),
         "GLushort" | "GLhalf" => same(rust_types::U16),
         "GLfloat" | "GLclampf" => same(rust_types::F32),
@@ -197,7 +198,7 @@ fn classify_param(set: &Set, command: &Command, index: usize, parts: &mut [Optio
             }
         }
         // A zero-ended text with no length: `const GLchar *name`.
-        (1, "GLchar" | "char") if param.is_const && matches!(param.len.as_deref(), None | Some("COMPSIZE()")) => Part::TextIn,
+        (1, "GLchar" | c_types::CHAR) if param.is_const && matches!(param.len.as_deref(), None | Some("COMPSIZE()")) => Part::TextIn,
         // Texts: `const GLchar *const*string` of `count`, with `const GLint *length` of the same count, or alone.
         (2, "GLchar") if param.is_const && param.inner_const => {
             let (count, _) = len_of(command, param.len.as_deref().ok_or_else(unmapped)?).ok_or_else(unmapped)?;
@@ -209,7 +210,7 @@ fn classify_param(set: &Set, command: &Command, index: usize, parts: &mut [Optio
             Part::TextsIn { lengths }
         }
         // Bytes read with a size: `const void *data` of `size`.
-        (1, "void") if param.is_const => {
+        (1, c_types::VOID) if param.is_const => {
             let (count, multiplier) = len_of(command, param.len.as_deref().ok_or_else(unmapped)?).ok_or_else(unmapped)?;
             if multiplier != 1 {
                 return Err(unmapped());
@@ -238,13 +239,13 @@ fn classify_return(command: &Command) -> Result<Return, String> {
     let ret = &command.ret;
     let unmapped = || format!("UNMAPPED {}(return): {} pointers {}", command.name, ret.ptype, ret.pointers);
     Ok(match (ret.pointers, ret.ptype.as_str()) {
-        (0, "void") | (0, "") => Return::Unit,
+        (0, c_types::VOID) | (0, "") => Return::Unit,
         (0, "EGLBoolean") => Return::Success,
         (0, ptype) => match handle(ptype) {
             Some(kind) => Return::Handle(kind),
             None => Return::Value(scalar(ptype).ok_or_else(unmapped)?),
         },
-        (1, "GLubyte" | "char") if ret.is_const => Return::Text,
+        (1, "GLubyte" | c_types::CHAR) if ret.is_const => Return::Text,
         _ => return Err(unmapped()),
     })
 }

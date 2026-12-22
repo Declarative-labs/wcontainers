@@ -7,6 +7,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use crate::c_types;
+
 /// One parameter (or a function's return, named `return`) as C writes it.
 #[derive(Clone, Debug, Default)]
 pub struct CParam {
@@ -119,8 +121,6 @@ const UNION: &str = "union";
 const ENUM: &str = "enum";
 /// The keyword that names a type (C11 6.7.8).
 const TYPEDEF: &str = "typedef";
-/// The type word of a field whose comment may name its values (C11 6.7.2).
-const UNSIGNED: &str = "unsigned";
 /// The directive whose branch holds when its condition does (C11 6.10.1).
 const IF: &str = "#if";
 /// The directive whose branch holds when a name is defined (C11 6.10.1).
@@ -169,12 +169,11 @@ pub(crate) const UNION_PREFIX: &str = "union ";
 const POINTER_CONST_SUFFIX: &str = " const";
 /// The name a function's return carries among its parameters.
 pub(crate) const RETURN: &str = "return";
-const VOID: &str = "void";
-const BASIC_TYPES: &[&str] = &[VOID, "int", UNSIGNED, CHAR, "bool", "float", "double", "long", "short"];
+const BASIC_TYPES: &[&str] = &[c_types::VOID, c_types::INT, c_types::UNSIGNED, c_types::CHAR, "bool", c_types::F32, c_types::F64, "long", c_types::SHORT];
 const TAG_KEYWORDS: &[&str] = &[STRUCT, ENUM, UNION];
 const TYPE_DEFINING_KEYWORDS: &[&str] = &[STRUCT, UNION, ENUM, TYPEDEF];
 /// The bridge's handle prefix and free suffix, Gallium's value prefix, and Mesa's cache line macro and its member.
-const HANDLE_PREFIX: &str = "wc_";
+pub(crate) const HANDLE_PREFIX: &str = "wc_";
 const FREE_SUFFIX: &str = "_free";
 pub(crate) const GALLIUM_VALUE_PREFIX: &str = "PIPE_";
 const NESTED_NAME_SEPARATOR: char = '.';
@@ -284,7 +283,7 @@ fn function_pointer(text: &str) -> Option<CFunction> {
     let params = split_parameters(&text[open + 1..end])
         .iter()
         .map(|p| declaration(p))
-        .filter(|p| !(p.base == VOID && p.pointers == 0))
+        .filter(|p| !(p.base == c_types::VOID && p.pointers == 0))
         .collect();
     Some(CFunction { name, ret, params })
 }
@@ -374,7 +373,7 @@ pub fn read(texts: &[String]) -> Header {
                     let params = statement[paren + 1..close]
                         .split(LIST_SEPARATOR)
                         .map(declaration)
-                        .filter(|p| !(p.base == VOID && p.pointers == 0))
+                        .filter(|p| !(p.base == c_types::VOID && p.pointers == 0))
                         .collect();
                     header.functions.push(CFunction { name, ret, params });
                 }
@@ -424,7 +423,7 @@ pub fn read(texts: &[String]) -> Header {
 }
 
 /// The keywords the scan for fields' values reads: the two that open a named body and the type of such a field.
-const SCANNED_KEYWORDS: &[&str] = &[STRUCT, UNION, UNSIGNED];
+const SCANNED_KEYWORDS: &[&str] = &[STRUCT, UNION, c_types::UNSIGNED];
 
 /// The character that ends a declaration (C11 6.7).
 const DECLARATION_END: char = ';';
@@ -469,7 +468,7 @@ fn field_families(text: &str) -> Vec<(String, String, String)> {
                 _ => {}
             }
         }
-        let Some(declared) = after_keyword(code, UNSIGNED).and_then(|rest| rest.strip_suffix(DECLARATION_END)) else { continue };
+        let Some(declared) = after_keyword(code, c_types::UNSIGNED).and_then(|rest| rest.strip_suffix(DECLARATION_END)) else { continue };
         let name = declared.split(BIT_FIELD_WIDTH).next().unwrap_or_default().trim();
         let Some(at) = comment.find(GALLIUM_VALUE_PREFIX) else { continue };
         let prefix: String = comment[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == IDENTIFIER_UNDERSCORE).collect();
@@ -607,9 +606,7 @@ const ONE_POINTER: usize = 1;
 /// The names and types of the Mesa compiler's mapping rule (bridge.h, nir.h, C11 6.2.5 and 7.20.1.1).
 const TAKEN: &str = "taken";
 const COMPILER_OPTIONS: &str = "struct nir_shader_compiler_options";
-const CHAR: &str = "char";
-const WORD: &str = "uint32_t";
-const NUMBER_TYPES: &[&str] = &["bool", WORD, "uint64_t", "int32_t", UNSIGNED, "float", "size_t", "uint8_t"];
+const NUMBER_TYPES: &[&str] = &["bool", c_types::U32, c_types::U64, c_types::I32, c_types::UNSIGNED, c_types::F32, c_types::SIZE, c_types::U8];
 
 /// The rows of the Mesa compiler's mapping rule: each its head, a colon and its Rust form.
 const ROW_SHADER_MADE: &str = "shader made: an owned shader of its place, given back by its free on drop, or None";
@@ -665,7 +662,7 @@ fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static
     // of `void`, so the row of nothing needs no array check (C11 6.7.6.2).
     Some(match (base, param.pointers, array) {
         (COMPILER_OPTIONS, ONE_POINTER, false) if is_const => ROW_COMPILER_OPTIONS,
-        (nothing, BY_VALUE, _) if nothing == VOID || nothing.is_empty() => ROW_NOTHING,
+        (nothing, BY_VALUE, _) if nothing == c_types::VOID || nothing.is_empty() => ROW_NOTHING,
         (number, BY_VALUE, false) if NUMBER_TYPES.contains(&number) => ROW_NUMBER,
         (_, BY_VALUE, false) if enumeration => {
             if returned { ROW_DECLARED_VALUE_RETURNED } else { ROW_DECLARED_VALUE }
@@ -679,10 +676,10 @@ fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static
                 return None;
             }
         }
-        (CHAR, ONE_POINTER, _) if is_const => {
+        (c_types::CHAR, ONE_POINTER, _) if is_const => {
             if array { ROW_TEXTS_BY_STAGE } else { ROW_TEXT }
         }
-        (WORD, ONE_POINTER, false) => {
+        (c_types::U32, ONE_POINTER, false) => {
             if is_const { ROW_WORDS_READ } else { ROW_WORDS_WRITTEN }
         }
         (_, ONE_POINTER, false) => {
@@ -810,10 +807,10 @@ mod tests {
         let fields: Vec<Read> =
             header.structures["s"].iter().map(|field| (field.name.clone(), field.base.clone(), field.pointers, field.array.clone(), field.bits.clone())).collect();
         let expected: Vec<Read> = [
-            ("min_lod", "float", 0, None, None),
-            ("max_lod", "float", 0, None, None),
-            ("a", "unsigned", 0, None, Some("1")),
-            ("b", "unsigned", 0, None, Some("3")),
+            ("min_lod", crate::c_types::F32, 0, None, None),
+            ("max_lod", crate::c_types::F32, 0, None, None),
+            ("a", crate::c_types::UNSIGNED, 0, None, Some("1")),
+            ("b", crate::c_types::UNSIGNED, 0, None, Some("3")),
             ("p", "const int", 1, None, None),
             ("n", "const int", 0, Some("4"), None),
             ("x", "struct inner", 0, None, None),
@@ -926,7 +923,7 @@ mod made_up_headers {
         let header = read(&[text.to_string()]);
         let names: Vec<&str> = header.functions.iter().map(|function| function.name.as_str()).collect();
         assert_eq!(names, ["gnu", "first", "little", "not_defined"]);
-        assert!(header.functions.iter().all(|function| function.params.is_empty() && function.ret.base == "int"));
+        assert!(header.functions.iter().all(|function| function.params.is_empty() && function.ret.base == crate::c_types::INT));
     }
 
     /// Checks each name that is not defined on Linux: its `#ifndef` branch is read, its `#ifdef` or `#if` branch is not.
@@ -978,37 +975,37 @@ mod made_up_headers {
         let text = "typedef void (*draw_func)(struct screen *screen, unsigned count, void (*done)(int, int));\nstruct screen {\n   int (*create)(struct screen *, const char *name, unsigned flags);\n   draw_func draw;\n   void (*flush)(void);\n   void (*resize)(struct screen *, unsigned);\n   void (*each)(void (*visit)(int, int), unsigned count);\n   unsigned width : 4;\n   unsigned mode : MODE_BITS;\n   int sizes[8];\n   int picked[WIDE ? 4 : 2];\n   union { int a; float b; } value;\n   struct { int x; int y; } dst, src;\n   struct { int inner_a; };\n};\n";
         let header = read(&[text.to_string()]);
         let typed = &header.function_types["draw_func"];
-        assert_eq!((typed.name.as_str(), typed.ret.base.as_str(), typed.params.len()), ("draw_func", "void", 3));
-        assert_eq!(typed.params[..2].iter().map(parts).collect::<Vec<_>>(), expected(&[("screen", "struct screen", 1, None, None), ("count", "unsigned", 0, None, None)]));
+        assert_eq!((typed.name.as_str(), typed.ret.base.as_str(), typed.params.len()), ("draw_func", crate::c_types::VOID, 3));
+        assert_eq!(typed.params[..2].iter().map(parts).collect::<Vec<_>>(), expected(&[("screen", "struct screen", 1, None, None), ("count", crate::c_types::UNSIGNED, 0, None, None)]));
         let callbacks = &header.callbacks["screen"];
         let names: Vec<&str> = callbacks.iter().map(|function| function.name.as_str()).collect();
         assert_eq!(names, ["create", "draw", "flush", "resize", "each"]);
         assert_eq!(
             callbacks[0].params.iter().map(parts).collect::<Vec<_>>(),
-            expected(&[("", "struct screen", 1, None, None), ("name", "const char", 1, None, None), ("flags", "unsigned", 0, None, None)])
+            expected(&[("", "struct screen", 1, None, None), ("name", "const char", 1, None, None), ("flags", crate::c_types::UNSIGNED, 0, None, None)])
         );
-        assert_eq!(callbacks[0].ret.base, "int");
+        assert_eq!(callbacks[0].ret.base, crate::c_types::INT);
         assert_eq!(callbacks[1].params.len(), 3);
         assert!(callbacks[2].params.is_empty());
-        assert_eq!(callbacks[3].params.iter().map(parts).collect::<Vec<_>>(), expected(&[("", "struct screen", 1, None, None), ("", "unsigned", 0, None, None)]));
+        assert_eq!(callbacks[3].params.iter().map(parts).collect::<Vec<_>>(), expected(&[("", "struct screen", 1, None, None), ("", crate::c_types::UNSIGNED, 0, None, None)]));
         assert_eq!(callbacks[4].params.len(), 2);
-        assert_eq!(parts(&callbacks[4].params[1]), ("count".to_string(), "unsigned".to_string(), 0, None, None));
+        assert_eq!(parts(&callbacks[4].params[1]), ("count".to_string(), crate::c_types::UNSIGNED.to_string(), 0, None, None));
         let fields: Vec<Parts> = header.structures["screen"].iter().map(parts).collect();
         assert_eq!(
             fields,
             expected(&[
-                ("width", "unsigned", 0, None, Some("4")),
-                ("mode", "unsigned", 0, None, Some("MODE_BITS")),
-                ("sizes", "int", 0, Some("8"), None),
-                ("picked", "int", 0, Some("WIDE ? 4 : 2"), None),
+                ("width", crate::c_types::UNSIGNED, 0, None, Some("4")),
+                ("mode", crate::c_types::UNSIGNED, 0, None, Some("MODE_BITS")),
+                ("sizes", crate::c_types::INT, 0, Some("8"), None),
+                ("picked", crate::c_types::INT, 0, Some("WIDE ? 4 : 2"), None),
                 ("value", "union screen.value", 0, None, None),
                 ("dst", "struct screen.dst", 0, None, None),
                 ("src", "struct screen.src", 0, None, None),
-                ("inner_a", "int", 0, None, None),
+                ("inner_a", crate::c_types::INT, 0, None, None),
             ])
         );
-        assert_eq!(header.structures["screen.value"].iter().map(parts).collect::<Vec<_>>(), expected(&[("a", "int", 0, None, None), ("b", "float", 0, None, None)]));
-        let point = expected(&[("x", "int", 0, None, None), ("y", "int", 0, None, None)]);
+        assert_eq!(header.structures["screen.value"].iter().map(parts).collect::<Vec<_>>(), expected(&[("a", crate::c_types::INT, 0, None, None), ("b", crate::c_types::F32, 0, None, None)]));
+        let point = expected(&[("x", crate::c_types::INT, 0, None, None), ("y", crate::c_types::INT, 0, None, None)]);
         assert_eq!(header.structures["screen.dst"].iter().map(parts).collect::<Vec<_>>(), point);
         assert_eq!(header.structures["screen.src"].iter().map(parts).collect::<Vec<_>>(), point);
         assert_eq!(header.unions, ["screen.value"]);
@@ -1037,7 +1034,7 @@ mod made_up_headers {
         assert_eq!(header.handles, ["wc_made", "wc_kept"]);
         assert!(header.freed("wc_made") && !header.freed("wc_kept"));
         let functions: Vec<(&str, &str, usize)> = header.functions.iter().map(|function| (function.name.as_str(), function.ret.base.as_str(), function.params.len())).collect();
-        assert_eq!(functions, [("wc_made_free", "void", 1), ("after", "int", 0), ("sum", "int", 3)]);
+        assert_eq!(functions, [("wc_made_free", crate::c_types::VOID, 1), ("after", crate::c_types::INT, 0), ("sum", crate::c_types::INT, 3)]);
     }
 
     /// Checks that a field's values are found in the innermost named structure around it.
@@ -1191,7 +1188,7 @@ mod made_up_headers {
     fn an_exclusive_cache_line_gives_its_space_and_its_member() {
         let header = read(&["struct counted {\n   int before;\n   EXCLUSIVE_CACHELINE(unsigned count);\n};\n".to_string()]);
         let fields: Vec<Parts> = header.structures["counted"].iter().map(parts).collect();
-        assert_eq!(fields, expected(&[("before", "int", 0, None, None), ("__cl_space", "char", 0, Some("MESA_CACHE_LINE_SIZE"), None), ("count", "unsigned", 0, None, None)]));
+        assert_eq!(fields, expected(&[("before", crate::c_types::INT, 0, None, None), ("__cl_space", crate::c_types::CHAR, 0, Some("MESA_CACHE_LINE_SIZE"), None), ("count", crate::c_types::UNSIGNED, 0, None, None)]));
     }
 
     /// Checks that an empty parameter list is read as one parameter of no type, which maps to the row of nothing.
@@ -1253,10 +1250,10 @@ mod made_up_headers {
         assert_eq!(callbacks.iter().map(|function| function.name.as_str()).collect::<Vec<_>>(), ["named", "none"]);
         assert_eq!(
             callbacks[0].params.iter().map(parts).collect::<Vec<_>>(),
-            expected(&[("s", "struct spaced", 1, None, None), ("v", "unsigned", 0, Some("4"), None), ("n", "unsigned", 0, None, None)])
+            expected(&[("s", "struct spaced", 1, None, None), ("v", crate::c_types::UNSIGNED, 0, Some("4"), None), ("n", crate::c_types::UNSIGNED, 0, None, None)])
         );
         assert!(callbacks[1].params.is_empty(), "{:?}", callbacks[1].params);
-        assert_eq!(header.structures["spaced"].iter().map(parts).collect::<Vec<_>>(), expected(&[("bits", "unsigned", 0, None, Some("1")), ("sizes", "int", 0, Some("8"), None), ("func", "unsigned", 0, None, Some("3"))]));
+        assert_eq!(header.structures["spaced"].iter().map(parts).collect::<Vec<_>>(), expected(&[("bits", crate::c_types::UNSIGNED, 0, None, Some("1")), ("sizes", crate::c_types::INT, 0, Some("8"), None), ("func", crate::c_types::UNSIGNED, 0, None, Some("3"))]));
         assert_eq!(header.unions, ["either"]);
         assert_eq!(header.structures.keys().collect::<Vec<_>>(), ["either", "spaced", "twice", "twice.inner"]);
         assert_eq!(header.field_families, vec![("spaced".to_string(), "func".to_string(), "PIPE_FUNC_".to_string())]);

@@ -18,6 +18,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::{Glued, Part, Writer, direct_alias, snake};
+use crate::c_types;
 use crate::emit::{HEADER, Key, package};
 use crate::metadata::Method;
 use crate::rust_types;
@@ -99,21 +100,9 @@ fn c_type(rust: &str) -> &'static str {
         "*mut u8" => "uint8_t *",
         "*const Raw" => "void *const *",
         "*mut Raw" => "void **",
-        rust_types::I8 => "int8_t",
-        rust_types::U8 => "uint8_t",
-        rust_types::I16 => "int16_t",
-        rust_types::U16 => "uint16_t",
-        rust_types::I32 => "int32_t",
-        rust_types::U32 => "uint32_t",
-        rust_types::I64 => "int64_t",
-        rust_types::U64 => "uint64_t",
-        rust_types::ISIZE => "intptr_t",
-        rust_types::USIZE => "uintptr_t",
-        rust_types::F32 => "float",
-        rust_types::F64 => "double",
-        "()" => "void",
+        "()" => c_types::VOID,
         super::GUID_ABI => "GuidAbi",
-        _ => "",
+        _ => c_types::of_rust(rust).unwrap_or_default(),
     }
 }
 
@@ -182,7 +171,7 @@ impl Writer<'_, '_> {
             return Err(format!("{}: a return of C type {returned} the C caller has no form for", method.name));
         }
         let mut text = String::new();
-        let _ = writeln!(text, "        typedef {ret} (*F)({});", if types.is_empty() { "void".to_string() } else { types.join(", ") });
+        let _ = writeln!(text, "        typedef {ret} (*F)({});", if types.is_empty() { c_types::VOID.to_string() } else { types.join(", ") });
         let _ = writeln!(text, "        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
         // Counts first: each array it counts is allocated by it.
         let mut counts: BTreeMap<usize, String> = BTreeMap::new();
@@ -461,7 +450,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(text, "        if (s->null_out == {position} && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;");
                 }
             }
-        } else if ret == "void" {
+        } else if ret == c_types::VOID {
             let _ = writeln!(text, "        {call};\n        int ok = 1;");
         } else {
             let _ = writeln!(text, "        (void){call};\n        int ok = 1;");
@@ -949,7 +938,7 @@ fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Resul
         }
         args.push(match c {
             "GuidAbi" => "pick_guid(s)".to_string(),
-            "float" | "double" => format!("({c})pick_float(s)"),
+            c_types::F32 | c_types::F64 => format!("({c})pick_float(s)"),
             _ if c.ends_with('*') => format!("({c})pick_object(s, 1)"),
             _ => format!("({c})pick_value(s)"),
         });
@@ -963,7 +952,7 @@ fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Resul
     let _ = writeln!(text, "        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
     if status {
         let _ = writeln!(text, "        if (f({}) != (int32_t)0x80004001u) s->counted[REFUSED_WRONG]++;", args.join(", "));
-    } else if ret == "void" {
+    } else if ret == c_types::VOID {
         let _ = writeln!(text, "        f({});", args.join(", "));
     } else {
         let _ = writeln!(text, "        (void)f({});", args.join(", "));
@@ -2215,19 +2204,8 @@ mod tests {
             ("*mut u8", "uint8_t *"),
             ("*const Raw", "void *const *"),
             ("*mut Raw", "void **"),
-            (crate::rust_types::I8, "int8_t"),
-            (crate::rust_types::U8, "uint8_t"),
-            (crate::rust_types::I16, "int16_t"),
-            (crate::rust_types::U16, "uint16_t"),
-            (crate::rust_types::I32, "int32_t"),
-            (crate::rust_types::U32, "uint32_t"),
-            (crate::rust_types::I64, "int64_t"),
-            (crate::rust_types::U64, "uint64_t"),
-            (crate::rust_types::ISIZE, "intptr_t"),
-            (crate::rust_types::USIZE, "uintptr_t"),
-            (crate::rust_types::F32, "float"),
-            (crate::rust_types::F64, "double"),
-            ("()", "void"),
+            (crate::rust_types::I16, crate::c_types::I16),
+            ("()", crate::c_types::VOID),
             (super::super::GUID_ABI, "GuidAbi"),
             ("u128", ""),
         ];

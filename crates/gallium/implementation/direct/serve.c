@@ -24,7 +24,7 @@ struct wc_vertex_elements {
 
 /* Rust's table (serve.rs `Table`, the same order). */
 struct wc_table {
-    uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t priv, uint32_t flags);
+    uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t private, uint32_t flags);
     uint8_t (*screen_destroy)(uintptr_t screen, uintptr_t context);
     uint8_t (*context_destroy)(uintptr_t screen, uintptr_t context);
     uintptr_t (*create_blend_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_blend_state state);

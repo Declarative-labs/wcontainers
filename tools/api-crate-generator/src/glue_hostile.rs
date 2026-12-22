@@ -2003,7 +2003,7 @@ fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, counter: 
 fn answer_parts(result: &str) -> (bool, Vec<String>) {
     let value = result.strip_prefix("Result<").map(|rest| rest.rsplit_once(',').map_or(result, |(value, _)| value));
     let inner = value.unwrap_or(result).trim();
-    let parts = inner.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')).map_or_else(|| vec![inner.to_string()], super::record::split_types);
+    let parts = rust_types::tuple_parts(inner).unwrap_or_else(|| vec![inner.to_string()]);
     (value.is_some(), parts)
 }
 
@@ -3902,8 +3902,8 @@ fn refused_answer(ty: &str) -> Option<String> {
         return Some("nothing".to_string());
     }
     let summarized = ty.contains("Self");
-    if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
-        let parts: Option<Vec<String>> = super::record::split_types(inner).iter().map(|part| if summarized { refused_answer(part) } else { refused_debug(part) }).collect();
+    if let Some(parts) = rust_types::tuple_parts(ty) {
+        let parts: Option<Vec<String>> = parts.iter().map(|part| if summarized { refused_answer(part) } else { refused_debug(part) }).collect();
         return Some(format!("({})", parts?.join(", ")));
     }
     if !summarized {
@@ -3933,8 +3933,8 @@ fn refused_debug(ty: &str) -> Option<String> {
     if ty.starts_with("Option<") {
         return Some(rust_types::NONE_TEXT.to_string());
     }
-    if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
-        let parts: Option<Vec<String>> = super::record::split_types(inner).iter().map(|part| refused_debug(part)).collect();
+    if let Some(parts) = rust_types::tuple_parts(ty) {
+        let parts: Option<Vec<String>> = parts.iter().map(|part| refused_debug(part)).collect();
         return Some(format!("({})", parts?.join(", ")));
     }
     match ty {
@@ -3979,7 +3979,7 @@ fn answer_summary(ty: &str, expr: &str, name: &str) -> (String, &'static str) {
     let v = format!("{name}0");
     let holding = "holds objects: compared, every value but an object's identity";
     if let Some(inner) = ty.strip_prefix("Result<").and_then(|rest| rest.strip_suffix('>')) {
-        let parts = super::record::split_types(inner);
+        let parts = rust_types::split_types(inner);
         let (ok, what) = answer_summary(parts.first().map_or("", String::as_str), &v, &v);
         let what = if what.starts_with("an object only") { "an object, or a failure: compared, its success and the failure's code" } else { what };
         return (format!("match {expr} {{ Ok({v}) => ok({ok}), Err({v}) => err({v}.0) }}"), what);
@@ -3996,8 +3996,7 @@ fn answer_summary(ty: &str, expr: &str, name: &str) -> (String, &'static str) {
         let owner = expr.strip_prefix('&').unwrap_or(expr);
         return (format!("list({owner}.iter().map(|{v}| {each}).collect())"), what);
     }
-    if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
-        let parts = super::record::split_types(inner);
+    if let Some(parts) = rust_types::tuple_parts(ty) {
         let names: Vec<String> = (0..parts.len()).map(|at| format!("{name}t{at}")).collect();
         let shown: Vec<String> = parts.iter().zip(&names).map(|(part, part_name)| answer_summary(part, part_name, part_name).0).collect();
         return (format!("{{ let ({}) = {expr}; tuple(vec![{}]) }}", names.join(", "), shown.join(", ")), holding);

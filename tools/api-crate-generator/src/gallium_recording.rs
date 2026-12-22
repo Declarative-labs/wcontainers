@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::cheader::{NAME_LIST_SEPARATOR, WORD_SEPARATOR};
+use crate::gallium::CONTEXT;
 use crate::names::PATH_SEPARATOR;
 use crate::rust_types;
 use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
@@ -28,8 +29,6 @@ const IMPLEMENTATION_END: &str = "}\n";
 const RECORDING_FOLDER: &str = "recording";
 /// The kind the screen's trait is, which is no `Object`.
 const SCREEN_KIND: &str = "Screen";
-/// The kind the context's trait is, which is no `Object`.
-const CONTEXT_KIND: &str = "Context";
 /// The start of generic arguments, a comma inside which is the type's.
 const GENERIC_OPEN: char = '<';
 /// The end of generic arguments.
@@ -56,18 +55,12 @@ const CONTEXT_RETURN: (&str, &str) = ("Option<Self::Context>", "Some(RecordingCo
 const VALUES_RETURN: (&str, &str) = ("values::", "(0)");
 /// The start of a mapping's return type, and the recording's mapping.
 const MAPPED_RETURN: (&str, &str) = ("Option<Mapped<", "Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })");
-/// The start of an optional type, which is a new object's.
-const OPTION_START: &str = "Option<";
 /// The text before and after the kind in the recording's new object.
 const MADE_RETURN: (&str, &str) = ("Some(self.log.made(\"", "\"))");
-/// The start of a turn's return type.
-const RESULT_START: &str = "Result<";
 /// The text before and after the parameter a turn hands on.
 const TURNED_RETURN: (&str, &str) = ("Ok(", ")");
 /// The type of the Mesa compiler's program, which has no Debug text.
 const PROGRAM_TYPE: &str = "MesaCompiler";
-/// A method's receiver.
-const RECEIVER: &str = "&self";
 
 /// Splits parameter texts at their top-level commas.
 ///
@@ -108,10 +101,10 @@ fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
     Some(match ret {
         values if values.starts_with(VALUES_RETURN.0) => format!("{values}{}", VALUES_RETURN.1),
         mapped if mapped.starts_with(MAPPED_RETURN.0) => MAPPED_RETURN.1.to_string(),
-        made if made.starts_with(OPTION_START) => format!("{}{}{}", MADE_RETURN.0, last(made), MADE_RETURN.1),
-        turned if turned.starts_with(RESULT_START) => {
+        made if made.starts_with(rust_types::OPTION_START) => format!("{}{}{}", MADE_RETURN.0, last(made), MADE_RETURN.1),
+        turned if turned.starts_with(rust_types::RESULT_START) => {
             // A turn: the object taken by value, handed on as the turned kind (every kind but the context is `Object`).
-            let (name, _) = params.iter().find(|(_, ty)| !ty.starts_with(REFERENCE) && !ty.starts_with(OPTION_START) && ty.contains(PATH_SEPARATOR))?;
+            let (name, _) = params.iter().find(|(_, ty)| !ty.starts_with(REFERENCE) && !ty.starts_with(rust_types::OPTION_START) && ty.contains(PATH_SEPARATOR))?;
             format!("{}{name}{}", TURNED_RETURN.0, TURNED_RETURN.1)
         }
         _ => return None,
@@ -136,7 +129,7 @@ fn method(name: &str, params: &[String], ret: &str) -> Result<String, String> {
     if !value.is_empty() {
         let _ = writeln!(body, "        {value}");
     }
-    let receiver = std::iter::once(RECEIVER.to_string()).chain(params.iter().cloned()).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR);
+    let receiver = std::iter::once(rust_types::RECEIVER.to_string()).chain(params.iter().cloned()).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR);
     let arrow = if ret.is_empty() { String::new() } else { format!(" -> {ret}") };
     Ok(format!("    fn {name}({receiver}){arrow} {{\n{body}    }}\n\n"))
 }
@@ -151,7 +144,7 @@ pub fn generate(methods: &[(bool, String, Vec<String>, String)], crate_folder: &
     }
     let kinds: String = crate::gallium::KINDS
         .iter()
-        .filter(|(kind, _)| *kind != SCREEN_KIND && *kind != CONTEXT_KIND)
+        .filter(|(kind, _)| *kind != SCREEN_KIND && *kind != CONTEXT)
         .map(|(kind, _)| format!("    type {kind} = Object;\n"))
         .collect();
     let source = format!("{HEADER}{RECORDING_TEMPLATE}{SCREEN_IMPLEMENTATION_START}{kinds}\n{screen}{CONTEXT_IMPLEMENTATION_START}{context}{IMPLEMENTATION_END}");
@@ -190,7 +183,7 @@ mod tests {
         assert_eq!(value("Result<<S as G>::ActiveQuery, <S as G>::Query>"), Some("Ok(taken)".to_string()));
         assert_eq!(returned("Result<A, B>", &params[..3]), None);
         assert_eq!(value("[f32; 2]"), None);
-        assert_eq!(value("char"), None);
+        assert_eq!(value(crate::c_types::CHAR), None);
         // A fixed value is for its type exactly, not for a longer type that starts with it.
         assert_eq!([value("boolean"), value("u64x2"), value("Vec<u8>s")], [None, None, None]);
     }

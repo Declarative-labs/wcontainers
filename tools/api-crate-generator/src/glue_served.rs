@@ -12,7 +12,28 @@ use super::Writer;
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
+use crate::names::PATH_SEPARATOR;
+use crate::rust_types;
 use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
+
+/// The served crate's library and its folder, and what its package's name adds to the API's.
+const SERVED_FILE: &str = "served.rs";
+const SERVED_FOLDER: &str = "served";
+/// What a wrapper's name starts with, before its kind's.
+const SERVED_PREFIX: &str = "Served";
+/// The name each top-level trait gives the type of the memory a Map lends.
+const MAPPED: &str = "Mapped";
+/// The API value where a trait of an object, or a top-level trait itself, names it.
+const API_OF_AN_OBJECT: &str = "Self::Api";
+const API_ITSELF: &str = "Self";
+/// The implementation, or its object, that a wrapper holds.
+const WRAPPED: &str = "&self.0";
+/// What a function left out answers where the method has a status.
+const NOT_IMPLEMENTED: &str = "Err(E_NOTIMPL)";
+/// The start of every served crate, after its doc comment.
+const SERVED_HEAD: &str = "#![allow(unused_variables, clippy::too_many_arguments, clippy::let_unit_value, clippy::unit_arg, reason = \"generated: every method has the same shape\")]\n\nuse core::hash::{Hash, Hasher};\n\nuse wcontainers_component_object_model::constants::E_NOTIMPL;\n";
+/// The end of every served crate's manifest.
+const SERVED_MANIFEST_END: &str = "wcontainers-volatile-bytes = { path = \"../../../volatile-bytes\" }\n\n[lints]\nworkspace = true\n";
 
 /// The stand-in for the API value in a signature written for `Serve`, replaced once the signature is written.
 const SERVED_API: &str = "SERVED_API";
@@ -33,7 +54,7 @@ fn kind_prefix(writer: &Writer<'_, '_>, kind: usize, api: usize) -> String {
 
 /// The name of the type for the memory a Map lends, of API `of` in the served crate of API `api`.
 fn mapped_name(writer: &Writer<'_, '_>, of: usize, api: usize) -> String {
-    if of == api { "Mapped".to_string() } else { format!("{}Mapped", writer.g.apis[of].top_trait.unwrap_or_default()) }
+    if of == api { MAPPED.to_string() } else { format!("{}{MAPPED}", writer.g.apis[of].top_trait.unwrap_or_default()) }
 }
 
 /// Whether API `api` lends memory for a Map (an exception line), so that its top-level trait names a `Mapped` type.
@@ -45,9 +66,9 @@ fn lends(writer: &Writer<'_, '_>, api: usize) -> bool {
 /// that holds nothing (`nothing`); none for a type of which no such value can be made, which fails the generator rather
 /// than write a panic.
 fn refusal(writer: &Writer<'_, '_>, result: &str) -> Option<String> {
-    if result.starts_with("Result<") {
-        Some("Err(E_NOTIMPL)".to_string())
-    } else if result == "()" {
+    if result.starts_with(rust_types::RESULT_START) {
+        Some(NOT_IMPLEMENTED.to_string())
+    } else if result == rust_types::UNIT {
         Some(String::new())
     } else {
         nothing(writer, result)
@@ -58,36 +79,24 @@ fn refusal(writer: &Writer<'_, '_>, result: &str) -> Option<String> {
 /// enumeration its type's default (a structure's or C union's every field so, a union's members all reading the same
 /// zero bytes).
 fn nothing(writer: &Writer<'_, '_>, ty: &str) -> Option<String> {
-    let ty = ty.trim();
-    if ty.starts_with("Vec<") {
-        return Some("Vec::new()".to_string());
-    }
-    if ty.starts_with("Option<") {
-        return Some("None".to_string());
-    }
-    if let Some(inner) = ty.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
-        let parts: Option<Vec<String>> = super::record::split_types(inner).iter().map(|part| nothing(writer, part)).collect();
-        return parts.map(|parts| format!("({})", parts.join(", ")));
-    }
-    if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
-        return nothing(writer, element).map(|value| format!("core::array::from_fn(|_| {value})"));
-    }
-    if writer.struct_values.borrow().get(ty).is_some_and(|value| value == DEFAULT) {
-        return Some(DEFAULT.to_string());
+    rust_types::holding_nothing(ty, &|ty| nothing_of_one(writer, ty))
+}
+
+/// `nothing`'s value of a type that is no list, optional value, tuple or fixed array.
+fn nothing_of_one(writer: &Writer<'_, '_>, ty: &str) -> Option<String> {
+    if writer.struct_values.borrow().get(ty).is_some_and(|value| value == rust_types::DEFAULT_VALUE) {
+        return Some(rust_types::DEFAULT_VALUE.to_string());
     }
     let members = writer.shapes.borrow().members_of(ty);
     if let Some(members) = members {
         let parts: Option<Vec<String>> = members.iter().map(|(name, field)| nothing(writer, field).map(|value| format!("{name}: {value}"))).collect();
         return parts.map(|parts| format!("{ty} {{ {} }}", parts.join(", ")));
     }
-    if ty.contains("::structures::") {
+    if ty.contains(rust_types::STRUCTURES_MODULE) {
         return writer.made_value(ty);
     }
-    Some(DEFAULT.to_string())
+    Some(rust_types::DEFAULT_VALUE.to_string())
 }
-
-/// A value its type's `Default` gives.
-const DEFAULT: &str = "Default::default()";
 
 /// One method to serve: its trait's method name, its inputs and result as the trait writes them (`Self::Api`), and as
 /// `Serve` writes them (`SERVED_API`).
@@ -132,8 +141,8 @@ impl Writer<'_, '_> {
     fn served_methods(&self, interface_key: &Key, trait_api: usize) -> Vec<ServedMethod> {
         let mut methods = Vec::new();
         for slot in self.slots(interface_key).iter().filter(|slot| self.own_method(slot, interface_key)) {
-            let place = format!("{}::{}", interface_key.1, slot.method.name);
-            methods.push(self.served_method(slot.method, &Self::method_name(slot.method), trait_api, "Self::Api", place));
+            let place = format!("{}{PATH_SEPARATOR}{}", interface_key.1, slot.method.name);
+            methods.push(self.served_method(slot.method, &Self::method_name(slot.method), trait_api, API_OF_AN_OBJECT, place));
         }
         methods
     }
@@ -154,12 +163,12 @@ impl Writer<'_, '_> {
         for &of in &self.served_apis(api) {
             let top = format!("<{SERVED_API} as {}::{}>::", alias(g.apis[of]), g.apis[of].top_trait.unwrap_or_default());
             for kind in (0..g.kinds.len()).filter(|&kind| g.kinds[kind].api == of) {
-                named.push((format!("{top}{}", g.kinds[kind].name), format!("Served{}<Self>", kind_prefix(self, kind, api))));
+                named.push((format!("{top}{}", g.kinds[kind].name), format!("{SERVED_PREFIX}{}<Self>", kind_prefix(self, kind, api))));
             }
             for (name, kind) in self.bound_names(of, api) {
-                named.push((format!("{top}{name}"), format!("Served{}<Self>", kind_prefix(self, kind, api))));
+                named.push((format!("{top}{name}"), format!("{SERVED_PREFIX}{}<Self>", kind_prefix(self, kind, api))));
             }
-            named.push((format!("{top}Mapped"), format!("Self::{}", mapped_name(self, of, api))));
+            named.push((format!("{top}{MAPPED}"), format!("Self::{}", mapped_name(self, of, api))));
         }
         // Each path is replaced only where the name ends there (`Device` is not the start of `DeviceContext`).
         let mut out = String::new();
@@ -210,15 +219,14 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "//! (`core::convert::Infallible` for a kind it never makes) and a function per method it serves; `Served<S>` implements");
         let _ = writeln!(text, "//! every trait of the API by calling");
         let _ = writeln!(text, "//! them. A function left out refuses: E_NOTIMPL, no result, no object, or a value that holds nothing.\n");
-        text.push_str("#![allow(unused_variables, clippy::too_many_arguments, clippy::let_unit_value, clippy::unit_arg, reason = \"generated: every method has the same shape\")]\n\n");
-        text.push_str("use core::hash::{Hash, Hasher};\n\nuse wcontainers_component_object_model::constants::E_NOTIMPL;\n");
+        text.push_str(SERVED_HEAD);
         text.push_str(SERVED_BASE);
         let mut serve_types = String::new();
         let mut serve_functions = String::new();
         let mut wrappers = String::new();
         for &kind in &kinds {
             let prefix = kind_prefix(self, kind, api);
-            let wrapper = format!("Served{prefix}");
+            let wrapper = format!("{SERVED_PREFIX}{prefix}");
             let _ = writeln!(serve_types, "    /// The object of the kind `{}` (`Infallible` if none is made).\n    type {prefix}: Clone + Eq + Hash + Send + Sync + 'static;", g.kinds[kind].name);
             let _ = writeln!(wrappers, "\n/// An object of the kind `{}`, as the implementation made it.\npub struct {wrapper}<S: Serve>(pub S::{prefix});\n", g.kinds[kind].name);
             let _ = writeln!(wrappers, "impl<S: Serve> Clone for {wrapper}<S> {{\n    fn clone(&self) -> {wrapper}<S> {{\n        {wrapper}(self.0.clone())\n    }}\n}}\n");
@@ -234,7 +242,7 @@ impl Writer<'_, '_> {
                 let trait_part = if trait_api == g.kinds[kind].api { super::snake(&g.trait_names[&interface_key]) } else { format!("{}_{}", alias(g.apis[trait_api]), super::snake(&g.trait_names[&interface_key])) };
                 for method in self.served_methods(&interface_key, trait_api) {
                     let function = format!("{}_{trait_part}_{}", super::snake(&prefix), method.rust_name);
-                    self.served_function(&mut wrappers, &mut serve_functions, &method, &function, &format!("object: &Self::{prefix}"), "&self.0", api);
+                    self.served_function(&mut wrappers, &mut serve_functions, &method, &function, &format!("object: &Self::{prefix}"), WRAPPED, api);
                 }
                 let _ = writeln!(wrappers, "}}\n");
             }
@@ -248,7 +256,7 @@ impl Writer<'_, '_> {
         let mut tops = String::new();
         for &of in &apis {
             let Some(top_name) = g.apis[of].top_trait else { continue };
-            let top = format!("{}::{top_name}", alias(g.apis[of]));
+            let top = format!("{}{PATH_SEPARATOR}{top_name}", alias(g.apis[of]));
             let mut bindings: Vec<String> = (0..g.kinds.len()).filter(|&kind| g.kinds[kind].api == of).map(|kind| format!("    type {} = Served{}<S>;", g.kinds[kind].name, kind_prefix(self, kind, api))).collect();
             for (name, kind) in self.bound_names(of, api) {
                 if kinds.contains(&kind) {
@@ -256,16 +264,16 @@ impl Writer<'_, '_> {
                 }
             }
             if lends(self, of) {
-                bindings.push(format!("    type Mapped = S::{};", mapped_name(self, of, api)));
+                bindings.push(format!("    type {MAPPED} = S::{};", mapped_name(self, of, api)));
             }
             let _ = writeln!(tops, "impl<S: Serve> {top} for Served<S> {{\n{}\n", bindings.join("\n"));
             let of_spec = g.apis[of];
             for function in self.exported(of) {
                 let stripped = crate::names::strip_first(&function.name, of_spec.function_prefixes);
                 let rust_name = crate::names::escaped(super::snake(stripped));
-                let method = self.served_method(function, &rust_name, of, "Self", function.name.clone());
+                let method = self.served_method(function, &rust_name, of, API_ITSELF, function.name.clone());
                 let serve_name = format!("{}_{}", super::snake(top_name), rust_name);
-                self.served_function(&mut tops, &mut serve_functions, &method, &serve_name, "&self", "&self.0", api);
+                self.served_function(&mut tops, &mut serve_functions, &method, &serve_name, rust_types::RECEIVER, WRAPPED, api);
             }
             let _ = writeln!(tops, "}}\n");
         }
@@ -279,15 +287,15 @@ impl Writer<'_, '_> {
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
     fn served_function(&self, impl_text: &mut String, serve_text: &mut String, method: &ServedMethod, function: &str, receiver: &str, target: &str, api: usize) {
         let parameters: String = method.inputs.iter().map(|(name, ty)| format!(", {name}: {ty}")).collect();
-        let returns = if method.result == "()" { String::new() } else { format!(" -> {}", method.result) };
+        let returns = if method.result == rust_types::UNIT { String::new() } else { format!(" -> {}", method.result) };
         let arguments: String = method.inputs.iter().map(|(name, _)| format!(", {name}")).collect();
         let _ = writeln!(impl_text, "    fn {}(&self{parameters}){returns} {{\n        S::{function}({target}{arguments})\n    }}", method.rust_name);
         let serve_parameters: String = method.serve_inputs.iter().map(|(name, ty)| format!(", {name}: {}", self.serve_type(ty, api))).collect();
         let serve_result = self.serve_type(&method.serve_result, api);
-        let serve_returns = if serve_result == "()" { String::new() } else { format!(" -> {serve_result}") };
+        let serve_returns = if serve_result == rust_types::UNIT { String::new() } else { format!(" -> {serve_result}") };
         let body = refusal(self, &method.serve_result).unwrap_or_else(|| {
             self.failures.borrow_mut().push(format!("PANIC BODY served {}: no refusal of {}", method.place, method.serve_result));
-            "Default::default()".to_string()
+            rust_types::DEFAULT_VALUE.to_string()
         });
         let _ = writeln!(serve_text, "    /// `{}`: left out, it refuses.\n    fn {function}({receiver}{serve_parameters}){serve_returns} {{\n        {body}\n    }}", method.place);
     }
@@ -302,10 +310,10 @@ pub(in crate::emit) fn write_served(writer: &Writer<'_, '_>, api: usize, crate_f
     super::hostile::struct_values(writer, crates);
     let text = writer.served(api);
     writer.struct_values.borrow_mut().clear();
-    let text = with_served_imports(writer, &text);
-    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join("served");
+    let text = super::write::with_aliases(&text, &super::write::interface_aliases(g));
+    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(SERVED_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
-    std::fs::write(folder.join("served.rs"), &text).map_err(|error| error.to_string())?;
+    std::fs::write(folder.join(SERVED_FILE), &text).map_err(|error| error.to_string())?;
     let mut manifest = format!(
         "[package]\nname = \"{}-served\"\ndescription = \"The served form of {}'s traits: an implementation serves what it implements, the rest refuses.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"served.rs\"\n\n[dependencies]\n",
         package(spec),
@@ -318,30 +326,9 @@ pub(in crate::emit) fn write_served(writer: &Writer<'_, '_>, api: usize, crate_f
             let _ = writeln!(manifest, "{} = {{ path = \"../../../{}\" }}", package(other_spec), other_spec.folder);
         }
     }
-    let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
-    manifest.push_str("\n[lints]\nworkspace = true\n");
+    manifest.push_str(SERVED_MANIFEST_END);
     std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     Ok(format!("SERVED {}: written\n", spec.folder))
-}
-
-/// Adds `use` lines for every crate of the set a served crate names by alias.
-fn with_served_imports(writer: &Writer<'_, '_>, text: &str) -> String {
-    let mut imports = Vec::new();
-    let named = |needle: &str| text.lines().any(|line| !line.starts_with("use ") && !line.starts_with("//") && line.contains(needle));
-    for api in writer.g.apis.iter() {
-        if named(&format!("{}::", alias(api))) {
-            imports.push(format!("use {} as {};", package(api).replace('-', "_"), alias(api)));
-        }
-    }
-    let lines: Vec<&str> = text.lines().collect();
-    let at = lines.iter().position(|line| !(line.starts_with("//!") || line.starts_with("#![") || line.is_empty())).unwrap_or(lines.len());
-    let mut out = lines[..at].join("\n");
-    out.push('\n');
-    out.push_str(&imports.join("\n"));
-    out.push_str("\n\n");
-    out.push_str(&lines[at..].join("\n"));
-    out.push('\n');
-    out
 }
 
 #[cfg(test)]
@@ -356,7 +343,7 @@ mod failure_tests {
         with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
             let unknown = "a::structures::Unknown".to_string();
             let method = ServedMethod { rust_name: "get".to_string(), inputs: Vec::new(), result: unknown.clone(), serve_inputs: Vec::new(), serve_result: unknown, place: "A::Get".to_string() };
-            writer.served_function(&mut String::new(), &mut String::new(), &method, "get", "&self", "target", 0);
+            writer.served_function(&mut String::new(), &mut String::new(), &method, "get", crate::rust_types::RECEIVER, "target", 0);
             assert_eq!(*writer.failures.borrow(), vec!["PANIC BODY served A::Get: no refusal of a::structures::Unknown".to_string()]);
         });
     }
