@@ -4099,10 +4099,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wcontainers-privilege-level"
-version = "0.1.0"
-
-[[package]]
 name = "wcontainers-processor"
 version = "0.1.0"
 dependencies = [
