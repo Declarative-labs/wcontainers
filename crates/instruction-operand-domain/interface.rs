@@ -70,7 +70,11 @@ pub trait InstructionOperandDomain<Architecture: ProcessorArchitecture>: Sized {
     >)
         ensures
             built matches Ok(state) ==> {
-                &&& state@ == self.built_state(instruction, operands@)
+                &&& state@.processor == self.built_state(instruction, operands@).processor
+                &&& wcontainers_processor_architecture::are_same_assignments(
+                    state@.memory_mutations,
+                    self.built_state(instruction, operands@).memory_mutations,
+                )
                 &&& wcontainers_processor_architecture::next_instruction(state@) matches Ok(
                     (next, _),
                 ) && next == instruction

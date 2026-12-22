@@ -22,14 +22,24 @@ pub trait DistinguishingStateGenerator<Architecture: ProcessorArchitecture> {
     > where Self: 'generator;
 
     /// Returns a set of execution states that can be used to distinguish between all possible behaviors of the given instruction.
-    fn generate_states(&self, instruction: Architecture::Instruction) -> (states: Self::States<'_>)
+    ///
+    /// The states come with the count of them, so that a caller can calculate progress.
+    fn generate_states(&self, instruction: Architecture::Instruction) -> (generated: (
+        u64,
+        Self::States<'_>,
+    ))
         ensures
-            states.remaining().len() > 0,
-            forall|index: int|
-                0 <= index < states.remaining().len() ==> (
-                #[trigger] states.remaining()[index] matches Ok(state) ==> (
-                wcontainers_processor_architecture::next_instruction(state@) matches Ok((next, _))
-                    && next == instruction)),
+            ({
+                let (state_count, states) = generated;
+                &&& state_count == states.remaining().len()
+                &&& states.remaining().len() > 0
+                &&& forall|index: int|
+                    0 <= index < states.remaining().len() ==> (
+                    #[trigger] states.remaining()[index] matches Ok(state) ==> (
+                    wcontainers_processor_architecture::next_instruction(state@) matches Ok(
+                        (next, _),
+                    ) && next == instruction))
+            }),
         no_unwind
     ;
 }

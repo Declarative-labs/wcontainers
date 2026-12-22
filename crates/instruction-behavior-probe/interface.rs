@@ -176,14 +176,18 @@ pub open spec fn has_case_of_each_generated_state<
     >,
     generator: &'generator Generator,
 ) -> bool {
-    exists|states: Generator::States<'generator>|
-        #![trigger states.remaining()]
+    exists|generated: (u64, Generator::States<'generator>)|
+        #![trigger generated.1.remaining()]
         {
-            &&& call_ensures(Generator::generate_states, (generator, recording.instruction), states)
-            &&& recording.cases.remaining().len() == states.remaining().len()
+            &&& call_ensures(
+                Generator::generate_states,
+                (generator, recording.instruction),
+                generated,
+            )
+            &&& recording.cases.remaining().len() == generated.1.remaining().len()
             &&& forall|index: int|
-                0 <= index < states.remaining().len() ==> (
-                states.remaining()[index] matches Ok(state) && are_same_states(
+                0 <= index < generated.1.remaining().len() ==> (
+                generated.1.remaining()[index] matches Ok(state) && are_same_states(
                     (#[trigger] recording.cases.remaining()[index]).0@,
                     state@,
                 ))

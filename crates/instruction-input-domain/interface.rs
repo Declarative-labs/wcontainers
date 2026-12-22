@@ -30,25 +30,40 @@ pub trait InstructionInputDomain<Architecture: ProcessorArchitecture>: Sized {
     spec fn operand_domain(&self) -> Self::OperandDomain;
 
     /// Returns the state of every combination of the critical values of the instruction's operands.
-    fn generate_critical_states(&self, instruction: Architecture::Instruction) -> (critical_states:
-        Self::CriticalStates<'_>)
+    ///
+    /// The states come with the count of them, so that a caller can say how far through them it is.
+    fn generate_critical_states(&self, instruction: Architecture::Instruction) -> (generated: (
+        u64,
+        Self::CriticalStates<'_>,
+    ))
         ensures
-            critical_states.remaining().len() > 0,
-            critical_states.remaining().len() == critical_combinations(
-                self.operand_domain(),
-                instruction,
-            ).len(),
-            forall|index: int|
-                0 <= index < critical_states.remaining().len() ==> (
-                #[trigger] critical_states.remaining()[index] matches Ok(state) ==> {
-                    &&& state@ == self.operand_domain().built_state(
-                        instruction,
-                        critical_combinations(self.operand_domain(), instruction)[index],
-                    )
-                    &&& wcontainers_processor_architecture::next_instruction(state@) matches Ok(
-                        (next, _),
-                    ) && next == instruction
-                }),
+            ({
+                let (state_count, critical_states) = generated;
+                &&& state_count == critical_states.remaining().len()
+                &&& critical_states.remaining().len() > 0
+                &&& critical_states.remaining().len() == critical_combinations(
+                    self.operand_domain(),
+                    instruction,
+                ).len()
+                &&& forall|index: int|
+                    0 <= index < critical_states.remaining().len() ==> (
+                    #[trigger] critical_states.remaining()[index] matches Ok(state) ==> {
+                        &&& state@.processor == self.operand_domain().built_state(
+                            instruction,
+                            critical_combinations(self.operand_domain(), instruction)[index],
+                        ).processor
+                        &&& wcontainers_processor_architecture::are_same_assignments(
+                            state@.memory_mutations,
+                            self.operand_domain().built_state(
+                                instruction,
+                                critical_combinations(self.operand_domain(), instruction)[index],
+                            ).memory_mutations,
+                        )
+                        &&& wcontainers_processor_architecture::next_instruction(state@) matches Ok(
+                            (next, _),
+                        ) && next == instruction
+                    })
+            }),
         no_unwind
     ;
 }
