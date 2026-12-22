@@ -853,6 +853,18 @@ fn fans_become_lists_in_the_ring() {
         unreachable!()
     };
     assert!(!d.restart);
+    // A fan of two vertices makes no triangle: nothing is written or drawn.
+    let from = r.calls.len();
+    r.draw_fan_or_loop(
+        &call,
+        FanOrLoop::TriangleFan,
+        IndexSource::Sequential { first: 0, count: 2 },
+        ProvokingVertex::First,
+        0,
+        1,
+    )
+    .unwrap();
+    assert_eq!(names(&r, from), Vec::<&str>::new());
     r.end_pass();
     assert_eq!(r.slow_paths().counts[SlowPath::FanConverted as usize], 2);
     // Both triangles keep the fan's winding, so the back-face culling keeps them: all covered.
