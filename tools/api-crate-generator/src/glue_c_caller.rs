@@ -938,7 +938,7 @@ fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Resul
         }
         args.push(match c {
             "GuidAbi" => "pick_guid(s)".to_string(),
-            c_types::F32 | c_types::F64 => format!("({c})pick_float(s)"),
+            _ if c_types::FLOATS.contains(&c) => format!("({c})pick_float(s)"),
             _ if c.ends_with('*') => format!("({c})pick_object(s, 1)"),
             _ => format!("({c})pick_value(s)"),
         });

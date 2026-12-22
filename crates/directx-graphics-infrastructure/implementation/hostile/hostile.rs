@@ -816,6 +816,11 @@ pub fn choices_reached() -> Vec<(String, String, String)> {
         .collect()
 }
 
+/// How a number, written `shown`, is noted: `0` or `other`.
+fn number(shown: &str) -> &'static str {
+    if shown == "0" { "0" } else { "other" }
+}
+
 /// How a list's length is noted: `0`, `1` or `more`.
 fn length(elements: usize) -> &'static str {
     match elements {
@@ -1708,6 +1713,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter3 for HostileAdapter<A>
     fn unregister_hardware_content_protection_teardown_status(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
         record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, dw_cookie));
+        if noting() {
+            chose(directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, "dw_cookie", number(&dw_cookie.to_string()));
+        }
     }
     fn query_video_memory_info(
         &self,
@@ -1725,6 +1733,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter3 for HostileAdapter<A>
             node_index,
             memory_segment_group
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO,
+                "node_index",
+                number(&node_index.to_string()),
+            );
+        }
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -1744,6 +1759,18 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter3 for HostileAdapter<A>
             memory_segment_group,
             reservation
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION,
+                "node_index",
+                number(&node_index.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION,
+                "reservation",
+                number(&reservation.to_string()),
+            );
+        }
         Ok(())
     }
     fn register_video_memory_budget_change_notification_event(
@@ -1757,6 +1784,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter3 for HostileAdapter<A>
     fn unregister_video_memory_budget_change_notification(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
         record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, dw_cookie));
+        if noting() {
+            chose(directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, "dw_cookie", number(&dw_cookie.to_string()));
+        }
     }
 }
 
@@ -1804,6 +1834,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Adapter for HostileAdapter<A> 
             directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
             output
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS,
+                "output",
+                number(&output.to_string()),
+            );
+        }
         Ok(HostileOutput::new())
     }
     fn get_desc(
@@ -1849,6 +1886,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
                 "data.len()",
                 length(data.len()),
             );
+            for element in data.iter() {
+                chose(
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    "data[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(())
     }
@@ -2157,6 +2201,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
             sync_interval,
             flags
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
+                "buffer_to_present",
+                number(&buffer_to_present.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER,
+                "sync_interval",
+                number(&sync_interval.to_string()),
+            );
+        }
         Ok(())
     }
     fn set_source_rect(
@@ -2167,6 +2223,28 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
         record(called(
             directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
+                "rect.left",
+                number(&rect.left.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
+                "rect.top",
+                number(&rect.top.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
+                "rect.right",
+                number(&rect.right.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT,
+                "rect.bottom",
+                number(&rect.bottom.to_string()),
+            );
+        }
         Ok(())
     }
     fn set_target_rect(
@@ -2177,6 +2255,28 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
         record(called(
             directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
+                "rect.left",
+                number(&rect.left.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
+                "rect.top",
+                number(&rect.top.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
+                "rect.right",
+                number(&rect.right.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT,
+                "rect.bottom",
+                number(&rect.bottom.to_string()),
+            );
+        }
         Ok(())
     }
     fn set_dest_size(
@@ -2192,6 +2292,18 @@ impl<A: Hostile> directx_graphics_infrastructure::DecodeSwapChain for HostileDec
             width,
             height
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
+                "width",
+                number(&width.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE,
+                "height",
+                number(&height.to_string()),
+            );
+        }
         Ok(())
     }
     fn get_source_rect(
@@ -2397,6 +2509,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Device1 for HostileDevice<A> {
             directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
+                "max_latency",
+                number(&max_latency.to_string()),
+            );
+        }
         Ok(())
     }
     fn get_maximum_frame_latency(
@@ -2433,6 +2552,31 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
             usage
         ));
         if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+                "desc.width",
+                number(&desc.width.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+                "desc.height",
+                number(&desc.height.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+                "desc.sample_desc.count",
+                number(&desc.sample_desc.count.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+                "desc.sample_desc.quality",
+                number(&desc.sample_desc.quality.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+                "num_surfaces",
+                number(&num_surfaces.to_string()),
+            );
             chose(
                 directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
                 "shared_resource",
@@ -2555,6 +2699,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Device for HostileDevice<A> {
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
             priority
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
+                "priority",
+                number(&priority.to_string()),
+            );
+        }
         Ok(())
     }
     fn get_gpu_thread_priority(&self) -> Result<i32, component_object_model::structures::HResult> {
@@ -2584,6 +2735,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
                 "data.len()",
                 length(data.len()),
             );
+            for element in data.iter() {
+                chose(
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    "data[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(())
     }
@@ -2883,6 +3041,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory7 for HostileFactory<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &dw_cookie;
         record(format!("{}(dw_cookie={:?})", directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, dw_cookie));
+        if noting() {
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, "dw_cookie", number(&dw_cookie.to_string()));
+        }
         Ok(())
     }
 }
@@ -2906,6 +3067,9 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory6 for HostileFactory<A>
             adapter,
             gpu_preference
         ));
+        if noting() {
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, "adapter", number(&adapter.to_string()));
+        }
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -3347,8 +3511,38 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
             );
             chose(
                 directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+                "desc.width",
+                number(&desc.width.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+                "desc.height",
+                number(&desc.height.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
                 "desc.stereo",
                 &desc.stereo.to_string(),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+                "desc.sample_desc.count",
+                number(&desc.sample_desc.count.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+                "desc.sample_desc.quality",
+                number(&desc.sample_desc.quality.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+                "desc.buffer_count",
+                number(&desc.buffer_count.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+                "desc.flags",
+                number(&desc.flags.to_string()),
             );
             chose(
                 directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
@@ -3360,6 +3554,8 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory2 for HostileFactory<A>
                 },
             );
             if let Some(given) = &fullscreen_desc {
+                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.refresh_rate.numerator", number(&given.refresh_rate.numerator.to_string()));
+                chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.refresh_rate.denominator", number(&given.refresh_rate.denominator.to_string()));
                 chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.windowed", &given.windowed.to_string());
             }
             chose(
@@ -3430,7 +3626,13 @@ directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_i
 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.width", number(&desc.width.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.height", number(&desc.height.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.stereo", &desc.stereo.to_string());
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.sample_desc.count", number(&desc.sample_desc.count.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.sample_desc.quality", number(&desc.sample_desc.quality.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.buffer_count", number(&desc.buffer_count.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.flags", number(&desc.flags.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "restrict_to_output", if restrict_to_output.is_some() { "given" } else { "none" });
         }
         Ok(HostileSwapChain::new())
@@ -3462,6 +3664,9 @@ directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
             window_handle,
             w_msg
         ));
+        if noting() {
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW, "w_msg", number(&w_msg.to_string()));
+        }
         Ok(Default::default())
     }
     fn register_stereo_status_event(
@@ -3483,6 +3688,13 @@ directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
             directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
             dw_cookie
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS,
+                "dw_cookie",
+                number(&dw_cookie.to_string()),
+            );
+        }
     }
     fn register_occlusion_status_window(
         &self,
@@ -3497,6 +3709,9 @@ directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
             window_handle,
             w_msg
         ));
+        if noting() {
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW, "w_msg", number(&w_msg.to_string()));
+        }
         Ok(Default::default())
     }
     fn register_occlusion_status_event(
@@ -3518,6 +3733,13 @@ directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
             directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
             dw_cookie
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS,
+                "dw_cookie",
+                number(&dw_cookie.to_string()),
+            );
+        }
     }
     fn create_swap_chain_for_composition(
         &self,
@@ -3554,7 +3776,13 @@ directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_i
 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.width", number(&desc.width.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.height", number(&desc.height.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.stereo", &desc.stereo.to_string());
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.sample_desc.count", number(&desc.sample_desc.count.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.sample_desc.quality", number(&desc.sample_desc.quality.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.buffer_count", number(&desc.buffer_count.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.flags", number(&desc.flags.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "restrict_to_output", if restrict_to_output.is_some() { "given" } else { "none" });
         }
         Ok(HostileSwapChain::new())
@@ -3575,6 +3803,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory1 for HostileFactory<A>
             directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
             adapter
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1,
+                "adapter",
+                number(&adapter.to_string()),
+            );
+        }
         Ok(HostileAdapter::new())
     }
     fn is_current(&self) -> bool {
@@ -3599,6 +3834,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory for HostileFactory<A> 
             directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
             adapter
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS,
+                "adapter",
+                number(&adapter.to_string()),
+            );
+        }
         Ok(HostileAdapter::new())
     }
     fn make_window_association(
@@ -3696,8 +3938,48 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory for HostileFactory<A> 
             );
             chose(
                 directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+                "desc.buffer_desc.width",
+                number(&desc.buffer_desc.width.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+                "desc.buffer_desc.height",
+                number(&desc.buffer_desc.height.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+                "desc.buffer_desc.refresh_rate.numerator",
+                number(&desc.buffer_desc.refresh_rate.numerator.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+                "desc.buffer_desc.refresh_rate.denominator",
+                number(&desc.buffer_desc.refresh_rate.denominator.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+                "desc.sample_desc.count",
+                number(&desc.sample_desc.count.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+                "desc.sample_desc.quality",
+                number(&desc.sample_desc.quality.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+                "desc.buffer_count",
+                number(&desc.buffer_count.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
                 "desc.windowed",
                 &desc.windowed.to_string(),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN,
+                "desc.flags",
+                number(&desc.flags.to_string()),
             );
         }
         Ok(HostileSwapChain::new())
@@ -3738,6 +4020,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
                 "data.len()",
                 length(data.len()),
             );
+            for element in data.iter() {
+                chose(
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    "data[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(())
     }
@@ -4034,7 +4323,13 @@ directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_i
 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.width", number(&desc.width.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.height", number(&desc.height.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.stereo", &desc.stereo.to_string());
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.sample_desc.count", number(&desc.sample_desc.count.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.sample_desc.quality", number(&desc.sample_desc.quality.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.buffer_count", number(&desc.buffer_count.to_string()));
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.flags", number(&desc.flags.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "restrict_to_output", if restrict_to_output.is_some() { "given" } else { "none" });
         }
         Ok(HostileSwapChain::new())
@@ -4066,6 +4361,7 @@ directx_graphics_infrastructure::UnknownRef::SwapChain(_) => "directx_graphics_i
 directx_graphics_infrastructure::UnknownRef::SwapChainMedia(_) => "directx_graphics_infrastructure::SwapChainMedia",
 directx_graphics_infrastructure::UnknownRef::Unknown(_) => "foreign",
 });
+            chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.flags", number(&desc.flags.to_string()));
             chose(directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "restrict_to_output", if restrict_to_output.is_some() { "given" } else { "none" });
         }
         Ok(HostileDecodeSwapChain::new())
@@ -4086,6 +4382,13 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             producer,
             message_count_limit
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
+                "message_count_limit",
+                number(&message_count_limit.to_string()),
+            );
+        }
         Ok(())
     }
     fn clear_stored_messages(&self, producer: component_object_model::structures::Guid) {
@@ -4401,6 +4704,13 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             severity,
             id
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE,
+                "id",
+                number(&id.to_string()),
+            );
+        }
         Ok(())
     }
     fn add_application_message(
@@ -4486,6 +4796,11 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         if noting() {
             chose(
                 directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
+                "id",
+                number(&id.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID,
                 "b_enable",
                 &b_enable.to_string(),
             );
@@ -4531,6 +4846,13 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
             producer,
             id
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID,
+                "id",
+                number(&id.to_string()),
+            );
+        }
         Default::default()
     }
     fn set_mute_debug_output(
@@ -4579,6 +4901,18 @@ impl<A: Hostile> directx_graphics_infrastructure::KeyedMutex for HostileKeyedMut
             key,
             dw_milliseconds
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
+                "key",
+                number(&key.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC,
+                "dw_milliseconds",
+                number(&dw_milliseconds.to_string()),
+            );
+        }
         Ok(())
     }
     fn release_sync(&self, key: u64) -> Result<(), component_object_model::structures::HResult> {
@@ -4588,6 +4922,13 @@ impl<A: Hostile> directx_graphics_infrastructure::KeyedMutex for HostileKeyedMut
             directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
             key
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC,
+                "key",
+                number(&key.to_string()),
+            );
+        }
         Ok(())
     }
 }
@@ -4769,6 +5110,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
                 "data.len()",
                 length(data.len()),
             );
+            for element in data.iter() {
+                chose(
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    "data[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(())
     }
@@ -5114,6 +5462,11 @@ impl<A: Hostile> directx_graphics_infrastructure::Output5 for HostileOutput<A> {
             );
             chose(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
+                "flags",
+                number(&flags.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
                 "supported_formats.len()",
                 length(supported_formats.len()),
             );
@@ -5296,6 +5649,26 @@ impl<A: Hostile> directx_graphics_infrastructure::Output1 for HostileOutput<A> {
         if noting() {
             chose(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
+                "mode_to_match.width",
+                number(&mode_to_match.width.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
+                "mode_to_match.height",
+                number(&mode_to_match.height.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
+                "mode_to_match.refresh_rate.numerator",
+                number(&mode_to_match.refresh_rate.numerator.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
+                "mode_to_match.refresh_rate.denominator",
+                number(&mode_to_match.refresh_rate.denominator.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1,
                 "mode_to_match.stereo",
                 &mode_to_match.stereo.to_string(),
             );
@@ -5468,6 +5841,26 @@ impl<A: Hostile> directx_graphics_infrastructure::Output for HostileOutput<A> {
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
         ));
         if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
+                "mode_to_match.width",
+                number(&mode_to_match.width.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
+                "mode_to_match.height",
+                number(&mode_to_match.height.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
+                "mode_to_match.refresh_rate.numerator",
+                number(&mode_to_match.refresh_rate.numerator.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
+                "mode_to_match.refresh_rate.denominator",
+                number(&mode_to_match.refresh_rate.denominator.to_string()),
+            );
             chose(
                 directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE,
                 "concerned_device",
@@ -5712,6 +6105,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
                 "data.len()",
                 length(data.len()),
             );
+            for element in data.iter() {
+                chose(
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    "data[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(())
     }
@@ -6009,6 +6409,13 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
             directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
             timeout_in_milliseconds
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME,
+                "timeout_in_milliseconds",
+                number(&timeout_in_milliseconds.to_string()),
+            );
+        }
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -6103,6 +6510,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
                 "data.len()",
                 length(data.len()),
             );
+            for element in data.iter() {
+                chose(
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    "data[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(())
     }
@@ -6373,6 +6787,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Resource1 for HostileResource<
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
+                "index",
+                number(&index.to_string()),
+            );
+        }
         Ok(HostileSurface::new())
     }
     fn create_shared_handle(
@@ -6619,6 +7040,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
                 "data.len()",
                 length(data.len()),
             );
+            for element in data.iter() {
+                chose(
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    "data[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(())
     }
@@ -7274,6 +7702,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
                 "data.len()",
                 length(data.len()),
             );
+            for element in data.iter() {
+                chose(
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    "data[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(())
     }
@@ -7555,6 +7990,13 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain4 for HostileSwapChai
                     "meta_data.len()",
                     length(given.len()),
                 );
+                for element in given.iter() {
+                    chose(
+                        directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+                        "meta_data[]",
+                        number(&element.to_string()),
+                    );
+                }
             }
         }
         Ok(())
@@ -7713,6 +8155,18 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain2 for HostileSwapChai
             width,
             height
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
+                "width",
+                number(&width.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE,
+                "height",
+                number(&height.to_string()),
+            );
+        }
         Ok(())
     }
     fn get_source_size(&self) -> Result<(u32, u32), component_object_model::structures::HResult> {
@@ -7731,6 +8185,13 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain2 for HostileSwapChai
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY,
+                "max_latency",
+                number(&max_latency.to_string()),
+            );
+        }
         Ok(())
     }
     fn get_maximum_frame_latency(
@@ -8052,6 +8513,13 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
             sync_interval,
             flags
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT,
+                "sync_interval",
+                number(&sync_interval.to_string()),
+            );
+        }
         Ok(())
     }
     fn get_buffer(
@@ -8067,6 +8535,13 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
             buffer
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER,
+                "buffer",
+                number(&buffer.to_string()),
+            );
+        }
         // A structure or a bound object: the hostile implementation makes none.
         Err(E_NOTIMPL)
     }
@@ -8146,6 +8621,28 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
             new_format,
             swap_chain_flags
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
+                "buffer_count",
+                number(&buffer_count.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
+                "width",
+                number(&width.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
+                "height",
+                number(&height.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS,
+                "swap_chain_flags",
+                number(&swap_chain_flags.to_string()),
+            );
+        }
         Ok(())
     }
     fn resize_target(
@@ -8156,6 +8653,28 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChain for HostileSwapChain
         record(called(
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
+                "new_target_parameters.width",
+                number(&new_target_parameters.width.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
+                "new_target_parameters.height",
+                number(&new_target_parameters.height.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
+                "new_target_parameters.refresh_rate.numerator",
+                number(&new_target_parameters.refresh_rate.numerator.to_string()),
+            );
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET,
+                "new_target_parameters.refresh_rate.denominator",
+                number(&new_target_parameters.refresh_rate.denominator.to_string()),
+            );
+        }
         Ok(())
     }
     fn get_containing_output(
@@ -8366,6 +8885,13 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
                 "data.len()",
                 length(data.len()),
             );
+            for element in data.iter() {
+                chose(
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    "data[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(())
     }
@@ -8643,6 +9169,13 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChainMedia for HostileSwap
             directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
             duration
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION,
+                "duration",
+                number(&duration.to_string()),
+            );
+        }
         Ok(())
     }
     fn check_present_duration_support(
@@ -8651,6 +9184,9 @@ impl<A: Hostile> directx_graphics_infrastructure::SwapChainMedia for HostileSwap
     ) -> Result<(u32, u32), component_object_model::structures::HResult> {
         let _ = &desired_present_duration;
         record(format!("{}(desired_present_duration={:?})", directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, desired_present_duration));
+        if noting() {
+            chose(directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, "desired_present_duration", number(&desired_present_duration.to_string()));
+        }
         Ok((Default::default(), Default::default()))
     }
 }
@@ -9191,6 +9727,13 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for HostileL
             directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
             flags
         ));
+        if noting() {
+            chose(
+                directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1,
+                "flags",
+                number(&flags.to_string()),
+            );
+        }
         Ok(
             if [
                 directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER,
@@ -9353,50 +9896,154 @@ pub const OBJECT_PATHS: [(&str, &str); 0] = [];
 /// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach
 /// the implementation (`choices_reached`).
 pub const CHOICES: &[(&str, &str, &[&str])] = &[
+    (directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS, "dw_cookie", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_ADAPTER3_QUERY_VIDEO_MEMORY_INFO, "node_index", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION, "node_index", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_ADAPTER3_SET_VIDEO_MEMORY_RESERVATION, "reservation", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_ADAPTER3_UNREGISTER_VIDEO_MEMORY_BUDGET_CHANGE_NOTIFICATION, "dw_cookie", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_ADAPTER_ENUM_OUTPUTS, "output", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA, "data.len()", &["0", "1", "more"]),
+    (directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA, "data[]", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE, "unknown", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE, "unknown", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER, "buffer_to_present", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_PRESENT_BUFFER, "sync_interval", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT, "rect.left", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT, "rect.top", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT, "rect.right", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_SOURCE_RECT, "rect.bottom", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT, "rect.left", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT, "rect.top", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT, "rect.right", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_TARGET_RECT, "rect.bottom", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE, "width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DECODE_SWAP_CHAIN_SET_DEST_SIZE, "height", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY, "max_latency", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, "desc.width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, "desc.height", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, "desc.sample_desc.count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, "desc.sample_desc.quality", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, "num_surfaces", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, "shared_resource", &["given", "none"]),
+    (directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY, "priority", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_DISPLAY_CONTROL_SET_STEREO_ENABLED, "enabled", &["false", "true"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY7_UNREGISTER_ADAPTERS_CHANGED_EVENT, "dw_cookie", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY6_ENUM_ADAPTER_BY_GPU_PREFERENCE, "adapter", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.height", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.stereo", &["false", "true"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.sample_desc.count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.sample_desc.quality", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.buffer_count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.flags", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc", &["given", "none"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.refresh_rate.numerator", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.refresh_rate.denominator", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "fullscreen_desc.windowed", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "restrict_to_output", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "window", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.height", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.stereo", &["false", "true"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.sample_desc.count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.sample_desc.quality", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.buffer_count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "desc.flags", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_CORE_WINDOW, "restrict_to_output", &["given", "none"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_STEREO_STATUS_WINDOW, "w_msg", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_STEREO_STATUS, "dw_cookie", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_REGISTER_OCCLUSION_STATUS_WINDOW, "w_msg", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_UNREGISTER_OCCLUSION_STATUS, "dw_cookie", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.height", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.stereo", &["false", "true"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.sample_desc.count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.sample_desc.quality", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.buffer_count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "desc.flags", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_COMPOSITION, "restrict_to_output", &["given", "none"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY1_ENUM_ADAPTERS1, "adapter", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_ENUM_ADAPTERS, "adapter", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.buffer_desc.width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.buffer_desc.height", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.buffer_desc.refresh_rate.numerator", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.buffer_desc.refresh_rate.denominator", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.sample_desc.count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.sample_desc.quality", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.buffer_count", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.windowed", &["false", "true"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_CREATE_SWAP_CHAIN, "desc.flags", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.height", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.stereo", &["false", "true"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.sample_desc.count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.sample_desc.quality", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.buffer_count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.flags", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "restrict_to_output", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "desc.flags", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_FACTORY_MEDIA_CREATE_DECODE_SWAP_CHAIN_FOR_COMPOSITION_SURFACE_HANDLE, "restrict_to_output", &["given", "none"]),
+    (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT, "message_count_limit", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_ADD_MESSAGE, "id", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_CATEGORY, "b_enable", &["false"]),
     (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_SEVERITY, "b_enable", &["false"]),
+    (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID, "id", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_BREAK_ON_ID, "b_enable", &["false"]),
+    (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_GET_BREAK_ON_ID, "id", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT, "b_mute", &["false", "true"]),
+    (directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC, "key", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_ACQUIRE_SYNC, "dw_milliseconds", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_KEYED_MUTEX_RELEASE_SYNC, "key", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, "flags", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, "supported_formats.len()", &["0", "1", "more"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT4_CHECK_OVERLAY_COLOR_SPACE_SUPPORT, "concerned_device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT3_CHECK_OVERLAY_SUPPORT, "concerned_device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "mode_to_match.width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "mode_to_match.height", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "mode_to_match.refresh_rate.numerator", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "mode_to_match.refresh_rate.denominator", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "mode_to_match.stereo", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "concerned_device", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_FIND_CLOSEST_MATCHING_MODE1, "concerned_device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT1_DUPLICATE_OUTPUT, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, "mode_to_match.width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, "mode_to_match.height", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, "mode_to_match.refresh_rate.numerator", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, "mode_to_match.refresh_rate.denominator", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, "concerned_device", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT_FIND_CLOSEST_MATCHING_MODE, "concerned_device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP, "device", &["directx_graphics_infrastructure::Adapter", "directx_graphics_infrastructure::Debug", "directx_graphics_infrastructure::DecodeSwapChain", "directx_graphics_infrastructure::Device", "directx_graphics_infrastructure::DisplayControl", "directx_graphics_infrastructure::Factory", "directx_graphics_infrastructure::FactoryMedia", "directx_graphics_infrastructure::GraphicsAnalysis", "directx_graphics_infrastructure::InfoQueue", "directx_graphics_infrastructure::KeyedMutex", "directx_graphics_infrastructure::Output", "directx_graphics_infrastructure::OutputDuplication", "directx_graphics_infrastructure::Resource", "directx_graphics_infrastructure::Surface", "directx_graphics_infrastructure::SwapChain", "directx_graphics_infrastructure::SwapChainMedia"]),
     (directx_graphics_infrastructure::names::IDXGI_OUTPUT_TAKE_OWNERSHIP, "exclusive", &["false", "true"]),
+    (directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_ACQUIRE_NEXT_FRAME, "timeout_in_milliseconds", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE, "index", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA, "meta_data", &["given", "none"]),
     (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA, "meta_data.len()", &["0", "1", "more"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA, "meta_data[]", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE, "width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_SOURCE_SIZE, "height", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN2_SET_MAXIMUM_FRAME_LATENCY, "max_latency", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_PRESENT, "sync_interval", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_GET_BUFFER, "buffer", &["0", "other"]),
     (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE, "fullscreen", &["false", "true"]),
     (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_SET_FULLSCREEN_STATE, "target", &["given", "none"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS, "buffer_count", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS, "width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS, "height", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_BUFFERS, "swap_chain_flags", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET, "new_target_parameters.width", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET, "new_target_parameters.height", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET, "new_target_parameters.refresh_rate.numerator", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_RESIZE_TARGET, "new_target_parameters.refresh_rate.denominator", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_SET_PRESENT_DURATION, "duration", &["0", "other"]),
+    (directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN_MEDIA_CHECK_PRESENT_DURATION_SUPPORT, "desired_present_duration", &["0", "other"]),
+    (directx_graphics_infrastructure::names::DXGI_GET_DEBUG_INTERFACE1, "flags", &["0", "other"]),
 ];
 
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).

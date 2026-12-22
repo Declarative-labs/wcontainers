@@ -365,6 +365,7 @@ mod made_up_registries {
         let cases = [
             ("GLbyte", crate::rust_types::I8, crate::rust_types::I8),
             ("GLubyte", crate::rust_types::U8, crate::rust_types::U8),
+            (crate::c_types::CHAR, crate::rust_types::U8, crate::rust_types::U8),
             ("GLshort", crate::rust_types::I16, crate::rust_types::I16),
             ("GLushort", crate::rust_types::U16, crate::rust_types::U16),
             ("GLhalf", crate::rust_types::U16, crate::rust_types::U16),
@@ -388,6 +389,9 @@ mod made_up_registries {
     fn a_text_is_a_const_char_pointer_of_no_length() {
         let made = parts_of("<proto>void <name>glNamed</name></proto><param>const <ptype>GLchar</ptype> *<name>name</name></param>", &[], &["glNamed"]);
         assert!(matches!(made.as_deref(), Ok([Part::TextIn])), "{made:?}");
+        // C's own `char`, as egl.xml writes it, with no `<ptype>`.
+        let plain = parts_of("<proto>void <name>glNamed</name></proto><param>const char *<name>name</name></param>", &[], &["glNamed"]);
+        assert!(matches!(plain.as_deref(), Ok([Part::TextIn])), "{plain:?}");
         let written = parts_of("<proto>void <name>glNamed</name></proto><param><ptype>GLchar</ptype> *<name>name</name></param>", &[], &["glNamed"]);
         assert!(written.is_err_and(|error| error.contains("UNMAPPED glNamed(name)")));
         let counted = parts_of(

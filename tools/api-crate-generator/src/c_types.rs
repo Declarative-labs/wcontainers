@@ -47,6 +47,9 @@ pub(crate) const CHAR: &str = "char";
 /// No value.
 pub(crate) const VOID: &str = "void";
 
+/// C's floating-point number types.
+pub(crate) const FLOATS: [&str; 2] = [F32, F64];
+
 /// Returns C's name of Rust's number type `name`, of the same width and signedness; none for any other type.
 pub(crate) fn of_rust(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -83,6 +86,7 @@ mod tests {
         let pointer_sized = [rust_types::USIZE, rust_types::ISIZE].map(|name| of_rust(name).unwrap_or_default());
         assert_eq!(pointer_sized, ["u", ""].map(|sign| format!("{sign}intptr_t")));
         assert_eq!([rust_types::F32, rust_types::F64].map(of_rust).map(Option::unwrap_or_default).concat(), "floatdouble");
+        assert_eq!(super::FLOATS.concat(), "floatdouble");
         assert_eq!([rust_types::BOOL, "u128", ""].map(of_rust), [None; 3]);
     }
 

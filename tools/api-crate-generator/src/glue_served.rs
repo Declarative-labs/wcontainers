@@ -305,10 +305,10 @@ impl Writer<'_, '_> {
         let serve_parameters: String = method.serve_inputs.iter().map(|(name, ty)| format!(", {name}: {}", self.serve_type(ty, api))).collect();
         let serve_result = self.serve_type(&method.serve_result, api);
         let serve_returns = if serve_result == rust_types::UNIT { String::new() } else { format!(" -> {serve_result}") };
-        let body = refusal(self, &method.serve_result).unwrap_or_else(|| {
+        let Some(body) = refusal(self, &method.serve_result) else {
             self.failures.borrow_mut().push(format!("PANIC BODY served {}: no refusal of {}", method.place, method.serve_result));
-            rust_types::DEFAULT_VALUE.to_string()
-        });
+            return;
+        };
         let _ = writeln!(serve_text, "    /// `{}`: left out, it refuses.\n    fn {function}({receiver}{serve_parameters}){serve_returns} {{\n        {body}\n    }}", method.place);
     }
 }
@@ -366,6 +366,15 @@ mod failure_tests {
     fn a_tuple_holding_nothing_holds_nothing_in_each_whole_part() {
         with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL], |writer| {
             assert_eq!(super::nothing(writer, "(Option<Pair<u8, u16>>, Vec<u32>)").as_deref(), Some("(None, Vec::new())"));
+        });
+    }
+
+    /// Checks that the memory of another API's Map is named with that API's top trait, and the served API's own is not.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn another_apis_mapped_memory_is_named_with_its_top_trait() {
+        with_writer_of(&[&crate::api::COMPONENT_OBJECT_MODEL, &crate::api::DIRECT3D_COMMON, &crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE], |writer| {
+            assert_eq!([2, 0].map(|api| super::mapped_name(writer, 2, api)), ["Mapped", "DirectXGraphicsInfrastructureMapped"]);
         });
     }
 

@@ -21,8 +21,8 @@ use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
 use wcontainers_direct3d_11::names::{
     ID3D11_DEVICE_CONTEXT_GET_DATA, ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
     ID3D11_DEVICE_CONTEXT_UNMAP, ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
-    ID3D11_DEVICE_CREATE_INPUT_LAYOUT, ID3D11_DEVICE_CREATE_RASTERIZER_STATE,
-    ID3D11_DEVICE_CREATE_TEXTURE_2D,
+    ID3D11_DEVICE_CREATE_BUFFER, ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
+    ID3D11_DEVICE_CREATE_RASTERIZER_STATE, ID3D11_DEVICE_CREATE_TEXTURE_2D,
 };
 use wcontainers_direct3d_11::structures::{
     BufferDesc, Texture1DDesc, Texture2DDesc, Texture3DDesc,
@@ -34,9 +34,6 @@ use wcontainers_direct3d_11_hostile::{
 };
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
-use wcontainers_directx_graphics_infrastructure::names::{
-    IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
-};
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
@@ -1009,7 +1006,12 @@ const CHOICE_LOOKS: usize = 12;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.
-const ALLOWED: [(&str, &str, &str); 9] = [
+const ALLOWED: [(&str, &str, &str); 10] = [
+    (
+        ID3D11_DEVICE_CREATE_BUFFER,
+        "initial_data.sys_mem.len()",
+        "more",
+    ),
     (ID3D11_DEVICE_CONTEXT_GET_DATA, "data", "none"),
     (
         ID3D11_DEVICE_CONTEXT_GET_DATA,
@@ -1050,21 +1052,6 @@ const ALLOWED: [(&str, &str, &str); 9] = [
         ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
         "dst_resource",
         "direct3d_11::Texture3D",
-    ),
-];
-
-/// The same of DXGI's methods.
-const ALLOWED_OF_DXGI: [(&str, &str, &str); 3] = [
-    (IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE, "unknown", "none"),
-    (
-        IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
-        "desc.stereo",
-        "true",
-    ),
-    (
-        IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
-        "restrict_to_output",
-        "given",
     ),
 ];
 
@@ -1163,7 +1150,7 @@ fn describe_resources(objects: &mut Objects, smallest: bool) {
     }
 }
 
-/// Every choice of every part of an argument that the hostile crates' `CHOICES` list reaches the implementation through
+/// Every choice of every part of an argument that the hostile crate's `CHOICES` list reaches the implementation through
 /// both glues, and no other: an optional value given and none, a list of no, one and more elements, a reference naming
 /// each kind, a union holding each member, each text and each Boolean.
 #[test]
@@ -1172,32 +1159,7 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     quiet();
     let mut objects = world();
     hostile::note_choices(true);
-    wcontainers_directx_graphics_infrastructure_hostile::note_choices(true);
-    wcontainers_direct3d_common_hostile::note_choices(true);
-    let crates = || {
-        [
-            (
-                "Direct3D 11",
-                hostile::choices_reached(),
-                hostile::choices_listed(),
-            ),
-            (
-                "DXGI",
-                wcontainers_directx_graphics_infrastructure_hostile::choices_reached(),
-                wcontainers_directx_graphics_infrastructure_hostile::choices_listed(),
-            ),
-            (
-                "d3dcommon",
-                wcontainers_direct3d_common_hostile::choices_reached(),
-                wcontainers_direct3d_common_hostile::choices_listed(),
-            ),
-        ]
-    };
     assert_allowed(&hostile::choices_listed(), &ALLOWED);
-    assert_allowed(
-        &wcontainers_directx_graphics_infrastructure_hostile::choices_listed(),
-        &ALLOWED_OF_DXGI,
-    );
     let mut rng = Rng::new(1);
     let smallest = std::cell::Cell::new(false);
     let looks = (1..=CHOICE_LOOKS).find(|_| {
@@ -1206,29 +1168,21 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
         within("a fuzz of every choice", OTHERS_WITHIN * 5, || {
             fuzz(&mut objects, &mut rng, CHOICE_CALLS, &described)
         });
-        crates()
-            .iter()
-            .all(|(_, reached, listed)| reached == listed)
+        hostile::choices_reached() == hostile::choices_listed()
     });
-    for (api, reached, listed) in crates() {
-        println!(
-            "FUZZ CHOICES {api}: listed {}, reached {}, after {looks:?} times {CHOICE_CALLS} calls",
-            listed.len(),
-            reached.len()
-        );
-        for choice in listed.iter().filter(|choice| !reached.contains(choice)) {
-            println!("NEVER CHOSEN {api}: {choice:?}");
-        }
-        for choice in reached.iter().filter(|choice| !listed.contains(choice)) {
-            println!("NOT LISTED {api}: {choice:?}");
-        }
+    let (reached, listed) = (hostile::choices_reached(), hostile::choices_listed());
+    println!(
+        "FUZZ CHOICES: listed {}, reached {}, after {looks:?} times {CHOICE_CALLS} calls",
+        listed.len(),
+        reached.len()
+    );
+    for choice in listed.iter().filter(|choice| !reached.contains(choice)) {
+        println!("NEVER CHOSEN: {choice:?}");
     }
-    for (api, reached, listed) in crates() {
-        assert_eq!(
-            reached, listed,
-            "{api}: the choices that reached the implementation are not those CHOICES lists"
-        );
-    }
+    assert_eq!(
+        reached, listed,
+        "the choices that reached the implementation are not those CHOICES lists"
+    );
     drop(objects);
 }
 

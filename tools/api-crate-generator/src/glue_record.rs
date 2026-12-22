@@ -1398,7 +1398,7 @@ impl Writer<'_, '_> {
                 "/// Each list that can hold objects, taken by a method of this API the calling glue calls through to the implementation\n/// (not refused by its form, not pinned), by its place, with each path an object in it is held at (`ELEMENT`, or a field\n/// of the element from it down, a union's member as `field.Member.`): a fuzz shows objects reach the implementation at\n/// exactly these (`object_paths_reached`).\npub const OBJECT_PATHS: [(&str, &str); {}] = [\n{rows}];\n",
                 listed.len()
             );
-            text.push_str(&self.choices_table());
+            text.push_str(&self.choices_table(api));
         }
         text
     }

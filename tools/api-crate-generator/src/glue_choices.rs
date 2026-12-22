@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 
 use super::Writer;
 use crate::emit::alias;
+use crate::names::PATH_SEPARATOR;
 use crate::rust_types;
 
 /// One part of a method's arguments the fuzz chooses at random, with every choice it has.
@@ -37,8 +38,12 @@ const FOREIGN: &str = "foreign";
 const TEXTS: [&str; 2] = ["empty", "text"];
 /// The lengths of a list told apart: none, one element, and more (whose elements a glue may mix up).
 const LENGTHS: [&str; 3] = ["0", "1", "more"];
+/// The numbers told apart: zero, which a glue that drops one passes, and any other.
+const NUMBERS: [&str; 2] = ["0", "other"];
 /// The two Booleans, as Rust writes them.
 const TRUTHS: [&str; 2] = ["false", "true"];
+/// The choice each condition of a pin (src/api.rs `Hold::Refuses`) refuses, where it refuses one whole.
+const REFUSED_CHOICES: [(&str, &str); 2] = [("{}", "true"), ("{} != 0", "other")];
 
 /// The hostile crate's notes of the choices that reached it, the same in every hostile crate.
 pub(super) const HOSTILE_CHOICES: &str = r#"
@@ -66,6 +71,11 @@ fn chose(place: &str, part: &str, choice: &str) {
 /// Returns every choice noted, in order.
 pub fn choices_reached() -> Vec<(String, String, String)> {
     CHOSEN.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned().collect()
+}
+
+/// How a number, written `shown`, is noted: `0` or `other`.
+fn number(shown: &str) -> &'static str {
+    if shown == "0" { "0" } else { "other" }
 }
 
 /// How a list's length is noted: `0`, `1` or `more`.
@@ -150,6 +160,10 @@ impl Writer<'_, '_> {
             choices.push((part.to_string(), owned(&TRUTHS)));
             return chose(place, part, &format!("&{value}.to_string()"));
         }
+        if rust_types::INTEGERS.contains(&ty) {
+            choices.push((part.to_string(), owned(&NUMBERS)));
+            return chose(place, part, &format!("number(&{value}.to_string())"));
+        }
         let bare = ty.trim_start_matches('&').trim();
         let path = bare.split_once('<').map_or(bare, |(path, _)| path);
         if bare != path && path.ends_with(REFERENCE_SUFFIX) {
@@ -165,7 +179,18 @@ impl Writer<'_, '_> {
             }
             return format!("match &{value} {{\n{arms}}}\n");
         }
-        shapes.fields_of(bare).unwrap_or_default().iter().map(|(field, field_type)| self.noted_choice(place, &format!("{part}.{field}"), &format!("{value}.{field}"), field_type, choices)).collect()
+        // A structure generic over its GPU addresses holds what its argument is; a descriptor and an address, of their own
+        // structures of the interface, hold an index and an offset.
+        let argument = bare.split_once('<').and_then(|(_, rest)| rest.strip_suffix('>')).unwrap_or_default();
+        let fields = match path.rsplit(PATH_SEPARATOR).next() {
+            Some("Descriptor") => vec![("index".to_string(), rust_types::U32.to_string())],
+            Some("GpuAddress") => vec![("offset".to_string(), rust_types::U64.to_string())],
+            // (An identifier is no number to vary: the fuzz passes the one no interface has.)
+            Some("Guid") => Vec::new(),
+            _ => shapes.fields_of(bare).unwrap_or_default(),
+        };
+        let held = |field_type: &str| if field_type == "Address" { argument.to_string() } else { field_type.to_string() };
+        fields.iter().map(|(field, field_type)| self.noted_choice(place, &format!("{part}.{field}"), &format!("{value}.{field}"), &held(field_type), choices)).collect()
     }
 
     /// Returns the lines noting the kind a reference of several kinds, `value` of the enum `path`, names.
@@ -184,17 +209,23 @@ impl Writer<'_, '_> {
         chose(place, part, &format!("match &{value} {{\n{arms}}}"))
     }
 
-    /// Returns whether the calling glue lets no call of `place` with `choice` at `part` through: a Boolean a pin refuses
-    /// (src/api.rs `Hold::Refuses`), or a line of src/api.rs `NEVER_CROSSES`.
+    /// Returns whether the calling glue lets no call of `place` with `choice` at `part` through.
+    ///
+    /// It is what a pin refuses (src/api.rs `Hold::Refuses`), or a line of src/api.rs `NEVER_CROSSES`.
     fn never_crosses(&self, place: &str, part: &str, choice: &str) -> bool {
-        let refused = self.g.holds_of(place).iter().any(|hold| matches!(hold, crate::api::Hold::Refuses { param, when: "{}", .. } if crate::names::value_name(param) == part && choice == TRUTHS[1]));
+        let refused = self.g.holds_of(place).iter().any(|hold| match hold {
+            crate::api::Hold::Refuses { param, when, .. } => crate::names::value_name(param) == part && REFUSED_CHOICES.contains(&(*when, choice)),
+            _ => false,
+        });
         refused || crate::api::NEVER_CROSSES.contains(&(place, part, choice))
     }
 
-    /// Returns the hostile crate's `CHOICES`, of every choice listed (`listed_choices`).
-    pub(super) fn choices_table(&self) -> String {
+    /// Returns the `CHOICES` of API `api`'s hostile crate, of every choice listed (`listed_choices`).
+    pub(super) fn choices_table(&self, api: usize) -> String {
         let mut rows: Vec<String> = Vec::new();
-        for (place, (part, choices)) in self.listed_choices.borrow().iter() {
+        // (Another API's export is this crate's method too, but its own driver's to call.)
+        let exports: Vec<&str> = self.exported(api).iter().map(|function| function.name.as_str()).collect();
+        for (place, (part, choices)) in self.listed_choices.borrow().iter().filter(|(place, _)| place.contains(PATH_SEPARATOR) || exports.contains(&place.as_str())) {
             let choices: Vec<&String> = choices.iter().filter(|choice| !self.never_crosses(place, part, choice)).collect();
             let row = format!("    ({}, {part:?}, &{choices:?}),\n", self.text_constant(place));
             if !rows.contains(&row) {

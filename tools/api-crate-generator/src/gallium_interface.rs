@@ -53,8 +53,7 @@ const DERIVED_BY_REFERENCES: &str = "#[derive(Debug)]";
 /// What the comment of an owned structure adds for a union, and for one naming objects.
 const UNION_NOTE: &str = " A union in C: the glue fills the one member the structure around it selects, the others zero.";
 const REFERENCES_NOTE: &str = ", each object it names a reference of its kind";
-/// The context in its own trait, and the shader compiler among the screen's types.
-const THE_CONTEXT: &str = "Self";
+/// The shader compiler among the screen's types.
 const COMPILER: &str = "Compiler";
 /// The parameter naming a shader's stage, and what a method taking it says of itself.
 const STAGE_PARAMETER: &str = "stage: values::MesaShaderStage";
@@ -82,7 +81,6 @@ const MANIFEST: &str = "[package]\nname = \"wcontainers-gallium\"\ndescription =
 pub(crate) const HANDLE_KINDS: &[(&str, &str)] = &[
     (RESOURCE_HANDLE, RESOURCE),
     (STREAM_OUTPUT_HANDLE, STREAM_OUTPUT_TARGET),
-    (CONTEXT_HANDLE, CONTEXT),
     (SAMPLER_VIEW_HANDLE, SAMPLER_VIEW),
 ];
 
@@ -440,9 +438,6 @@ fn method_name(entry: &Entry, kind: Option<&str>, first: bool) -> String {
 ///
 /// In the context's trait it is `<Self::Screen as Gallium>::Resource`.
 fn kind_type(kind: &str, screen: bool) -> String {
-    if kind == CONTEXT && !screen {
-        return THE_CONTEXT.to_string();
-    }
     if screen { format!("Self::{kind}") } else { format!("<Self::Screen as Gallium>::{kind}") }
 }
 
@@ -876,12 +871,15 @@ mod made_up_structures {
             entry(crate::gallium::TRANSFER_TABLE, "draw_again", &[Role::SameAs("pipe_context.draw_it")]),
             entry(PIPE_CONTEXT, "set_shader_buffers", &[Role::Reads(&[])]),
             entry(PIPE_CONTEXT, "set_constant_buffer", &[Role::Reads(&[])]),
+            entry(PIPE_CONTEXT, "ask_it", &[Role::Reads(&[crate::gallium::QUERY])]),
         ];
         let header = crate::cheader::read(&[
             "struct pipe_screen { unsigned (*get_it)(struct pipe_screen *screen); };\nstruct pipe_context { void (*draw_it)(struct pipe_context *ctx, unsigned count); void (*odd)(struct pipe_context *ctx, struct wc_thing *thing); void (*odd_value)(struct pipe_context *ctx, struct wc_thing thing); void (*values_in)(struct pipe_context *ctx, const unsigned *values); void (*values_out)(struct pipe_context *ctx, unsigned *out); \
             void (*view_it)(struct pipe_context *ctx, struct pipe_sampler_view *view, struct pipe_stream_output_target *target); struct pipe_query *(*turn_it)(struct pipe_context *ctx, struct pipe_query *q); \
             void (*set_shader_buffers)(struct pipe_context *ctx, unsigned count, const struct pipe_shader_buffer *buffers); \
-            void (*set_constant_buffer)(struct pipe_context *ctx, unsigned count, const struct pipe_shader_buffer *list, const struct pipe_constant_buffer *buf); };\n\
+            void (*set_constant_buffer)(struct pipe_context *ctx, unsigned count, const struct pipe_shader_buffer *list, const struct pipe_constant_buffer *buf); \
+            void (*ask_it)(struct pipe_context *ctx, struct pipe_query *asked, const union pipe_any *any); };\n\
+            union pipe_any { unsigned a; float b; };\n\
             struct pipe_shader_buffer { unsigned offset; };\nstruct pipe_constant_buffer { unsigned size; };\n".to_string(),
         ]);
         let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
@@ -897,11 +895,12 @@ mod made_up_structures {
             "    /// Mesa's `pipe_context.set_shader_buffers`, called first at made up.\n    fn set_shader_buffers(&self, count: u32, buffers: Option<&[ShaderBuffer]>);\n\n",
             "    /// Mesa's `pipe_context.set_constant_buffer`, called first at made up.\n",
             "    fn set_constant_buffer(&self, list: &[ShaderBuffer], buf: Option<&[ConstantBuffer]>);\n\n",
+            "    /// Mesa's `pipe_context.ask_it`, called first at made up.\n    fn ask_it(&self, asked: &<Self::Screen as Gallium>::Query, any: &Any);\n\n",
         ];
         assert_eq!(context, expected.concat());
         let shown: Vec<(bool, &str, Vec<&str>, &str)> = written.iter().map(|(screen, name, params, ret)| (*screen, name.as_str(), params.iter().map(String::as_str).collect(), ret.as_str())).collect();
-        assert_eq!(shown, [(true, "get_it", vec![], crate::rust_types::U32), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], ""), (false, "view_it", vec!["view: &Arc<<Self::Screen as Gallium>::SamplerView>", "target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], ""), (false, "turn_it", vec!["q: <Self::Screen as Gallium>::Query"], "Option<<Self::Screen as Gallium>::ActiveQuery>"), (false, "set_shader_buffers", vec!["count: u32", "buffers: Option<&[ShaderBuffer]>"], ""), (false, "set_constant_buffer", vec!["list: &[ShaderBuffer]", "buf: Option<&[ConstantBuffer]>"], "")]);
-        assert_eq!(count, 7);
+        assert_eq!(shown, [(true, "get_it", vec![], crate::rust_types::U32), (false, "draw_it", vec!["count: u32"], ""), (false, "values_in", vec!["values: &[u32]"], ""), (false, "view_it", vec!["view: &Arc<<Self::Screen as Gallium>::SamplerView>", "target: &Arc<<Self::Screen as Gallium>::StreamOutputTarget>"], ""), (false, "turn_it", vec!["q: <Self::Screen as Gallium>::Query"], "Option<<Self::Screen as Gallium>::ActiveQuery>"), (false, "set_shader_buffers", vec!["count: u32", "buffers: Option<&[ShaderBuffer]>"], ""), (false, "set_constant_buffer", vec!["list: &[ShaderBuffer]", "buf: Option<&[ConstantBuffer]>"], ""), (false, "ask_it", vec!["asked: &<Self::Screen as Gallium>::Query", "any: &Any"], "")]);
+        assert_eq!(count, 8);
         assert_eq!(
             failures,
             [
@@ -984,6 +983,23 @@ mod made_up_structures {
                 "    pub u: HolderU,",
             ]
         );
+    }
+
+    /// Checks that a structure naming objects of two kinds is written over both, in the order met, wherever it is held.
+    #[test]
+    fn a_structure_of_two_kinds_is_written_over_both() {
+        let header = crate::cheader::read(&["struct pipe_pair { struct pipe_sampler_view *view; struct pipe_resource *held; };\nstruct pipe_outer { struct pipe_pair pair; };\n".to_string()]);
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        structures.write("pipe_outer");
+        let written: Vec<&str> = structures.text.lines().filter(|line| line.contains("pub ")).collect();
+        let expected = [
+            "pub struct Pair<'a, SamplerView, Resource> {",
+            "    pub view: Option<&'a Arc<SamplerView>>,",
+            "    pub held: Option<&'a Arc<Resource>>,",
+            "pub struct Outer<'a, SamplerView, Resource> {",
+            "    pub pair: Pair<'a, SamplerView, Resource>,",
+        ];
+        assert_eq!(written, expected);
     }
 
     /// Checks that each field no rule maps is recorded as unmapped and left out, and the others are written.

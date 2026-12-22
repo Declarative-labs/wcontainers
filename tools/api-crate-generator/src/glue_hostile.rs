@@ -1591,10 +1591,7 @@ impl Writer<'_, '_> {
             } else if field_type.ends_with("CString") {
                 "if r.coin() { std::ffi::CString::from(c\"POSITION\") } else { std::ffi::CString::default() }".to_string()
             } else if field_type.starts_with("Option<") {
-                match self.field_kind(field_type, scope) {
-                    Some(kind) => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
-                    None => rust_types::NONE_TEXT.to_string(),
-                }
+                format!("o.k{}.as_ref().filter(|_| r.coin())", self.field_kind(field_type, scope)?)
             } else {
                 in_place(field_type)?
             };
@@ -2714,6 +2711,11 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
         std::fs::write(tests.join("lies.rs"), super::write::serialized(include_str!("../harness/hostile/lies.rs"))).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("effects.rs"), super::write::serialized(include_str!("../harness/hostile/effects.rs"))).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("planned.rs"), super::write::serialized(include_str!("../harness/hostile/planned.rs"))).map_err(|error| error.to_string())?;
+    }
+    if spec.folder == crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE.folder {
+        let tests = folder.join("tests");
+        std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
+        std::fs::write(tests.join("choices.rs"), format!("//! {}\n//!\n{}", crate::emit::HEADER, include_str!("../harness/hostile/choices.rs"))).map_err(|error| error.to_string())?;
     }
     // The descriptor line's API: its driver fuzzed through both glues, descriptors of every heap held at random indices.
     if writer.descriptor_kinds(api).is_some() {

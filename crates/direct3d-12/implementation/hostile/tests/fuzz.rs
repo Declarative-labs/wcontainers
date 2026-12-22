@@ -197,7 +197,22 @@ const CHOICE_LOOKS: usize = 40;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.
-const ALLOWED: [(&str, &str, &str); 9] = [
+const ALLOWED: [(&str, &str, &str); 12] = [
+    (
+        ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "dest_descriptor.index",
+        "other",
+    ),
+    (
+        ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
+        "buffer_location.offset",
+        "other",
+    ),
+    (
+        ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+        "views[].buffer_location.offset",
+        "0",
+    ),
     (
         ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
         "barriers[].anonymous",

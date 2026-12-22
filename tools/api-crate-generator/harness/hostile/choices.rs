@@ -1,0 +1,40 @@
+//! A fuzz of DXGI's hostile driver makes every random choice its methods' arguments have, through both glues.
+
+use wcontainers_directx_graphics_infrastructure::names::{IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE};
+use wcontainers_directx_graphics_infrastructure_hostile::{Objects, Rng, choices_listed, choices_reached, fuzz, make_all, note_choices};
+
+/// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
+/// the fuzz makes.
+const CHOICE_CALLS: u64 = 100_000;
+const CHOICE_LOOKS: usize = 30;
+
+/// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
+/// form left out of the list is seen.
+const ALLOWED: [(&str, &str, &str); 4] = [
+    (IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE, "unknown", "none"),
+    (IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.stereo", "true"),
+    (IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "desc.width", "0"),
+    (IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "restrict_to_output", "given"),
+];
+
+/// Every choice of every part of an argument that `CHOICES` lists reaches the implementation, and no other.
+#[test]
+fn a_fuzz_makes_every_choice_of_every_argument() {
+    let mut objects = Objects::new();
+    make_all(&mut objects);
+    let listed = choices_listed();
+    for (place, part, choice) in ALLOWED {
+        assert!(listed.contains(&(place.to_string(), part.to_string(), choice.to_string())), "{place}: {part} may be {choice}, which CHOICES leaves out");
+    }
+    note_choices(true);
+    let mut rng = Rng::new(1);
+    let looks = (1..=CHOICE_LOOKS).find(|_| {
+        fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});
+        choices_reached() == listed
+    });
+    println!("FUZZ CHOICES: listed {}, reached {}, after {looks:?} times {CHOICE_CALLS} calls", listed.len(), choices_reached().len());
+    for choice in listed.iter().filter(|choice| !choices_reached().contains(choice)) {
+        println!("NEVER CHOSEN: {choice:?}");
+    }
+    assert_eq!(choices_reached(), listed, "the choices that reached the implementation are not those CHOICES lists");
+}

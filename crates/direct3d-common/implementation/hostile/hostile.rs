@@ -815,6 +815,11 @@ pub fn choices_reached() -> Vec<(String, String, String)> {
         .collect()
 }
 
+/// How a number, written `shown`, is noted: `0` or `other`.
+fn number(shown: &str) -> &'static str {
+    if shown == "0" { "0" } else { "other" }
+}
+
 /// How a list's length is noted: `0`, `1` or `more`.
 fn length(elements: usize) -> &'static str {
     match elements {
@@ -988,6 +993,13 @@ impl<A: Hostile> direct3d_common::DestructionNotifier for HostileDestructionNoti
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
+        if noting() {
+            chose(
+                direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+                "callback_id",
+                number(&callback_id.to_string()),
+            );
+        }
         Ok(())
     }
 }
@@ -1012,7 +1024,11 @@ pub const OBJECT_PATHS: [(&str, &str); 0] = [];
 /// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its
 /// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach
 /// the implementation (`choices_reached`).
-pub const CHOICES: &[(&str, &str, &[&str])] = &[];
+pub const CHOICES: &[(&str, &str, &[&str])] = &[(
+    direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+    "callback_id",
+    &["0", "other"],
+)];
 
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).
 pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProtected", "true")];
