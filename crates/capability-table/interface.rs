@@ -5,6 +5,7 @@ use thiserror::Error;
 use vstd::invariant::OpenInvariantCredit;
 use vstd::prelude::*;
 use vstd::resource::Loc;
+use wcontainers_infallible_closure::InfallibleClosure;
 
 verus! {
 
@@ -135,70 +136,66 @@ pub trait CapabilityTable<
     ;
 
     /// Does the work on the config of the capability under the identifier, or returns the work while another table is changing the config.
-    fn change<Work: Change<Self, CapabilityConfig>>(
-        &mut self,
-        identifier: &Identifier,
-        work: Work,
-    ) -> (changed: Result<Work::Output, (AnotherTableChangesConfig, Work)>) where Self: Sized
+    // VERUS: no clause on the drop that ends a returned mutable borrow, so the config is lent to a closure and not returned.
+    fn change<
+        Output,
+        Work: for <'change>InfallibleClosure<
+            (&'change Self, &'change mut CapabilityConfig),
+            Output = Output,
+        >,
+    >(&mut self, identifier: &Identifier, work: Work) -> (changed: Result<
+        Output,
+        (AnotherTableChangesConfig, Work),
+    >) where Self: Sized
         requires
             old(self).configs().contains_key(*identifier),
-            forall|table: &Self, config: CapabilityConfig|
+            forall|table: &Self, config: &mut CapabilityConfig|
                 table.state() == old(self).state() && old(self).ensures_on_change(table)
                     && config.describes(old(self).state().index(*identifier)) && old(
                     self,
-                ).create_requirements(*identifier, config) && (old(self).configs().index(
+                ).create_requirements(*identifier, *config) && (old(self).configs().index(
                     *identifier,
-                ).fraction == 1real ==> config == old(self).configs().index(*identifier).config)
-                    ==> #[trigger] work.requires(table, config),
-            forall|
-                table: &Self,
-                after: CapabilityConfig,
-                before: CapabilityConfig,
-                output: Work::Output,
-            |
+                ).fraction == 1real ==> *config == old(self).configs().index(*identifier).config)
+                    ==> #[trigger] work.requires((table, config)),
+            forall|table: &Self, config: &mut CapabilityConfig, output: Output|
                 table.state() == old(self).state() && old(self).ensures_on_change(table)
-                    && before.describes(old(self).state().index(*identifier)) && old(
+                    && config.describes(old(self).state().index(*identifier)) && old(
                     self,
-                ).create_requirements(*identifier, before) && (old(self).configs().index(
+                ).create_requirements(*identifier, *config) && (old(self).configs().index(
                     *identifier,
-                ).fraction == 1real ==> before == old(self).configs().index(*identifier).config)
-                    && #[trigger] work.ensures(table, after, before, output) ==> after.describes(
+                ).fraction == 1real ==> *config == old(self).configs().index(*identifier).config)
+                    && #[trigger] work.ensures((table, config), output) ==> final(config).describes(
                     old(self).state().index(*identifier),
-                ) && old(self).create_requirements(*identifier, after) && (old(
+                ) && old(self).create_requirements(*identifier, *final(config)) && (old(
                     self,
                 ).configs().index(*identifier).fraction + old(self).unowned_fraction(
                     old(self).configs().index(*identifier).identity,
-                ) < 1real ==> Self::shared_change_requirements(after, before)),
+                ) < 1real ==> Self::shared_change_requirements(*final(config), *config)),
         ensures
             old(self).ensures_on_change(final(self)),
             final(self).state() == old(self).state(),
             forall|identity: CapabilityConfigLoc| #[trigger]
                 final(self).unowned_fraction(identity) == old(self).unowned_fraction(identity),
             // VERUS: an output read out of `changed` is not matched with the work's own output, so the `exists` names the output and says `changed` holds it.
-            changed is Ok ==> exists|
-                table: &Self,
-                after: CapabilityConfig,
-                before: CapabilityConfig,
-                output: Work::Output,
-            |
+            changed is Ok ==> exists|table: &Self, config: &mut CapabilityConfig, output: Output|
                 {
-                    &&& changed == Ok::<Work::Output, (AnotherTableChangesConfig, Work)>(output)
+                    &&& changed == Ok::<Output, (AnotherTableChangesConfig, Work)>(output)
                     &&& table.state() == old(self).state()
                     &&& old(self).ensures_on_change(table)
-                    &&& before.describes(old(self).state().index(*identifier))
-                    &&& old(self).create_requirements(*identifier, before)
-                    &&& old(self).configs().index(*identifier).fraction == 1real ==> before == old(
+                    &&& config.describes(old(self).state().index(*identifier))
+                    &&& old(self).create_requirements(*identifier, *config)
+                    &&& old(self).configs().index(*identifier).fraction == 1real ==> *config == old(
                         self,
                     ).configs().index(*identifier).config
                     &&& Self::shared_change_requirements(
-                        before,
+                        *config,
                         old(self).configs().index(*identifier).config,
                     )
-                    &&& #[trigger] work.ensures(table, after, before, output)
+                    &&& #[trigger] work.ensures((table, config), output)
                     &&& final(self).configs() == old(self).configs().insert(
                         *identifier,
                         CapabilityConfigFraction {
-                            config: after,
+                            config: *final(config),
                             ..old(self).configs().index(*identifier)
                         },
                     )
@@ -445,37 +442,6 @@ pub ghost struct CapabilityConfigFraction<Config> {
     pub config: Config,
     pub identity: CapabilityConfigLoc,
     pub fraction: real,
-}
-
-// VERUS: no clause on the drop that ends a returned mutable borrow, and no `no_unwind` on a closure, so the work is a value of a trait with one method.
-/// Work that a table's `change` does on a config.
-#[allow(
-    reviewable::independent_trait,
-    reason = "it is the work that `CapabilityTable::change` is given"
-)]
-pub trait Change<Table, CapabilityConfig>: Sized {
-    type Output;
-
-    /// What the work needs of the table and of the config to begin.
-    spec fn requires(self, table: &Table, config: CapabilityConfig) -> bool;
-
-    /// Whether the work may make this change to the config and return the output.
-    #[verifier::prophetic]
-    spec fn ensures(
-        self,
-        table: &Table,
-        after: CapabilityConfig,
-        before: CapabilityConfig,
-        output: Self::Output,
-    ) -> bool;
-
-    fn change(self, table: &Table, config: &mut CapabilityConfig) -> (output: Self::Output)
-        requires
-            self.requires(table, *old(config)),
-        ensures
-            self.ensures(table, *final(config), *old(config), output),
-        no_unwind
-    ;
 }
 
 #[derive(Debug, Error)]

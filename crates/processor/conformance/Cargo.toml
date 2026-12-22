@@ -8,6 +8,7 @@ publish = false
 path = "suite.rs"
 
 [dependencies]
+wcontainers-infallible-closure = { path = "../../infallible-closure" }
 wcontainers-memory = { path = "../../memory" }
 wcontainers-memory-capability-table = { path = "../../memory-capability-table" }
 wcontainers-processor = { path = ".." }

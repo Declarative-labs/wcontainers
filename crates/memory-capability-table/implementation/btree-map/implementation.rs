@@ -19,10 +19,11 @@ use vstd::resource::Loc;
 use wcontainers_address_space::{AddressSpace, AddressSpaceCapability, OutOfMemory};
 use wcontainers_capability_table::{
     AnotherTableChangesConfig, CapabilityConfig, CapabilityConfigFraction, CapabilityConfigLoc,
-    CapabilityTable, Change, CreateError, DuplicateFromError, DuplicateWithinError,
+    CapabilityTable, CreateError, DuplicateFromError, DuplicateWithinError,
 };
 use wcontainers_core_account::{AddressSpaceAccount, AllocationAccountingLoc, CoreAccount};
 use wcontainers_infallible_clone::InfallibleClone;
+use wcontainers_infallible_closure::InfallibleClosure;
 use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
 use wcontainers_memory_capability_table::{MemoryCapabilityTable, PlacementError};
 
@@ -731,8 +732,13 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
     }
 
     #[allow(unused_variables, reason = "only the specification reads it, which a build without Verus drops")]
-    fn change<Work: Change<Self, Space>>(&mut self, identifier: &u64, work: Work) -> (changed:
-        Result<Work::Output, (AnotherTableChangesConfig, Work)>) {
+    fn change<
+        Output,
+        Work: for <'change>InfallibleClosure<(&'change Self, &'change mut Space), Output = Output>,
+    >(&mut self, identifier: &u64, work: Work) -> (changed: Result<
+        Output,
+        (AnotherTableChangesConfig, Work),
+    >) {
         proof {
             use_type_invariant(&self.table);
         }
@@ -771,7 +777,7 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
             let output = match &self.table.inner {
                 Some(inner) => match inner.entries.get(identifier) {
                     Some(entry) => match entry.address_space.borrow_mut(Tracked(&mut permission)) {
-                        Kept::Inside(address_space) => work.change(&*self, address_space),
+                        Kept::Inside(address_space) => work.call((&*self, address_space)),
                         Kept::Common(_) => vstd::pervasive::unreached(),
                     },
                     None => vstd::pervasive::unreached(),
@@ -780,7 +786,11 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
             };
             let ghost after: Space = (*permission.value())->Inside_0;
             proof {
-                assert(work.ensures(&table_in_change, after, before, output));
+                assert(exists|config: &mut Space|
+                    *config == before && *final(config) == after && #[trigger] work.ensures(
+                        (&table_in_change, config),
+                        output,
+                    ));
                 after.lemma_always_true();
             }
             let mut inner = match self.table.take_inner() {
@@ -845,7 +855,7 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
                                 Kept::Common(storage) => match storage.address_space.borrow_mut(
                                     Tracked(&mut permission),
                                 ) {
-                                    Some(address_space) => work.change(&*self, address_space),
+                                    Some(address_space) => work.call((&*self, address_space)),
                                     None => vstd::pervasive::unreached(),
                                 },
                                 Kept::Inside(_) => vstd::pervasive::unreached(),
@@ -856,7 +866,11 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
                     };
                     let ghost after: Space = (*permission.value())->0;
                     proof {
-                        assert(work.ensures(&table_in_change, after, before, output));
+                        assert(exists|config: &mut Space|
+                            *config == before && *final(config) == after && #[trigger] work.ensures(
+                                (&table_in_change, config),
+                                output,
+                            ));
                         after.lemma_always_true();
                     }
                     let mut inner = match self.table.take_inner() {

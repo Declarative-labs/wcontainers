@@ -5,6 +5,7 @@ use vstd::prelude::*;
 use wcontainers_address_space::{
     AddressRange, AddressSpace, AddressSpaceCapability as _, PlacedMemoryShards,
 };
+use wcontainers_infallible_closure::InfallibleClosure;
 use wcontainers_machine_owned::{CoreIndex, MachineOwned};
 use wcontainers_memory::UnattachedAllocation as _;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
@@ -84,7 +85,7 @@ pub trait LogicalCore<
     fn run<Input, Output>(
         &mut self,
         input: Input,
-        work: impl FnOnce(&mut Self, Input) -> Output,
+        work: impl for <'run>InfallibleClosure<(&'run mut Self, Input), Output = Output>,
     ) -> (ran: Result<Output, (Self::RunError, Input)>)
         requires
             forall|core: &mut Self| *core == *old(self) ==> #[trigger] work.requires((core, input)),

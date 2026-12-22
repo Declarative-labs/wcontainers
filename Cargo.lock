@@ -3386,6 +3386,7 @@ version = "0.1.0"
 dependencies = [
  "thiserror",
  "vstd",
+ "wcontainers-infallible-closure",
 ]
 
 [[package]]
@@ -3790,6 +3791,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-infallible-closure"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
 name = "wcontainers-infallible-iterator"
 version = "0.1.0"
 dependencies = [
@@ -3948,6 +3956,7 @@ dependencies = [
  "vstd",
  "wcontainers-address-space",
  "wcontainers-capability-table",
+ "wcontainers-infallible-closure",
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
@@ -4010,6 +4019,7 @@ dependencies = [
  "wcontainers-capability-table",
  "wcontainers-core-account",
  "wcontainers-infallible-clone",
+ "wcontainers-infallible-closure",
  "wcontainers-invariant-namespace",
  "wcontainers-machine-owned",
  "wcontainers-memory",
@@ -4133,6 +4143,7 @@ dependencies = [
 name = "wcontainers-processor-conformance"
 version = "0.1.0"
 dependencies = [
+ "wcontainers-infallible-closure",
  "wcontainers-logical-core",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
