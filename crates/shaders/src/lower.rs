@@ -3185,11 +3185,12 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             c::BARRIER => {
                 let (exec, mem) = (op.lits[0], op.lits[2]);
                 let mut flags = naga::Barrier::empty();
-                if mem & ir::memory::LDS != 0 {
-                    flags |= naga::Barrier::WORK_GROUP;
-                }
-                if mem & ir::memory::UAV != 0 {
-                    flags |= naga::Barrier::STORAGE | naga::Barrier::TEXTURE;
+                for (memory, barrier) in [
+                    (ir::memory::LDS, naga::Barrier::WORK_GROUP),
+                    (ir::memory::UAV, naga::Barrier::STORAGE),
+                    (ir::memory::UAV, naga::Barrier::TEXTURE),
+                ] {
+                    flags.set(barrier, mem & memory != 0);
                 }
                 let s = if exec >= ir::scope::WORKGROUP {
                     Statement::ControlBarrier(flags)

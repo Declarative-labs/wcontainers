@@ -1277,13 +1277,12 @@ fn line_coverage(module: &mut Module, w: &mut Wrapped, location: u32) -> Result<
     let zero = f32_lit(f, 0.0);
     let one = f32_lit(f, 1.0);
     let half_width = f32_lit(f, LINE_WIDTH / 2.0);
-    let below_axis = f32_lit(f, -LINE_WIDTH / 2.0);
     let half_box = f32_lit(f, COVERAGE_BOX / 2.0);
-    // The box's overlap with the line across its axis, and along it.
+    // The box's overlap with the line across its axis, and along it. The box is no wider than the line, so
+    // its near edge is never past the line's far one.
     let distance = math(f, body, MathFunction::Abs, [across, across]);
     let low = binary(f, body, Subtract, distance, half_box);
     let high = binary(f, body, Add, distance, half_box);
-    let low = math(f, body, MathFunction::Max, [low, below_axis]);
     let high = math(f, body, MathFunction::Min, [high, half_width]);
     let across_part = binary(f, body, Subtract, high, low);
     let start = binary(f, body, Subtract, along, half_box);

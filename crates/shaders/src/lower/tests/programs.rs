@@ -2268,3 +2268,210 @@ fn a_load_with_its_status_is_refused_by_name() {
         );
     }
 }
+
+/// A value read after a loop only by a phi, whose edge comes from a block after the loop, is the one the
+/// loop's last turn made.
+#[test]
+fn a_phi_after_a_loop_takes_a_value_the_loop_made() {
+    let p = compute(
+        &[lds("late", ty(BOOL, 1)), lds("o", ty(U32, 1))],
+        &[
+            label("start"),
+            branch("loop"),
+            loops("loop", "after", "loop"),
+            op(
+                "n",
+                code::PHI,
+                ty(U32, 1),
+                &["start", "0", "loop", "next"],
+                &[],
+            ),
+            op("next", code::I_ADD, ty(U32, 1), &["n", "1"], &[]),
+            op("tens", code::I_MUL, ty(U32, 1), &["next", "10"], &[]),
+            op("c", code::U_LT, ty(BOOL, 1), &["next", "4"], &[]),
+            either("c", "loop", "after"),
+            selection("after", "end"),
+            load("l", ty(BOOL, 1), "late", ""),
+            either("l", "other", "end"),
+            label("other"),
+            branch("end"),
+            label("end"),
+            op(
+                "x",
+                code::PHI,
+                ty(U32, 1),
+                &["after", "tens", "other", "7"],
+                &[],
+            ),
+            store("o", "", "x"),
+            returns(),
+        ],
+    );
+    assert_eq!(p.leaves(&[("late", b(false))], "o"), u(40));
+    assert_eq!(p.leaves(&[("late", b(true))], "o"), u(7));
+}
+
+/// A barrier waits for the group where its scope is the group or wider, else only orders memory; it
+/// covers the group's shared memory, storage (buffers and textures both), or the two.
+#[test]
+fn a_barrier_covers_the_memory_it_names() {
+    use naga::Barrier as B;
+    let storage = B::STORAGE.union(B::TEXTURE);
+    let of = |scope: u64, memory: u64| {
+        let lits = [scope, scope, memory];
+        let p = compute(&[], &[op("", code::BARRIER, VOID, &[], &lits), returns()]);
+        let (m, _) = p.lowered(&VariantKey::default());
+        let blocks = m.functions.iter().map(|(_, f)| &f.body);
+        let mut barriers = blocks.flat_map(|b| b.iter()).filter_map(|s| match s {
+            Statement::ControlBarrier(on) => Some((true, *on)),
+            Statement::MemoryBarrier(on) => Some((false, *on)),
+            _ => None,
+        });
+        (barriers.next(), barriers.next())
+    };
+    let (group, thread) = (ir::scope::WORKGROUP, ir::scope::THREAD);
+    let (lds, uav) = (ir::memory::LDS, ir::memory::UAV);
+    for (scope, waits) in [(thread, false), (group, true), (ir::scope::GLOBAL, true)] {
+        for (memory, on) in [
+            (0, B::empty()),
+            (lds, B::WORK_GROUP),
+            (uav, storage),
+            (lds + uav, storage.union(B::WORK_GROUP)),
+        ] {
+            assert_eq!(
+                of(scope, memory),
+                (Some((waits, on)), None),
+                "{scope} {memory}"
+            );
+        }
+    }
+}
+
+/// A comparison is taken at level zero, or at the level its derivatives give; one naming another level,
+/// or one known only at run time, is refused by name.
+#[test]
+fn a_comparison_names_no_level_but_zero() {
+    let uv = parts(f, &[0.5, 0.25]);
+    let mut declared = sampled(kind::IMAGE_2D);
+    declared[1].lits[2] = 1;
+    let compared = |level: &str| sample("", level, "", "", "", "", "0.5f");
+    let code = |row: Row| [row, write("o", "x")];
+    for (level, want) in [("0.0f", Level::Zero), ("", Level::Auto)] {
+        let (done, o) = drawn(&declared, &code(compared(level)), 1, &uv, |_| f(0.75));
+        let [
+            Texture::Sample {
+                level, compared, ..
+            },
+        ] = &done[..]
+        else {
+            panic!("{done:?}")
+        };
+        assert_eq!((level, compared), (&want, &Some(f(0.5))));
+        assert_eq!(o, f(0.75));
+    }
+    for level in ["1.0f", "-0.5f", "u"] {
+        let mut rows = declared.to_vec();
+        rows.extend([input("v", ty(F32, 2), 0, 0), output("o", ty(F32, 1), 0)]);
+        let p = pixel(
+            &rows,
+            &[
+                descriptor("t", "texture"),
+                descriptor("s", "sampler"),
+                read("uv", ty(F32, 2), "v"),
+                op("u", code::COMPOSITE_EXTRACT, ty(F32, 1), &["uv", "0"], &[]),
+                compared(level),
+                write("o", "x"),
+                returns(),
+            ],
+        );
+        let name = crate::refusal::SAMPLE_COMPARE_LEVEL;
+        assert_eq!(p.refused(&VariantKey::default()), refusal(name), "{level}");
+    }
+}
+
+/// The size of a storage texture kept in a buffer of its texels is its view's: as many numbers as its
+/// kind has axes, its layers apart (one where the kind has none).
+#[test]
+fn the_size_of_a_texture_in_a_buffer_has_its_kinds_axes() {
+    let [width, height, last] = [8, 4, 3];
+    for (k, axes, layers) in [
+        (kind::IMAGE_1D, 1, 1),
+        (kind::IMAGE_1D_ARRAY, 1, last),
+        (kind::IMAGE_2D, 2, 1),
+        (kind::IMAGE_2D_ARRAY, 2, last),
+        (kind::IMAGE_3D, 3, 1),
+    ] {
+        let of = |size| Basic { scalar: U32, size };
+        let sized = Ty {
+            dims: Vec::new(),
+            members: vec![of(axes), of(1)],
+        };
+        let extract = |name: &str, n: u8, at: &str| {
+            op(name, code::COMPOSITE_EXTRACT, ty(U32, n), &["x", at], &[])
+        };
+        let p = compute(
+            &[
+                resource("texture", code::DCL_UAV, ty(F32, 1), &[0, 0, 1, k, 0]),
+                lds("o", ty(U32, axes)),
+                lds("n", ty(U32, 1)),
+            ],
+            &[
+                descriptor("t", "texture"),
+                op("x", code::IMAGE_QUERY_SIZE, sized, &["t", ""], &[]),
+                extract("size", axes, "0"),
+                extract("layers", 1, "1"),
+                store("o", "", "size"),
+                store("n", "", "layers"),
+                returns(),
+            ],
+        );
+        let (m, _) = p.lowered(&VariantKey {
+            storage_formats: vec![(0, Format::Rgba8Unorm)],
+            texels_through_buffer: 1,
+            ..Default::default()
+        });
+        let mut machine = Machine::new(&m);
+        // The bytes from a row and a layer to the next, then the view's size.
+        let layout = [
+            parts(u, &[256, 4096, width, height]),
+            parts(u, &[last, 0, 0, 0]),
+        ];
+        machine.set(
+            crate::build::HELPERS,
+            Value::Parts(vec![Value::Parts(layout.to_vec())]),
+        );
+        machine.enter(Vec::new());
+        let o = machine.global(&p.variable("o")).words();
+        assert_eq!(o, [width, height, last][..axes as usize], "kind {k}");
+        assert_eq!(machine.global(&p.variable("n")), &u(layers), "kind {k}");
+    }
+}
+
+/// A pixel program runs once a sample where it reads the sample's number or an input at the sample, and
+/// once a pixel otherwise.
+#[test]
+fn a_program_reading_a_sample_runs_per_sample() {
+    let number = |on: bool| on.then(|| built_in("s", ty(U32, 1), builtin::SAMPLE_ID, 0));
+    for (numbered, modes, want) in [
+        (false, 0, false),
+        (false, interp::CENTROID, false),
+        (true, 0, true),
+        (false, interp::SAMPLE, true),
+        (true, interp::SAMPLE, true),
+    ] {
+        let mut declared = vec![input("v", ty(F32, 1), 0, modes), output("o", ty(F32, 1), 0)];
+        declared.extend(number(numbered));
+        let p = pixel(
+            &declared,
+            &[read("x", ty(F32, 1), "v"), write("o", "x"), returns()],
+        );
+        let (_, reflection) = p.lowered(&VariantKey {
+            samples: 1,
+            ..Default::default()
+        });
+        let StageExtras::Pixel { per_sample, .. } = reflection.extras else {
+            panic!("{:?}", reflection.extras)
+        };
+        assert_eq!(per_sample, want, "{numbered} {modes}");
+    }
+}

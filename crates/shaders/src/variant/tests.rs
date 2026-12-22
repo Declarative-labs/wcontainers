@@ -7,9 +7,11 @@ use super::*;
 use crate::evaluator::{End, Level, Machine, Texture, Value, b, f, i, parts, slope, u};
 use wcontainers_gpu::reflect::SourceStage;
 
+mod clamped;
 mod constants;
 mod early;
 mod filtered;
+mod passed;
 mod pulled;
 mod swizzled;
 mod texels;
@@ -126,9 +128,18 @@ impl Program {
             .unwrap_or_else(|e| panic!("{e}"));
         valid(&self.module);
         let kept = variant.constants_as_texture == 0;
-        if variant.filter_in_shader == 0 && variant.decoded.is_empty() && kept {
+        let filters = variant.filter_in_shader != 0 || variant.border_in_shader != 0;
+        if !filters && variant.decoded.is_empty() && kept {
             let after = emitting_nothing(&mut self.module);
             assert!(after <= before, "{after} statements emit nothing");
+        }
+        // The helper block holds each value once, however many changes read it.
+        let helpers = &self.reflection.helpers;
+        for (k, h) in helpers.iter().enumerate() {
+            assert!(
+                helpers[..k].iter().all(|o| o.value != h.value),
+                "{helpers:?}"
+            );
         }
         self
     }
@@ -599,8 +610,9 @@ fn dual_source_blending_keeps_two_sources_and_the_depth() {
     );
 }
 
-/// The counting program writes nothing to storage: its stores, atomics and texture stores are gone, an
-/// atomic's result being the value it finds; its own variables still take their stores.
+/// The counting program writes nothing to storage: its stores, atomics and texture stores are gone, in
+/// every kind of block, an atomic's result being the value it finds; its own variables still take their
+/// stores.
 #[test]
 fn the_counting_program_leaves_storage_as_it_is() {
     let program = program(
@@ -615,6 +627,10 @@ fn the_counting_program_leaves_storage_as_it_is() {
              atomicAdd(&counts[0], 5u);
              let old = atomicOr(&counts[1], 64u);
              textureStore(image, vec2<i32>(1, 2), c);
+             switch old { case 20u: { words[0] = 5u; } default: { words[0] = 6u; } }
+             if c.x < 1.0 { words[0] = 7u; } else { words[0] = 8u; }
+             for (var k = 0; k < 2; k++) { words[2] = 9u; { words[2] = 10u; } }
+             loop { continuing { words[2] = 11u; break if true; } }
              kept = old + words[1];
              return c;
          }",
@@ -1285,6 +1301,26 @@ fn each_viewed_texture_takes_its_own_views_kind() {
     let end = machine.enter(program.arguments(|_| coordinate()));
     let out = located(&program.outputs(end), 0).clone();
     assert_eq!(out, vec4([1.5, 2.25, 3.0, 12.0]));
+}
+
+/// A texture viewed as integers is loaded alone: a sample of it is refused by name, while a texture of
+/// another slot in the same program is sampled.
+#[test]
+fn a_texture_viewed_as_integers_is_not_sampled() {
+    let refused = |viewed: u32| {
+        sampling(
+            "textureLoad(layered, vec2<i32>(5, 6), 1, 0) + textureSample(t, s, v.xy)",
+            true,
+            &[(T, S)],
+        )
+        .refused(&VariantKey {
+            texel_formats: alloc::vec![(viewed, Format::Rgba32Uint)],
+            ..Default::default()
+        })
+    };
+    assert_eq!(refused(LAYERED), None);
+    let name = crate::refusal::SAMPLED_VIEW_KIND;
+    assert_eq!(refused(T), Some(ConvertError::Unsupported(name)));
 }
 
 /// Storage buffers read from an offset into their binding: every index into a raw or structured view's
