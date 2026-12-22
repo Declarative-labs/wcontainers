@@ -2091,7 +2091,7 @@ fn a_clamped_tessellation_factor_keeps_a_subnormal_value() {
         machine.set(&p.variable("outer"), floats(&[held; 3]));
         machine.set(&p.variable("inner"), Value::Parts(vec![f(held)]));
         machine.set(&p.variable("plain"), f(held));
-        machine.run(&format!("f{constants}"));
+        machine.run(&format!("f{constants}"), Vec::new());
         let left = |name: &str| machine.global(&p.variable(name)).floats();
         assert_eq!(left("outer"), [held, factor, held], "{held}");
         assert_eq!(left("inner"), [factor], "{held}");

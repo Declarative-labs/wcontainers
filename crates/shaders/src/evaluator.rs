@@ -272,12 +272,18 @@ impl<'m> Machine<'m> {
         self.call(&module.entry_points[0].function, arguments)
     }
 
-    /// The function named `name`, which takes no arguments, run.
-    pub(crate) fn run(&mut self, name: &str) -> End {
+    /// The function named `name` run with `arguments`; its result, where it has one.
+    pub(crate) fn run(&mut self, name: &str, arguments: Vec<Value>) -> Option<Value> {
         let module = self.module;
         let mut functions = module.functions.iter().map(|(_, f)| f);
         let found = functions.find(|f| f.name.as_deref() == Some(name));
-        self.call(found.expect("the function"), Vec::new())
+        match self.call(
+            found.unwrap_or_else(|| panic!("no function {name}")),
+            arguments,
+        ) {
+            End::Returned(v) => v,
+            End::Killed => panic!("{name} discards"),
+        }
     }
 
     fn call(&mut self, f: &'m Function, arguments: Vec<Value>) -> End {

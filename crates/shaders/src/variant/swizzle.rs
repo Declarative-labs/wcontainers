@@ -163,17 +163,14 @@ fn is_depth(module: &Module, g: Handle<GlobalVariable>) -> bool {
     )
 }
 
-/// Whether `e` of `f` gathers a component past the first of a depth texture of `module`.
-fn depth_gather_past_red(module: &Module, f: &Function, e: &Expression) -> bool {
+/// Whether `e` of `f` gathers a depth texture of `module`.
+fn gathers_depth(module: &Module, f: &Function, e: &Expression) -> bool {
     match *e {
         Expression::ImageSample {
             image,
-            gather: Some(c),
+            gather: Some(_),
             ..
-        } => {
-            c != naga::SwizzleComponent::X
-                && global_of(f, image).is_some_and(|g| is_depth(module, g))
-        }
+        } => global_of(f, image).is_some_and(|g| is_depth(module, g)),
         _ => false,
     }
 }
@@ -190,7 +187,7 @@ pub(super) fn swizzled(
         && !owners(module).iter().any(|(_, f)| {
             f.expressions
                 .iter()
-                .any(|(_, e)| depth_gather_past_red(module, f, e))
+                .any(|(_, e)| gathers_depth(module, f, e))
         })
     {
         return Ok(());
@@ -205,7 +202,7 @@ pub(super) fn swizzled(
                 Expression::ImageLoad { image, .. } => (image, None),
                 _ => continue,
             };
-            let resolved = depth_gather_past_red(module, f, e);
+            let resolved = gathers_depth(module, f, e);
             let g = match global_of(f, image) {
                 Some(g) => g,
                 None if mappings.is_empty() => continue,

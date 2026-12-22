@@ -64,7 +64,7 @@ const FORMATS: [V; 53] = [
 
 /// What a format's fields hold, by the start of its name.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Held {
+pub(super) enum Held {
     Uint,
     Sint,
     Unorm,
@@ -105,7 +105,7 @@ fn fields(format: V) -> (Held, Vec<(usize, usize)>, usize) {
 }
 
 /// The bits of a field's value as the program reads it (a float's, or an integer's).
-fn converted(held: Held, raw: u32, width: usize) -> u32 {
+pub(super) fn converted(held: Held, raw: u32, width: usize) -> u32 {
     let most = |bits: usize| (1u64 << bits) as f32 - 1.0;
     let signed = (raw << (32 - width)).cast_signed() >> (32 - width);
     match held {
@@ -139,7 +139,7 @@ fn converted(held: Held, raw: u32, width: usize) -> u32 {
 }
 
 /// The bits `start..start + width` of `bytes`, low bits first.
-fn bits_at(bytes: &[u8], start: usize, width: usize) -> u32 {
+pub(super) fn bits_at(bytes: &[u8], start: usize, width: usize) -> u32 {
     (0..width).fold(0, |v, k| {
         let at = start + k;
         v | u32::from(bytes[at / 8] >> (at % 8) & 1) << k
@@ -187,7 +187,7 @@ fn fetched(program: &Program, bytes: &[u8], stream: [u32; 4], vertex: u32, insta
 }
 
 /// Bytes that take every field through its extremes and codes between.
-fn bytes(seed: u32, count: usize) -> Vec<u8> {
+pub(super) fn bytes(seed: u32, count: usize) -> Vec<u8> {
     let mut at = seed;
     (0..count)
         .map(|_| {

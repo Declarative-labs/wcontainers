@@ -11,6 +11,8 @@ mod constants;
 mod early;
 mod filtered;
 mod pulled;
+mod swizzled;
+mod texels;
 
 fn vec4(values: [f32; 4]) -> Value {
     parts(f, &values)
