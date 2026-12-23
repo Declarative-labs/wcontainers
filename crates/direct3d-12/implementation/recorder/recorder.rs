@@ -157,12 +157,35 @@ fn answered_list_length() -> u32 {
     u32::try_from(LIST_LENGTH.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
 }
 
-/// Logs one call's arguments.
+/// The most bytes of a call's arguments logged whole, unless they name an object.
+const LONGEST_LOGGED: usize = 1 << 16;
+/// The bytes logged of the start of longer arguments.
+const LOGGED_OF_LONGER: usize = 1 << 10;
+
+/// Returns `call` as it is logged: past `LONGEST_LOGGED` bytes, its start, its length and a digest of all of it, so that a
+/// list at the glues' limit is not held as text.
+///
+/// Objects are named by identities a suite numbers anew, so arguments naming one are logged whole.
+fn shortened(call: String) -> String {
+    if call.len() <= LONGEST_LOGGED || call.contains(IDENTITY_MARK) {
+        return call;
+    }
+    let mut digest = std::hash::DefaultHasher::new();
+    call.hash(&mut digest);
+    let start: String = call.chars().take(LOGGED_OF_LONGER).collect();
+    format!(
+        "{start}, {} bytes of digest {:016x}",
+        call.len(),
+        digest.finish()
+    )
+}
+
+/// Logs one call's arguments (`shortened`).
 fn record_arguments(call: String) {
     ARGUMENTS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push(call);
+        .push(shortened(call));
 }
 
 /// The log line of a call passing no value by value: its place, then an empty list.
@@ -174,13 +197,16 @@ fn called(place: &str) -> String {
     format!("{place}()")
 }
 
-/// An object's kind and identity as the log of arguments shows them: `#`, the kind, `@`, the identity.
+/// The mark an object's kind starts with in the log of arguments.
+const IDENTITY_MARK: char = '#';
+
+/// An object's kind and identity as the log of arguments shows them: `IDENTITY_MARK`, the kind, `@`, the identity.
 #[allow(
     dead_code,
     reason = "a recorder whose methods take no object names none"
 )]
 fn named(kind: &str, identity: u64) -> String {
-    let mut name = String::from('#');
+    let mut name = String::from(IDENTITY_MARK);
     name.push_str(kind);
     name.push('@');
     name.push_str(&identity.to_string());
@@ -279,6 +305,30 @@ impl Live {
 impl Drop for Live {
     fn drop(&mut self) {
         LIVE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod shortened_tests {
+    use super::{LONGEST_LOGGED, named, shortened};
+
+    /// Only longer arguments that name no object are shortened, and two that differ anywhere are told apart.
+    #[test]
+    fn long_arguments_are_told_apart_without_being_held() {
+        let whole = "a".repeat(LONGEST_LOGGED);
+        assert_eq!(shortened(whole.clone()), whole);
+        let longer = shortened(format!("{whole}b"));
+        assert!(
+            longer.starts_with(&whole[..1024])
+                && longer.contains(", 65537 bytes of digest ")
+                && longer.len() < 1100,
+            "{longer}"
+        );
+        assert_eq!(longer, shortened(format!("{whole}b")));
+        assert_ne!(longer, shortened(format!("{whole}c")));
+        assert_ne!(longer, shortened(format!("{whole}ab")));
+        let named = format!("{whole}{}", named("Kind", 7));
+        assert_eq!(shortened(named.clone()), named);
     }
 }
 
