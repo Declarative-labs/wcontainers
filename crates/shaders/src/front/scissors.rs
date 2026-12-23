@@ -58,4 +58,33 @@ mod tests {
             }]
         );
     }
+
+    /// Each scissor is cut to its part inside the area, one apart from it to nothing beside it, and what the list held
+    /// before is gone; a draw without scissors has the area's own.
+    #[test]
+    fn each_scissor_is_cut_to_its_part_inside_the_area() {
+        let rect = |[x, y, width, height]: [u32; 4]| ScissorRect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let area = rect([10, 20, 30, 40]);
+        let mut out = Vec::from([rect([1, 2, 3, 4])]);
+        cut_scissors(&[], area, &mut out);
+        assert_eq!(out, [area]);
+        let cases = [
+            // Inside; over each corner; past each side.
+            ([12, 25, 5, 7], [12, 25, 5, 7]),
+            ([4, 5, 10, 20], [10, 20, 4, 5]),
+            ([35, 50, 10, 20], [35, 50, 5, 10]),
+            ([0, 30, 5, 5], [10, 30, 0, 5]),
+            ([50, 30, 5, 5], [50, 30, 0, 5]),
+            ([15, 3, 5, 5], [15, 20, 5, 0]),
+            ([15, 70, 5, 5], [15, 70, 5, 0]),
+        ];
+        let given = cases.map(|(given, _)| rect(given));
+        cut_scissors(&given, area, &mut out);
+        assert_eq!(out, cases.map(|(_, want)| rect(want)));
+    }
 }
