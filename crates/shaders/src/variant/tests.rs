@@ -1721,6 +1721,33 @@ fn a_multisampled_array_of_no_layers_is_refused() {
     assert_eq!(refused(&[(T, 0)]), Some(ConvertError::Unsupported(name)));
     assert_eq!(refused(&[(T, 1)]), None);
     assert_eq!(refused(&[]), Some(ConvertError::Unsupported(name)));
+    assert_eq!(
+        refused(&[(T + 1, 1)]),
+        Some(ConvertError::Unsupported(name))
+    );
+}
+
+/// An array of multisampled textures is split into as many textures as its key gives its own slot, whatever slots the
+/// key names before it.
+#[test]
+fn a_multisampled_array_takes_the_layers_of_its_slot() {
+    for layers in 1..4 {
+        // The load names no sample, so only what the key does to the declarations is looked at.
+        let mut split = program(
+            ShaderStage::Fragment,
+            &[],
+            "@group(1) @binding(35) var t: texture_2d<f32>;
+             @fragment fn main() -> @location(0) vec4<f32> { return textureLoad(t, vec2<i32>(1), 0); }",
+        )
+        .arrayed_and_multisampled();
+        let key = VariantKey {
+            texture_layers: alloc::vec![(T + 1, 5), (T, layers), (T - 1, 6)],
+            ..Default::default()
+        };
+        let done = apply(&mut split.module, split.stage, &key, &mut split.reflection);
+        assert_eq!(done, Ok(()));
+        assert_eq!(split.module.global_variables.len(), layers as usize);
+    }
 }
 
 /// Under a minimum level-of-detail clamp a multisampled texture, whose one level is level 0, loads zero where the
