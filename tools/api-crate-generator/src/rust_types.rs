@@ -35,12 +35,14 @@ pub(crate) const NONE_TEXT: &str = "None";
 pub(crate) const LIST_START: &str = "Vec<";
 pub(crate) const OPTION_START: &str = "Option<";
 pub(crate) const RESULT_START: &str = "Result<";
-/// The marks a type is written with: generic arguments, a tuple or a function's parameters, a list or an array, what stands
-/// between two types and before an array's length, and a reference.
+/// The marks a type is written with.
+///
+/// They are around generic arguments, a tuple or a function's parameters, and a list or an array; between two types; before
+/// an array's length; and before what a reference is of.
 pub(crate) const GENERIC_OPEN: char = '<';
 pub(crate) const GENERIC_CLOSE: char = '>';
-const GROUP_OPEN: char = '(';
-const GROUP_CLOSE: char = ')';
+pub(crate) const GROUP_OPEN: char = '(';
+pub(crate) const GROUP_CLOSE: char = ')';
 const LIST_OPEN: char = '[';
 pub(crate) const LIST_CLOSE: char = ']';
 const TYPE_SEPARATOR: char = ',';

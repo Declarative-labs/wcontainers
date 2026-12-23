@@ -14,7 +14,7 @@ use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
 const PANICS: [&str; 4] = ["unimplemented!(", "todo!(", "panic!(", "unreachable!("];
 
 /// The folder of an implementation that holds no body it serves: its tests.
-const TESTS_FOLDER: &str = "tests";
+pub(crate) const TESTS_FOLDER: &str = "tests";
 
 /// A Rust file's extension.
 const RUST_FILE: &str = ".rs";

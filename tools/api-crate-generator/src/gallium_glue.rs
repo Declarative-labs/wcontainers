@@ -16,21 +16,39 @@ use std::path::Path;
 
 use crate::c_types;
 use crate::cheader::{CParam, ENUM_PREFIX, Header, NAME_LIST_SEPARATOR, NESTED_NAME_SEPARATOR, STRUCT_PREFIX, UNION_PREFIX, WORD_SEPARATOR};
+use crate::complete::TESTS_FOLDER;
 use crate::gallium::{COUNTED, SHADER_STAGE};
 use crate::gallium_interface::{COLOR_UNION, COLOR_WORDS, GL_SHADER_STAGE, HANDLE_KINDS, client_memory, declared_type, field_name, kinds_named, left_out, number, type_name};
-use crate::rust_types;
+use crate::rust_types::{self, GROUP_CLOSE, GROUP_OPEN};
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
 /// The first line of every file written.
 pub(crate) const HEADER_RUST: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
 pub(crate) const HEADER_C: &str = "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n";
 
-/// flat.h, flat.c and flat.rs but what the structures add, whose places markers hold.
+/// The text of flat.h, flat.c and flat.rs but what the structures add, whose places markers hold.
 const FLAT_H: &str = include_str!("../templates/gallium/flat.h");
 const FLAT_C: &str = include_str!("../templates/gallium/flat.c");
 const FLAT_RUST: &str = include_str!("../templates/gallium/flat.rs");
-/// The folder of the crate's tests.
-const TESTS_FOLDER: &str = "tests";
+/// The markers of flat.h, of flat.c and of flat.rs.
+const STRUCTURES: &str = "@STRUCTURES@";
+const FLATTENED: &str = "@FLATTENED@";
+const PROTOTYPES: &str = "@PROTOTYPES@";
+const FUNCTIONS: &str = "@FUNCTIONS@";
+const SIZES: &str = "@SIZES@";
+const LAYOUTS: &str = "@LAYOUTS@";
+const VALUES: &str = "@VALUES@";
+const STRUCTURES_LINE: &str = "// @STRUCTURES@\n";
+const SIZES_LINE: &str = "    // @SIZES@\n";
+const FIELDS_LINE: &str = "    // @FIELDS@\n";
+const LEFT_OUT_LINE: &str = "    // @LEFT_OUT@\n";
+const VALUES_LINE: &str = "        // @VALUES@\n";
+/// The files written from what the headers declare.
+const FLAT_H_FILE: &str = "flat.h";
+const FLAT_C_FILE: &str = "flat.c";
+const FLAT_RUST_FILE: &str = "flat.rs";
+const SERVE_C_FILE: &str = "serve.c";
+const SERVE_RUST_FILE: &str = "serve.rs";
 /// The files written as the templates hold them: each one's path in the crate, its first line and its text.
 const UNCHANGED_FILES: [(&str, &str, &str); 8] = [
     (SOURCE_FILE, HEADER_RUST, include_str!("../templates/gallium/implementation.rs")),
@@ -48,9 +66,6 @@ const FLAT_RUST_PREFIX: &str = "Flat";
 const NESTED_IN_C: &str = "__";
 /// The mark between two lengths of an array of arrays, as the header's reader keeps them.
 const BETWEEN_LENGTHS: &str = "][";
-/// The parentheses a define's number may stand in.
-const GROUP_OPEN: char = '(';
-const GROUP_CLOSE: char = ')';
 /// The four words of a color as a C array.
 const COLOR_WORDS_IN_C: &str = "[4]";
 /// The path of the trait's crate, and the start of a field of the copy itself.
@@ -58,6 +73,24 @@ const TRAIT_CRATE: &str = "wcontainers_gallium::";
 const OWN: &str = "self.";
 /// The name of an array's element, before the depth of its loop.
 const ELEMENT: &str = "element";
+/// What the functions of a flat copy are passed, and its name where nothing reads it.
+const KEYS: &str = "keys";
+const UNREAD_KEYS: &str = "_keys";
+const HELD: &str = "held";
+const UNREAD_HELD: &str = "_held";
+/// The lifetime and the reference of what an owned structure borrows from, and of what it does not.
+const BORROWED: (&str, &str) = ("'a, ", "&'a ");
+const NOT_BORROWED: (&str, &str) = ("", "&");
+/// The path of a kind of the implementation `G`.
+const KIND_START: &str = "G::";
+/// What reads through a reference, and what ends an expression that may give none.
+const DEREFERENCE: char = '*';
+const FALLIBLE: char = '?';
+/// The structure a flattening function reads from, and the copy it writes.
+const COPIED_FROM: &str = "in->";
+const COPIED_TO: &str = "out->";
+/// The depth outside every loop.
+const OUTERMOST: usize = 0;
 /// One level of indentation in the text written.
 const INDENT: &str = "    ";
 /// Rust's signed integers a bit-field may be read into, which no width checks (C extends the sign).
@@ -117,7 +150,7 @@ pub(crate) fn c_flat(name: &str) -> String {
     format!("{FLAT_C_PREFIX}{}", name.replace(NESTED_NAME_SEPARATOR, NESTED_IN_C))
 }
 
-/// Its Rust mirror: `FlatDrawInfoIndex`.
+/// Returns the name of its Rust mirror: `FlatDrawInfoIndex`.
 pub(crate) fn rust_flat(name: &str) -> String {
     format!("{FLAT_RUST_PREFIX}{}", type_name(name))
 }
@@ -232,7 +265,7 @@ fn c_field(field: &Field) -> String {
         Kind::Color => c_types::U32.to_string(),
         Kind::Nested(inner) => format!("{STRUCT_PREFIX}{}", c_flat(inner)),
     };
-    let mut dims: String = field.dims.iter().map(|length| format!("[{length}]")).collect();
+    let mut dims: String = field.dims.iter().map(|&length| indexed("", length)).collect();
     if matches!(field.kind, Kind::Color) {
         dims.push_str(COLOR_WORDS_IN_C);
     }
@@ -282,9 +315,9 @@ impl Writer<'_> {
         // Rust: the keys and client memory it names.
         let mut keys = String::new();
         for field in fields.iter().filter(|field| names_keys(&field.kind, self.header, &[])) {
-            keys_of(field, &format!("{OWN}{}", field.rust), &fields, 0, &mut keys);
+            keys_of(field, &format!("{OWN}{}", field.rust), &fields, OUTERMOST, &mut keys);
         }
-        let keys_parameter = if keys.is_empty() { "_keys" } else { "keys" };
+        let keys_parameter = if keys.is_empty() { UNREAD_KEYS } else { KEYS };
         let _ = writeln!(self.rust, "impl {flat} {{\n    /// Lists the objects and the client memory this copy names.\n    pub fn keys(&self, {keys_parameter}: &mut Keys) {{\n{keys}    }}\n");
         // Rust: the owned structure.
         let mut kinds = Vec::new();
@@ -292,14 +325,14 @@ impl Writer<'_> {
         let owned = if kinds.is_empty() {
             format!("{TRAIT_CRATE}{}", type_name(name))
         } else {
-            format!("{TRAIT_CRATE}{}<'a, {}>", type_name(name), kinds.iter().map(|kind| format!("G::{kind}")).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR))
+            format!("{TRAIT_CRATE}{}<'a, {}>", type_name(name), kinds.iter().map(|kind| format!("{KIND_START}{kind}")).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR))
         };
         let borrows = !kinds.is_empty() || fields.iter().any(|field| names_keys(&field.kind, self.header, &[]));
-        let held = if borrows || fields.iter().any(|field| matches!(field.kind, Kind::Nested(_))) { "held" } else { "_held" };
-        let (lifetime, lent) = if borrows { ("'a, ", "&'a ") } else { ("", "&") };
+        let held = if borrows || fields.iter().any(|field| matches!(field.kind, Kind::Nested(_))) { HELD } else { UNREAD_HELD };
+        let (lifetime, lent) = if borrows { BORROWED } else { NOT_BORROWED };
         let mut body = String::new();
         for field in &fields {
-            let value = owned_value(field, &format!("{OWN}{}", field.rust), &fields, 0);
+            let value = owned_value(field, &format!("{OWN}{}", field.rust), &fields, OUTERMOST);
             let _ = writeln!(body, "            {}: {value},", field.rust);
         }
         let _ = writeln!(
@@ -324,8 +357,10 @@ fn names_keys(kind: &Kind, header: &Header, within: &[&str]) -> bool {
     }
 }
 
-/// Returns the arguments naming a client memory field's offset and size: of the indices the call reads, as `reader` holds
-/// them, or of the structure's two fields, each found among its `siblings`.
+/// Returns the arguments naming a client memory field's offset and size.
+///
+/// They are of the indices the call reads, as `reader` holds them, or of the structure's two fields, each found among its
+/// `siblings`.
 fn memory_range(length: MemoryLength, siblings: &[Field], reader: &str) -> String {
     match length {
         MemoryLength::IndexBytes => format!("0, {reader}.index_bytes"),
@@ -341,19 +376,19 @@ fn keys_of(field: &Field, place: &str, siblings: &[Field], depth: usize, out: &m
     let indent = INDENT.repeat(depth + 2);
     if depth < field.dims.len() {
         let element = format!("{ELEMENT}{depth}");
-        let from = if depth == 0 { format!("&{place}") } else { place.to_string() };
+        let from = if depth == OUTERMOST { format!("{}{place}", rust_types::REFERENCE) } else { place.to_string() };
         let _ = writeln!(out, "{indent}for {element} in {from} {{");
         keys_of(field, &element, siblings, depth + 1, out);
         let _ = writeln!(out, "{indent}}}");
         return;
     }
-    let value = if depth > 0 { format!("*{place}") } else { place.to_string() };
+    let value = if depth == OUTERMOST { place.to_string() } else { format!("{DEREFERENCE}{place}") };
     match &field.kind {
         Kind::Object(kind) => {
             let _ = writeln!(out, "{indent}keys.object(ObjectKind::{kind}, {value});");
         }
         Kind::Memory(length) => {
-            let _ = writeln!(out, "{indent}keys.memory({value}, {});", memory_range(*length, siblings, "keys"));
+            let _ = writeln!(out, "{indent}keys.memory({value}, {});", memory_range(*length, siblings, KEYS));
         }
         Kind::Nested(_) => {
             let _ = writeln!(out, "{indent}{place}.keys(keys);");
@@ -366,19 +401,19 @@ fn keys_of(field: &Field, place: &str, siblings: &[Field], depth: usize, out: &m
 fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize) -> String {
     if depth < field.dims.len() {
         // A plain array of numbers without a width to check is copied whole.
-        if depth == 0 && matches!(field.kind, Kind::Number { bits: None, value: None, .. }) {
+        if depth == OUTERMOST && matches!(field.kind, Kind::Number { bits: None, value: None, .. }) {
             return place.to_string();
         }
         let element = format!("{ELEMENT}{depth}");
         let inner = owned_value(field, &element, siblings, depth + 1);
-        let from = if depth == 0 { format!("&{place}") } else { place.to_string() };
-        let made = match inner.strip_suffix('?') {
+        let from = if depth == OUTERMOST { format!("{}{place}", rust_types::REFERENCE) } else { place.to_string() };
+        let made = match inner.strip_suffix(FALLIBLE) {
             Some(fallible) => fallible.to_string(),
             None => format!("Some({inner})"),
         };
         return format!("each({from}, |{element}| {made})?");
     }
-    let value = if depth > 0 { format!("*{place}") } else { place.to_string() };
+    let value = if depth == OUTERMOST { place.to_string() } else { format!("{DEREFERENCE}{place}") };
     match &field.kind {
         Kind::Number { rust, bits: Some(bits), value: declared } if !SIGNED.contains(rust) && *bits < u64::BITS => match declared {
             Some(ty) => format!("{TRAIT_CRATE}{ty}(within({value}, {bits})?)"),
@@ -388,7 +423,7 @@ fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize) -> 
         Kind::Number { .. } | Kind::Color => value,
         Kind::Flag => format!("flag({value})?"),
         Kind::Object(kind) => format!("held.{}({value})?", crate::names::snake_case(kind)),
-        Kind::Memory(length) => format!("held.memory({value}, {})?", memory_range(*length, siblings, "held")),
+        Kind::Memory(length) => format!("held.memory({value}, {})?", memory_range(*length, siblings, HELD)),
         Kind::Nested(_) => format!("{place}.owned(held)?"),
     }
 }
@@ -397,7 +432,7 @@ fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize) -> 
 ///
 /// `from` and `to` are its C expressions, `indent` how deep the loops around it go, which also names their indices.
 fn c_copy(field: &Field, from: &str, to: &str, header: &Header, indent: usize, out: &mut String) -> Result<(), String> {
-    c_copy_at(field, from, to, header, 0, indent, out)
+    c_copy_at(field, from, to, header, OUTERMOST, indent, out)
 }
 
 fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, indent: usize, out: &mut String) -> Result<(), String> {
@@ -405,7 +440,7 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
     if dim < field.dims.len() {
         let index = format!("i{indent}");
         let _ = writeln!(out, "{pad}for (unsigned {index} = 0; {index} < {}; {index}++) {{", field.dims[dim]);
-        c_copy_at(field, &format!("{from}[{index}]"), &format!("{to}[{index}]"), header, dim + 1, indent + 1, out)?;
+        c_copy_at(field, &indexed(from, &index), &indexed(to, &index), header, dim + 1, indent + 1, out)?;
         let _ = writeln!(out, "{pad}}}");
         return Ok(());
     }
@@ -421,11 +456,21 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
         }
         Kind::Nested(inner) => {
             for nested in fields(inner, header)? {
-                c_copy(&nested, &format!("{from}.{}", nested.c), &format!("{to}.{}", nested.c), header, indent, out)?;
+                c_copy(&nested, &member_of(from, &nested.c), &member_of(to, &nested.c), header, indent, out)?;
             }
         }
     }
     Ok(())
+}
+
+/// Returns the expression of the element `index` of `whole`, or with no `whole` the length of an array as C declares it.
+fn indexed(whole: &str, index: impl std::fmt::Display) -> String {
+    format!("{whole}[{index}]")
+}
+
+/// Returns the C expression or path of the member `name` of `whole`.
+fn member_of(whole: &str, name: &str) -> String {
+    format!("{whole}{NESTED_NAME_SEPARATOR}{name}")
 }
 
 /// Returns the declaration of the C function flattening the structure `name`, without its end.
@@ -451,7 +496,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
         let mut body = String::new();
         let fields = fields(name, header)?;
         for field in &fields {
-            c_copy(field, &format!("in->{}", field.c), &format!("out->{}", field.c), header, 0, &mut body)?;
+            c_copy(field, &format!("{COPIED_FROM}{}", field.c), &format!("{COPIED_TO}{}", field.c), header, OUTERMOST, &mut body)?;
         }
         let _ = writeln!(functions, "{}\n{{\n    memset(out, 0, sizeof *out);\n{body}}}\n", flattener(name));
     }
@@ -467,25 +512,25 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     let prototypes: Vec<(&String, String)> = flattened.iter().map(|name| (*name, format!("{};\n", flattener(name)))).collect();
     let declared: String = prototypes.iter().map(|(name, prototype)| format!("{STRUCT_PREFIX}{name};\n{prototype}")).collect();
     let prototypes: String = prototypes.into_iter().map(|(_, prototype)| prototype).collect();
-    write("flat.h", HEADER_C, &FLAT_H.replace("@STRUCTURES@", &writer.c_types).replace("@FLATTENED@", &declared))?;
+    write(FLAT_H_FILE, HEADER_C, &FLAT_H.replace(STRUCTURES, &writer.c_types).replace(FLATTENED, &declared))?;
     let flat_c = FLAT_C
-        .replace("@PROTOTYPES@", &prototypes)
-        .replace("@FUNCTIONS@", &functions)
-        .replace("@SIZES@", &sizes)
-        .replace("@LAYOUTS@", &layout_cases)
-        .replace("@VALUES@", &crate::gallium_values::c_cases(values));
-    write("flat.c", HEADER_C, &flat_c)?;
+        .replace(PROTOTYPES, &prototypes)
+        .replace(FUNCTIONS, &functions)
+        .replace(SIZES, &sizes)
+        .replace(LAYOUTS, &layout_cases)
+        .replace(VALUES, &crate::gallium_values::c_cases(values));
+    write(FLAT_C_FILE, HEADER_C, &flat_c)?;
     let size_checks: String = writer.done.iter().enumerate().map(|(at, name)| format!("    ({at}, core::mem::size_of::<{}>()),\n", rust_flat(name))).collect();
     let flat_rust = FLAT_RUST
-        .replace("// @STRUCTURES@\n", &writer.rust)
-        .replace("    // @SIZES@\n", &size_checks)
-        .replace("    // @FIELDS@\n", &field_rows)
-        .replace("    // @LEFT_OUT@\n", &left_rows)
-        .replace("        // @VALUES@\n", &crate::gallium_values::rust_list(values));
-    write("flat.rs", HEADER_RUST, &flat_rust)?;
+        .replace(STRUCTURES_LINE, &writer.rust)
+        .replace(SIZES_LINE, &size_checks)
+        .replace(FIELDS_LINE, &field_rows)
+        .replace(LEFT_OUT_LINE, &left_rows)
+        .replace(VALUES_LINE, &crate::gallium_values::rust_list(values));
+    write(FLAT_RUST_FILE, HEADER_RUST, &flat_rust)?;
     let (serve_rust, serve_c, served) = crate::gallium_serve::generate(header)?;
-    write("serve.rs", "", &serve_rust)?;
-    write("serve.c", "", &serve_c)?;
+    write(SERVE_RUST_FILE, "", &serve_rust)?;
+    write(SERVE_C_FILE, "", &serve_c)?;
     for (name, first, text) in UNCHANGED_FILES {
         write(name, first, text)?;
     }
@@ -505,7 +550,7 @@ fn mesa_top(header: &Header, name: &str) -> (String, String) {
 /// offsetof and sizeof), flat.rs's FIELDS rows (the same in Rust by offset_of and size_of) and LEFT_OUT rows.
 fn field_layouts(header: &Header, done: &BTreeSet<String>) -> Result<(String, String, String, usize), String> {
     let (mut cases, mut rows, mut left) = (String::new(), String::new(), String::new());
-    let mut which = 0_usize;
+    let mut which = usize::MIN;
     for name in done {
         let (mesa, path) = mesa_top(header, name);
         let flat = c_flat(name);
@@ -515,7 +560,7 @@ fn field_layouts(header: &Header, done: &BTreeSet<String>) -> Result<(String, St
         }
         for field in fields(name, header)? {
             let bits = declared.iter().find(|declared| declared.name == field.c).and_then(|declared| declared.bits.as_ref()).and_then(|bits| array_length(header, bits));
-            let member = if path.is_empty() { field.c.clone() } else { format!("{path}.{}", field.c) };
+            let member = if path.is_empty() { field.c.clone() } else { member_of(&path, &field.c) };
             let mesa_offset = if path.is_empty() { format!("offsetof({mesa}, {member})") } else { format!("offsetof({mesa}, {member}) - offsetof({mesa}, {path})") };
             let at = which * LAYOUTS_PER_FIELD;
             let _ = writeln!(cases, "        case {}: return offsetof(struct {flat}, {});", at, field.c);
