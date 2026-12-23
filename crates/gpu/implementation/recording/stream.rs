@@ -1,5 +1,5 @@
 //! The recording back end's call stream: every base call it received, with its arguments and its
-//! answer, as plain data that [`replay`] runs again on a new recording back end.
+//! answer, as plain data that `replay` runs again on a new recording back end.
 
 #[cfg(test)]
 use crate::recorder::full;

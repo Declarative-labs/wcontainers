@@ -1837,10 +1837,6 @@ fn direct3d_texels(gpu: &Gpu, views: &[TexelView]) -> Vec<Vec<u8>> {
     out
 }
 
-/// The same through the WebGPU back end, from the fxc or the dxc build: each typed buffer bound as
-/// storage from its view's first byte rounded down to the storage offset alignment, its place and
-/// length in the helpers. The views' registers start at 0 and have no gaps, so Direct3D 12's slots
-/// (the DXIL route's) are the registers.
 /// Where `cs_texels` comes from: fxc's or dxc's build through `convert`, or `typed_texels.wgsl`
 /// through `typed::buffers` and `rewrite`.
 #[derive(Clone, Copy)]
@@ -1850,6 +1846,10 @@ enum TexelBuild {
     Module,
 }
 
+/// The same through the WebGPU back end, from the fxc or the dxc build: each typed buffer bound as
+/// storage from its view's first byte rounded down to the storage offset alignment, its place and
+/// length in the helpers. The views' registers start at 0 and have no gaps, so Direct3D 12's slots
+/// (the DXIL route's) are the registers.
 fn ours_texels<B: Backend>(b: &mut B, views: &[TexelView], build: TexelBuild) -> Vec<Vec<u8>> {
     let format_of = |kind| {
         views

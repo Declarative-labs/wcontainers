@@ -740,7 +740,6 @@ fn moved<'a>(region: &TextureRegion<'a, WebGpu>, x: u32) -> TextureRegion<'a, We
     }
 }
 
-/// The whole of a texture's first level and layer, as a copy names it.
 /// One primitive of a draw, drawn alone where a blend reads a packed target, so that each
 /// primitive's blend reads what the one before it left rounded to the format's bits
 /// (`PackedTargetReadByBlend`).
@@ -808,6 +807,7 @@ pub(crate) fn pieces(
         .collect()
 }
 
+/// The whole of a texture's first level and layer, as a copy names it.
 fn at_origin(texture: &Texture) -> TextureRegion<'_, WebGpu> {
     TextureRegion {
         texture,

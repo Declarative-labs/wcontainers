@@ -833,11 +833,11 @@ fn from_floats(module: &Module, f: &Function) -> Result<Vec<Conversion>, Convert
     Ok(found)
 }
 
-/// A function giving Direct3D's f32 to integer conversion: 0 for NaN, the integer's limits at and
-/// past them.
 /// The bytes of the 32-bit floats and integers Direct3D's conversions take.
 const FLOAT_BYTES: u8 = core::mem::size_of::<f32>() as u8;
 
+/// A function giving Direct3D's f32 to integer conversion: 0 for NaN, the integer's limits at and
+/// past them.
 fn float_to_int_function(
     module: &mut Module,
     kind: ScalarKind,

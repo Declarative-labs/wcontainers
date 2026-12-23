@@ -939,9 +939,6 @@ fn add_readback(rec: &mut Recorder, bytes: Vec<u8>) -> Id {
     add_obj(rec, Obj::Readback { bytes, ready_at })
 }
 
-/// Bytes per texel of the aspect a buffer copy or read back of a region of `format` moves, where the
-/// format has both depth and stencil: one for stencil, four for depth (32-bit float, or 24-bit unorm
-/// in the low bits of a word). None where the region moves whole texels.
 /// The end of `size` bytes from `offset`, refused as past the buffer where it passes the largest offset.
 fn end(offset: u64, size: u64, what: &str) -> Result<u64, String> {
     offset
@@ -949,6 +946,9 @@ fn end(offset: u64, size: u64, what: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("{what} past the buffer's end"))
 }
 
+/// Bytes per texel of the aspect a buffer copy or read back of a region of `format` moves, where the
+/// format has both depth and stencil: one for stencil, four for depth (32-bit float, or 24-bit unorm
+/// in the low bits of a word). None where the region moves whole texels.
 fn aspect_size(format: Format, stencil: bool) -> Result<Option<usize>, String> {
     match texel::stencil_byte(format) {
         Some(at) if at > 0 => Ok(Some(if stencil { 1 } else { 4 })),
@@ -1069,10 +1069,8 @@ pub(crate) fn clear_values(format: Format, v: [u32; 4]) -> [f64; 4] {
     }
 }
 
-/// Bindings of a set the vertex and the fragment stage see: uniform buffers, sampled textures,
-/// samplers and storage buffers, against the limits per stage.
-/// Bindings of each kind (uniform, texture, sampler, storage) for the vertex, fragment and compute
-/// stages.
+/// How many uniform buffers, sampled textures, samplers and storage buffers the vertex, the fragment and the compute stage
+/// see, against the limits per stage.
 pub(crate) type StageCounts = [[u32; 4]; 3];
 
 /// The components of each value a vertex program passes on to the fragment stage, each value one

@@ -779,9 +779,8 @@ pub struct Gl<O: OpenGlEs> {
     shaders: HashMap<Rc<shader::ShaderText>, ShaderRef>,
     programs: HashMap<(Id, Id), ProgramRef>,
     framebuffers: HashMap<FramebufferKey, u32>,
-    /// Framebuffers of passes without attachments, each on an `R8` renderbuffer of its own that no
-    /// draw writes (GLES 3.0 has no framebuffer without attachments).
-    /// The framebuffer and renderbuffer of each pass without attachments, at most [`MOST_EMPTY_PASSES`].
+    /// The framebuffer of each pass without attachments and the `R8` renderbuffer it is on, which no draw writes (GLES 3.0
+    /// has no framebuffer without attachments), at most [`MOST_EMPTY_PASSES`].
     empty_passes: HashMap<EmptyPass, (u32, u32)>,
     empty_fragment: u32,
     pass: Option<Pass>,
@@ -803,7 +802,6 @@ pub struct Gl<O: OpenGlEs> {
     stencil_write: [Option<depth::StencilWrite>; 2],
     /// The programs of copies by draws, by source format, destination format and source target, with
     /// their uniform `at`.
-    /// Programs of `copy_by_draw` by formats and source target.
     copy_programs: HashMap<(Format, Format, u32), CopyProgram>,
     /// A nearest-filtering sampler for the back end's own fetches, made at its first use.
     point_sampler: Option<u32>,
@@ -817,7 +815,7 @@ pub struct Gl<O: OpenGlEs> {
     /// The stored 24-bit words sampling gives as another word on this device ([`depth::colliding`]),
     /// which a read of 24-bit depth decides by comparison passes; empty where none is (no pass).
     depth24_colliding: Vec<u32>,
-    /// The comparison pass's program ([`depth::EQUAL`]), made at its first use.
+    /// The comparison pass's program, made at its first use.
     equal_pass: Option<depth::EqualPass>,
     /// The objects the handles name.
     objects: Objects<O::Fence>,
@@ -2316,7 +2314,7 @@ fn depth_by_draw<O: OpenGlEs>(
 const UNORM24_SCALE: u32 = (1 << 24) - 1;
 
 /// After a read of 24-bit depth by sampling into layer `dst.1` of `dst` (`size` texels), the
-/// comparison passes ([`depth::EQUAL`]): for each word the device samples as another's float, a
+/// comparison passes ([`depth::EqualPass`]): for each word the device samples as another's float, a
 /// draw with the depth test EQUAL at that word writes it where the source (level, layer and
 /// region origin `src`) stores it, the source as the depth attachment. A region off the origin is
 /// decided in a colour texture reaching the region's place, the read copied there and back by
@@ -2495,7 +2493,7 @@ fn own_depth_draw_into<O: OpenGlEs>(gpu: &mut Gl<O>, target: u32, rect: [i32; 4]
     own_draw(gpu);
 }
 
-/// As [`own_draw_into`], for the comparison pass ([`depth::EQUAL`]): the depth test EQUAL against
+/// As [`own_draw_into`], for the comparison pass ([`depth::EqualPass`]): the depth test EQUAL against
 /// the depth attachment of `target`, which it does not write. The depth range stays as the guest's
 /// last draw left it: the pass runs only on a device sampling stored words by the product (where some
 /// collide), and such a device (llvmpipe) clamps `gl_FragDepth` to 0 and 1, as GLES says, not to the
@@ -2635,7 +2633,7 @@ fn own_draw<O: OpenGlEs>(gpu: &mut Gl<O>) {
 }
 
 /// In unit tests, checks that the GL values the back end keeps as GL's are what GL holds
-/// ([`held::agree`]); elsewhere nothing.
+/// (held.rs); elsewhere nothing.
 fn values_agree<O: OpenGlEs>(_gpu: &Gl<O>) {
     #[cfg(all(test, not(target_arch = "wasm32")))]
     held::agree(_gpu);
@@ -2773,7 +2771,6 @@ fn bind_scratch<O: OpenGlEs>(gpu: &mut Gl<O>, target: u32, raw: u32) {
     gpu.gl.bind_texture(target, raw);
 }
 
-/// Writes texels from the host or from a buffer (bound as the pixel unpack buffer) into a region.
 /// A region's first texel and slice (layer, or depth slice in 3D), as the host copy counts them.
 fn corner(region: &Region) -> [u32; 3] {
     let z = if region.texture.desc.dimension == TextureDimension::D3 {
@@ -3012,6 +3009,7 @@ fn upload_blocks<O: OpenGlEs>(gpu: &mut Gl<O>, region: &Region, extent: Extent) 
     }
 }
 
+/// Writes texels from the host or from a buffer (bound as the pixel unpack buffer) into a region.
 fn upload<O: OpenGlEs>(
     gpu: &mut Gl<O>,
     region: &Region,
@@ -3542,8 +3540,6 @@ fn apply_vertices<O: OpenGlEs>(
     gpu.applied.layout = drawn.vertex_layout.0.0;
     Ok(())
 }
-/// [`Gpu::draw`], with the draw's instances starting `later` instances past its first
-/// instance: `instance_index` and the per-instance streams as the full draw has them there.
 /// The bytes of a draw's indices, read back from the index GL buffer (waiting for the GPU).
 fn read_indices<O: OpenGlEs>(
     gpu: &mut Gl<O>,
@@ -3650,6 +3646,8 @@ fn draw_unrestarted<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, dr
     );
 }
 
+/// [`Gpu::draw`], with the draw's instances starting `later` instances past its first
+/// instance: `instance_index` and the per-instance streams as the full draw has them there.
 fn draw_from<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, drawn: &Drawn, later: u32) {
     let (base_vertex, first_instance, instances) = match call.range {
         DrawRange::Vertices {
@@ -6909,7 +6907,7 @@ mod tests {
 
 /// The shared suite on the system's EGL library through a context that records every call, so that each test
 /// also holds the back end to setting only GL values that differ ([`calls::Recorded`]); every draw also
-/// checks the values it keeps as GL's against GL ([`held::agree`]).
+/// checks the values it keeps as GL's against GL (held.rs).
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod state_set_once {
     use super::*;

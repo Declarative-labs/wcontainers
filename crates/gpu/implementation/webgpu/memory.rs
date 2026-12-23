@@ -250,8 +250,6 @@ fn filled_by_draw(format: Format) -> bool {
     )
 }
 
-/// The format a region's texels are in when copied to or from a buffer: the stencil aspect is
-/// 8-bit, a combined format's depth aspect that depth format.
 /// Whether `len` bytes from `offset` lie inside a buffer of `size` bytes. A buffer in the uniform
 /// arena shares its API buffer with others, so this check alone keeps a range from reaching them.
 pub(crate) fn inside(offset: u64, len: u64, size: u64) -> bool {
@@ -288,6 +286,8 @@ where
     u128::from(buffer.offset) + len <= u128::from(size)
 }
 
+/// The format a region's texels are in when copied to or from a buffer: the stencil aspect is
+/// 8-bit, a combined format's depth aspect that depth format.
 fn region_format<B>(texture: &crate::TextureObj, region: &TextureRegion<'_, B>) -> Format
 where
     B: wcontainers_gpu::Gpu,

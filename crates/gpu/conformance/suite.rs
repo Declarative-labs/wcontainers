@@ -8424,7 +8424,7 @@ pub fn depth_bounds_keep_fragments_whose_stored_depth_lies_within<B: Gpu>(mut b:
     ok(&mut b);
 }
 
-/// Makes one entry point of `source`, validated with `capabilities` beyond what [`shader`] takes.
+/// Makes one entry point of `source`, validated with `capabilities` beyond what [`shader()`] takes.
 fn shader_with<B: Gpu>(
     b: &mut B,
     source: &str,

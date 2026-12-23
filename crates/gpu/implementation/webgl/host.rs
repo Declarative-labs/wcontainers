@@ -168,7 +168,6 @@ impl HostCopy {
         }
     }
 
-    /// Whether any texel of the signed normalised `format` holds its smallest value.
     /// Whether level `mip` holds a signed normalised minimum.
     pub(crate) fn holds_minimum(&self, format: Format, mip: u32) -> bool {
         let bytes = self.bytes.borrow();

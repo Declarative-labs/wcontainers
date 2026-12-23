@@ -682,15 +682,15 @@ pub struct WebGpuConfig {
 }
 
 /// The Vulkan loader's variables that name the only driver manifests it loads.
-/// https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderInterfaceArchitecture.md#table-of-debug-environment-variables
+/// <https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderInterfaceArchitecture.md#table-of-debug-environment-variables>
 const VULKAN_DRIVER_VARIABLES: [&str; 2] = ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"];
 
 /// The start of the manifest name of lavapipe.
-/// https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.1/src/gallium/targets/lavapipe/meson.build
+/// <https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.1/src/gallium/targets/lavapipe/meson.build>
 const LAVAPIPE_MANIFEST: &str = "lvp_icd";
 
 /// The name lavapipe's adapter reports.
-/// https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.1/src/gallium/frontends/lavapipe/lvp_device.c
+/// <https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.3.1/src/gallium/frontends/lavapipe/lvp_device.c>
 const LAVAPIPE_DRIVER: &str = "llvmpipe";
 
 /// Tells whether the run names lavapipe as its only Vulkan driver, as the build machines do.

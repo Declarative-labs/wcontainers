@@ -1123,8 +1123,6 @@ pub(crate) fn stream_usages(rec: &Recorder, call: &DrawCall<'_, Recorder>) -> Re
     Ok(())
 }
 
-/// The buffer bytes a draw reads or writes: its index range, the elements its vertex streams
-/// fetch and the ranges its binding sets bind.
 /// Every (texture, subresource) the draw's bound views take in.
 pub(crate) fn bound_subresources(
     rec: &Recorder,
@@ -1145,6 +1143,8 @@ pub(crate) fn bound_subresources(
     Ok(subs)
 }
 
+/// The buffer bytes a draw reads or writes: its index range, the elements its vertex streams
+/// fetch and the ranges its binding sets bind.
 pub(crate) fn draw_reads(
     rec: &Recorder,
     call: &DrawCall<'_, Recorder>,
@@ -1237,8 +1237,6 @@ fn read_subresources(
     Ok(out)
 }
 
-/// The (fetch index, vertex index) of each vertex the range names, None where a strip restarts.
-/// Whether an indexed draw fetches a vertex past the end of a stream stepped by vertex.
 /// Checks what WebGPU checks of a draw's state when it is encoded, whatever the draw then covers
 /// or fetches: every vertex input the program reads has an attribute in a stream with a buffer,
 /// no read-only aspect of the depth attachment is written, a program runs per sample only with
@@ -1316,6 +1314,7 @@ fn state_rules(
     Ok(())
 }
 
+/// Whether an indexed draw fetches a vertex past the end of a stream stepped by vertex.
 fn fetches_past_a_stream(
     rec: &Recorder,
     call: &DrawCall<'_, Recorder>,
@@ -1353,6 +1352,7 @@ fn fetches_past_a_stream(
     Ok(false)
 }
 
+/// The (fetch index, vertex index) of each vertex the range names, None where a strip restarts.
 pub(crate) fn vertex_list(
     rec: &Recorder,
     call: &DrawCall<'_, Recorder>,
@@ -2170,7 +2170,6 @@ fn raster_triangle(
     Ok(())
 }
 
-/// Whether a normalised format is signed.
 /// The vertices of each whole primitive `topology` makes of `list` (None restarts a strip), in the
 /// order drawn: strips as the lists they draw, odd triangles of a triangle strip as (i, i + 2, i + 1),
 /// or (i + 1, i, i + 2) with the last vertex provoking, which keeps the provoking vertex at i or i + 2
@@ -2208,6 +2207,7 @@ pub(crate) fn assemble(
     Ok(out)
 }
 
+/// Whether a normalised format is signed.
 fn signed(format: Format) -> bool {
     matches!(
         format,

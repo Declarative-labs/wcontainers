@@ -92,7 +92,7 @@ const UINT: u32 = 3;
 /// The range size of a view of no bound (`ViewRange::eUnbounded`).
 const UNBOUNDED: u32 = u32::MAX;
 
-/// SPIR-V's magic number, its first word (https://registry.khronos.org/SPIR-V/specs/unified1/SPIRV.html#Magic).
+/// SPIR-V's magic number, its first word (<https://registry.khronos.org/SPIR-V/specs/unified1/SPIRV.html#Magic>).
 const SPIRV_MAGIC: u32 = 0x0723_0203;
 
 /// Bytes that are no shader.

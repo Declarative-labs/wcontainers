@@ -2053,7 +2053,7 @@ fn copy_constant(
     push(to, body, made)
 }
 
-/// The slot of the resource bound to global `g` ([`wcontainers_gpu::reflect::ReflectedBinding::slot`]), if
+/// The slot of the resource bound to global `g` ([`slot_number`]), if
 /// it is of `kind`.
 fn slot_of(
     module: &Module,
