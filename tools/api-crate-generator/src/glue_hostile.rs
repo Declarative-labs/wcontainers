@@ -4815,15 +4815,20 @@ mod argument_guard_tests {
     #[ignore = "needs GAC_WINMD"]
     fn a_random_argument_of_another_implementation_impl_or_dyn_is_never_made() {
         with_writer_of_no_api(|writer| {
-            let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&[]));
+            let structures = Shapes::of_structures(&[("a::structures::Listing", &[("list", "&[u32]")], false), ("a::structures::Counting", &[("count", "u32")], false)]);
+            let (mut prelude, mut counter, codecs) = (String::new(), 0, Codecs { shapes: structures, ..codecs(&[]) });
             let mut random = |ty: &str| writer.argument_random(ty, &[], &codecs, &mut prelude, &mut counter);
             assert_eq!(random("a::Foreign"), None);
             assert_eq!(random("impl Sized"), None);
             assert_eq!(random("&dyn Sized"), None);
             assert_eq!(random("a::Other"), None);
             assert_eq!(random("&[&u32]"), None);
-            assert_eq!(random("&[u32]").as_deref(), Some("s1.as_slice()"));
-            assert_eq!(prelude, "        let s1: Vec<_> = (0..count).map(|_| r.value::<u32>()).collect();\n");
+            assert_eq!(random("&[&[u8]]"), None, "an element bound in lines of its own");
+            assert_eq!(random("a::structures::Listing"), None, "a field bound in lines of its own");
+            assert_eq!(random("a::structures::Counting").as_deref(), Some("a::structures::Counting { count: r.value::<u32>() }"));
+            let list = random("&[u32]").expect("a list");
+            let name = list.trim_end_matches(".as_slice()");
+            assert_eq!(prelude, format!("        let {name}: Vec<_> = (0..count).map(|_| r.value::<u32>()).collect();\n"));
         });
     }
 }

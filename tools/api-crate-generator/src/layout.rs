@@ -295,14 +295,14 @@ mod by_the_c_rules {
 
     /// Checks the bytes a value covers: all but its padding, at any depth and in each element of an array.
     ///
-    /// Made up: `INNER` is a 32-bit value and a byte (8 bytes, 5 covered), `EITHER` a union of one byte and two, and the
+    /// Made up: `INNER` is a 32-bit value and a byte (8 bytes, 5 covered), `EITHER` a union of two bytes and `INNER`, and the
     /// nested `Anonymous` a 16-bit value and a 32-bit one (8 bytes, 6 covered).
     #[test]
     fn a_values_covered_bytes_are_all_but_its_padding() {
         let mut read = Namespaces::default();
         let named = |name: &str| Type::Name(windows_metadata::TypeName { namespace: "Made".to_string(), name: name.to_string(), generics: Vec::new() });
         read.records.insert(("Made".to_string(), "INNER".to_string()), record(RecordKind::Struct, &[("Word", Type::U32), ("Byte", Type::U8)]));
-        read.records.insert(("Made".to_string(), "EITHER".to_string()), record(RecordKind::Union, &[("Byte", Type::U8), ("Half", Type::U16)]));
+        read.records.insert(("Made".to_string(), "EITHER".to_string()), record(RecordKind::Union, &[("Half", Type::U16), ("Inner", named("INNER"))]));
         let mut mixed = record(RecordKind::Struct, &[("Half", Type::U16), ("Word", Type::U32)]);
         mixed.name = "Anonymous".to_string();
         let mut outer = record(RecordKind::Struct, &[]);
@@ -311,7 +311,7 @@ mod by_the_c_rules {
         let covered = |ty: Type| layouts.covered(&ty, &outer).map(|bytes| bytes.into_iter().collect::<Vec<u64>>());
         assert_eq!(covered(Type::U16), Some(vec![0, 1]));
         assert_eq!(covered(named("INNER")), Some(vec![0, 1, 2, 3, 4]));
-        assert_eq!(covered(named("EITHER")), Some(vec![0, 1]));
+        assert_eq!(covered(named("EITHER")), Some(vec![0, 1, 2, 3, 4]));
         assert_eq!(covered(Type::ArrayFixed(Box::new(named("INNER")), 2)), Some(vec![0, 1, 2, 3, 4, 8, 9, 10, 11, 12]));
         let mut nested = named("Anonymous");
         if let Type::Name(name) = &mut nested {
