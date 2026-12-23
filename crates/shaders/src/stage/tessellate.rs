@@ -2,14 +2,13 @@
 //! leave the domain points, the indices joining them and an indexed indirect draw of them in buffers
 //! the tessellator owns.
 
-use super::helper::{Owned, StageError, grow};
-use super::{RECORD_SLOT_BYTES, WORKGROUP, tess};
+use super::helper::{Owned, StageError, compute_program, dispatch, grow, storage, storage_range};
+use super::{RECORD_SLOT_BYTES, VALUES_BINDING, WORKGROUP, tess};
 use crate::build::WORD;
 use core::mem::size_of;
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS, RingKind, draw::DispatchCall, draw::DispatchGroups,
-    resource::BindingEntry, resource::BindingResource, resource::BufferRange,
-    resource::BufferUsage, shader::Program, shader::StageSet,
+    Gpu, MAX_BINDING_SETS, RingKind, resource::BindingEntry, resource::BindingResource,
+    resource::BufferRange, resource::BufferUsage, shader::StageSet,
 };
 
 /// The fixed-function tessellator's state, as a hull shader declares it (`StageExtras::Hull`'s
@@ -53,9 +52,8 @@ struct Values {
 const MODES: [u32; 3] = [0, 1, 2];
 const SCAN_MODE: u32 = MODES[1];
 
-/// Its bindings: its values, the hull stage's patches, the counts (the indirect draw first), the
+/// Its bindings beside its values: the hull stage's patches, the counts (the indirect draw first), the
 /// points and the indices.
-const TESSELLATOR_VALUES_BINDING: u32 = 0;
 const TESSELLATOR_HULL_BINDING: u32 = 1;
 const TESSELLATOR_COUNTS_BINDING: u32 = 2;
 const TESSELLATOR_POINTS_BINDING: u32 = 3;
@@ -76,9 +74,8 @@ fn buffer_bytes(patches: u32, (per_points, per_indices): (u32, u32)) -> [u64; 3]
 
 impl<B: Gpu> Tessellator<B> {
     pub fn new(backend: &mut B) -> Result<Self, StageError> {
-        let shader = backend.create_shader(&super::tessellator_program()?)?;
         Ok(Tessellator {
-            program: backend.create_program(&Program::Compute(&shader))?,
+            program: compute_program(backend, &super::tessellator_program()?)?,
             counts: None,
             points: None,
             indices: None,
@@ -144,50 +141,35 @@ impl<B: Gpu> Tessellator<B> {
             &mut offsets,
         )?;
         let groups = patches.div_ceil(WORKGROUP);
+        let [counts, points, indices] = [&self.counts, &self.points, &self.indices].map(|o| {
+            let grown = o.as_ref();
+            &grown.expect("grown above").buffer
+        });
         for (mode, offset) in MODES.into_iter().zip(offsets) {
+            let values = BufferRange {
+                buffer: &ring,
+                offset,
+                size: size_of::<Values>() as u64,
+            };
             let entries = [
                 BindingEntry {
-                    binding: TESSELLATOR_VALUES_BINDING,
+                    binding: VALUES_BINDING,
                     stages: StageSet::COMPUTE,
-                    resource: BindingResource::UniformBuffer(BufferRange {
-                        buffer: &ring,
-                        offset,
-                        size: size_of::<Values>() as u64,
-                    }),
+                    resource: BindingResource::UniformBuffer(values),
                 },
-                BindingEntry {
-                    binding: TESSELLATOR_HULL_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::StorageBuffer {
-                        range: hull,
-                        writable: false,
-                    },
-                },
-                storage(
-                    TESSELLATOR_COUNTS_BINDING,
-                    &self.counts.as_ref().unwrap().buffer,
-                    counts_bytes,
-                ),
-                storage(
-                    TESSELLATOR_POINTS_BINDING,
-                    &self.points.as_ref().unwrap().buffer,
-                    points_bytes,
-                ),
-                storage(
-                    TESSELLATOR_INDICES_BINDING,
-                    &self.indices.as_ref().unwrap().buffer,
-                    indices_bytes,
-                ),
+                storage_range(TESSELLATOR_HULL_BINDING, hull, false),
+                storage(TESSELLATOR_COUNTS_BINDING, counts, counts_bytes, true),
+                storage(TESSELLATOR_POINTS_BINDING, points, points_bytes, true),
+                storage(TESSELLATOR_INDICES_BINDING, indices, indices_bytes, true),
             ];
-            let set = backend.create_binding_set(&entries)?;
-            let mut sets = [None; MAX_BINDING_SETS];
-            sets[super::STAGE_SET as usize] = Some(&set);
-            backend.dispatch(&DispatchCall {
-                program: &self.program,
-                bindings: sets,
-                immediates: &[],
-                groups: DispatchGroups::Direct([if mode == SCAN_MODE { 1 } else { groups }, 1, 1]),
-            })?;
+            let groups = [if mode == SCAN_MODE { 1 } else { groups }, 1, 1];
+            dispatch(
+                backend,
+                &self.program,
+                [None; MAX_BINDING_SETS],
+                &entries,
+                groups,
+            )?;
         }
         Ok(())
     }
@@ -230,21 +212,6 @@ impl<B: Gpu> Tessellator<B> {
     /// three per triangle, two per line, one per point.
     pub fn indices(&self) -> Option<&B::Buffer> {
         self.indices.as_ref().map(|o| &o.buffer)
-    }
-}
-
-fn storage<B: Gpu>(binding: u32, buffer: &B::Buffer, size: u64) -> BindingEntry<'_, B> {
-    BindingEntry {
-        binding,
-        stages: StageSet::COMPUTE,
-        resource: BindingResource::StorageBuffer {
-            range: BufferRange {
-                buffer,
-                offset: 0,
-                size,
-            },
-            writable: true,
-        },
     }
 }
 

@@ -14,8 +14,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem::{offset_of, size_of};
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS, RingKind, draw::DispatchCall, draw::DispatchGroups, draw::DrawRange,
-    draw::Viewport, error::GpuError, reflect::StageExtras, reflect::StageValue,
+    Gpu, MAX_BINDING_SETS, Object, RingKind, draw::DispatchCall, draw::DispatchGroups,
+    draw::DrawRange, draw::Viewport, error::GpuError, reflect::StageExtras, reflect::StageValue,
     reflect::SystemValue, resource::BindingEntry, resource::BindingResource, resource::BufferDesc,
     resource::BufferRange, resource::BufferUsage, resource::MapIntent, shader::Program,
     shader::ShaderModule, shader::StageSet, slow::SlowPath, state::IndexFormat,
@@ -276,8 +276,7 @@ struct Cull<B: Gpu> {
 impl<B: Gpu> Cull<B> {
     /// The cull program for records `programs` writes and its pass-through draws.
     fn new(backend: &mut B, programs: super::CullPrograms) -> Result<Self, StageError> {
-        let shader = backend.create_shader(&super::cull_program()?)?;
-        let program = backend.create_program(&Program::Compute(&shader))?;
+        let program = compute_program(backend, &super::cull_program()?)?;
         let drawn_slots =
             programs.locations.len() as u32 + super::distance_slots(programs.clip_distances);
         Ok(Cull {
@@ -346,9 +345,8 @@ struct LineValues {
     origin_y: f32,
 }
 
-/// The line program's bindings: its values, the vertex records, and the corners followed by the index
-/// list.
-const LINE_VALUES_BINDING: u32 = 0;
+/// The line program's bindings beside its values ([`VALUES_BINDING`]): the vertex records, and the
+/// corners followed by the index list.
 const LINE_RECORDS_BINDING: u32 = 1;
 const LINE_CORNERS_BINDING: u32 = 2;
 /// Corners of a line's rectangle, and the indices of its two triangles.
@@ -398,8 +396,7 @@ struct PrimitiveValues {
     pad: u32,
 }
 
-/// The primitive program's bindings: its values, the vertex records, and the copies.
-const PRIMITIVE_VALUES_BINDING: u32 = 0;
+/// The primitive program's bindings beside its values: the vertex records, and the copies.
 const PRIMITIVE_RECORDS_BINDING: u32 = 1;
 const PRIMITIVE_COPIES_BINDING: u32 = 2;
 /// A draw on the primitive route with adjacency, whose adjacent vertices Direct3D draws without.
@@ -425,14 +422,12 @@ struct StripValues {
     pad: u32,
 }
 
-/// The strip program's bindings: its values, the draw's indices, and the list.
-const STRIP_VALUES_BINDING: u32 = 0;
+/// The strip program's bindings beside its values: the draw's indices, and the list.
 const STRIP_INDICES_BINDING: u32 = 1;
 const STRIP_LIST_BINDING: u32 = 2;
 
-/// The cull program's bindings: its values, the records followed by the index list, and the
+/// The cull program's bindings beside its values: the records followed by the index list, and the
 /// tessellator's index list.
-const CULL_VALUES_BINDING: u32 = 0;
 const CULL_DATA_BINDING: u32 = 1;
 const CULL_LIST_BINDING: u32 = 2;
 /// Refusals by name, and what is malformed in a call.
@@ -558,9 +553,8 @@ const DECLARATION_ENTRIES: usize = 4 * 128;
 const ENTRY_WORDS: usize = word_at(offset_of!(StreamEntry, pad));
 const PACKED_FIRST_SHIFT: u32 = u8::BITS;
 const PACKED_COUNT_SHIFT: u32 = 2 * u8::BITS;
-/// The stream output program's bindings: its values, the records it reads, the filled sizes, the
+/// The stream output program's bindings beside its values: the records it reads, the filled sizes, the
 /// buffers from [`STREAM_OUT_BINDING`] on, and the listed primitives.
-const STREAM_VALUES_BINDING: u32 = 0;
 const STREAM_DATA_BINDING: u32 = 1;
 const STREAM_FILLED_BINDING: u32 = 2;
 const STREAM_OUT_BINDING: u32 = 3;
@@ -639,18 +633,16 @@ impl<B: Gpu> Stages<B> {
                 &vertex.reflection.outputs,
             ),
         };
-        let shader =
-            backend.create_shader(&super::vertex_program_for(vertex, &read, distances)?)?;
-        let vertex_program = backend.create_program(&Program::Compute(&shader))?;
-        let geometry = match geometry {
-            Some(g) => Some(geometry_parts(backend, g)?),
-            None => None,
+        // What is refused is refused before any object is made.
+        let shape = geometry.map(GeometryShape::of).transpose()?;
+        let declared = declared_on(stream_output, last, shape.as_ref())?;
+        let vertex_form = super::vertex_program_for(vertex, &read, distances)?;
+        let vertex_program = compute_program(backend, &vertex_form)?;
+        let geometry = match (geometry, shape) {
+            (Some(g), Some(shape)) => Some(geometry_parts(backend, g, shape)?),
+            _ => None,
         };
-        let streams = geometry.as_ref().map_or(1, |g| g.streams);
-        let stream = match stream_output {
-            Some(so) => Some(stream_parts(backend, so, last, streams)?),
-            None => None,
-        };
+        let stream = stream_parts(backend, declared)?;
         let (unused, unused_stride) = stand_in(backend)?;
         Ok(Stages {
             vertex: vertex_program,
@@ -713,18 +705,13 @@ impl<B: Gpu> Stages<B> {
         programs: super::CullPrograms,
         stream_output: Option<&StreamOutput>,
     ) -> Result<Self, StageError> {
-        let shader = backend.create_shader(&programs.compute)?;
-        let vertex_program = backend.create_program(&Program::Compute(&shader))?;
-        let stream = match stream_output {
-            Some(so) => {
-                let reflected = super::locations(&vertex.reflection.outputs);
-                if !programs.locations.starts_with(&reflected) {
-                    return Err(StageError::Unsupported(CULL_DISTANCE_STREAM_LOCATIONS));
-                }
-                Some(stream_parts(backend, so, &vertex.reflection.outputs, 1)?)
-            }
-            None => None,
-        };
+        let outputs = &vertex.reflection.outputs;
+        if stream_output.is_some() && !programs.locations.starts_with(&super::locations(outputs)) {
+            return Err(StageError::Unsupported(CULL_DISTANCE_STREAM_LOCATIONS));
+        }
+        let declared = declared_on(stream_output, outputs, None)?;
+        let vertex_program = compute_program(backend, &programs.compute)?;
+        let stream = stream_parts(backend, declared)?;
         let cull = Cull::new(backend, programs)?;
         let (unused, unused_stride) = stand_in(backend)?;
         Ok(Stages {
@@ -759,10 +746,8 @@ impl<B: Gpu> Stages<B> {
         pixel: &wcontainers_gpu::reflect::VariantKey,
     ) -> Result<Self, StageError> {
         let programs = super::line_programs(vertex, pixel)?;
-        let shader = backend.create_shader(&programs.records)?;
-        let vertex_program = backend.create_program(&Program::Compute(&shader))?;
-        let shader = backend.create_shader(&super::line_program()?)?;
-        let program = backend.create_program(&Program::Compute(&shader))?;
+        let vertex_program = compute_program(backend, &programs.records)?;
+        let program = compute_program(backend, &super::line_program()?)?;
         let record_slots =
             programs.locations.len() as u32 + super::distance_slots(programs.clip_distances);
         let (unused, unused_stride) = stand_in(backend)?;
@@ -804,10 +789,8 @@ impl<B: Gpu> Stages<B> {
         pixel: &wcontainers_gpu::reflect::VariantKey,
     ) -> Result<Self, StageError> {
         let programs = super::primitive_programs(vertex, pixel)?;
-        let shader = backend.create_shader(&programs.compute)?;
-        let vertex_program = backend.create_program(&Program::Compute(&shader))?;
-        let shader = backend.create_shader(&super::primitive_program()?)?;
-        let program = backend.create_program(&Program::Compute(&shader))?;
+        let vertex_program = compute_program(backend, &programs.compute)?;
+        let program = compute_program(backend, &super::primitive_program()?)?;
         let record_slots =
             programs.locations.len() as u32 + super::distance_slots(programs.clip_distances);
         let (unused, unused_stride) = stand_in(backend)?;
@@ -887,10 +870,7 @@ impl<B: Gpu> Stages<B> {
             }
         }
         let read = super::locations(&hull.reflection.inputs);
-        let shader = backend.create_shader(&super::vertex_program_for(vertex, &read, (0, 0))?)?;
-        let vertex_program = backend.create_program(&Program::Compute(&shader))?;
-        let shader = backend.create_shader(&hull.modules[0])?;
-        let hull_program = backend.create_program(&Program::Compute(&shader))?;
+        let vertex_form = super::vertex_program_for(vertex, &read, (0, 0))?;
         let slot = crate::build::VEC4;
         let patch_words = u32::from(output_control_points) * slot * u32::from(point_locations)
             + slot * u32::from(constant_locations)
@@ -900,15 +880,26 @@ impl<B: Gpu> Stages<B> {
         // A domain program writing cull distances is drawn as the cull route draws a vertex program's,
         // over the tessellator's primitives; before a geometry shader they reach no rasteriser.
         let culled = geometry.is_none() && super::writes_cull_distances(domain);
+        // What is refused is refused before any object is made.
+        if culled && stream_output.is_some() {
+            return Err(StageError::Unsupported(DOMAIN_CULL_DISTANCE_STREAM_OUTPUT));
+        }
+        let shape = geometry.map(GeometryShape::of).transpose()?;
+        if shape
+            .as_ref()
+            .is_some_and(|g| g.input_vertices != tessellated_vertices)
+        {
+            return Err(StageError::TopologyMismatch);
+        }
+        let last = geometry.unwrap_or(domain);
+        let declared = declared_on(stream_output, &last.reflection.outputs, shape.as_ref())?;
+        let vertex_program = compute_program(backend, &vertex_form)?;
+        let hull_program = compute_program(backend, &hull.modules[0])?;
         let mut cull = None;
-        let (geometry, domain_stage, stream) = match (geometry, stream_output) {
-            (None, Some(_)) if culled => {
-                return Err(StageError::Unsupported(DOMAIN_CULL_DISTANCE_STREAM_OUTPUT));
-            }
+        let (geometry, domain_stage, stream) = match (geometry, declared) {
             (None, None) if culled => {
                 let programs = super::domain_cull_programs(domain)?;
-                let shader = backend.create_shader(&programs.compute)?;
-                let program = backend.create_program(&Program::Compute(&shader))?;
+                let program = compute_program(backend, &programs.compute)?;
                 let c = Cull::new(backend, programs)?;
                 let domain = Domain {
                     program,
@@ -920,37 +911,21 @@ impl<B: Gpu> Stages<B> {
                 (None, Some(domain), None)
             }
             (None, None) => (None, None, None),
-            _ => {
-                let (read, distances, last) = match geometry {
+            (geometry, declared) => {
+                let (read, distances) = match geometry {
                     Some(g) => (
                         super::locations(&g.reflection.inputs),
                         super::read_distances(&g.reflection),
-                        &g.reflection.outputs,
                     ),
-                    None => (
-                        super::locations(&domain.reflection.outputs),
-                        (0, 0),
-                        &domain.reflection.outputs,
-                    ),
+                    None => (super::locations(&domain.reflection.outputs), (0, 0)),
                 };
-                let shader =
-                    backend.create_shader(&super::domain_program_for(domain, &read, distances)?)?;
-                let program = backend.create_program(&Program::Compute(&shader))?;
-                let geometry = match geometry {
-                    Some(g) => {
-                        let parts = geometry_parts(backend, g)?;
-                        if parts.input_vertices != tessellated_vertices {
-                            return Err(StageError::TopologyMismatch);
-                        }
-                        Some(parts)
-                    }
-                    None => None,
+                let form = super::domain_program_for(domain, &read, distances)?;
+                let program = compute_program(backend, &form)?;
+                let geometry = match (geometry, shape) {
+                    (Some(g), Some(shape)) => Some(geometry_parts(backend, g, shape)?),
+                    _ => None,
                 };
-                let streams = geometry.as_ref().map_or(1, |g| g.streams);
-                let stream = match stream_output {
-                    Some(so) => Some(stream_parts(backend, so, last, streams)?),
-                    None => None,
-                };
+                let stream = stream_parts(backend, declared)?;
                 let domain = Domain {
                     program,
                     words: super::record_words(super::read_slots(&read, distances)),
@@ -995,7 +970,6 @@ impl<B: Gpu> Stages<B> {
 
     /// Releases everything the helper made.
     pub fn destroy(self, backend: &mut B) {
-        use wcontainers_gpu::Object;
         backend.destroy(Object::Program(self.vertex));
         if let Some(g) = self.geometry {
             backend.destroy(Object::Program(g.program));
@@ -1068,9 +1042,8 @@ impl<B: Gpu> Stages<B> {
             && g.output > 1
             && g.cull.is_none()
         {
-            let shader = backend.create_shader(&super::geometry_cull_program()?)?;
             g.cull = Some(GeometryCull {
-                program: backend.create_program(&Program::Compute(&shader))?,
+                program: compute_program(backend, &super::geometry_cull_program()?)?,
                 cull_word: 0,
                 distances: 0,
             });
@@ -1391,27 +1364,20 @@ impl<B: Gpu> Stages<B> {
         let values_part = |part: usize| if part == 0 { &bytes } else { &after_bytes };
         let records = &self.records.as_ref().unwrap().buffer;
         let at = ring_values(backend, &bytes)?;
-        let vertex_set = backend.create_binding_set(&[
+        let entries = [
             values_entry(&at, &bytes),
-            BindingEntry {
-                binding: INDICES_BINDING,
-                stages: StageSet::COMPUTE,
-                resource: BindingResource::StorageBuffer {
-                    range: indices,
-                    writable: false,
-                },
-            },
+            storage_range(INDICES_BINDING, indices, false),
             storage(VERTICES_BINDING, records, record_bytes, true),
-        ])?;
-        let groups = |x: u32, y: u32| DispatchGroups::Direct([x.div_ceil(WORKGROUP), y, 1]);
-        let mut sets = draw.vertex_sets;
-        sets[super::STAGE_SET as usize] = Some(&vertex_set);
-        backend.dispatch(&DispatchCall {
-            program: &self.vertex,
-            bindings: sets,
-            immediates: &[],
-            groups: groups(count, instances),
-        })?;
+        ];
+        let groups = |x: u32, y: u32| [x.div_ceil(WORKGROUP), y, 1];
+        let vertex_groups = groups(count, instances);
+        dispatch(
+            backend,
+            &self.vertex,
+            draw.vertex_sets,
+            &entries,
+            vertex_groups,
+        )?;
 
         let mut last = None;
         if self.stores {
@@ -1435,34 +1401,19 @@ impl<B: Gpu> Stages<B> {
             cv[at(offset_of!(CullValues, index_base))] = list_base;
             cv[at(offset_of!(CullValues, empty))] = empty;
             let bytes = words_as_bytes(&cv);
-            let mut offsets = [0u64];
-            let ring = backend.write_buffer_ring(
-                RingKind::Data,
-                &[&bytes],
-                limits.min_uniform_offset_alignment,
-                &mut offsets,
-            )?;
-            let set = backend.create_binding_set(&[
-                BindingEntry {
-                    binding: CULL_VALUES_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::UniformBuffer(BufferRange {
-                        buffer: &ring,
-                        offset: offsets[0],
-                        size: bytes.len() as u64,
-                    }),
-                },
+            let at = ring_values(backend, &bytes)?;
+            let entries = [
+                values_entry(&at, &bytes),
                 storage(CULL_DATA_BINDING, records, records_size, true),
-                storage(CULL_LIST_BINDING, &self.unused, UNUSED_RANGE_BYTES, false),
-            ])?;
-            let mut sets = [None; MAX_BINDING_SETS];
-            sets[super::STAGE_SET as usize] = Some(&set);
-            backend.dispatch(&DispatchCall {
-                program: &c.program,
-                bindings: sets,
-                immediates: &[],
-                groups: groups(units, 1),
-            })?;
+                storage_range(CULL_LIST_BINDING, self.unused_range(0), false),
+            ];
+            dispatch(
+                backend,
+                &c.program,
+                [None; MAX_BINDING_SETS],
+                &entries,
+                groups(units, 1),
+            )?;
             last = Some(FinalDraw {
                 buffer: records.clone(),
                 index_offset: Some(u64::from(list_base) * u64::from(WORD)),
@@ -1507,35 +1458,20 @@ impl<B: Gpu> Stages<B> {
             lv[at(offset_of!(LineValues, origin_x))] = x.to_bits();
             lv[at(offset_of!(LineValues, origin_y))] = y.to_bits();
             let bytes = words_as_bytes(&lv);
-            let mut offsets = [0u64];
-            let ring = backend.write_buffer_ring(
-                RingKind::Data,
-                &[&bytes],
-                limits.min_uniform_offset_alignment,
-                &mut offsets,
-            )?;
+            let at = ring_values(backend, &bytes)?;
             let out = &self.out.as_ref().unwrap().buffer;
-            let set = backend.create_binding_set(&[
-                BindingEntry {
-                    binding: LINE_VALUES_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::UniformBuffer(BufferRange {
-                        buffer: &ring,
-                        offset: offsets[0],
-                        size: bytes.len() as u64,
-                    }),
-                },
+            let entries = [
+                values_entry(&at, &bytes),
                 storage(LINE_RECORDS_BINDING, records, record_bytes, false),
                 storage(LINE_CORNERS_BINDING, out, out_bytes, true),
-            ])?;
-            let mut sets = [None; MAX_BINDING_SETS];
-            sets[super::STAGE_SET as usize] = Some(&set);
-            backend.dispatch(&DispatchCall {
-                program: &l.program,
-                bindings: sets,
-                immediates: &[],
-                groups: groups(units, 1),
-            })?;
+            ];
+            dispatch(
+                backend,
+                &l.program,
+                [None; MAX_BINDING_SETS],
+                &entries,
+                groups(units, 1),
+            )?;
             last = Some(FinalDraw {
                 buffer: out.clone(),
                 index_offset: Some(u64::from(index_base) * u64::from(WORD)),
@@ -1557,35 +1493,20 @@ impl<B: Gpu> Stages<B> {
             pv[at(offset_of!(PrimitiveValues, in_words))] = self.in_words;
             pv[at(offset_of!(PrimitiveValues, out_words))] = self.in_words + crate::build::VEC4;
             let bytes = words_as_bytes(&pv);
-            let mut offsets = [0u64];
-            let ring = backend.write_buffer_ring(
-                RingKind::Data,
-                &[&bytes],
-                limits.min_uniform_offset_alignment,
-                &mut offsets,
-            )?;
+            let at = ring_values(backend, &bytes)?;
             let out = &self.out.as_ref().unwrap().buffer;
-            let set = backend.create_binding_set(&[
-                BindingEntry {
-                    binding: PRIMITIVE_VALUES_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::UniformBuffer(BufferRange {
-                        buffer: &ring,
-                        offset: offsets[0],
-                        size: bytes.len() as u64,
-                    }),
-                },
+            let entries = [
+                values_entry(&at, &bytes),
                 storage(PRIMITIVE_RECORDS_BINDING, records, record_bytes, false),
                 storage(PRIMITIVE_COPIES_BINDING, out, out_bytes, true),
-            ])?;
-            let mut sets = [None; MAX_BINDING_SETS];
-            sets[super::STAGE_SET as usize] = Some(&set);
-            backend.dispatch(&DispatchCall {
-                program: &p.program,
-                bindings: sets,
-                immediates: &[],
-                groups: groups(units, 1),
-            })?;
+            ];
+            dispatch(
+                backend,
+                &p.program,
+                [None; MAX_BINDING_SETS],
+                &entries,
+                groups(units, 1),
+            )?;
             last = Some(FinalDraw {
                 buffer: out.clone(),
                 index_offset: None,
@@ -1608,19 +1529,19 @@ impl<B: Gpu> Stages<B> {
             grow(backend, &mut h.patches, patch_bytes, BufferUsage::STORAGE)?;
             let patches = &h.patches.as_ref().unwrap().buffer;
             let at = ring_values(backend, &bytes)?;
-            let hull_set = backend.create_binding_set(&[
+            let entries = [
                 values_entry(&at, &bytes),
                 storage(VERTICES_BINDING, records, record_bytes, false),
                 storage(PATCHES_BINDING, patches, patch_bytes, true),
-            ])?;
-            let mut sets = draw.geometry_sets;
-            sets[super::STAGE_SET as usize] = Some(&hull_set);
-            backend.dispatch(&DispatchCall {
-                program: &h.program,
-                bindings: sets,
-                immediates: &[],
-                groups: groups(primitives, instances),
-            })?;
+            ];
+            let hull_groups = groups(primitives, instances);
+            dispatch(
+                backend,
+                &h.program,
+                draw.geometry_sets,
+                &entries,
+                hull_groups,
+            )?;
             let hull_range = BufferRange {
                 buffer: patches,
                 offset: 0,
@@ -1700,21 +1621,21 @@ impl<B: Gpu> Stages<B> {
             domain_values[word::LISTED_TOTAL as usize] = 1;
             let domain_bytes = words_as_bytes(&domain_values);
             let at = ring_values(backend, &domain_bytes)?;
-            let set = backend.create_binding_set(&[
+            let entries = [
                 values_entry(&at, &domain_bytes),
                 storage(INDICES_BINDING, total, UNUSED_RANGE_BYTES, false),
                 storage(VERTICES_BINDING, out, bytes, true),
                 storage(PATCHES_BINDING, &patches.buffer, patches.size, false),
                 storage(POINTS_BINDING, &tess_points.buffer, tess_points.size, false),
-            ])?;
-            let mut sets = later.domain_sets;
-            sets[super::STAGE_SET as usize] = Some(&set);
-            backend.dispatch(&DispatchCall {
-                program: &d.program,
-                bindings: sets,
-                immediates: &[],
-                groups: groups(points, 1),
-            })?;
+            ];
+            let domain_groups = groups(points, 1);
+            dispatch(
+                backend,
+                &d.program,
+                later.domain_sets,
+                &entries,
+                domain_groups,
+            )?;
             domain_records = Some((out, bytes));
         }
         // The tessellator's index list, which lists the domain stage's primitives.
@@ -1748,41 +1669,19 @@ impl<B: Gpu> Stages<B> {
             cv[at(offset_of!(CullValues, empty))] = points;
             cv[at(offset_of!(CullValues, listed))] = 1;
             let bytes = words_as_bytes(&cv);
-            let mut offsets = [0u64];
-            let ring = backend.write_buffer_ring(
-                RingKind::Data,
-                &[&bytes],
-                limits.min_uniform_offset_alignment,
-                &mut offsets,
-            )?;
-            let set = backend.create_binding_set(&[
-                BindingEntry {
-                    binding: CULL_VALUES_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::UniformBuffer(BufferRange {
-                        buffer: &ring,
-                        offset: offsets[0],
-                        size: bytes.len() as u64,
-                    }),
-                },
+            let at = ring_values(backend, &bytes)?;
+            let entries = [
+                values_entry(&at, &bytes),
                 storage(CULL_DATA_BINDING, &records.buffer, records.size, true),
-                BindingEntry {
-                    binding: CULL_LIST_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::StorageBuffer {
-                        range: indices,
-                        writable: false,
-                    },
-                },
-            ])?;
-            let mut sets = [None; MAX_BINDING_SETS];
-            sets[super::STAGE_SET as usize] = Some(&set);
-            backend.dispatch(&DispatchCall {
-                program: &c.program,
-                bindings: sets,
-                immediates: &[],
-                groups: groups(listed, 1),
-            })?;
+                storage_range(CULL_LIST_BINDING, indices, false),
+            ];
+            dispatch(
+                backend,
+                &c.program,
+                [None; MAX_BINDING_SETS],
+                &entries,
+                groups(listed, 1),
+            )?;
             last = Some(FinalDraw {
                 buffer: records.buffer.clone(),
                 index_offset: Some(u64::from(list_base) * u64::from(WORD)),
@@ -1803,14 +1702,7 @@ impl<B: Gpu> Stages<B> {
             let at = ring_values(backend, part)?;
             let mut entries = vec![
                 values_entry(&at, part),
-                BindingEntry {
-                    binding: INDICES_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::StorageBuffer {
-                        range: list.unwrap_or(self.unused_range(0)),
-                        writable: false,
-                    },
-                },
+                storage_range(INDICES_BINDING, list.unwrap_or(self.unused_range(0)), false),
                 storage(VERTICES_BINDING, input, input_bytes, false),
                 storage(GEOMETRY_BINDING, out, out_bytes, true),
             ];
@@ -1827,24 +1719,10 @@ impl<B: Gpu> Stages<B> {
                     }
                     _ => self.unused_range(0),
                 };
-                entries.push(BindingEntry {
-                    binding: POINTS_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::StorageBuffer {
-                        range,
-                        writable: false,
-                    },
-                });
+                entries.push(storage_range(POINTS_BINDING, range, false));
             }
-            let geometry_set = backend.create_binding_set(&entries)?;
-            let mut sets = sets;
-            sets[super::STAGE_SET as usize] = Some(&geometry_set);
-            backend.dispatch(&DispatchCall {
-                program: &g.program,
-                bindings: sets,
-                immediates: &[],
-                groups: groups(geometry_primitives * g.instances, geometry_instances),
-            })?;
+            let geometry_groups = groups(geometry_primitives * g.instances, geometry_instances);
+            dispatch(backend, &g.program, sets, &entries, geometry_groups)?;
             let total = u32::try_from(invocations * u64::from(g.max_vertices))
                 .map_err(|_| GpuError::OutOfMemory)?;
             let strips = g.output != 1;
@@ -1895,33 +1773,18 @@ impl<B: Gpu> Stages<B> {
                 cv[at(offset_of!(GeometryCullValues, empty))] = slots;
                 cv[at(offset_of!(GeometryCullValues, rotate))] = self.rotate;
                 let bytes = words_as_bytes(&cv);
-                let mut offsets = [0u64];
-                let ring = backend.write_buffer_ring(
-                    RingKind::Data,
-                    &[&bytes],
-                    limits.min_uniform_offset_alignment,
-                    &mut offsets,
-                )?;
-                let set = backend.create_binding_set(&[
-                    BindingEntry {
-                        binding: CULL_VALUES_BINDING,
-                        stages: StageSet::COMPUTE,
-                        resource: BindingResource::UniformBuffer(BufferRange {
-                            buffer: &ring,
-                            offset: offsets[0],
-                            size: bytes.len() as u64,
-                        }),
-                    },
+                let at = ring_values(backend, &bytes)?;
+                let entries = [
+                    values_entry(&at, &bytes),
                     storage(CULL_DATA_BINDING, out, out_bytes, true),
-                ])?;
-                let mut sets = [None; MAX_BINDING_SETS];
-                sets[super::STAGE_SET as usize] = Some(&set);
-                backend.dispatch(&DispatchCall {
-                    program: &c.program,
-                    bindings: sets,
-                    immediates: &[],
-                    groups: groups(units, 1),
-                })?;
+                ];
+                dispatch(
+                    backend,
+                    &c.program,
+                    [None; MAX_BINDING_SETS],
+                    &entries,
+                    groups(units, 1),
+                )?;
                 last = Some(FinalDraw {
                     buffer: out.clone(),
                     index_offset: Some(u64::from(list_base) * u64::from(WORD)),
@@ -2000,47 +1863,15 @@ impl<B: Gpu> Stages<B> {
                     }
                 }
                 let bytes = words_as_bytes(&so);
-                let mut offsets = [0u64];
-                let ring = backend.write_buffer_ring(
-                    RingKind::Data,
-                    &[&bytes],
-                    limits.min_uniform_offset_alignment,
-                    &mut offsets,
-                )?;
+                let at = ring_values(backend, &bytes)?;
                 let mut entries = alloc::vec![
-                    BindingEntry {
-                        binding: STREAM_VALUES_BINDING,
-                        stages: StageSet::COMPUTE,
-                        resource: BindingResource::UniformBuffer(BufferRange {
-                            buffer: &ring,
-                            offset: offsets[0],
-                            size: bytes.len() as u64,
-                        }),
-                    },
+                    values_entry(&at, &bytes),
                     storage(STREAM_DATA_BINDING, data, data_bytes, false),
-                    BindingEntry {
-                        binding: STREAM_FILLED_BINDING,
-                        stages: StageSet::COMPUTE,
-                        resource: BindingResource::StorageBuffer {
-                            range: BufferRange {
-                                buffer: targets.filled.buffer,
-                                offset: targets.filled.offset,
-                                size: targets.filled.size,
-                            },
-                            writable: true,
-                        },
-                    },
+                    storage_range(STREAM_FILLED_BINDING, targets.filled, true),
                 ];
                 let ranges = stream_out_ranges(&targets.buffers, &self.unused, self.unused_stride);
                 for (b, range) in ranges.into_iter().enumerate() {
-                    entries.push(BindingEntry {
-                        binding: STREAM_OUT_BINDING + b as u32,
-                        stages: StageSet::COMPUTE,
-                        resource: BindingResource::StorageBuffer {
-                            range,
-                            writable: true,
-                        },
-                    });
+                    entries.push(storage_range(STREAM_OUT_BINDING + b as u32, range, true));
                 }
                 // Without listed primitives the list is the data itself, read the same way.
                 let list = match (&self.geometry, list) {
@@ -2051,23 +1882,14 @@ impl<B: Gpu> Stages<B> {
                         size: data_bytes,
                     },
                 };
-                entries.push(BindingEntry {
-                    binding: STREAM_LIST_BINDING,
-                    stages: StageSet::COMPUTE,
-                    resource: BindingResource::StorageBuffer {
-                        range: list,
-                        writable: false,
-                    },
-                });
-                let set = backend.create_binding_set(&entries)?;
-                let mut sets = [None; MAX_BINDING_SETS];
-                sets[super::STAGE_SET as usize] = Some(&set);
-                backend.dispatch(&DispatchCall {
-                    program: &declared.program,
-                    bindings: sets,
-                    immediates: &[],
-                    groups: DispatchGroups::Direct([1, 1, 1]),
-                })?;
+                entries.push(storage_range(STREAM_LIST_BINDING, list, false));
+                dispatch(
+                    backend,
+                    &declared.program,
+                    [None; MAX_BINDING_SETS],
+                    &entries,
+                    ONE_GROUP,
+                )?;
             }
         }
         Ok(last)
@@ -2088,21 +1910,12 @@ impl<B: Gpu> Stages<B> {
         let (index_bytes, index_offset, indices) = match index {
             Some(index) => index_words(index, limits.min_storage_offset_alignment)?,
             // The stand-in's first range, borrowed apart from the strip program.
-            None => (
-                0,
-                0,
-                BufferRange {
-                    buffer: &self.unused,
-                    offset: 0,
-                    size: UNUSED_RANGE_BYTES,
-                },
-            ),
+            None => (0, 0, stand_in_range(&self.unused, self.unused_stride, 0)),
         };
         let strips = match &mut self.strips {
             Some(s) => s,
             None => {
-                let shader = backend.create_shader(&super::strip_program()?)?;
-                let program = backend.create_program(&Program::Compute(&shader))?;
+                let program = compute_program(backend, &super::strip_program()?)?;
                 self.strips.insert(Strips {
                     program,
                     list: None,
@@ -2124,42 +1937,20 @@ impl<B: Gpu> Stages<B> {
         };
         sv[at(offset_of!(StripValues, header))] = tess::INDEX_HEADER;
         let values = words_as_bytes(&sv);
-        let mut offsets = [0u64];
-        let ring = backend.write_buffer_ring(
-            RingKind::Data,
-            &[&values],
-            limits.min_uniform_offset_alignment,
-            &mut offsets,
-        )?;
+        let at = ring_values(backend, &values)?;
         let list = &strips.list.as_ref().unwrap().buffer;
-        let set = backend.create_binding_set(&[
-            BindingEntry {
-                binding: STRIP_VALUES_BINDING,
-                stages: StageSet::COMPUTE,
-                resource: BindingResource::UniformBuffer(BufferRange {
-                    buffer: &ring,
-                    offset: offsets[0],
-                    size: values.len() as u64,
-                }),
-            },
-            BindingEntry {
-                binding: STRIP_INDICES_BINDING,
-                stages: StageSet::COMPUTE,
-                resource: BindingResource::StorageBuffer {
-                    range: indices,
-                    writable: false,
-                },
-            },
+        let entries = [
+            values_entry(&at, &values),
+            storage_range(STRIP_INDICES_BINDING, indices, false),
             storage(STRIP_LIST_BINDING, list, bytes, true),
-        ])?;
-        let mut sets = [None; MAX_BINDING_SETS];
-        sets[super::STAGE_SET as usize] = Some(&set);
-        backend.dispatch(&DispatchCall {
-            program: &strips.program,
-            bindings: sets,
-            immediates: &[],
-            groups: DispatchGroups::Direct([1, 1, 1]),
-        })?;
+        ];
+        dispatch(
+            backend,
+            &strips.program,
+            [None; MAX_BINDING_SETS],
+            &entries,
+            ONE_GROUP,
+        )?;
         Ok(())
     }
 
@@ -2210,46 +2001,65 @@ fn stand_in<B: Gpu>(backend: &mut B) -> Result<(B::Buffer, u64), GpuError> {
     Ok((buffer, stride))
 }
 
+/// What a geometry shader declares: its input primitive's vertices, the most it writes a run, the
+/// vertices of its output primitives, its instances and its streams.
+struct GeometryShape {
+    input_vertices: u32,
+    max_vertices: u32,
+    output: u32,
+    instances: u32,
+    streams: u32,
+}
+
+impl GeometryShape {
+    fn of(geometry: &Converted) -> Result<Self, StageError> {
+        let StageExtras::Geometry {
+            input_vertices,
+            max_output_vertices,
+            output_vertices,
+            instances,
+            streams,
+        } = geometry.reflection.extras
+        else {
+            return Err(StageError::Convert(ConvertError::Malformed(
+                NOT_A_GEOMETRY_SHADER.into(),
+            )));
+        };
+        Ok(GeometryShape {
+            input_vertices: input_vertices.into(),
+            max_vertices: max_output_vertices,
+            output: output_vertices.into(),
+            instances,
+            streams: streams.into(),
+        })
+    }
+}
+
 /// The geometry stage's compute program and its output's shape.
 fn geometry_parts<B: Gpu>(
     backend: &mut B,
     geometry: &Converted,
+    shape: GeometryShape,
 ) -> Result<Geometry<B>, StageError> {
-    let StageExtras::Geometry {
-        input_vertices,
-        max_output_vertices,
-        output_vertices,
-        instances,
-        streams,
-    } = geometry.reflection.extras
-    else {
-        return Err(StageError::Convert(ConvertError::Malformed(
-            NOT_A_GEOMETRY_SHADER.into(),
-        )));
-    };
     let selects = super::selects(&geometry.reflection);
     let slots = super::drawn_slots(&geometry.reflection) as usize;
     let culled = super::cull_distances(&geometry.reflection);
     let cull = match culled {
         0 => None,
-        _ => {
-            let shader = backend.create_shader(&super::geometry_cull_program()?)?;
-            Some(GeometryCull {
-                program: backend.create_program(&Program::Compute(&shader))?,
-                cull_word: super::record_words(slots),
-                distances: culled,
-            })
-        }
+        _ => Some(GeometryCull {
+            program: compute_program(backend, &super::geometry_cull_program()?)?,
+            cull_word: super::record_words(slots),
+            distances: culled,
+        }),
     };
-    let shader = backend.create_shader(&geometry.modules[0])?;
     Ok(Geometry {
-        program: backend.create_program(&Program::Compute(&shader))?,
+        program: compute_program(backend, &geometry.modules[0])?,
         passthrough: geometry.modules[1].clone(),
-        input_vertices: input_vertices.into(),
-        max_vertices: max_output_vertices,
-        instances,
-        output: output_vertices.into(),
-        streams: streams.into(),
+        input_vertices: shape.input_vertices,
+        max_vertices: shape.max_vertices,
+        instances: shape.instances,
+        output: shape.output,
+        streams: shape.streams,
         out_words: super::record_words(slots + super::distance_slots(culled) as usize),
         out_locations: slots as u32,
         selects,
@@ -2262,22 +2072,33 @@ fn geometry_parts<B: Gpu>(
     })
 }
 
-/// The stream output program, and the declaration's elements located in the records of the stage
-/// whose `outputs` are streamed.
+/// `stream_output`'s elements, where there is a declaration, located in the records of the stage whose
+/// `outputs` are streamed, a geometry shader of `shape` where it is one.
+fn declared_on(
+    stream_output: Option<&StreamOutput>,
+    outputs: &[StageValue],
+    shape: Option<&GeometryShape>,
+) -> Result<Option<StreamDeclaration>, StageError> {
+    let streams = shape.map_or(1, |g| g.streams);
+    stream_output
+        .map(|so| stream_declaration(so, outputs, streams))
+        .transpose()
+}
+
+/// The stream output program of `declared`, where there is a declaration.
 fn stream_parts<B: Gpu>(
     backend: &mut B,
-    so: &StreamOutput,
-    outputs: &[StageValue],
-    streams: u32,
-) -> Result<Stream<B>, StageError> {
-    let declared = stream_declaration(so, outputs, streams)?;
-    let shader = backend.create_shader(&super::stream_program()?)?;
-    Ok(Stream {
-        program: backend.create_program(&Program::Compute(&shader))?,
+    declared: Option<StreamDeclaration>,
+) -> Result<Option<Stream<B>>, StageError> {
+    let Some(declared) = declared else {
+        return Ok(None);
+    };
+    Ok(Some(Stream {
+        program: compute_program(backend, &super::stream_program()?)?,
         entries: declared.entries,
         strides: declared.strides,
         buffer_streams: declared.buffer_streams,
-    })
+    }))
 }
 
 /// `so`'s elements located in the records of the stage whose `outputs` are streamed, `streams` the
@@ -2538,24 +2359,67 @@ fn values_entry<'a, B: Gpu>(at: &'a (B::Buffer, u64), bytes: &[u8]) -> BindingEn
 }
 
 /// A storage binding of the first `size` bytes of `buffer`, for the helper's compute programs.
-fn storage<B: Gpu>(
+pub(super) fn storage<B: Gpu>(
     binding: u32,
     buffer: &B::Buffer,
     size: u64,
     writable: bool,
 ) -> BindingEntry<'_, B> {
+    let range = BufferRange {
+        buffer,
+        offset: 0,
+        size,
+    };
+    storage_range(binding, range, writable)
+}
+
+/// A storage binding of `range`, for the helper's compute programs.
+pub(super) fn storage_range<B: Gpu>(
+    binding: u32,
+    range: BufferRange<&B::Buffer>,
+    writable: bool,
+) -> BindingEntry<'_, B> {
     BindingEntry {
         binding,
         stages: StageSet::COMPUTE,
-        resource: BindingResource::StorageBuffer {
-            range: BufferRange {
-                buffer,
-                offset: 0,
-                size,
-            },
-            writable,
-        },
+        resource: BindingResource::StorageBuffer { range, writable },
     }
+}
+
+/// A compute program of `module`, whose shader is released once the program is made.
+pub(super) fn compute_program<B: Gpu>(
+    backend: &mut B,
+    module: &ShaderModule,
+) -> Result<B::Program, GpuError> {
+    let shader = backend.create_shader(module)?;
+    let program = backend.create_program(&Program::Compute(&shader));
+    backend.destroy(Object::Shader(shader));
+    program
+}
+
+/// The workgroups of a program that is one invocation.
+const ONE_GROUP: [u32; 3] = [1; 3];
+
+/// Records a dispatch of `groups` workgroups of `program`, one of the helper's, with the API's `sets` and
+/// a set of `entries` as the helper's own ([`super::STAGE_SET`]), which is released once recorded.
+pub(super) fn dispatch<B: Gpu>(
+    backend: &mut B,
+    program: &B::Program,
+    sets: [Option<&B::BindingSet>; MAX_BINDING_SETS],
+    entries: &[BindingEntry<'_, B>],
+    groups: [u32; 3],
+) -> Result<(), GpuError> {
+    let own = backend.create_binding_set(entries)?;
+    let mut sets = sets;
+    sets[super::STAGE_SET as usize] = Some(&own);
+    let recorded = backend.dispatch(&DispatchCall {
+        program,
+        bindings: sets,
+        immediates: &[],
+        groups: DispatchGroups::Direct(groups),
+    });
+    backend.destroy(Object::BindingSet(own));
+    recorded
 }
 
 /// Makes `owned` a buffer of at least `size` bytes.
@@ -2575,7 +2439,7 @@ pub(super) fn grow<B: Gpu>(
         intent: MapIntent::Rarely,
     })?;
     if let Some(old) = owned.take() {
-        backend.destroy(wcontainers_gpu::Object::Buffer(old.buffer));
+        backend.destroy(Object::Buffer(old.buffer));
     }
     *owned = Some(Owned { buffer, size });
     Ok(())

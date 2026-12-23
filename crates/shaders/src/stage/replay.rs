@@ -189,13 +189,13 @@ struct ReplayedPrimitives<B: Gpu> {
 
 /// The states of a captured draw, which draws nothing: no colour writes, no depth test, no culling,
 /// the first vertex provoking (the order the replay and stream output read strips in).
-struct CaptureStates<B: Gpu> {
-    blend: B::Blend,
-    depth_stencil: B::DepthStencil,
-    raster: B::Raster,
+pub(super) struct CaptureStates<B: Gpu> {
+    pub(super) blend: B::Blend,
+    pub(super) depth_stencil: B::DepthStencil,
+    pub(super) raster: B::Raster,
 }
 
-fn capture_states<B: Gpu>(backend: &mut B) -> Result<CaptureStates<B>, GpuError> {
+pub(super) fn capture_states<B: Gpu>(backend: &mut B) -> Result<CaptureStates<B>, GpuError> {
     let blend = backend.create_blend(&BlendDesc {
         targets: [RenderTargetBlend {
             blend: None,
@@ -769,7 +769,7 @@ impl<B: Gpu> GeometryReplay<B> {
             values[at(offset_of!(LineReplayValues, origin_x))] = x.to_bits();
             values[at(offset_of!(LineReplayValues, origin_y))] = y.to_bits();
             let out = &self.out.as_ref().unwrap().buffer;
-            let program = (&lines.program, &lines.no_streams);
+            let program = (&lines.program, &lines.no_streams, [None; MAX_BINDING_SETS]);
             let out = BufferRange {
                 buffer: out,
                 offset: 0,
@@ -781,7 +781,7 @@ impl<B: Gpu> GeometryReplay<B> {
                 program,
                 &values,
                 records,
-                corners,
+                (corners, 1),
                 out,
             )?;
             return Ok(Some(FinalDraw {
@@ -820,8 +820,21 @@ impl<B: Gpu> GeometryReplay<B> {
                 offset: 0,
                 size: out_bytes,
             };
-            let program = (&replayed.program, &replayed.no_streams);
-            replay_capture(backend, &self.states, program, &values, records, drawn, out)?;
+            let program = (
+                &replayed.program,
+                &replayed.no_streams,
+                [None; MAX_BINDING_SETS],
+            );
+            let drawn_once = (drawn, 1);
+            replay_capture(
+                backend,
+                &self.states,
+                program,
+                &values,
+                records,
+                drawn_once,
+                out,
+            )?;
             return Ok(Some(FinalDraw {
                 buffer: out.buffer.clone(),
                 index_offset: None,
@@ -884,68 +897,21 @@ impl<B: Gpu> GeometryReplay<B> {
         let out = &self.out.as_ref().unwrap().buffer;
         for stream in replayed {
             let mut values = [0u32; word::COUNT_OF as usize];
-            values[word::COUNT as usize] = count;
-            values[word::FIRST as usize] = first;
-            values[word::FIRST_INSTANCE as usize] = first_instance;
-            values[word::INSTANCES as usize] = instances;
             values[word::PRIMITIVES as usize] = primitives;
             values[word::STREAM as usize] = stream;
-            let bytes = words_as_bytes(&values);
-            let mut offset = [0u64];
-            let ring = backend.write_buffer_ring(
-                RingKind::Data,
-                &[&bytes],
-                limits.min_uniform_offset_alignment,
-                &mut offset,
-            )?;
-            let set = backend.create_binding_set(&[
-                BindingEntry {
-                    binding: VALUES_BINDING,
-                    stages: StageSet::VERTEX,
-                    resource: BindingResource::UniformBuffer(BufferRange {
-                        buffer: &ring,
-                        offset: offset[0],
-                        size: bytes.len() as u64,
-                    }),
-                },
-                BindingEntry {
-                    binding: VERTICES_BINDING,
-                    stages: StageSet::VERTEX,
-                    resource: BindingResource::Texture(&records.view),
-                },
-            ])?;
-            let mut sets = draw.geometry_sets;
-            sets[STAGE_SET as usize] = Some(&set);
-            backend.capture_vertices(
-                &DrawCall {
-                    program: &geometry.program,
-                    blend: &self.states.blend,
-                    depth_stencil: &self.states.depth_stencil,
-                    raster: &self.states.raster,
-                    vertex_layout: &geometry.no_streams,
-                    bindings: sets,
-                    vertex_buffers: &[],
-                    index: None,
-                    topology: Topology::PointList,
-                    restart: false,
-                    viewports: &[CAPTURE_VIEWPORT],
-                    scissors: &[],
-                    blend_constant: Default::default(),
-                    stencil_reference: Default::default(),
-                    immediates: &[],
-                    range: DrawRange::Vertices {
-                        first: 0,
-                        count: vertices,
-                        first_instance: 0,
-                        instances,
-                    },
-                },
-                &[BufferRange {
-                    buffer: out,
-                    offset: 0,
-                    size: out_bytes,
-                }],
-                false,
+            let target = BufferRange {
+                buffer: out,
+                offset: 0,
+                size: out_bytes,
+            };
+            replay_capture(
+                backend,
+                &self.states,
+                (&geometry.program, &geometry.no_streams, draw.geometry_sets),
+                &values,
+                records,
+                (vertices, instances),
+                target,
             )?;
             if let Some((declared, targets)) = streamed {
                 let record = Record {
@@ -1056,15 +1022,22 @@ impl<B: Gpu> GeometryReplay<B> {
     }
 }
 
-/// Captures `count` vertices of a replay `program` (with its empty vertex layout), which reads
-/// `values` and `records`, into `out`.
+/// A replay program, its empty vertex layout, and the API's sets it reads.
+type ReplayProgram<'a, B> = (
+    &'a <B as Gpu>::Program,
+    &'a <B as Gpu>::VertexLayout,
+    [Option<&'a <B as Gpu>::BindingSet>; MAX_BINDING_SETS],
+);
+
+/// Captures `count` vertices of each of `instances` instances of a replay `program`, which reads `values`
+/// and `records` through a set of the route's own, released once recorded, into `out`.
 fn replay_capture<B: Gpu>(
     backend: &mut B,
     states: &CaptureStates<B>,
-    (program, no_streams): (&B::Program, &B::VertexLayout),
+    (program, no_streams, sets): ReplayProgram<'_, B>,
     values: &[u32],
     records: &Records<B>,
-    count: u32,
+    (count, instances): (u32, u32),
     out: BufferRange<&B::Buffer>,
 ) -> Result<(), StageError> {
     let bytes = words_as_bytes(values);
@@ -1087,9 +1060,9 @@ fn replay_capture<B: Gpu>(
             resource: BindingResource::Texture(&records.view),
         },
     ])?;
-    let mut sets = [None; MAX_BINDING_SETS];
+    let mut sets = sets;
     sets[STAGE_SET as usize] = Some(&set);
-    backend.capture_vertices(
+    let recorded = backend.capture_vertices(
         &DrawCall {
             program,
             blend: &states.blend,
@@ -1110,13 +1083,14 @@ fn replay_capture<B: Gpu>(
                 first: 0,
                 count,
                 first_instance: 0,
-                instances: 1,
+                instances,
             },
         },
         &[out],
         false,
-    )?;
-    Ok(())
+    );
+    backend.destroy(Object::BindingSet(set));
+    Ok(recorded?)
 }
 
 /// Copies `rows` rows of `width` record slots from the vertex stage's capture into the records'

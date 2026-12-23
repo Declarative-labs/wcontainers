@@ -255,7 +255,8 @@ fn only_geometry_programs_reading_primitive_numbers_take_them() {
         ),
     ] {
         let g = convert(source, &VariantKey::default(), None).unwrap();
-        let parts = geometry_parts(&mut b, &g).unwrap_or_else(|e| panic!("{e:?}"));
+        let parts = geometry_parts(&mut b, &g, GeometryShape::of(&g).expect("a shape"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(parts.numbered, numbered, "{source:?}");
         assert_eq!(parts.cull.map(|c| c.distances), distances, "{source:?}");
     }
@@ -550,6 +551,8 @@ fn each_buffer_holds_its_layout() {
     );
     assert_eq!(line_layout(1 << 28, 8).map(|_| ()), past);
     assert_eq!(line_layout(1 << 26, 1 << 4).map(|_| ()), past);
+    // The corners alone fit, their indices no more.
+    assert_eq!(line_layout(1 << 26, 11).map(|_| ()), past);
     assert_eq!(numbered_layout(1 << 29, 4).map(|_| ()), past);
     assert_eq!(domain_layout(1 << 31, 2, None).map(|_| ()), past);
     assert_eq!(domain_layout(1, 1 << 31, Some((1, 1))).map(|_| ()), past);
