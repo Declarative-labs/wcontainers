@@ -23,15 +23,21 @@ pub trait Device {
     fn reset(&self);
 }
 pub trait Device1: Device {
-    fn draw_1(&self, names: &[Option<std::ffi::CString>], held: component_object_model::structures::HeldBytesMut<'_, impl wcontainers_volatile_bytes::VolatileBytesMut>) -> Result<(), HResult>;
+    fn draw_1(&self, names: &[Option<std::ffi::CString>], held: component_object_model::structures::HeldBytesMut<
+        '_,
+        impl wcontainers_volatile_bytes::VolatileBytesMut,
+    >,
+    ) -> Result<(), HResult>;
 }
 pub trait Unanswered { fn wait(&self, scale: f32); }
-impl<'a> Device for &'a Pair { fn draw(&self, count: u32) { let _ = Pair { x: count, y: 0 }; } }
+impl<'a> Device for &'a Pair { fn draw(&self, count: u32) { let _ = Pair { x: 1 << count, y: count < 1 }; } }
 #[derive(Clone, Copy)]
 pub struct Level(pub i32);
 pub const LEVEL_ONE: Level = Level(1);
-pub struct Pair { pub x: u32, pub y: bool, }
+pub struct Pair { #[cfg(all())] pub x: u32, pub y: bool, }
+fn hides() { if true { return; } struct Hidden { x: u32 } }
 pub struct View<Address> { pub at: Address, pub pair: crate::structures::Pair }
+pub struct Odd<Address> { pub at: Absent, pub address: Address }
 pub enum AnyRef<'a, A: Library> { Device(&'a <A as Library>::Device), Unknown(&'a component_object_model::structures::Foreign) }
 pub enum Picked<'a, A: Library> {
     /// `Type` 0.
@@ -56,12 +62,7 @@ fn named(name: &str) -> Type {
 
 /// Reads `text` as a type of the made-up API.
 fn typed(text: &str) -> Type {
-    Reader {
-        alias: "direct3d_12",
-        words: words(text),
-        at: 0,
-    }
-    .read_type()
+    Reader::new("direct3d_12", text).read_type()
 }
 
 /// Returns what an argument `a` of type `text` allows, each part from the argument's name down with its choices.
@@ -134,6 +135,7 @@ fn each_declaration_is_read_as_what_it_is() {
             "component_object_model::Foreign",
             "direct3d_12::AnyRef",
             "direct3d_12::Level",
+            "direct3d_12::Odd",
             "direct3d_12::Pair",
             "direct3d_12::Picked",
             "direct3d_12::View"
@@ -276,13 +278,21 @@ fn a_type_of_no_form_is_named() {
             vec!["a.at: direct3d_12::Address".to_string()]
         )
     );
+    // Only the structure's own `Address` stands for the address given.
+    assert_eq!(
+        allowed("structures::Odd<u32>"),
+        (
+            rows(&[("a.address", &["0", "other"])]),
+            vec!["a.at: direct3d_12::Absent".to_string()]
+        )
+    );
 }
 
 /// The library's own methods, every trait's of the API, a kind's bases and what it answers of another API; no more.
 #[test]
 fn an_api_answers_its_own_traits_and_what_its_kinds_extend() {
     let mut read = made_up();
-    Reader { alias: "direct3d_common", words: words("pub trait Blob: Base { fn size(&self); } pub trait Base { fn base(&self); } pub trait Other { fn other(&self); } pub trait Direct3DCommon { type Blob: Blob; fn common(&self); }"), at: 0 }.read_into(&mut read);
+    Reader::new("direct3d_common", "pub trait Blob: Base { fn size(&self); } pub trait Base { fn base(&self); } pub trait Other { fn other(&self); } pub trait Direct3DCommon { type Blob: Blob; fn common(&self); }").read_into(&mut read);
     let methods = read.allowed("direct3d_12");
     assert_eq!(
         methods.keys().collect::<Vec<_>>(),
@@ -406,11 +416,10 @@ fn each_difference_is_told() {
 #[test]
 fn an_argument_of_no_form_is_told() {
     let mut read = Interfaces::default();
-    Reader {
-        alias: "direct3d_12",
-        words: words("pub trait Device { fn draw(&self, count: Missing); }"),
-        at: 0,
-    }
+    Reader::new(
+        "direct3d_12",
+        "pub trait Device { fn draw(&self, count: Missing); }",
+    )
     .read_into(&mut read);
     assert_eq!(
         differences_from(
@@ -427,11 +436,10 @@ fn an_argument_of_no_form_is_told() {
 #[test]
 fn a_choice_that_never_crosses_is_held_to_its_own_api() {
     let mut read = Interfaces::default();
-    Reader {
-        alias: "direct3d_11",
-        words: words("pub trait DeviceContext { fn map(&self, map_type: i32); }"),
-        at: 0,
-    }
+    Reader::new(
+        "direct3d_11",
+        "pub trait DeviceContext { fn map(&self, map_type: i32); }",
+    )
     .read_into(&mut read);
     let methods = read.allowed("direct3d_11");
     let map = "ID3D11DeviceContext::Map";
@@ -520,4 +528,11 @@ fn an_arm_is_what_it_matches_and_what_it_notes() {
         arms_misnamed(notes),
         (5, vec![("Buffer", "DEVICE"), ("Whole", "Text")])
     );
+}
+
+#[test]
+#[should_panic(expected = "a declaration of direct3d_12 never ends")]
+fn a_declaration_that_never_ends_fails() {
+    Reader::new("direct3d_12", "pub struct Pair { pub x: u32,")
+        .read_into(&mut Interfaces::default());
 }

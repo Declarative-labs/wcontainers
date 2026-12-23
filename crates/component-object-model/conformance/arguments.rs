@@ -104,6 +104,11 @@ const EXPORTS: [(&str, &str); 9] = [
     ("direct3d_12::create_device", "D3D12CreateDevice"),
 ];
 
+/// The marks that open a group in Rust, each with the one that closes it.
+const GROUPS: [[&str; 2]; 3] = [["(", ")"], SQUARE, ["{", "}"]];
+const SQUARE: [&str; 2] = ["[", "]"];
+const ANGLE: [&str; 2] = ["<", ">"];
+
 /// The numbers of Rust an argument may be.
 const NUMBERS: [&str; 12] = [
     "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64",
@@ -483,71 +488,68 @@ fn words(text: &str) -> Vec<String> {
     for line in text.lines() {
         let mut rest = line.trim_start();
         while let Some(first) = rest.chars().next().filter(|_| !rest.starts_with("//")) {
-            let named = rest.trim_start_matches('\'');
-            let end = named
-                .find(|character: char| !character.is_alphanumeric() && character != '_')
-                .unwrap_or(named.len());
-            let (word, after) = match first {
-                '\'' => ("", &named[end..]),
-                '"' => ("", rest[1..].split_once('"').map_or("", |(_, after)| after)),
-                _ if end > 0 => rest.split_at(end),
-                _ if ["::", "->"].iter().any(|mark| rest.starts_with(mark)) => rest.split_at(2),
-                _ => rest.split_at(first.len_utf8()),
+            let mark = if ["::", "->"].iter().any(|mark| rest.starts_with(mark)) {
+                2
+            } else {
+                first.len_utf8()
             };
-            if !word.is_empty() {
-                words.push(word.to_string());
+            let (word, after) = rest.split_at(word_length(rest).max(mark));
+            rest = match word {
+                "'" => &after[word_length(after)..],
+                "\"" => after.split_once('"').map_or("", |(_, after)| after),
+                _ => {
+                    words.push(word.to_string());
+                    after
+                }
             }
-            rest = after.trim_start();
+            .trim_start();
         }
     }
     words
 }
 
-/// A reader of one file's declarations.
+/// Returns the length of the word `text` starts with: none where it starts with a mark.
+fn word_length(text: &str) -> usize {
+    text.find(|character: char| !character.is_alphanumeric() && character != '_')
+        .unwrap_or(text.len())
+}
+
+/// A reader of one file's declarations, which passes at least one word at each step.
+///
+/// The files are the generator's own, so one that ends within a declaration is a defect: the reader panics.
 struct Reader<'a> {
     /// The name the file's crate is given.
     alias: &'a str,
-    words: Vec<String>,
-    at: usize,
+    words: std::iter::Peekable<std::vec::IntoIter<String>>,
 }
 
 impl Reader<'_> {
-    fn peek(&self) -> &str {
-        self.words.get(self.at).map_or("", String::as_str)
+    fn new<'a>(alias: &'a str, text: &str) -> Reader<'a> {
+        Reader {
+            alias,
+            words: words(text).into_iter().peekable(),
+        }
     }
 
     fn next(&mut self) -> String {
-        self.at += 1;
-        self.words.get(self.at - 1).cloned().unwrap_or_default()
+        self.words
+            .next()
+            .unwrap_or_else(|| panic!("a declaration of {} never ends", self.alias))
     }
 
     /// Passes `word` where it comes next, and returns whether it did.
     fn passed(&mut self, word: &str) -> bool {
-        let comes = self.peek() == word;
-        self.at += usize::from(comes);
-        comes
+        self.words.next_if(|next| next == word).is_some()
     }
 
-    /// Passes a group whose opening mark comes next, to the mark that closes it.
-    fn pass_group(&mut self) {
-        let mut open = 0;
-        while self.at < self.words.len() {
-            match self.next().as_str() {
-                "(" | "[" | "{" | "<" => open += 1,
-                ")" | "]" | "}" | ">" => open -= 1,
-                _ => {}
-            }
-            if open == 0 {
-                return;
-            }
-        }
-    }
-
-    /// Passes the attributes before a declaration.
-    fn pass_attributes(&mut self) {
-        while self.passed("#") {
-            self.passed("!");
-            self.pass_group();
+    /// Passes the rest of a group whose opening mark, the first of `marks`, was passed, to the second that closes it.
+    fn pass_group(&mut self, marks: [&str; 2]) {
+        let [opening, closing] = marks;
+        let mut open = 1;
+        while open > 0 {
+            let word = self.next();
+            open += usize::from(word == opening);
+            open -= usize::from(word == closing);
         }
     }
 
@@ -575,108 +577,97 @@ impl Reader<'_> {
         }
     }
 
-    /// Reads a type.
-    fn read_type(&mut self) -> Type {
-        while ["&", "mut", "dyn", "impl"].contains(&self.peek()) {
-            self.at += 1;
-        }
-        if self.passed("[") {
-            let element = Box::new(self.read_type());
-            let counted = self.passed(";");
-            while !self.passed("]") && self.at < self.words.len() {
-                self.at += 1;
-            }
-            return if counted {
-                Type::Array(element)
-            } else {
-                Type::List(element)
-            };
-        }
-        if self.passed("<") {
-            // `<A as Api>::Kind`.
-            self.read_type();
-            self.passed("as");
-            let api = self.read_type();
-            self.passed(">");
-            self.passed("::");
-            let kind = self.next();
-            let Type::Named(api, _) = api else {
-                return Type::Object(kind);
-            };
-            return Type::Object(
-                [api.split("::").next().unwrap_or_default(), kind.as_str()].join("::"),
-            );
-        }
-        let mut path = vec![self.next()];
+    /// Reads a path that starts with the word `first`, and returns the name it has here.
+    fn read_path(&mut self, first: String) -> String {
+        let mut path = vec![first];
         while self.passed("::") {
             path.push(self.next());
         }
-        let mut arguments = Vec::new();
-        if self.passed("<") {
-            while !self.passed(">") && self.at < self.words.len() {
-                if !self.passed(",") {
-                    arguments.push(self.read_type());
+        self.resolved(&path)
+    }
+
+    /// Reads a type.
+    fn read_type(&mut self) -> Type {
+        let first = self.next();
+        match first.as_str() {
+            "&" | "mut" | "dyn" | "impl" => self.read_type(),
+            "[" => {
+                let element = Box::new(self.read_type());
+                // `]`, or `;` and the length.
+                let list = self.next() == "]";
+                if !list {
+                    self.pass_group(SQUARE);
+                }
+                if list {
+                    Type::List(element)
+                } else {
+                    Type::Array(element)
+                }
+            }
+            "<" => {
+                // `<A as Api>::Kind`.
+                self.read_type();
+                self.passed("as");
+                let api = self.read_type();
+                self.passed(">");
+                self.passed("::");
+                let kind = self.next();
+                let Type::Named(api, _) = api else {
+                    return Type::Object(kind);
+                };
+                Type::Object([api.split("::").next().unwrap_or_default(), kind.as_str()].join("::"))
+            }
+            _ => {
+                let name = self.read_path(first);
+                let mut arguments = Vec::new();
+                if self.passed("<") {
+                    // (The mark after a lifetime left out, and after each argument, the last one's too.)
+                    self.passed(",");
+                    while !self.passed(">") {
+                        arguments.push(self.read_type());
+                        self.passed(",");
+                    }
+                }
+                Type::Named(name, arguments)
+            }
+        }
+    }
+
+    /// Reads the names of traits joined by `+`, their bindings (`<Api = Self>`) passed, to `end`.
+    fn read_bounds(&mut self, end: &str) -> Vec<String> {
+        let mut bounds = Vec::new();
+        loop {
+            let word = self.next();
+            if word == end {
+                return bounds;
+            }
+            if word != "+" {
+                bounds.push(self.read_path(word));
+                if self.passed("<") {
+                    self.pass_group(ANGLE);
                 }
             }
         }
-        Type::Named(self.resolved(&path), arguments)
     }
 
-    /// Reads the names of traits joined by `+`, to `end`.
-    fn read_bounds(&mut self, end: &str) -> Vec<String> {
-        let mut bounds = Vec::new();
-        while !self.passed(end) && self.at < self.words.len() {
-            if !self.passed("+")
-                && let Type::Named(name, _) = self.read_type_with_bindings()
-            {
-                bounds.push(name);
-            }
-        }
-        bounds
-    }
-
-    /// Reads a trait's name, its bindings (`<Api = Self>`) passed.
-    fn read_type_with_bindings(&mut self) -> Type {
-        let mut path = vec![self.next()];
-        while self.passed("::") {
-            path.push(self.next());
-        }
-        if self.peek() == "<" {
-            self.pass_group();
-        }
-        Type::Named(self.resolved(&path), Vec::new())
-    }
-
-    /// Reads names with their types (`name: Type`), to `end`: a structure's fields or a method's parameters.
+    /// Reads names with their types (`name: Type`, or `Name(Type)`), to `end`.
+    ///
+    /// They are a structure's fields, a method's parameters or an enumeration's members, their attributes passed.
     fn read_named_types(&mut self, end: &str) -> Vec<(String, Type)> {
         let mut named = Vec::new();
-        while !self.passed(end) && self.at < self.words.len() {
-            self.pass_attributes();
-            if ["pub", ",", "&", "self"].contains(&self.peek()) {
-                self.at += 1;
-                continue;
+        loop {
+            let word = self.next();
+            match word.as_str() {
+                word if word == end => return named,
+                "[" => self.pass_group(SQUARE),
+                "#" | "pub" | "," | "&" | "self" | ")" => {}
+                _ => {
+                    // `:` or `(`.
+                    self.next();
+                    named.push((word, self.read_type()));
+                }
             }
-            let name = self.next();
-            self.passed(":");
-            named.push((name, self.read_type()));
         }
-        named
-    }
-
-    /// Reads an enumeration's members (`Name(Type)`), to its end.
-    fn read_members(&mut self) -> Vec<(String, Type)> {
-        let mut members = Vec::new();
-        while !self.passed("}") && self.at < self.words.len() {
-            self.pass_attributes();
-            if self.passed(",") {
-                continue;
-            }
-            let name = self.next();
-            self.passed("(");
-            members.push((name, self.read_type()));
-            self.passed(")");
-        }
-        members
     }
 
     /// Reads a trait from after its name.
@@ -686,47 +677,41 @@ impl Reader<'_> {
             bases: self.read_bounds("{"),
             ..Trait::default()
         };
-        while !self.passed("}") && self.at < self.words.len() {
-            self.pass_attributes();
-            let what = self.next();
-            let name = self.next();
-            if what == "type" {
-                self.passed(":");
-                let bounds = self.read_bounds(";");
-                // An interface's own `Api` is the API its objects are of, no kind of object.
-                if name != "Api" {
-                    read.answered.extend(bounds);
+        loop {
+            match self.next().as_str() {
+                "}" => return read,
+                "type" => {
+                    let name = self.next();
+                    self.passed(":");
+                    let bounds = self.read_bounds(";");
+                    // An interface's own `Api` is the API its objects are of, no kind of object.
+                    if name != "Api" {
+                        read.answered.extend(bounds);
+                    }
                 }
-                continue;
-            }
-            self.passed("(");
-            read.methods.push((name, self.read_named_types(")")));
-            while !self.passed(";") && self.at < self.words.len() {
-                if self.peek() == "[" {
-                    self.pass_group()
-                } else {
-                    self.at += 1
+                "fn" => {
+                    let name = self.next();
+                    self.passed("(");
+                    read.methods.push((name, self.read_named_types(")")));
                 }
+                _ => {}
             }
         }
-        read
     }
 
     /// Reads every trait and type the file declares into `interfaces`.
     fn read_into(mut self, interfaces: &mut Interfaces) {
-        while self.at < self.words.len() {
-            let what = self.next();
-            if ["(", "[", "{"].contains(&what.as_str()) {
-                self.at -= 1;
-                self.pass_group();
+        while let Some(what) = self.words.next() {
+            if let Some(marks) = GROUPS.into_iter().find(|[opening, _]| *opening == what) {
+                self.pass_group(marks);
                 continue;
             }
             if what != "struct" && what != "enum" && what != "trait" {
                 continue;
             }
             let name = [self.alias.to_string(), self.next()].join("::");
-            if self.peek() == "<" {
-                self.pass_group();
+            if self.passed("<") {
+                self.pass_group(ANGLE);
             }
             if what == "trait" {
                 let read = self.read_trait();
@@ -738,7 +723,7 @@ impl Reader<'_> {
             } else if what == "struct" {
                 Shape::Fields(self.read_named_types("}"))
             } else {
-                Shape::Members(self.read_members())
+                Shape::Members(self.read_named_types("}"))
             };
             interfaces.shapes.insert(name, shape);
         }
@@ -767,12 +752,7 @@ impl Interfaces {
     fn read<'a>(sources: impl IntoIterator<Item = (&'a str, &'a str)>) -> Interfaces {
         let mut interfaces = Interfaces::default();
         for (alias, text) in sources {
-            Reader {
-                alias,
-                words: words(text),
-                at: 0,
-            }
-            .read_into(&mut interfaces);
+            Reader::new(alias, text).read_into(&mut interfaces);
         }
         interfaces
     }
