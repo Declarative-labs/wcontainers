@@ -26,8 +26,8 @@ const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's
 
 /// The marks a C name's words part at, a nested structure's from the one around it among them.
 const NAME_SEPARATORS: [char; 2] = [NESTED_NAME_SEPARATOR, '_'];
-/// Names of Rust's prelude and standard library a type of Mesa's may not take.
-const PRELUDE_NAMES: [&str; 5] = ["Box", "Option", "Result", "Vec", "String"];
+/// The one name of Rust's prelude a structure of Mesa's would take.
+const PRELUDE_NAME: &str = "Box";
 /// How Mesa names the count of a list.
 const COUNT_PREFIX: &str = "num_";
 const COUNT_NAMES: [&str; 2] = ["count", "nboxes"];
@@ -242,7 +242,7 @@ pub(crate) fn type_name(c: &str) -> String {
             letters.next().map(|first| first.to_ascii_uppercase().to_string() + letters.as_str()).unwrap_or_default()
         })
         .collect();
-    if PRELUDE_NAMES.contains(&name.as_str()) {
+    if name == PRELUDE_NAME {
         format!("Pipe{name}")
     } else if crate::gallium::KINDS.iter().any(|(kind, _)| *kind == name) {
         // Mesa's structure of a kind's own handle, passed as const, is a template for one (resource_create's).
