@@ -346,7 +346,6 @@ pub(crate) fn lay_out(module: &mut Module) -> Result<Vec<Placed>, ConvertError> 
             expression: o.value,
         });
     }
-    w.changed |= !values.is_empty();
     if stage == ShaderStage::Vertex {
         for register in registers(&values) {
             let sharing = at_register(&values, register);

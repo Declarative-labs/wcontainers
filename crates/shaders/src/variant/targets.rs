@@ -170,7 +170,6 @@ pub(super) fn targets_in_shader(
         }
         w.outputs[at].ty = ty;
         w.outputs[at].value = value;
-        w.changed = true;
         set_kind(reflection, t, to);
     }
     Ok(())
@@ -733,7 +732,6 @@ fn combine(
     };
     w.outputs[at].ty = ty;
     w.outputs[at].value = value;
-    w.changed = true;
     Ok(())
 }
 

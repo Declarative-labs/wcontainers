@@ -106,6 +106,5 @@ pub(super) fn line_diamond(module: &mut Module, w: &mut Wrapped, location: u32) 
         },
         Span::UNDEFINED,
     );
-    w.changed = true;
     Ok(())
 }

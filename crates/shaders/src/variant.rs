@@ -483,9 +483,8 @@ pub(crate) struct Wrapped {
     /// Where the call of the wrapped program is in `body`.
     call_at: usize,
     pub(crate) outputs: Vec<Output>,
-    /// The original result: one bound value, or a struct of them.
-    original: Option<(Handle<Type>, bool)>,
-    pub(crate) changed: bool,
+    /// The struct of its outputs the entry point gave, where it gave one.
+    given: Option<Handle<Type>>,
     /// Inputs the prologue computes instead: the argument's index and its value.
     replaced: Vec<(u32, Handle<Expression>)>,
 }
@@ -537,20 +536,17 @@ impl Wrapped {
             Span::UNDEFINED,
         );
         let mut outputs = Vec::new();
-        let mut original = None;
+        let mut given = None;
         if let (Some(r), Some(value)) = (&result, returned) {
             match (&r.binding, &module.types[r.ty].inner) {
-                (Some(binding), _) => {
-                    original = Some((r.ty, true));
-                    outputs.push(Output {
-                        name: None,
-                        ty: r.ty,
-                        binding: binding.clone(),
-                        value,
-                    });
-                }
+                (Some(binding), _) => outputs.push(Output {
+                    name: None,
+                    ty: r.ty,
+                    binding: binding.clone(),
+                    value,
+                }),
                 (None, TypeInner::Struct { members, .. }) => {
-                    original = Some((r.ty, false));
+                    given = Some(r.ty);
                     for (i, m) in members.clone().into_iter().enumerate() {
                         let v = index(&mut f, &mut body, value, i as u32);
                         outputs.push(Output {
@@ -570,8 +566,7 @@ impl Wrapped {
             prologue: Block::new(),
             call_at,
             outputs,
-            original,
-            changed: false,
+            given,
             replaced: Vec::new(),
         })
     }
@@ -603,9 +598,6 @@ impl Wrapped {
 
     /// Makes the replaced inputs' values the call's arguments and drops them from the entry point.
     fn drop_replaced(&mut self) {
-        if self.replaced.is_empty() {
-            return;
-        }
         if let Statement::Call { arguments, .. } = &mut self.body[self.call_at] {
             for &(i, value) in &self.replaced {
                 arguments[i as usize] = value;
@@ -673,18 +665,9 @@ impl Wrapped {
         let prologue = core::mem::take(&mut self.prologue);
         self.body.splice(self.call_at..self.call_at, prologue);
         let f = &mut self.f;
-        let value = match self.original {
-            Some((_, true)) if !self.changed => Some(self.outputs[0].value),
-            Some((ty, false)) if !self.changed => {
-                let components = self.outputs.iter().map(|o| o.value).collect();
-                Some(push(
-                    f,
-                    &mut self.body,
-                    Expression::Compose { ty, components },
-                ))
-            }
-            _ if self.outputs.is_empty() => None,
-            _ => {
+        let value = match self.outputs.is_empty() {
+            true => None,
+            false => {
                 // A new struct, laid out by naga's own layout rules.
                 let mut layouter = naga::proc::Layouter::default();
                 layouter
@@ -724,18 +707,11 @@ impl Wrapped {
                 ))
             }
         };
-        if !self.changed
-            && let Some((ty, single)) = self.original
-        {
-            let binding = single.then(|| self.outputs[0].binding.clone());
-            f.result = Some(FunctionResult { ty, binding });
-        }
         // The wrapped program's own result no longer leaves the stage: its members lose their
         // bindings, so an output a rewrite replaced (clip distances) asks nothing of the language.
         // A result of the same outputs is the same type, which stays bound.
         let result = f.result.as_ref().map(|r| r.ty);
-        if self.changed
-            && let Some((ty, false)) = self.original
+        if let Some(ty) = self.given
             && result != Some(ty)
             && let TypeInner::Struct { members, span } = &module.types[ty].inner
         {
@@ -844,7 +820,6 @@ fn linked_out(
         for i in 0..n.get() {
             values.push(index(&mut w.f, &mut w.body, o.value, i));
         }
-        w.changed = true;
     }
     if values.len() != usize::from(if distances { linked.clip_distances } else { 0 }) {
         return Err(ConvertError::Unsupported(
@@ -937,7 +912,6 @@ fn slots_out(
             binding: linked_binding(location + k as u32),
             value,
         });
-        w.changed = true;
     }
 }
 
@@ -1214,7 +1188,6 @@ fn primitive_from_stage(module: &mut Module, w: &mut Wrapped, location: u32) -> 
     );
     let value = index(&mut w.f, &mut w.prologue, words, 0);
     w.replace(argument as u32, value);
-    w.changed = true;
     Ok(())
 }
 
@@ -1272,7 +1245,6 @@ fn line_coverage(module: &mut Module, w: &mut Wrapped, location: u32) -> Result<
     let [across, along, length] =
         [coverage::ACROSS, coverage::ALONG, coverage::LENGTH].map(|i| index(f, body, values, i));
     let zero = f32_lit(f, 0.0);
-    let one = f32_lit(f, 1.0);
     let half_width = f32_lit(f, LINE_WIDTH / 2.0);
     let half_box = f32_lit(f, COVERAGE_BOX / 2.0);
     // The box's overlap with the line across its axis, and along it. The box is no wider than the line, so
@@ -1287,10 +1259,9 @@ fn line_coverage(module: &mut Module, w: &mut Wrapped, location: u32) -> Result<
     let start = math(f, body, MathFunction::Max, [start, zero]);
     let end = math(f, body, MathFunction::Min, [end, length]);
     let along_part = binary(f, body, Subtract, end, start);
-    let [across_part, along_part] = [across_part, along_part].map(|p| {
-        let p = math(f, body, MathFunction::Max, [p, zero]);
-        math(f, body, MathFunction::Min, [p, one])
-    });
+    // Neither is longer than the box, which is one pixel wide.
+    let [across_part, along_part] =
+        [across_part, along_part].map(|p| math(f, body, MathFunction::Max, [p, zero]));
     let coverage = binary(f, body, Multiply, across_part, along_part);
     let value = w.outputs[at].value;
     let mut components: Vec<_> = (0..crate::build::VEC4)
@@ -1306,7 +1277,6 @@ fn line_coverage(module: &mut Module, w: &mut Wrapped, location: u32) -> Result<
             components,
         },
     );
-    w.changed = true;
     Ok(())
 }
 
@@ -1336,7 +1306,6 @@ fn dual_source(w: &mut Wrapped) -> Result<()> {
         Binding::Location { blend_src, .. } => blend_src.is_some(),
         _ => true,
     });
-    w.changed = true;
     Ok(())
 }
 
@@ -1357,7 +1326,6 @@ fn sample_mask(module: &mut Module, w: &mut Wrapped, mask: Handle<Expression>) {
                 binding: Binding::BuiltIn(BuiltIn::SampleMask),
                 value: mask,
             });
-            w.changed = true;
         }
     }
 }
@@ -1422,7 +1390,6 @@ fn depth(
         binding: Binding::BuiltIn(BuiltIn::FragDepth),
         value: z,
     });
-    w.changed = true;
 }
 
 /// The window depth `z` plus Direct3D's depth bias: constant units times the format's step plus the
@@ -1547,7 +1514,6 @@ fn counted(module: &mut Module, w: &mut Wrapped) {
             value,
         },
     );
-    w.changed = true;
 }
 
 /// Calls `f` on `block` and on every block nested in it.
@@ -2790,8 +2756,9 @@ fn loads(
             );
         }
         if let Some(clamp_at) = clamp_at {
-            let read = match level {
-                Some(l) => push(
+            // A multisampled texture has one level, which a clamp past the last leaves out.
+            let read = level.map(|l| {
+                push(
                     &mut callee,
                     &mut body,
                     Expression::As {
@@ -2799,10 +2766,9 @@ fn loads(
                         kind: naga::ScalarKind::Float,
                         convert: Some(crate::build::F32_WIDTH),
                     },
-                ),
-                None => f32_lit(&mut callee, 0.0),
-            };
-            value = min_lod_zero(&mut callee, &mut body, clamp_at, Some(read), result, value);
+                )
+            });
+            value = min_lod_zero(&mut callee, &mut body, clamp_at, read, result, value);
         }
         body.push(Statement::Return { value: Some(value) }, Span::UNDEFINED);
         callee.body = body;
