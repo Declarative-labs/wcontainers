@@ -618,10 +618,10 @@ pub(crate) fn stencil_op(op: StencilOp, old: u8, reference: u8) -> u8 {
     }
 }
 
-/// Clips a polygon to the side of a plane where `distance` is not negative.
 /// How far outside the viewport a triangle is drawn whole, in halves of the viewport.
 const GUARD_BAND: f64 = 4096.0;
 
+/// Clips a polygon to the side of a plane where `distance` is not negative.
 pub(crate) fn clip(
     polygon: Vec<ClipVertex>,
     distance: impl Fn(&[f64; 4]) -> f64,
