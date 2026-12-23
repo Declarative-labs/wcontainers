@@ -180,7 +180,7 @@ impl Classifier<'_, '_> {
         self.failures.borrow_mut().push(what);
     }
 
-    /// The kind of an enumeration's value, by the enumeration's name.
+    /// Returns the kind of an enumeration's value, by the enumeration's name.
     fn enumeration(&self, name: &str, place: &str) -> Kind {
         let found = self.g.read.records.iter().find(|(k, record)| k.1 == name && record.kind == RecordKind::Enum).map(|(k, _)| k.clone());
         match found {
@@ -195,7 +195,7 @@ impl Classifier<'_, '_> {
         }
     }
 
-    /// The kind of a value of `ty` (a parameter by value, a field, a return, or what a pointer points at).
+    /// Returns the kind of a value of `ty` (a parameter by value, a field, a return, or what a pointer points at).
     fn of_value(&self, ty: &Type, attributes: &[Attribute], out: bool, outer: Option<(&Record, &str)>, place: &str) -> Kind {
         if primitive(ty).is_some()
             && let Some(enumeration) = associated_enum(attributes)
@@ -271,7 +271,7 @@ impl Classifier<'_, '_> {
         }
     }
 
-    /// The kind of a pointer: memory lent for the call, an object, or a trusted address.
+    /// Returns the kind of a pointer: memory lent for the call, an object, or a trusted address.
     #[allow(clippy::too_many_arguments, reason = "the pointer's own facts")]
     fn of_pointer(&self, pointer: (&Type, usize, bool), attributes: &[Attribute], out: bool, outer: Option<(&Record, &str)>, place: &str, over: &Override, in_field: bool) -> Kind {
         let (inner, depth, is_const) = pointer;
@@ -321,7 +321,7 @@ impl Classifier<'_, '_> {
         Kind::Lends { what: Box::new(what), out: written }
     }
 
-    /// The kind of a structure, classifying its fields once per label.
+    /// Returns the kind of a structure, classifying its fields once per label.
     fn structure(&self, record: &Record, id: &str, out: bool, over: &Override, place: &str) -> Kind {
         let mut label = id.to_string();
         if out {
@@ -358,7 +358,7 @@ impl Classifier<'_, '_> {
         Kind::Structure(label)
     }
 
-    /// The kind of one parameter of `method`, with what an exception line of src/api.rs says of it.
+    /// Returns the kind of one parameter of `method`, with what an exception line of src/api.rs says of it.
     fn parameter(&self, place: &str, method: &Method, position: usize, counts: &BTreeSet<usize>) -> Kind {
         let param = &method.params[position];
         let param_place = format!("{place}({})", param.name);
@@ -415,8 +415,8 @@ impl Classifier<'_, '_> {
         kind
     }
 
-    /// What in `kind` the calling glue cannot pass by its rule: a trusted part, memory lent until later with no line,
-    /// or an enumeration in memory passed in whose judgment the glue checks only on a parameter by value.
+    /// Finds what in `kind` the calling glue cannot pass by its rule: a trusted part, memory lent until later with no
+    /// line, or an enumeration in memory passed in whose judgment the glue checks only on a parameter by value.
     fn refusals(&self, kind: &Kind, in_memory: bool, seen: &mut BTreeSet<String>, found: &mut Vec<String>) {
         match kind {
             Kind::Trusted(what) => found.push(what.clone()),
@@ -444,14 +444,14 @@ impl Classifier<'_, '_> {
         }
     }
 
-    /// An enumeration's judgment and how many special values it has.
+    /// Returns an enumeration's judgment and how many special values it has.
     fn judgment(&self, name: &str) -> (Option<Values>, usize) {
         let values = self.g.apis.iter().flat_map(|api| api.judged.iter()).find(|judged| judged.enumerations.contains(&name)).map(|judged| judged.values);
         let specials = self.g.apis.iter().flat_map(|api| api.specials.iter()).filter(|special| special.enumeration == name).count();
         (values, specials)
     }
 
-    /// The checks of an enumeration on a parameter passed by value.
+    /// Returns the checks of an enumeration on a parameter passed by value.
     fn value_rule(&self, param: &str, integer: &'static str, name: &str) -> Option<ValueRule> {
         let record_key = self.enumerations.borrow().get(name).cloned()?;
         let record = self.g.read.records.get(&record_key)?;
@@ -489,8 +489,8 @@ impl Classifier<'_, '_> {
     }
 }
 
-/// Every place the set's calling glue carries: interface methods (`Interface::Method`) and exports, with the folder of
-/// the API that owns each.
+/// Returns every place the set's calling glue carries: interface methods (`Interface::Method`) and exports, with the
+/// folder of the API that owns each.
 fn carried<'m>(g: &'m Generator<'_>) -> Vec<(String, String, &'m Method, usize)> {
     let mut places = Vec::new();
     for (interface_key, &api) in &g.interface_api {
@@ -514,7 +514,7 @@ fn carried<'m>(g: &'m Generator<'_>) -> Vec<(String, String, &'m Method, usize)>
     places
 }
 
-/// The index of every parameter another one names as its count.
+/// Returns the index of every parameter another one names as its count.
 fn counts_of(method: &Method) -> BTreeSet<usize> {
     let mut counts = BTreeSet::new();
     for param in &method.params {
@@ -750,7 +750,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
     }
 }
 
-/// Every Rust test file written under `out`: the harness's and every crate's `tests`.
+/// Returns every Rust test file written under `out`: the harness's and every crate's `tests`.
 fn test_sources(out: &Path) -> String {
     let mut text = String::new();
     let mut folders = vec![out.join(CRATES_FOLDER)];
@@ -769,8 +769,8 @@ fn test_sources(out: &Path) -> String {
     text
 }
 
-/// Whether every function of the API's calling glue named for `method` holds no `unsafe` (no call out), and there is
-/// one; none when no calling glue was written.
+/// Returns whether every function of the API's calling glue named for `method` holds no `unsafe` (no call out), and
+/// there is one; none when no calling glue was written.
 fn never_calls_out(out: &Path, folder: &str, method: &str) -> Option<bool> {
     let path = out.join(CRATES_FOLDER).join(folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("call.rs");
     let text = std::fs::read_to_string(path).ok()?;
@@ -817,7 +817,7 @@ pub(super) fn check_tests(classified: &Classified, out: &Path, glue_written: boo
     }
 }
 
-/// The literal of `value` in the integer type `integer`, as the glue writes it.
+/// Returns the literal of `value` in the integer type `integer`, as the glue writes it.
 pub(super) fn literal(value: i128, integer: &str) -> String {
     match integer {
         rust_types::I32 => format!("{}_i32", value as i32),
@@ -832,7 +832,7 @@ pub(super) fn literal(value: i128, integer: &str) -> String {
     }
 }
 
-/// The calling glue's checks of one value rule on the parameter `name` (`.0` of a newtype when `newtype`).
+/// Returns the calling glue's checks of one value rule on the parameter `name` (`.0` of a newtype when `newtype`).
 pub(super) fn rule_checks(rule: &ValueRule, name: &str, newtype: bool, fail: &str) -> String {
     let value = if newtype { format!("{name}.0") } else { name.to_string() };
     let integer = rule.integer;
@@ -890,7 +890,8 @@ mod tests {
         assert_eq!(literal(0x1, crate::rust_types::U32), "0x1_u32");
     }
 
-    /// Each integer type's literal: signed in decimal, unsigned in hexadecimal, each cut to its type's width.
+    /// Checks that each integer type's literal: signed in decimal, unsigned in hexadecimal, each cut to its type's
+    /// width.
     ///
     /// The value 0x1_8000_8080 has a set top bit at 8, 16 and 32 bits and a bit above 32, so each width's cut differs
     /// from every other's: Rust's `as` keeps the low bits, signed types reading the top one as the sign. A value past 64
@@ -916,7 +917,7 @@ mod tests {
         assert_eq!((literal(wide, crate::rust_types::I64), literal(wide, crate::rust_types::U64)), ("-9223372036854775807_i64".to_string(), "0x8000000000000001_u64".to_string()));
     }
 
-    /// A flags rule's masks are the unions of its values.
+    /// Checks that a flags rule's masks are the unions of its values.
     ///
     /// It clears the bits of its cleared values, refuses each refused bit, and refuses any bit no declared value holds;
     /// each mask is the union (`|`) of its values, which overlap here.
@@ -937,7 +938,7 @@ mod tests {
         );
     }
 
-    /// An enumeration rule refuses each refused value, and any value not declared.
+    /// Checks that an enumeration rule refuses each refused value, and any value not declared.
     ///
     /// The declared values are written as runs of consecutive values as ranges, a value alone as itself, each once.
     #[test]
@@ -961,7 +962,7 @@ mod tests {
         Owed { what: what.to_string(), folder, method: method.to_string(), test, not_called }
     }
 
-    /// A test owed is found in a tests folder, or shown by a calling form with no call out.
+    /// Checks that a test owed is found in a tests folder, or shown by a calling form with no call out.
     ///
     /// The test is a function of a Rust file in a `tests` folder; a never-called row is shown instead by a calling form
     /// with no `unsafe`, and only where one is written. Each owed test is reported once. An owed test with no name is never found.
@@ -1023,7 +1024,8 @@ mod failure_tests {
 
     use super::{Classifier, Generator};
 
-    /// An enumeration a parameter names that the metadata read holds not fails the classification, naming its place.
+    /// Checks that an enumeration a parameter names that the metadata read holds not fails the classification, naming
+    /// its place.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_enumeration_not_read_fails_the_classification() {
@@ -1035,7 +1037,7 @@ mod failure_tests {
         assert_eq!(classifier.failures.into_inner(), vec!["NO KIND: A::Set(flags): the enumeration MADE_UP_FLAGS is not in the metadata read".to_string()]);
     }
 
-    /// The kinds of pointer-width integers and of unsized pointers.
+    /// Checks that the kinds of pointer-width integers and of unsized pointers.
     ///
     /// A pointer-width integer is a number where the system hands it back, and trusted where it is passed in (the system
     /// may take it as an address), in an array too; a pointer of either constness with no size is trusted.
@@ -1078,7 +1080,7 @@ mod failure_tests {
         ..crate::api::COMPONENT_OBJECT_MODEL
     };
 
-    /// A structure's refusals are its fields', each named by its label and field.
+    /// Checks that a structure's refusals are its fields', each named by its label and field.
     ///
     /// A trusted part is refused always; an enumeration only in memory passed in (not a structure whose label says
     /// `out`), and only one judged by declared or special values. A structure already seen adds nothing.
@@ -1136,7 +1138,8 @@ mod failure_tests {
         ..crate::api::DIRECT3D_COMMON
     };
 
-    /// The classification fails on each stale judgment, row and effect and each twice-judged effect, and on nothing else.
+    /// Checks that the classification fails on each stale judgment, row and effect and each twice-judged effect, and on
+    /// nothing else.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn stale_judgments_and_effects_fail_the_classification() {
@@ -1156,7 +1159,7 @@ mod failure_tests {
         assert_eq!(answer, Some(format!("({}):\n  {}", failures.len(), failures.join("\n  "))));
     }
 
-    /// The `direct3d-11` set's generator over the pinned metadata.
+    /// Returns the `direct3d-11` set's generator over the pinned metadata.
     fn direct3d_11() -> Generator<'static> {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
@@ -1168,13 +1171,14 @@ mod failure_tests {
         Classifier { g, structures: RefCell::new(BTreeMap::new()), enumerations: RefCell::new(BTreeMap::new()), unlinked: RefCell::new(BTreeSet::new()), failures: RefCell::new(Vec::new()) }
     }
 
-    /// The metadata type of `record`'s field `field`.
+    /// Returns the metadata type of `record`'s field `field`.
     fn field_type(g: &Generator<'_>, record: &str, field: &str) -> windows_metadata::Type {
         let record = g.read.records.values().find(|r| r.name == record).expect("the record");
         record.fields.iter().find(|f| f.name == field).expect("the field").ty.clone()
     }
 
-    /// An interface of the set is an object only where a kind of the set is it; else the system would call its code.
+    /// Checks that an interface of the set is an object only where a kind of the set is it; else the system would call
+    /// its code.
     ///
     /// Made up from the `direct3d-11` set: every kind's interfaces cleared, so that no kind is an ID3D11Device.
     #[test]
@@ -1194,7 +1198,8 @@ mod failure_tests {
         );
     }
 
-    /// Memory a pointer lends is written by the system where the pointer is out, or neither const nor in a structure.
+    /// Checks that memory a pointer lends is written by the system where the pointer is out, or neither const nor in a
+    /// structure.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_pointers_memory_is_written_where_out_or_neither_const_nor_in_a_structure() {
@@ -1212,7 +1217,8 @@ mod failure_tests {
         }
     }
 
-    /// A pointer to a text pointer is trusted passed in, and memory lent until a later call where the system writes it.
+    /// Checks that a pointer to a text pointer is trusted passed in, and memory lent until a later call where the
+    /// system writes it.
     ///
     /// Passed in, the system follows the inner pointer.
     #[test]
@@ -1229,7 +1235,8 @@ mod failure_tests {
         );
     }
 
-    /// An exception line's field takes the line's kind, and only that field: every other field keeps its own.
+    /// Checks that an exception line's field takes the line's kind, and only that field: every other field keeps its
+    /// own.
     ///
     /// Made up from the `direct3d-11` set's lines: D3D11_SUBRESOURCE_DATA's pSysMem (initial bytes) and
     /// D3D11_MAPPED_SUBRESOURCE's pData (lent until Unmap); their pitches are UINTs.
@@ -1253,7 +1260,8 @@ mod failure_tests {
         fields(mapped_label, ("pData", Kind::LentUntil { what: "memory the system lends until Unmap".to_string(), line: true }), ["RowPitch", "DepthPitch"]);
     }
 
-    /// A field of pointer width is a number only where src/api.rs `UINT64_JUDGED` judges it one; any other is trusted.
+    /// Checks that a field of pointer width is a number only where src/api.rs `UINT64_JUDGED` judges it one; any other
+    /// is trusted.
     ///
     /// The system may take a trusted one as an address.
     ///
@@ -1291,7 +1299,7 @@ mod failure_tests {
         }
     }
 
-    /// A parameter both in and out is not out: what it points at is classified as memory passed in.
+    /// Checks that a parameter both in and out is not out: what it points at is classified as memory passed in.
     ///
     /// Made up: a `SIZE_T*` the caller passes in and the system writes, which may hold an address the system acts on.
     #[test]
@@ -1308,7 +1316,7 @@ mod failure_tests {
         assert_eq!(classifier(&g).parameter("A::M", &method, 0, &BTreeSet::new()), Kind::Lends { what: Box::new(width), out: true });
     }
 
-    /// `template`, a named type, renamed `namespace`.`name`.
+    /// Returns `template`, a named type, renamed `namespace`.`name`.
     fn renamed(template: &windows_metadata::Type, namespace: &str, name: &str) -> windows_metadata::Type {
         let mut ty = template.clone();
         if let windows_metadata::Type::Name(type_name) = &mut ty {
@@ -1318,9 +1326,9 @@ mod failure_tests {
         ty
     }
 
-    /// What a pointer points at is classified with the pointer's own facts and place: its size attribute, whether the
-    /// system writes it, the structure whose nested type it names, and the place a failure names; as a value, in a
-    /// structure's field, and as a parameter.
+    /// Checks that what a pointer points at is classified with the pointer's own facts and place: its size attribute,
+    /// whether the system writes it, the structure whose nested type it names, and the place a failure names; as a
+    /// value, in a structure's field, and as a parameter.
     ///
     /// Made up: a structure `S` with a nested `INNER`, pointers to bytes of a stated size, to `INNER` and to an array of
     /// `void` (no kind), a `void` field, and parameters of those types.
@@ -1376,8 +1384,9 @@ mod failure_tests {
         assert_eq!(classifier.failures.into_inner(), vec![failed("A::V(p)"), failed("A::F(p)/S.bad"), failed("A::F(p)/S.nothing"), failed("A::M(p0)"), failed("A::M(p1)"), failed("ID3D11Device::CreateBuffer(pInitialData)")]);
     }
 
-    /// The lent structure of a Lent line is classified at the parameter's place, its field by the line; a parameter pointing
-    /// at another structure, or at one of the line's name the metadata read does not hold, is classified as any other.
+    /// Checks that the lent structure of a Lent line is classified at the parameter's place, its field by the line; a
+    /// parameter pointing at another structure, or at one of the line's name the metadata read does not hold, is
+    /// classified as any other.
     ///
     /// Made up: Direct3D 11's D3D11_MAPPED_SUBRESOURCE with one more field, of no kind; Map's parameter pointing at
     /// D3D11_BOX, and at a `Made.D3D11_MAPPED_SUBRESOURCE`.
@@ -1411,7 +1420,7 @@ mod failure_tests {
         );
     }
 
-    /// An initial data line on a parameter that is no pointer fails the classification, naming its place.
+    /// Checks that an initial data line on a parameter that is no pointer fails the classification, naming its place.
     ///
     /// Made up: Direct3D 11's CreateBuffer taking its `pInitialData` as a number.
     #[test]
@@ -1443,7 +1452,8 @@ mod failure_tests {
         ..CLEARING
     };
 
-    /// An enumeration judged by any value has a value rule where it has one special value, cleared or refused.
+    /// Checks that an enumeration judged by any value has a value rule where it has one special value, cleared or
+    /// refused.
     ///
     /// D3D11_MAP_FLAG_DO_NOT_WAIT is 0x100000 (d3d11.h).
     #[test]
@@ -1461,7 +1471,7 @@ mod failure_tests {
         }
     }
 
-    /// The failures the classification of COM, d3dcommon and a DXGI changed by `change` reports.
+    /// Returns the failures the classification of COM, d3dcommon and a DXGI changed by `change` reports.
     fn dxgi_failures(change: impl FnOnce(crate::api::Api) -> crate::api::Api) -> Vec<String> {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
@@ -1484,7 +1494,8 @@ mod failure_tests {
         Box::leak(judged.into_boxed_slice())
     }
 
-    /// An enumeration a parameter carried passes that no line of src/api.rs judges fails the classification, named.
+    /// Checks that an enumeration a parameter carried passes that no line of src/api.rs judges fails the
+    /// classification, named.
     ///
     /// Made up: DXGI without its judgment of DXGI_MWA_FLAGS, IDXGIFactory::MakeWindowAssociation's flags, a flag set of
     /// four values (dxgi.h: NO_WINDOW_CHANGES, NO_ALT_ENTER, NO_PRINT_SCREEN, VALID).
@@ -1495,7 +1506,7 @@ mod failure_tests {
         assert_eq!(failures, vec!["UNJUDGED ENUMERATION: DXGI_MWA_FLAGS (4 values, flag set): no line of src/api.rs judges its values".to_string()]);
     }
 
-    /// A number named as flags that the metadata links to no enumeration is judged only by any value.
+    /// Checks that a number named as flags that the metadata links to no enumeration is judged only by any value.
     ///
     /// Unjudged, or judged by its declared values (it has none), it fails the classification, named.
     ///
@@ -1510,7 +1521,8 @@ mod failure_tests {
         assert_eq!(declared, vec![format!("UNLINKED FLAGS JUDGED BY DECLARED VALUES: {place}: with no enumeration only Any (and a row) can judge it")]);
     }
 
-    /// A value rule checks its parameter as the parameter's own integer type, whatever its enumeration's is.
+    /// Checks that a value rule checks its parameter as the parameter's own integer type, whatever its enumeration's
+    /// is.
     ///
     /// Made up from COM, d3dcommon and DXGI: CreateDXGIFactory2's Flags (a DXGI_CREATE_FACTORY_FLAGS, judged by its
     /// declared values) made a USHORT linked to that enumeration (`AssociatedEnum`).
@@ -1532,7 +1544,7 @@ mod failure_tests {
         assert_eq!(rules, Some(vec![("Flags".to_string(), crate::rust_types::U16)]), "{line}");
     }
 
-    /// A row clearing bits of a parameter its method does not have fails the classification, named.
+    /// Checks that a row clearing bits of a parameter its method does not have fails the classification, named.
     ///
     /// Made up: DXGI with one more row, clearing a bit of IDXGIFactory::MakeWindowAssociation's (WindowHandle, Flags)
     /// parameter `Nothing`.

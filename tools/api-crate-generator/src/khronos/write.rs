@@ -37,7 +37,7 @@ fn header(set: &Set) -> String {
     )
 }
 
-/// `glGetShaderInfoLog` to `get_shader_info_log`, `glUniformMatrix2x3fv` to `uniform_matrix2x3fv`.
+/// Returns `glGetShaderInfoLog` to `get_shader_info_log`, `glUniformMatrix2x3fv` to `uniform_matrix2x3fv`.
 pub fn method_name(set: &Set, command: &str) -> String {
     let stripped = command.strip_prefix(set.command_prefix).unwrap_or(command);
     // The vendor suffix is a word of its own: `ClipControlEXT` to `clip_control_ext`.
@@ -56,7 +56,7 @@ fn param_name(param: &Param) -> String {
     names::escaped(names::snake_case(&param.name))
 }
 
-/// The value's Rust name: `GL_TEXTURE_2D` to `TEXTURE_2D`; one that would start with a digit keeps its prefix.
+/// Returns the value's Rust name: `GL_TEXTURE_2D` to `TEXTURE_2D`; one that would start with a digit keeps its prefix.
 fn value_name(set: &Set, name: &str) -> String {
     let stripped = name.strip_prefix(set.value_prefix).unwrap_or(name);
     // `EGL_COLORSPACE_sRGB` to `COLORSPACE_SRGB`, `GL_COMPRESSED_RGBA_ASTC_4x4` to `COMPRESSED_RGBA_ASTC_4X4`.
@@ -64,8 +64,8 @@ fn value_name(set: &Set, name: &str) -> String {
     kept.to_ascii_uppercase()
 }
 
-/// The values of the core versions and the listed extensions, and every value a group of a carried parameter or a
-/// refusal names.
+/// Returns the values of the core versions and the listed extensions, and every value a group of a carried parameter or
+/// a refusal names.
 fn values(registry: &Registry, set: &Set) -> BTreeSet<String> {
     let mut wanted = BTreeSet::new();
     for feature in registry.features.iter().filter(|f| f.api == set.api && super::registry::version_at_most(&f.number, set.core_up_to)) {
@@ -82,8 +82,8 @@ fn values(registry: &Registry, set: &Set) -> BTreeSet<String> {
     wanted
 }
 
-/// The Rust text of a value: a number of the type the value's suffix gives, or none for a pointer or a cast this
-/// crate does not carry.
+/// Returns the Rust text of a value: a number of the type the value's suffix gives, or none for a pointer or a cast
+/// this crate does not carry.
 fn value_text(set: &Set, value: &str, suffix: Option<&str>) -> Option<(&'static str, String)> {
     let ty: &'static str = match (set.api, suffix) {
         (_, Some("ull")) => rust_types::U64,
@@ -133,7 +133,7 @@ fn write_constants(registry: &Registry, set: &Set, report: &mut String) -> Resul
     Ok(text)
 }
 
-/// The trait's type of a part, or none when the part is left out of the trait.
+/// Returns the trait's type of a part, or none when the part is left out of the trait.
 fn trait_type(part: &Part) -> Option<String> {
     Some(match part {
         Part::Value(s) => s.rust.to_string(),
@@ -156,12 +156,12 @@ fn trait_type(part: &Part) -> Option<String> {
     })
 }
 
-/// The arguments of the method's trait form: the receiver, then each parameter of a trait type.
+/// Returns the arguments of the method's trait form: the receiver, then each parameter of a trait type.
 fn trait_arguments(method: &Method) -> usize {
     1 + method.parts.iter().zip(&method.command.params).filter(|(part, _)| trait_type(part).is_some()).count()
 }
 
-/// What the method returns, in the trait's terms, before an extension's `Option`.
+/// Returns what the method returns, in the trait's terms, before an extension's `Option`.
 fn return_parts(method: &Method) -> (Option<String>, Vec<String>) {
     let base = match &method.ret {
         Return::Unit | Return::Success => None,
@@ -325,7 +325,7 @@ fn c_type(scalar: &Scalar) -> &'static str {
     scalar.c
 }
 
-/// The C type of a parameter in the entry point's signature.
+/// Returns the C type of a parameter in the entry point's signature.
 fn c_param_type(part: &Part) -> String {
     let pointee = |is_const: bool, ty: &str| format!("*{} {ty}", if is_const { "const" } else { "mut" });
     match part {
@@ -511,8 +511,8 @@ fn gl_body(set: &Set, method: &Method) -> Body {
     body
 }
 
-/// A form of the other registry's commands at parameter `index` (an EGL form in an OpenGL ES command, or the reverse):
-/// classify.rs gives none, and a body holding one does not compile.
+/// Returns a form of the other registry's commands at parameter `index` (an EGL form in an OpenGL ES command, or the
+/// reverse): classify.rs gives none, and a body holding one does not compile.
 fn unreachable_form(index: usize) -> String {
     format!("compile_error!(\"a form of the other registry at parameter {index}\")")
 }
@@ -710,7 +710,7 @@ fn entries_text(set: &Set, classified: &Classified, registry: &Registry) -> Resu
     Ok(text)
 }
 
-/// The C type of a command the glue calls itself.
+/// Returns the C type of a command the glue calls itself.
 fn inside_type(command: &super::registry::Command) -> Result<String, String> {
     let param = |p: &Param| -> Result<String, String> {
         if p.pointers == 0 {
@@ -1001,7 +1001,7 @@ fn c_of(rust: &str) -> String {
     }
 }
 
-/// The count parameter of the slice at `slice`, and the values per counted element.
+/// Returns the count parameter of the slice at `slice`, and the values per counted element.
 fn count_of(method: &Method, slice: usize) -> Option<(usize, usize)> {
     method.parts.iter().enumerate().find_map(|(at, part)| match part {
         Part::CountOf { slice: of, multiplier, .. } if *of == slice => Some((at, *multiplier)),
@@ -1064,7 +1064,7 @@ fn fake_method(method: &Method) -> String {
     format!("static {ret} fake_{name}({}) {{\n{body}}}\n", if params.is_empty() { c_types::VOID.to_string() } else { params.join(", ") })
 }
 
-/// The fake's OpenGL ES part: each command not written by hand, and the table eglGetProcAddress answers from.
+/// Returns the fake's OpenGL ES part: each command not written by hand, and the table eglGetProcAddress answers from.
 fn write_fake(set: &Set, classified: &Classified, template: &str) -> String {
     let mut text = format!(
         "/* Written by tools/api-crate-generator from Khronos's gl.xml and egl.xml, pinned in src/khronos/write.rs, and its template\n * templates/khronos/fake-egl.c. Do not edit. */\n{template}\n/* ----- Every other OpenGL ES command of the set: the most its parameters reach, read or written. ----- */\n\n"
@@ -1097,7 +1097,7 @@ mod argument_tests {
     use super::super::classify::{Method, Part, Return};
     use super::super::registry::{Command, Param};
 
-    /// A method's trait form takes the receiver and each parameter the trait keeps.
+    /// Checks that a method's trait form takes the receiver and each parameter the trait keeps.
     ///
     /// A count, a lengths parameter or a single value out is left out.
     #[test]
@@ -1109,7 +1109,8 @@ mod argument_tests {
         assert_eq!(super::trait_arguments(&method), 4);
     }
 
-    /// The count of a slice is the part counting it, or the part giving its size in bytes (one value per byte).
+    /// Checks that the count of a slice is the part counting it, or the part giving its size in bytes (one value per
+    /// byte).
     #[test]
     fn a_slices_count_is_the_part_that_names_it() {
         let sizei = super::super::classify_scalar("GLsizei").expect("GLsizei is a value");
@@ -1125,7 +1126,8 @@ mod value_tests {
     use super::super::classify::Scalar;
     use super::super::sets::{EGL, OPENGL_ES};
 
-    /// A value of a core version is carried up to the set's last version by number, not by text: 10.0 is past 3.2.
+    /// Checks that a value of a core version is carried up to the set's last version by number, not by text: 10.0 is
+    /// past 3.2.
     #[test]
     fn a_value_of_a_later_version_is_not_carried() {
         let text = |number: &str| format!("<registry><feature api=\"gles2\" number=\"{number}\"><require><enum name=\"GL_MADE_UP\"/></require></feature></registry>");
@@ -1133,7 +1135,7 @@ mod value_tests {
         assert_eq!(["3.2", "3.3", "10.0"].map(carried), [true, false, false]);
     }
 
-    /// A value's number keeps the type of its suffix and registry.
+    /// Checks that a value's number keeps the type of its suffix and registry.
     ///
     /// `ull` is u64, EGL's i32 (u32 past i32's largest), GL's u32; a negative or cast EGLint is i32; any other cast or
     /// parenthesized value is none.
@@ -1155,7 +1157,8 @@ mod value_tests {
         }
     }
 
-    /// Each scalar's zero is written in its own type; a type not listed is an i32 (GLint, GLenum's signed kin).
+    /// Checks that each scalar's zero is written in its own type; a type not listed is an i32 (GLint, GLenum's signed
+    /// kin).
     #[test]
     fn each_scalars_zero_is_written_in_its_type() {
         let cases = [(crate::rust_types::BOOL, "false"), (crate::rust_types::F32, "0.0_f32"), (crate::rust_types::F64, "0.0_f64"), (crate::rust_types::I64, "0_i64"), (crate::rust_types::U64, "0_u64"), (crate::rust_types::U32, "0_u32"), (crate::rust_types::U8, "0_u8"), (crate::rust_types::I32, "0_i32"), (crate::rust_types::I16, "0_i32")];
@@ -1191,13 +1194,13 @@ mod body_tests {
     use super::super::registry::{Command, Param};
     use super::super::sets::{EGL, OPENGL_ES};
 
-    /// A made-up method `name` of one parameter per part, named `p0`, `p1`, ..., each of the C type `ptype`.
+    /// Returns a made-up method `name` of one parameter per part, named `p0`, `p1`, ..., each of the C type `ptype`.
     fn method(name: &str, parts: Vec<Part>, ptype: &str, ret: Return) -> Method {
         let params = (0..parts.len()).map(|at| Param { name: format!("p{at}"), ptype: ptype.to_string(), ..Param::default() }).collect();
         Method { command: Command { name: name.to_string(), ret: Param::default(), params }, parts, ret, extensions: Vec::new(), draw: false }
     }
 
-    /// A body of no line before or after, no value out and no fact.
+    /// Returns a body of no line before or after, no value out and no fact.
     fn empty_body() -> super::Body {
         super::Body { before: Vec::new(), arguments: Vec::new(), after: Vec::new(), outs: Vec::new(), facts: Vec::new() }
     }
@@ -1212,7 +1215,7 @@ mod body_tests {
         assert_eq!(gl.outs, ["p0 != 0", "p1"]);
     }
 
-    /// A handle kind only a method's return names is still one of the trait's handle types.
+    /// Checks that a handle kind only a method's return names is still one of the trait's handle types.
     ///
     /// Made up: EGL with one method of no parameter returning a Display.
     #[test]
@@ -1222,7 +1225,7 @@ mod body_tests {
         assert!(text.contains("    type Display: Clone + PartialEq + core::fmt::Debug;\n"), "{text}");
     }
 
-    /// A form of the other registry is written as a compile error naming its parameter, in either body.
+    /// Checks that a form of the other registry is written as a compile error naming its parameter, in either body.
     ///
     /// Made up: an OpenGL ES command whose second parameter is EGL's default display, and an EGL command whose second
     /// parameter is an OpenGL ES text.
@@ -1252,7 +1255,7 @@ mod body_tests {
         assert!(egl.before.iter().any(|line| line.starts_with("let Some(p0) = runtime::counted::<u32>(p1.len(), 1) else ")), "{:?}", egl.before);
     }
 
-    /// An EGL value is passed as it is, but a bool as its C type's 0 or 1.
+    /// Checks that an EGL value is passed as it is, but a bool as its C type's 0 or 1.
     #[test]
     fn an_egl_value_is_passed_as_it_is_and_a_bool_as_its_c_number() {
         let parts = vec![Part::Value(Scalar { rust: crate::rust_types::BOOL, c: crate::rust_types::U32 }), Part::Value(Scalar { rust: crate::rust_types::I32, c: crate::rust_types::I32 })];
@@ -1260,8 +1263,8 @@ mod body_tests {
         assert_eq!(body.arguments, ["u32::from(p0)", "p1"]);
     }
 
-    /// Only the handle an `eglDestroy` command destroys ends after a call that succeeds: a display or a config passed
-    /// with it lives on, and nothing ends after a command of another name.
+    /// Checks that only the handle an `eglDestroy` command destroys ends after a call that succeeds: a display or a
+    /// config passed with it lives on, and nothing ends after a command of another name.
     ///
     /// Made up: commands of one handle of each kind.
     #[test]
@@ -1274,7 +1277,8 @@ mod body_tests {
         }
     }
 
-    /// A returned bool is the call's result unequal to zero; a returned value of another type is the result itself.
+    /// Checks that a returned bool is the call's result unequal to zero; a returned value of another type is the result
+    /// itself.
     #[test]
     fn a_returned_bool_is_the_result_unequal_to_zero() {
         let returned = |rust| super::result_text(&method("glMadeUp", Vec::new(), "", Return::Value(Scalar { rust, c: crate::rust_types::U8 })), &empty_body(), false);
@@ -1282,8 +1286,8 @@ mod body_tests {
         assert_eq!(returned(crate::rust_types::U8), "result");
     }
 
-    /// The C type of a command the glue calls itself: a scalar as itself, EGLDisplay and any pointer as an address, a
-    /// void return as none; any other parameter type fails naming the command and the type.
+    /// Checks that the C type of a command the glue calls itself: a scalar as itself, EGLDisplay and any pointer as an
+    /// address, a void return as none; any other parameter type fails naming the command and the type.
     #[test]
     fn an_inside_commands_type_takes_its_scalars_and_addresses_and_fails_on_any_other() {
         let param = |ptype: &str, pointers| Param { name: "p".to_string(), ptype: ptype.to_string(), pointers, ..Param::default() };

@@ -33,14 +33,15 @@ impl Writer<'_, '_> {
         names::escaped(snake(&method.name))
     }
 
-    /// The interfaces of a chain from its first in the set to `interface_key`.
+    /// Returns the interfaces of a chain from its first in the set to `interface_key`.
     pub(super) fn chain(&self, interface_key: &Key) -> Vec<Key> {
         let mut chain: Vec<Key> = self.g.bases_of(interface_key).into_iter().filter(|k| self.g.interface_api.contains_key(k)).collect();
         chain.reverse();
         chain
     }
 
-    /// Whether `slot` is a method of `interface_key` itself that the read holds (a slice of an API keeps only some).
+    /// Returns whether `slot` is a method of `interface_key` itself that the read holds (a slice of an API keeps only
+    /// some).
     pub(super) fn own_method(&self, slot: &Slot<'_>, interface_key: &Key) -> bool {
         slot.interface == *interface_key && self.g.read.interfaces[interface_key].methods.iter().any(|m| m.name == slot.method.name)
     }
@@ -103,7 +104,7 @@ impl Writer<'_, '_> {
         (parameters, returned)
     }
 
-    /// A count of C's type as an `Option<usize>`: no conversion of a count that is already a `usize` (SIZE_T).
+    /// Returns a count of C's type as an `Option<usize>`: no conversion of a count that is already a `usize` (SIZE_T).
     ///
     /// The count is `glued`'s part at `count`, a count or a value, named `name`.
     pub(super) fn to_usize(glued: &Glued, count: usize, name: &str) -> String {
@@ -131,7 +132,8 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// An element of an array read from its bytes (`bytes` is an expression of a slice starting at the element).
+    /// Returns an element of an array read from its bytes (`bytes` is an expression of a slice starting at the
+    /// element).
     pub(super) fn element_read(element: &Part, bytes: &str) -> String {
         match element {
             Part::StructIn { coded, .. } => format!("decode_{}({bytes})", coded.ident),
@@ -140,7 +142,7 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// The statement writing an element of an array (`value` an expression of a reference to it) to its bytes.
+    /// Returns the statement writing an element of an array (`value` an expression of a reference to it) to its bytes.
     pub(super) fn element_write(element: &Part, value: &str, bytes: &str) -> String {
         match element {
             Part::StructIn { coded, .. } => format!("encode_{}({value}, {bytes});", coded.ident),
@@ -165,7 +167,8 @@ impl Writer<'_, '_> {
     // ---- The serving glue.
 
 
-    /// One serving entry: `this` is the bound on the object's type, or none for an export (whose module is `M`).
+    /// Returns one serving entry: `this` is the bound on the object's type, or none for an export (whose module is
+    /// `M`).
     fn serving_entry(&self, fn_name: &str, method: &Method, glued: &Glued, bound: Option<&str>, top: &str, place: &str) -> String {
         let (parameters, returned) = self.c_signature(glued);
         // Every ask of the implementation is made through the model of this entry, by value (src/trust.rs).
@@ -1203,21 +1206,22 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// Whether the serving glue answers `place` itself: the descriptor line's start or increment, or the GPU address line's
-    /// address, in its API.
+    /// Returns whether the serving glue answers `place` itself: the descriptor line's start or increment, or the GPU
+    /// address line's address, in its API.
     pub(super) fn answers(&self, place: &str) -> bool {
         (self.descriptor_kinds(self.current.get()).is_some() && matches!(self.g.descriptors_line(), Some(Exception::Descriptors { start, gpu_start, increment, .. }) if *start == place || *gpu_start == place || *increment == place))
             || self.answers_address(place)
     }
 
-    /// Whether `place` is the GPU address line's address (`ID3D12Resource::GetGPUVirtualAddress`), in its API.
+    /// Returns whether `place` is the GPU address line's address (`ID3D12Resource::GetGPUVirtualAddress`), in its API.
     pub(super) fn answers_address(&self, place: &str) -> bool {
         self.address_kinds(self.current.get()).is_some() && matches!(self.g.addresses_line(), Some(Exception::Addresses { address, .. }) if *address == place)
     }
 
-    /// The entry of the descriptor line's start (`ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart`, its handle
-    /// returned through the pointer C passes) or increment (`ID3D12Device::GetDescriptorHandleIncrementSize`), which the
-    /// serving glue answers itself: none for any other place.
+    /// Returns the entry of the descriptor line's start (`ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart`,
+    /// its handle returned through the pointer C passes) or increment
+    /// (`ID3D12Device::GetDescriptorHandleIncrementSize`), which the serving glue answers itself: none for any other
+    /// place.
     fn answered_entry(&self, slot: &str, place: &str, refusal: &super::Refusal) -> Option<String> {
         if !self.answers(place) {
             return None;
@@ -1276,31 +1280,35 @@ impl Writer<'_, '_> {
         Some(text)
     }
 
-    /// Whether `place` is a method of the descriptor line's device kind, in the API whose glue is being written.
+    /// Returns whether `place` is a method of the descriptor line's device kind, in the API whose glue is being
+    /// written.
     fn of_descriptor_device(&self, place: &str) -> bool {
         let Some((device_kind, _)) = self.descriptor_kinds(self.current.get()) else { return false };
         let interface = place.split("::").next().unwrap_or_default();
         self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind)
     }
 
-    /// When `place` is the GPU address line's making method: the resource kind and the name of its description's parameter.
+    /// Returns, when `place` is the GPU address line's making method, the resource kind and the name of its
+    /// description's parameter.
     fn made_buffer(&self, place: &str) -> Option<(usize, String)> {
         let (_, resource_kind) = self.address_kinds(self.current.get())?;
         let Some(Exception::Addresses { made_by, desc, .. }) = self.g.addresses_line() else { return None };
         (*made_by == place).then(|| (resource_kind, names::value_name(desc)))
     }
 
-    /// When `place` is the descriptor line's making method: the heap kind and the name of its description's parameter.
+    /// Returns, when `place` is the descriptor line's making method, the heap kind and the name of its description's
+    /// parameter.
     fn made_heap(&self, place: &str) -> Option<(usize, String)> {
         let (_, heap_kind) = self.descriptor_kinds(self.current.get())?;
         let Some(Exception::Descriptors { made_by, desc, .. }) = self.g.descriptors_line() else { return None };
         (*made_by == place).then(|| (heap_kind, names::value_name(desc)))
     }
 
-    /// Whether an object argument `held` (a `Found`, or the `Found` enum of a reference of several kinds) is of the call's
-    /// device (the device line, heaps.rs `owned_by`), and the statement refusing the call when it is not: for an argument of
-    /// kinds the line judges by their device, every one of them; none otherwise. The device is held for the comparison
-    /// alone: the call holds no reference of it while the implementation runs.
+    /// Returns whether an object argument `held` (a `Found`, or the `Found` enum of a reference of several kinds) is of
+    /// the call's device (the device line, heaps.rs `owned_by`), and the statement refusing the call when it is not:
+    /// for an argument of kinds the line judges by their device, every one of them; none otherwise.
+    ///
+    /// The device is held for the comparison alone: the call holds no reference of it while the implementation runs.
     fn argument_owner(&self, kinds: &[usize], several: bool, place: &str, status: bool) -> Option<(String, &'static str)> {
         if !super::all_judged(kinds, &self.descriptor_device_kinds(self.current.get())) {
             return None;
@@ -1311,9 +1319,9 @@ impl Writer<'_, '_> {
         Some((owned, refused))
     }
 
-    /// For a serving entry's descriptor: the heap kind's type and the trait's `Descriptor` path, and (once per entry) the
-    /// binding of `call_device`, the device the call is of: the object itself for a method of the device, else the device
-    /// that made it (its record's relation).
+    /// Returns, for a serving entry's descriptor, the heap kind's type and the trait's `Descriptor` path, and (once per
+    /// entry) the binding of `call_device`, the device the call is of: the object itself for a method of the device,
+    /// else the device that made it (its record's relation).
     fn descriptor_types(&self, api_type: &str, inner: &mut String, place: &str, bound: &mut bool) -> (String, String) {
         let api = self.current.get();
         let (_, heap_kind) = self.descriptor_kinds(api).unwrap_or((usize::MAX, usize::MAX));
@@ -1339,8 +1347,8 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// The device a serving entry's call is of, as an expression of an `Option<Counted>` (the same as `bind_call_device`
-    /// binds), for one comparison.
+    /// Returns the device a serving entry's call is of, as an expression of an `Option<Counted>` (the same as
+    /// `bind_call_device` binds), for one comparison.
     fn call_device_now(&self, place: &str) -> &'static str {
         let (device_kind, _) = self.descriptor_kinds(self.current.get()).unwrap_or((usize::MAX, usize::MAX));
         let interface = place.split("::").next().unwrap_or_default();
@@ -1348,18 +1356,19 @@ impl Writer<'_, '_> {
         if of_device { "crate::heaps::identity_of(&found)" } else { "related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN)" }
     }
 
-    /// The type of the GPU address line's resource kind, of the API typed `api_type`.
+    /// Returns the type of the GPU address line's resource kind, of the API typed `api_type`.
     fn address_resource_type(&self, api_type: &str) -> String {
         self.address_kinds(self.current.get()).map_or_else(String::new, |(_, resource)| self.kind_type(resource, api_type))
     }
 
-    /// The path of the trait's `GpuAddress`, named from this API's direct crate.
+    /// Returns the path of the trait's `GpuAddress`, named from this API's direct crate.
     fn address_path(&self) -> String {
         format!("{}::GpuAddress", alias(self.g.apis[self.current.get()]))
     }
 
-    /// The bytes the system reads from a GPU address (src/api.rs `Need`), as an expression over the structure `value` holds
-    /// it in (`value.` is prefixed to a field; empty for an address by value); `wide` when that field is already a UINT64.
+    /// Returns the bytes the system reads from a GPU address (src/api.rs `Need`), as an expression over the structure
+    /// `value` holds it in (`value.` is prefixed to a field; empty for an address by value); `wide` when that field is
+    /// already a UINT64.
     pub(super) fn need_of(need: crate::api::Need, value: &str, wide: bool) -> String {
         match need {
             crate::api::Need::Within => "1_u64".to_string(),
@@ -1369,9 +1378,11 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// The statement keeping one text of an element the serving glue read (`text`, none for null or an unended text):
-    /// `read` refuses the call for none. A text that may be null (src/api.rs `Exception::TextOrNull`) is none for a null
-    /// address, and only an unended one refuses the call.
+    /// Returns the statement keeping one text of an element the serving glue read (`text`, none for null or an unended
+    /// text): `read` refuses the call for none.
+    ///
+    /// A text that may be null (src/api.rs `Exception::TextOrNull`) is none for a null address, and only an unended one
+    /// refuses the call.
     fn text_kept(or_null: bool, read: &str) -> String {
         if or_null {
             format!("texts.push(if address.is_null() {{ None }} else {{ Some(std::ffi::CString::new({read}).unwrap_or_default()) }});")
@@ -1380,7 +1391,7 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// The serving glue's reading of each field of the structure `name` (read from C into `{name}_bytes`, decoded into the
+    /// Writes how the serving glue reads each field of the structure `name` (read from C into `{name}_bytes`, decoded into the
     /// mutable `name`) that points at memory of its own or is an object (src/glue.rs `Indirect`): what each points at is
     /// copied once, as many elements as its count field says (none past the glue's limit, `most_of`; none read for a count of zero),
     /// each element's texts copied up to their first zero unit; an object is one of the serving glue's of the field's kind,
@@ -1464,9 +1475,9 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// An expression judging each GPU address of the structure `value` (its C form, `<u64>`) the serving glue decoded: an
-    /// `Option` of a tuple holding, per address, the buffer found and the offset (an `Option` of them for an address a
-    /// field leaves unused, none when unused); none when any is refused.
+    /// Returns an expression judging each GPU address of the structure `value` (its C form, `<u64>`) the serving glue
+    /// decoded: an `Option` of a tuple holding, per address, the buffer found and the offset (an `Option` of them for
+    /// an address a field leaves unused, none when unused); none when any is refused.
     fn addresses_judged(&self, coded: &super::Coded, api_type: &str, value: &str) -> String {
         let resource = self.address_resource_type(api_type);
         let each: Vec<String> = coded
@@ -1489,8 +1500,8 @@ impl Writer<'_, '_> {
         format!("match ({},) {{ ({},) => Some(({},)), _ => None }}", each.join(", "), bound.join(", "), held.join(", "))
     }
 
-    /// The structure `value` (its C form) as the trait holds it, its GPU addresses from `held` (what `addresses_judged`
-    /// answered).
+    /// Returns the structure `value` (its C form) as the trait holds it, its GPU addresses from `held` (what
+    /// `addresses_judged` answered).
     fn addresses_built(&self, coded: &super::Coded, value: &str, held: &str) -> String {
         let path = coded.path.trim_end_matches("<u64>");
         let address = self.address_path();
@@ -1516,7 +1527,8 @@ impl Writer<'_, '_> {
     }
 }
 
-/// The line of `slot`'s entry in its interface's table: the glue's function, or the refusal of a form it carries not.
+/// Returns the line of `slot`'s entry in its interface's table: the glue's function, or the refusal of a form it
+/// carries not.
 ///
 /// Nothing where the glue knows no calling convention of the form, which fails the generator (no null entry is ever
 /// written).
@@ -2127,8 +2139,8 @@ pub(crate) fn serialized(text: &str) -> String {
 /// The count of calls that reached an entry the serving glue refuses by its form, and how a test reads it.
 const REFUSAL_COUNT: &str = "/// How many calls reached an entry this serving glue refuses by its form, in the whole program.\nstatic REFUSALS_REACHED: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);\n\n/// Returns how many calls reached an entry this serving glue refuses by its form, in the whole program: none, where\n/// every caller is the calling glue, which refuses each such call itself.\npub fn refusals_reached() -> usize {\n    REFUSALS_REACHED.load(core::sync::atomic::Ordering::Relaxed)\n}\n\n";
 
-/// The entry of a method no form of the glue carries (`refusal`): it reads nothing, calls nothing, writes COM's null
-/// through each out-pointer and zeros through each value out of a fixed size, and answers the API's refusal.
+/// Returns the entry of a method no form of the glue carries (`refusal`): it reads nothing, calls nothing, writes COM's
+/// null through each out-pointer and zeros through each value out of a fixed size, and answers the API's refusal.
 fn refusal_entry(fn_name: &str, place: &str, refusal: &super::Refusal) -> String {
     let mut text = String::new();
     let writes: Vec<&(String, String, Writes)> = refusal.params.iter().filter(|(_, _, writes)| *writes != Writes::Nothing).collect();
@@ -2159,10 +2171,11 @@ fn refusal_entry(fn_name: &str, place: &str, refusal: &super::Refusal) -> String
 }
 
 impl Writer<'_, '_> {
-    /// The serving entry of the Mapped line's Map or Unmap (src/api.rs `Exception::Mapped`), in the C signature both glues
-    /// share: it reads nothing and asks nothing of the implementation; Map writes null through the address it would lend
-    /// (COM's null on failure) and answers E_NOTIMPL, Unmap does nothing. Not counted as a refusal by form: the calling glue
-    /// calls it, as it calls the system's.
+    /// Returns the serving entry of the Mapped line's Map or Unmap (src/api.rs `Exception::Mapped`), in the C signature
+    /// both glues share: it reads nothing and asks nothing of the implementation; Map writes null through the address
+    /// it would lend (COM's null on failure) and answers E_NOTIMPL, Unmap does nothing.
+    ///
+    /// Not counted as a refusal by form: the calling glue calls it, as it calls the system's.
     fn mapped_refusal_entry(&self, fn_name: &str, place: &str, glued: &Glued, method: &Method) -> String {
         let mut text = String::new();
         let (parameters, returned) = self.c_signature(glued);
@@ -2207,7 +2220,7 @@ fn not_linked(dll: &str, export: &str) -> bool {
 /// with its return type.
 type LibraryEntry = (String, String, (Vec<(String, String)>, String));
 
-/// Whether C may pass null for `part`, an input left out.
+/// Returns whether C may pass null for `part`, an input left out.
 fn may_be_absent(part: &Part) -> bool {
     match part {
         Part::StructIn { optional, .. }
@@ -2223,11 +2236,12 @@ fn may_be_absent(part: &Part) -> bool {
     }
 }
 
-/// The test of `exports`' promise, "A module of a type already served is not replaced", made through `exports` itself:
-/// two modules of one type (the calling glue over two libraries of stand-ins, which answer two failures no glue makes of
-/// its own), the second served after the first, and every export that answers an HRESULT called with the metadata's
-/// parameters (null for an interface and for an input C may leave out, zeroed memory of ours for any other pointer, zero
-/// for a value): each answer is the first module's.
+/// Returns the test of `exports`' promise, "A module of a type already served is not replaced", made through `exports`
+/// itself: two modules of one type (the calling glue over two libraries of stand-ins, which answer two failures no glue
+/// makes of its own), the second served after the first, and every export that answers an HRESULT called with the
+/// metadata's parameters (null for an interface and for an input C may leave out, zeroed memory of ours for any other
+/// pointer, zero for a value): each answer is the first module's.
+///
 /// The test of `exports`'s promise, the whole of a test binary of the direct crate `crate_name`: no other test of the
 /// binary serves a module of the type before it does.
 fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], absent: &[Vec<bool>], named: &dyn Fn(&str) -> String) -> String {
@@ -2336,8 +2350,8 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
     text
 }
 
-/// `data` without the codecs (`encode_*`, `decode_*`, each with its doc comment) that nothing reaches: a codec is reached
-/// when `users`, the rest of `data`, or the body of a reached codec names it.
+/// Returns `data` without the codecs (`encode_*`, `decode_*`, each with its doc comment) that nothing reaches: a codec
+/// is reached when `users`, the rest of `data`, or the body of a reached codec names it.
 fn without_unused_codecs(data: &str, users: &str) -> String {
     fn words(text: &str) -> BTreeSet<String> {
         text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map(str::to_string).collect()
@@ -2375,7 +2389,7 @@ fn without_unused_codecs(data: &str, users: &str) -> String {
     out
 }
 
-/// The Windows test of an API's `system()` (templates/system), for the APIs that have one.
+/// Returns the Windows test of an API's `system()` (templates/system), for the APIs that have one.
 fn system_test(folder: &str) -> Option<&'static str> {
     match folder {
         "direct3d-11" => Some(include_str!("../templates/system/direct3d-11.rs")),
@@ -2417,8 +2431,8 @@ const LINE_END: char = '\n';
 mod alias_tests {
     use super::with_aliases;
 
-    /// A crate named by its alias in code gains its line after the file's comment and attributes; one named only in a
-    /// comment, in an import or as a part of no path gains none, and a file naming none is left as it is.
+    /// Checks that a crate named by its alias in code gains its line after the file's comment and attributes; one named
+    /// only in a comment, in an import or as a part of no path gains none, and a file naming none is left as it is.
     #[test]
     fn a_crate_named_in_code_is_imported_after_the_files_head() {
         let crates = ["a", "b", "c", "d"].map(|alias| (alias.to_string(), format!("crate_{alias}")));
@@ -2429,9 +2443,11 @@ mod alias_tests {
     }
 }
 
-/// The test of every kind's answers to QueryInterface (serve.rs `*_interfaces`), run on the recorder's types: each
-/// branch's interfaces answer a table, IUnknown too, and every other interface of the set, and one nobody declares,
-/// answer none. None for an API that serves no kind.
+/// Returns the test of every kind's answers to QueryInterface (serve.rs `*_interfaces`), run on the recorder's types:
+/// each branch's interfaces answer a table, IUnknown too, and every other interface of the set, and one nobody
+/// declares, answer none.
+///
+/// None for an API that serves no kind.
 pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<String> {
     let g = writer.g;
     let spec = g.apis[api];
@@ -2530,7 +2546,7 @@ mod serialized_tests {
         opened_once(include_str!("../templates/direct3d-12-direct/fuzz.rs"));
     }
 
-    /// Every test of `template` (none opened by the template itself) is opened by the guard exactly once.
+    /// Checks that every test of `template` (none opened by the template itself) is opened by the guard exactly once.
     fn opened_once(template: &str) {
         let tests = template.matches("\n#[test]\n").count();
         assert!(tests > 0, "the template has tests");
@@ -2547,7 +2563,7 @@ mod table_entry_tests {
     use super::{Slot, table_entry};
     use crate::metadata::Method;
 
-    /// A slot of a form of no known calling convention writes no entry and fails generation.
+    /// Checks that a slot of a form of no known calling convention writes no entry and fails generation.
     ///
     /// The form is a fixed array returned by value; the failure names the slot and why.
     #[test]
@@ -2576,8 +2592,10 @@ mod checked_tests {
         ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
     };
 
-    /// A checked parameter of a form no read judges fails generation, naming its place: it is never left unjudged. A
-    /// line of another method fails nothing here.
+    /// Checks that a checked parameter of a form no read judges fails generation, naming its place: it is never left
+    /// unjudged.
+    ///
+    /// A line of another method fails nothing here.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_checked_parameter_no_read_judges_fails_generation() {
@@ -2595,8 +2613,8 @@ mod checked_tests {
         });
     }
 
-    /// An out-parameter of a method that also returns a value is written from the answer's second field: the returned
-    /// value is the first (`offset`).
+    /// Checks that an out-parameter of a method that also returns a value is written from the answer's second field:
+    /// the returned value is the first (`offset`).
     ///
     /// Made up: `IA::Get` returns a number and writes one through `pValue`.
     #[test]
@@ -2629,7 +2647,8 @@ mod own_method_tests {
         Slot { interface: (UNKNOWN.0.to_string(), interface.to_string()), method, name: "slot".to_string(), glued: None }
     }
 
-    /// A slot is IUnknown's own method only when it is of IUnknown and IUnknown's read methods hold its name.
+    /// Checks that a slot is IUnknown's own method only when it is of IUnknown and IUnknown's read methods hold its
+    /// name.
     ///
     /// They are QueryInterface, AddRef and Release, as unknwn.h declares them; a method of the same name of another
     /// interface is not.

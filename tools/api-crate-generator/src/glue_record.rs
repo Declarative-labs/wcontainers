@@ -31,7 +31,7 @@ pub(super) enum Answer {
 }
 
 impl Answer {
-    /// The answer of a method whose result is `result` and whose answer shows as `shown`.
+    /// Returns the answer of a method whose result is `result` and whose answer shows as `shown`.
     pub(super) fn of(result: &str, shown: Option<String>) -> Answer {
         if result == "()" {
             Answer::Logged
@@ -95,14 +95,14 @@ fn bound_object_answer(result: &str, made: String) -> String {
     if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made }
 }
 
-/// The generator's failure where an element of a recorder's known list at `place` holds a C union (`why`,
+/// Returns the generator's failure where an element of a recorder's known list at `place` holds a C union (`why`,
 /// src/glue_hostile.rs `Shapes::known_without_union`): its known bytes are folded from a salt, and a list's elements
 /// take none (each element is the same expression).
 fn known_element_failure(place: &str, why: &str) -> String {
     format!("KNOWN LIST {place}: {why}, and a list's elements take no salt")
 }
 
-/// The crate alias of an API's recorder.
+/// Returns the crate alias of an API's recorder.
 pub(super) fn recorder_alias(folder: &str) -> String {
     format!("{}_recorder", folder.replace('-', "_"))
 }
@@ -129,7 +129,7 @@ const LIST_LENGTH: usize = 2;
 /// The path the hostile implementation counts an object at that is a list's element itself (its `ELEMENT`).
 const ELEMENT_PATH: &str = "element";
 
-/// A method's salt: its place's bytes folded (FNV-1a), so that different methods answer different known values.
+/// Returns a method's salt: its place's bytes folded (FNV-1a), so that different methods answer different known values.
 pub(super) fn salt_of(place: &str) -> usize {
     const OFFSET: u32 = 0x811c_9dc5;
     const PRIME: u32 = 0x0100_0193;
@@ -137,8 +137,8 @@ pub(super) fn salt_of(place: &str) -> usize {
     usize::try_from(folded % 1_000_003).unwrap_or(0)
 }
 
-/// An expression of how many objects an array of objects (`&[&T]`, none of them left out) holds; none for any other
-/// form (an object, an optional one, a reference of several kinds or a list of optional objects is named by its
+/// Returns an expression of how many objects an array of objects (`&[&T]`, none of them left out) holds; none for any
+/// other form (an object, an optional one, a reference of several kinds or a list of optional objects is named by its
 /// identities, `identity_of`; bytes and plain data hold no object).
 fn presence_of(name: &str, ty: &str) -> Option<String> {
     let ty = ty.trim();
@@ -492,8 +492,8 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
 }
 "#;
 
-/// The recorder's bytes (`RECORDED_BYTES`); `counted` (an API whose serving glue shadows an implementation's bytes, a
-/// Lent line, which its lending tests read) has them count every read and write that reaches past their end.
+/// Returns the recorder's bytes (`RECORDED_BYTES`); `counted` (an API whose serving glue shadows an implementation's
+/// bytes, a Lent line, which its lending tests read) has them count every read and write that reaches past their end.
 fn recorded_bytes(counted: bool) -> String {
     let counter = "/// Reads and writes that reached past the end of the bytes they asked, in this program (`requests_past_the_end`).\nstatic PAST_THE_END: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n\nimpl RecordedBytes {\n    /// Returns how many reads and writes of this program reached past the end of the bytes they asked, which the owner's\n    /// requirement rules out (the glue reads and writes an implementation's bytes, and copies none of them).\n    pub fn requests_past_the_end() -> usize {\n        PAST_THE_END.load(std::sync::atomic::Ordering::Relaxed)\n    }\n\n    /// Counts a request of `length` bytes from `offset` of bytes `held` long when any of them lies past the end.\n    fn asked(held: usize, offset: u64, length: usize) {\n        let inside = usize::try_from(offset).ok().and_then(|offset| offset.checked_add(length)).is_some_and(|end| end <= held);\n        if !inside {\n            PAST_THE_END.fetch_add(1, std::sync::atomic::Ordering::Relaxed);\n        }\n    }\n}\n\n";
     let (counter, counted_words, counted_write, read, write) = if counted {
@@ -504,8 +504,9 @@ fn recorded_bytes(counted: bool) -> String {
     RECORDED_BYTES.replace("@COUNTER@", counter).replace("@COUNTED@", counted_words).replace("@COUNTED_WRITE@", counted_write).replace("@COUNT_READ@", read).replace("@COUNT_WRITE@", write)
 }
 
-/// Whether the recorder of the API in `folder` names the objects it answers (`answer_next`, RECORDER_ANSWERS), as the
-/// tests written beside Direct3D 11's recorder (src/emit.rs RECORDER_TESTS) and Direct3D 12's descriptor test do.
+/// Returns whether the recorder of the API in `folder` names the objects it answers (`answer_next`, RECORDER_ANSWERS),
+/// as the tests written beside Direct3D 11's recorder (src/emit.rs RECORDER_TESTS) and Direct3D 12's descriptor test
+/// do.
 fn answers_named(folder: &str) -> bool {
     folder == "direct3d-11" || folder == "direct3d-12"
 }
@@ -536,8 +537,8 @@ fn live_for() -> Arc<Live> {
 "#;
 
 impl Writer<'_, '_> {
-    /// A value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default; none
-    /// for an object or a structure it cannot make.
+    /// Returns a value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default;
+    /// none for an object or a structure it cannot make.
     pub(super) fn made_value(&self, ty: &str) -> Option<String> {
         rust_types::holding_nothing(ty, &|ty| {
             if let Some(value) = self.struct_values.borrow().get(ty) {
@@ -592,7 +593,7 @@ impl Writer<'_, '_> {
         shapes.zero_text(ty)
     }
 
-    /// A value of an array's element the recorder answers with: zero bytes decoded, or zero.
+    /// Returns a value of an array's element the recorder answers with: zero bytes decoded, or zero.
     fn element_value(&self, element: &Part) -> String {
         match element {
             Part::StructIn { coded, .. } => self.made_value(&coded.path).unwrap_or_else(|| {
@@ -603,9 +604,9 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// An expression naming the object or objects an argument `name` of Rust type `ty` holds by their identities (`#n`,
-    /// `none` for an object left out, `foreign` for an object of another implementation): one object, an optional one, a
-    /// reference of several kinds, or a list of optional objects; none for any other form.
+    /// Returns an expression naming the object or objects an argument `name` of Rust type `ty` holds by their
+    /// identities (`#n`, `none` for an object left out, `foreign` for an object of another implementation): one object,
+    /// an optional one, a reference of several kinds, or a list of optional objects; none for any other form.
     pub(super) fn identity_of(&self, name: &str, ty: &str) -> Option<String> {
         let ty = ty.trim();
         if let Some(addressed) = self.address_identity(name, ty) {
@@ -664,9 +665,9 @@ impl Writer<'_, '_> {
         Some(format!("match &{name} {{ {} }}", arms.join(", ")))
     }
 
-    /// An argument holding GPU addresses (the GPU address line's `GpuAddress<'_, ...>`), each named by its buffer's
-    /// identity and its offset: one by value, a structure holding them (by its fields, each address so named), an optional
-    /// one or a list of them; none for any other type.
+    /// Returns an argument holding GPU addresses (the GPU address line's `GpuAddress<'_, ...>`), each named by its
+    /// buffer's identity and its offset: one by value, a structure holding them (by its fields, each address so named),
+    /// an optional one or a list of them; none for any other type.
     pub(super) fn address_identity(&self, name: &str, ty: &str) -> Option<String> {
         let api = self.g.address_api()?;
         let address = format!("{}::GpuAddress<", alias(self.g.apis[api]));
@@ -703,17 +704,19 @@ impl Writer<'_, '_> {
         structure(name, &path_of(ty)?)
     }
 
-    /// A structure generic over the API (it holds an object: a pipeline state's description and its root signature),
-    /// passed by reference: every field by `Debug`, each object field by its object's identity (`none` for none); none for
-    /// any other type.
+    /// Returns a structure generic over the API (it holds an object: a pipeline state's description and its root
+    /// signature), passed by reference: every field by `Debug`, each object field by its object's identity (`none` for
+    /// none); none for any other type.
     fn held_identity(&self, name: &str, ty: &str) -> Option<String> {
         let (pattern, values) = self.held_shown(name, ty, "")?;
         Some(format!("format!(\"{pattern}\", {})", values.join(", ")))
     }
 
-    /// `held_identity`'s format text and its values, so that a member shown inside another is one format. `at` is the path
-    /// of the structure's fields from the list's element (`field.Variant.` for a union's member): the hostile implementation
-    /// names each object with the path of its field (`named_at`), and notes that path in `object_paths`.
+    /// Returns `held_identity`'s format text and its values, so that a member shown inside another is one format.
+    ///
+    /// `at` is the path of the structure's fields from the list's element (`field.Variant.` for a union's member): the
+    /// hostile implementation names each object with the path of its field (`named_at`), and notes that path in
+    /// `object_paths`.
     fn held_shown(&self, name: &str, ty: &str, at: &str) -> Option<(String, Vec<String>)> {
         let bare = ty.strip_prefix('&')?.trim();
         let (path, generics) = bare.split_once('<')?;
@@ -771,8 +774,8 @@ impl Writer<'_, '_> {
         Some((format!("{short} {{{{ {} }}}}", shown.join(", ")), values))
     }
 
-    /// A descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index (`#n@i`); none
-    /// for any other type.
+    /// Returns a descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index
+    /// (`#n@i`); none for any other type.
     fn descriptor_identity(&self, name: &str, ty: &str) -> Option<String> {
         let (path, _) = ty.trim().split_once('<')?;
         let api = self.g.descriptor_api()?;
@@ -784,7 +787,7 @@ impl Writer<'_, '_> {
         Some(format!("format!(\"{{}} at {{}}\", named({}, {name}.heap.identity()), {name}.index)", self.g.kind_path(kind)))
     }
 
-    /// The recorder's type of a kind, named from the recorder crate of API `from`.
+    /// Returns the recorder's type of a kind, named from the recorder crate of API `from`.
     fn recorded_type(&self, kind: usize, from: usize) -> String {
         let k = &self.g.kinds[kind];
         if k.api == from { format!("Recorded{}", k.name) } else { format!("{}::Recorded{}", recorder_alias(self.g.apis[k.api].folder), k.name) }
@@ -813,7 +816,7 @@ impl Writer<'_, '_> {
         self.recorded_answers.borrow_mut().insert(place.to_string(), answer);
     }
 
-    /// `recorded_method`'s text before its source of known values is bound.
+    /// Returns `recorded_method`'s text before its source of known values is bound.
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
     fn recorded_method_text(&self, method: &Method, glued: Option<&Glued>, rust_name: &str, inputs: &[(String, String)], result: &str, place: &str, from: usize) -> String {
         let mut text = String::new();
@@ -1189,13 +1192,13 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// What the API value's maker of a bound object of `kind` answers: the recorder's, one when a test asked for one
-    /// (`answer_bound`); the hostile implementation's, none (its getters of a bound object answer as before).
+    /// Returns what the API value's maker of a bound object of `kind` answers: the recorder's, one when a test asked
+    /// for one (`answer_bound`); the hostile implementation's, none (its getters of a bound object answer as before).
     fn bound_made(hostile: bool, kind: &str) -> String {
         if hostile { "None".to_string() } else { format!("answering_bound().then(Recorded{kind}::new)") }
     }
 
-    /// The text of API `api`'s recorder crate.
+    /// Returns the text of API `api`'s recorder crate.
     pub(super) fn recorder(&self, api: usize) -> String {
         let g = self.g;
         let spec = g.apis[api];
@@ -1404,7 +1407,7 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// The exports of API `api` its top-level trait carries, by name.
+    /// Returns the exports of API `api` its top-level trait carries, by name.
     pub(super) fn exported(&self, api: usize) -> Vec<&Method> {
         self.g.exports(api)
     }
@@ -1467,7 +1470,8 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
 mod answer_tests {
     use super::{Answer, bound_object_answer, known_element_failure, list_text, not_implemented_text, shown_answer};
 
-    /// A known list whose element holds a C union fails generation with a message naming its place and the union.
+    /// Checks that a known list whose element holds a C union fails generation with a message naming its place and the
+    /// union.
     #[test]
     fn a_list_of_an_element_holding_a_union_fails_generation_naming_its_place() {
         assert_eq!(
@@ -1484,7 +1488,8 @@ mod answer_tests {
         assert_eq!(Answer::of(crate::rust_types::U32, None), Answer::Unknown);
     }
 
-    /// The text of E_NOTIMPL is Rust's `Debug` of an `HResult` newtype, or `{:#x}` of the code where the line summarizes.
+    /// Checks that the text of E_NOTIMPL is Rust's `Debug` of an `HResult` newtype, or `{:#x}` of the code where the
+    /// line summarizes.
     ///
     /// Worked out here by Rust's own formatting of 0x80004001 (a result holding an object is summarized).
     #[test]
@@ -1539,17 +1544,17 @@ mod known_answer_tests {
         Part::Value { c: crate::rust_types::U32.to_string(), rust: crate::rust_types::U32.to_string(), form: ValueForm::Same }
     }
 
-    /// A value out (one `u32`).
+    /// Returns a value out (one `u32`).
     fn value_out() -> Part {
         Part::ValueOut { size: 4, element: Box::new(u32_value()) }
     }
 
-    /// A list out of `u32`s, counted by part `count`.
+    /// Returns a list out of `u32`s, counted by part `count`.
     fn values_out(count: usize) -> Part {
         Part::ValuesOut { count, element: Box::new(u32_value()), size: 4, by_pointer: false }
     }
 
-    /// A made-up method of a status whose parts are `parts`, with its made-up C parameters, one per part.
+    /// Returns a made-up method of a status whose parts are `parts`, with its made-up C parameters, one per part.
     fn made_up(parts: Vec<(&str, Part)>) -> (Method, Glued) {
         let params = parts.iter().map(|(name, _)| Param { name: name.to_string(), ty: Type::U32, is_in: false, is_out: true, is_optional: false, attributes: Vec::new() }).collect();
         let method = Method { name: "Get".to_string(), return_type: Type::I32, params, library: None, attributes: Vec::new() };
@@ -1557,7 +1562,7 @@ mod known_answer_tests {
         (method, Glued { parts, ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false })
     }
 
-    /// A known answer of several parts draws its values in the order of the parts.
+    /// Checks that a known answer of several parts draws its values in the order of the parts.
     ///
     /// A list's elements each draw, as recorder.rs `KnownValues` documents (each number the next of 1, 2 and on): its
     /// line shows each part's own draws.
@@ -1581,7 +1586,7 @@ mod known_answer_tests {
         ..crate::api::COMPONENT_OBJECT_MODEL
     };
 
-    /// A value is one of a list only at the method and the value its line names.
+    /// Checks that a value is one of a list only at the method and the value its line names.
     ///
     /// Another value of that method, and a value of the same name of another method, are known values (the first draw,
     /// 1).
@@ -1607,7 +1612,7 @@ mod known_answer_tests {
         ..crate::api::COMPONENT_OBJECT_MODEL
     };
 
-    /// A recorder's getter of a bound object answers the made object and notes no answer.
+    /// Checks that a recorder's getter of a bound object answers the made object and notes no answer.
     ///
     /// The object is the one a test asked the API value for. With no answer noted, a held place of it fails generation
     /// (`bound_object_answer`).
@@ -1622,7 +1627,7 @@ mod known_answer_tests {
         });
     }
 
-    /// A recorder's known list whose element holds a C union fails generation.
+    /// Checks that a recorder's known list whose element holds a C union fails generation.
     ///
     /// The failure is `known_element_failure`'s message, as a list of the recorder's own length and as one of the
     /// caller's: its element takes no salt.
@@ -1667,7 +1672,8 @@ mod made_value_failure_tests {
         Method { name: "Get".to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() }
     }
 
-    /// An array's element of a structure the recorder makes no value of fails generation, naming the structure.
+    /// Checks that an array's element of a structure the recorder makes no value of fails generation, naming the
+    /// structure.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_element_of_no_value_fails_generation() {
@@ -1677,7 +1683,8 @@ mod made_value_failure_tests {
         });
     }
 
-    /// A method the glue carries not, answering a structure the recorder makes no value of, fails generation.
+    /// Checks that a method the glue carries not, answering a structure the recorder makes no value of, fails
+    /// generation.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_unglued_answer_of_no_value_fails_generation() {
@@ -1687,7 +1694,8 @@ mod made_value_failure_tests {
         });
     }
 
-    /// The hostile implementation's structure out that it makes no value of, answered by value, fails generation.
+    /// Checks that the hostile implementation's structure out that it makes no value of, answered by value, fails
+    /// generation.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_hostile_structure_out_of_no_value_fails_generation() {
@@ -1705,7 +1713,7 @@ mod made_value_failure_tests {
 mod made_value_guard_tests {
     use super::super::with_writer_of_no_api;
 
-    /// The recorder makes a value of a type of no structure only where it has a default of its own.
+    /// Checks that the recorder makes a value of a type of no structure only where it has a default of its own.
     ///
     /// It makes none of a structure, an associated type (`A as T`) or a qualified path (`<T>::Kind`).
     #[test]
@@ -1719,7 +1727,7 @@ mod made_value_guard_tests {
         });
     }
 
-    /// A tuple the recorder makes, and the text its answer shows, hold each part whole.
+    /// Checks that a tuple the recorder makes, and the text its answer shows, hold each part whole.
     ///
     /// A comma inside a part's brackets parts nothing.
     #[test]

@@ -47,20 +47,20 @@ const MOST_ELEMENTS_NUMBER: u64 = 1 << 16;
 /// `MOST_BYTES` as a number, for the C caller (a test checks the two agree).
 const MOST_BYTES_NUMBER: u64 = 1 << 24;
 
-/// The number the limit named `most` (`MOST_ELEMENTS` or `MOST_BYTES`) is.
+/// Returns the number the limit named `most` (`MOST_ELEMENTS` or `MOST_BYTES`) is.
 fn limit_number(most: &str) -> u64 {
     if most == MOST_BYTES { MOST_BYTES_NUMBER } else { MOST_ELEMENTS_NUMBER }
 }
 
-/// The limit on what an `Indirect` field points at: `MOST_BYTES` for bytes, `MOST_ELEMENTS` for elements.
+/// Returns the limit on what an `Indirect` field points at: `MOST_BYTES` for bytes, `MOST_ELEMENTS` for elements.
 fn most_of(what: &Pointed) -> &'static str {
     if matches!(what, Pointed::Bytes) { MOST_BYTES } else { MOST_ELEMENTS }
 }
 
-/// The glue's limit on the count at `count` of a glued entry's parts, in both glues: `MOST_BYTES` when every array it
-/// counts is of bytes (a shader, private data: bytes, not elements, as a structure's field of bytes), `MOST_ELEMENTS` for
-/// any other array; none when it counts no array, or counts only arrays in whose count the header's range (an exception
-/// line, which the serving glue judges first) already bounds under `MOST_ELEMENTS`.
+/// Returns the glue's limit on the count at `count` of a glued entry's parts, in both glues: `MOST_BYTES` when every
+/// array it counts is of bytes (a shader, private data: bytes, not elements, as a structure's field of bytes),
+/// `MOST_ELEMENTS` for any other array; none when it counts no array, or counts only arrays in whose count the header's
+/// range (an exception line, which the serving glue judges first) already bounds under `MOST_ELEMENTS`.
 fn count_limit(glued: &Glued, count: usize) -> Option<&'static str> {
     let counted: Vec<(bool, bool)> = glued
         .parts
@@ -82,17 +82,17 @@ fn count_limit(glued: &Glued, count: usize) -> Option<&'static str> {
 /// Where a rendering is: a direct crate, which names every API by its alias, never as `crate`.
 const NOWHERE: usize = usize::MAX;
 
-/// The offset of element `index` of an array at `at`, each element of the mirror type `element`.
+/// Returns the offset of element `index` of an array at `at`, each element of the mirror type `element`.
 fn element_at(at: &str, element: &str) -> String {
     format!("{at} + index * size_of::<{element}>()")
 }
 
-/// The end of a record whose mirror is `mirror`, at `at`.
+/// Returns the end of a record whose mirror is `mirror`, at `at`.
 fn end_of(at: &str, mirror: &str) -> String {
     format!("{at} + size_of::<{mirror}>()")
 }
 
-/// The name of a record's `#[repr(C)]` mirror, from its codec's identifier.
+/// Returns the name of a record's `#[repr(C)]` mirror, from its codec's identifier.
 fn mirror_name(ident: &str) -> String {
     let mut name: String = ident.split('_').filter(|part| !part.is_empty()).map(|part| {
         let mut chars = part.chars();
@@ -279,7 +279,7 @@ pub(super) enum Writes {
 }
 
 impl Writes {
-    /// The bytes written, as the generated text names them; none for `Nothing`.
+    /// Returns the bytes written, as the generated text names them; none for `Nothing`.
     pub(super) fn bytes(&self) -> Option<String> {
         match self {
             Writes::Nothing => None,
@@ -288,7 +288,7 @@ impl Writes {
         }
     }
 
-    /// The bytes written, for C.
+    /// Returns the bytes written, for C.
     pub(super) fn c_size(&self) -> Option<String> {
         match self {
             Writes::Nothing => None,
@@ -831,11 +831,13 @@ impl<'g, 'a> Writer<'g, 'a> {
         let _ = writeln!(self.codecs.borrow_mut(), "/// The offsets in `{}` of {}, each with its count's or length's (zero for an object).\npub(crate) const POINTED_{}: [(usize, usize); {}] = [{}];\n", coded.mirror, labels.join(", "), coded.ident.to_ascii_uppercase(), offsets.len(), offsets.join(", "));
     }
 
-    /// What a field of `record` points at, when it points at memory of its own or is an object (an `Indirect`): an object
-    /// of one kind of the set; bytes of the length an exception line names (src/api.rs `Exception::BytesField`); or an
-    /// array of primitives or of structures C lays out, its count the field its `NativeArrayInfo` names, which counts it
-    /// alone. With the name of the count or length field. An error for a pointer of any other form (the record is then no
-    /// form the glues carry); none for a field that is neither.
+    /// Returns what a field of `record` points at, when it points at memory of its own or is an object (an `Indirect`):
+    /// an object of one kind of the set; bytes of the length an exception line names (src/api.rs
+    /// `Exception::BytesField`); or an array of primitives or of structures C lays out, its count the field its
+    /// `NativeArrayInfo` names, which counts it alone.
+    ///
+    /// With the name of the count or length field. An error for a pointer of any other form (the record is then no form
+    /// the glues carry); none for a field that is neither.
     fn pointed(&self, record: &Record, field: &crate::metadata::Field) -> Result<Option<(Pointed, Option<String>)>, ()> {
         let Some((inner, depth, _)) = pointee(&field.ty) else {
             let Some(interface_key) = named(&field.ty).filter(|k| self.g.interface_api.contains_key(k)) else { return Ok(None) };
@@ -872,8 +874,8 @@ impl<'g, 'a> Writer<'g, 'a> {
         Ok(Some((Pointed::Records { coded: Box::new(coded) }, Some(count))))
     }
 
-    /// The byte form of a named structure a field holds by value (`ty`); none for any other type (a nested record of the set
-    /// points at no memory).
+    /// Returns the byte form of a named structure a field holds by value (`ty`); none for any other type (a nested
+    /// record of the set points at no memory).
     fn field_coded(&self, ty: &Type) -> Option<Coded> {
         let named_key = named(ty)?;
         let record = self.g.read.records.get(&named_key)?;
@@ -883,8 +885,8 @@ impl<'g, 'a> Writer<'g, 'a> {
         self.codec_of(&named_key)
     }
 
-    /// The byte form of the record nested in `outer` (whose Rust name is `outer_name`) named `name`, named after `outer`;
-    /// none where `outer` nests no such record or the glues carry no form of it.
+    /// Returns the byte form of the record nested in `outer` (whose Rust name is `outer_name`) named `name`, named
+    /// after `outer`; none where `outer` nests no such record or the glues carry no form of it.
     fn nested_codec(&self, outer: &Record, outer_name: &str, name: &str) -> Option<Coded> {
         let nested = outer.nested.iter().find(|nested| nested.name == name)?;
         let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
@@ -894,8 +896,8 @@ impl<'g, 'a> Writer<'g, 'a> {
         self.codec(nested, &path, &ident, &rust)
     }
 
-    /// The type a field of `ty` has in a record's `#[repr(C)]` mirror: C's primitive, the mirror of a record, an array of
-    /// those; none where the byte forms have no reading either.
+    /// Returns the type a field of `ty` has in a record's `#[repr(C)]` mirror: C's primitive, the mirror of a record,
+    /// an array of those; none where the byte forms have no reading either.
     fn mirror_type(&self, ty: &Type, outer: &Record, outer_name: &str) -> Option<String> {
         if let Some(p) = primitive(ty) {
             return (p != rust_types::BOOL).then(|| p.to_string());
@@ -926,7 +928,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
     }
 
-    /// The expression reading a value of `ty` at byte offset `at` of `bytes`.
+    /// Returns the expression reading a value of `ty` at byte offset `at` of `bytes`.
     fn read_value(&self, ty: &Type, outer: &Record, outer_name: &str, at: &str) -> Option<String> {
         if let Some(p) = primitive(ty) {
             if p == rust_types::BOOL {
@@ -982,7 +984,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
     }
 
-    /// The statement writing `value` of `ty` at byte offset `at` of `bytes`.
+    /// Returns the statement writing `value` of `ty` at byte offset `at` of `bytes`.
     fn write_value(&self, ty: &Type, outer: &Record, outer_name: &str, at: &str, value: &str) -> Option<String> {
         if let Some(p) = primitive(ty) {
             return Some(format!("put_{p}(bytes, {at}, {value});"));
@@ -1047,7 +1049,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
     }
 
-    /// A value passed by value: C's type, Rust's type and how one becomes the other.
+    /// Returns a value passed by value: C's type, Rust's type and how one becomes the other.
     fn value_part(&self, ty: &Type) -> Result<Part, String> {
         if let Some(p) = primitive(ty) {
             if p == rust_types::BOOL {
@@ -1075,14 +1077,14 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
     }
 
-    /// A heap type of the descriptor line as the glue writes it: its enumeration's constant's value (`...RTV.0`), or the
-    /// number where no constant has it.
+    /// Returns a heap type of the descriptor line as the glue writes it: its enumeration's constant's value
+    /// (`...RTV.0`), or the number where no constant has it.
     fn heap_type_value(&self, heap_type: i32) -> String {
         self.g.heap_type_constant(heap_type).map_or(heap_type.to_string(), |constant| format!("{constant}.0"))
     }
 
-    /// The kinds an interface pointer may be, and the path of its `Ref` enum when there are several; an error for an
-    /// interface no kind of the set is (one left out to another API), which the trait does not carry either.
+    /// Returns the kinds an interface pointer may be, and the path of its `Ref` enum when there are several; an error
+    /// for an interface no kind of the set is (one left out to another API), which the trait does not carry either.
     fn object_kinds(&self, interface_key: &Key) -> Result<(Vec<usize>, Option<String>), String> {
         let kinds = self.g.kinds_deriving(interface_key);
         if kinds.is_empty() || !self.g.interface_api.contains_key(interface_key) {
@@ -1093,8 +1095,8 @@ impl<'g, 'a> Writer<'g, 'a> {
         Ok((kinds, enum_path))
     }
 
-    /// Whether a record holds only integers (no float, at any depth): passed by value as one integer of its size by both
-    /// x64 calling conventions when it is 1, 2, 4 or 8 bytes.
+    /// Returns whether a record holds only integers (no float, at any depth): passed by value as one integer of its
+    /// size by both x64 calling conventions when it is 1, 2, 4 or 8 bytes.
     fn integer_record(&self, record: &Record) -> bool {
         record.fields.iter().all(|field| match primitive(&field.ty) {
             Some(p) => !p.starts_with('f'),
@@ -1111,7 +1113,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         })
     }
 
-    /// The C type a value passes by in an entry that reads nothing: its calling convention only.
+    /// Returns the C type a value passes by in an entry that reads nothing: its calling convention only.
     fn by_value_c(&self, ty: &Type) -> Result<String, String> {
         if let Ok(Part::Value { c, .. }) = self.value_part(ty) {
             return Ok(c);
@@ -1138,11 +1140,12 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
     }
 
-    /// The entry of a method a form of the glue does not carry: every parameter by its calling convention only, and
-    /// what it writes: COM's null through each out-pointer to one object or pointer, zero bytes through each value
-    /// out of a fixed size, nothing through arrays and bytes (no count of them is trusted) or anything else. An error
-    /// names a parameter or return whose calling convention the glue does not know; the generator fails on it, for a
-    /// table never holds a null entry.
+    /// Returns the entry of a method a form of the glue does not carry: every parameter by its calling convention only,
+    /// and what it writes: COM's null through each out-pointer to one object or pointer, zero bytes through each value
+    /// out of a fixed size, nothing through arrays and bytes (no count of them is trusted) or anything else.
+    ///
+    /// An error names a parameter or return whose calling convention the glue does not know; the generator fails on it,
+    /// for a table never holds a null entry.
     pub(super) fn refusal(&self, method: &Method) -> Result<Refusal, String> {
         let mut params = Vec::new();
         for param in &method.params {
@@ -1297,7 +1300,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         Ok(Glued { parts, ranges, status, returned, not_yet, returns_pointer })
     }
 
-    /// A parameter an exception line of src/api.rs maps, if any.
+    /// Returns a parameter an exception line of src/api.rs maps, if any.
     fn exception_part(&self, place: &str, method: &Method, param: &Param) -> Result<Option<Part>, String> {
         let position = |name: &str| method.params.iter().position(|p| p.name == name).ok_or_else(|| format!("no parameter {name}"));
         // The descriptor line: a descriptor, a list of them, and a list's count and range flag.
@@ -1375,7 +1378,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         Ok(None)
     }
 
-    /// The names of the text fields of the structure `ty`, if it holds any.
+    /// Returns the names of the text fields of the structure `ty`, if it holds any.
     fn texts_of(&self, ty: &Type) -> Option<String> {
         let named_key = named(ty)?;
         let record = self.g.read.records.get(&named_key)?;
@@ -1386,7 +1389,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         (!coded.texts.is_empty()).then(|| coded.texts.iter().map(|(name, _, _, _)| name.as_str()).collect::<Vec<_>>().join(", "))
     }
 
-    /// An element of an array: a value, or a structure the glue copies as bytes both ways.
+    /// Returns an element of an array: a value, or a structure the glue copies as bytes both ways.
     fn element_part(&self, inner: &Type) -> Result<(Part, u64), String> {
         let (size, _) = primitive_or_record_size(&self.layouts, inner).ok_or("an element of unknown size")?;
         if let Ok(value) = self.value_part(inner) {
@@ -1563,14 +1566,14 @@ impl<'g, 'a> Writer<'g, 'a> {
     }
 }
 
-/// `count * size` as text, with no multiplication by one.
+/// Returns `count * size` as text, with no multiplication by one.
 fn times(count: &str, size: &str) -> String {
     if size == "1" { count.to_string() } else { format!("{count} * {size}") }
 }
 
-/// The size of one element of `size` bytes as the generated text names it: `size_of` of the type it is read and written
-/// as (a value's Rust primitive, COM's GUID mirror, a structure's `#[repr(C)]` mirror), so that the size comes from a
-/// type and no number stands alone; the number for an element of no such type.
+/// Returns the size of one element of `size` bytes as the generated text names it: `size_of` of the type it is read and
+/// written as (a value's Rust primitive, COM's GUID mirror, a structure's `#[repr(C)]` mirror), so that the size comes
+/// from a type and no number stands alone; the number for an element of no such type.
 fn size_text(element: &Part, size: u64) -> String {
     match element {
         Part::Value { c, .. } if primitive_size(c) == Some(size) || c == GUID_ABI => format!("size_of::<{c}>()"),
@@ -1579,14 +1582,14 @@ fn size_text(element: &Part, size: u64) -> String {
     }
 }
 
-/// `size_text` where it stands as a constant generic argument: a `size_of` in braces.
+/// Returns `size_text` where it stands as a constant generic argument: a `size_of` in braces.
 fn size_argument(element: &Part, size: u64) -> String {
     let text = size_text(element, size);
     if text.starts_with("size_of") { format!("{{ {text} }}") } else { text }
 }
 
-/// The size in bytes of the Rust primitive named `c`, as the generated code (on a 64-bit target, the metadata's)
-/// lays it out; none for any other name.
+/// Returns the size in bytes of the Rust primitive named `c`, as the generated code (on a 64-bit target, the
+/// metadata's) lays it out; none for any other name.
 fn primitive_size(c: &str) -> Option<u64> {
     let (size, _) = rust_types::number_layout(c)?;
     u64::try_from(size).ok()
@@ -1609,7 +1612,7 @@ fn value_c(part: &Part) -> String {
     }
 }
 
-/// One byte of an array of bytes.
+/// Returns one byte of an array of bytes.
 fn bytes_element() -> Part {
     Part::Value { c: rust_types::U8.to_string(), rust: rust_types::U8.to_string(), form: ValueForm::Same }
 }
@@ -1741,8 +1744,9 @@ fn generation_with(failures: &[String]) -> Result<String, String> {
     answer
 }
 
-/// The refusals of the UINT64s and SIZE_Ts a Direct3D 12 method reaches, as (method or structure, field), by `judged`
-/// (src/api.rs `UINT64_JUDGED`): a number passes; an address, or one no line judges, refuses the method (default deny).
+/// Returns the refusals of the UINT64s and SIZE_Ts a Direct3D 12 method reaches, as (method or structure, field), by
+/// `judged` (src/api.rs `UINT64_JUDGED`): a number passes; an address, or one no line judges, refuses the method
+/// (default deny).
 fn uint64_refusals(found: Vec<(String, String)>, judged: &[(&str, &str, crate::api::Uint64)]) -> Vec<String> {
     found
         .into_iter()
@@ -1758,9 +1762,9 @@ fn uint64_refusals(found: Vec<(String, String)>, judged: &[(&str, &str, crate::a
         .collect()
 }
 
-/// Every UINT64 `ty` reaches among `records`, as (method or structure, parameter or field): the type itself (a parameter
-/// of `owner` named `name`), what it points at, each element of a fixed array, and the fields of each structure or union
-/// it holds, once per structure (`seen`).
+/// Finds every UINT64 `ty` reaches among `records`, as (method or structure, parameter or field): the type itself (a
+/// parameter of `owner` named `name`), what it points at, each element of a fixed array, and the fields of each
+/// structure or union it holds, once per structure (`seen`).
 fn uint64s(records: &BTreeMap<Key, Record>, owner: &str, name: &str, ty: &Type, seen: &mut BTreeSet<String>, found: &mut Vec<(String, String)>) {
     match ty {
         Type::U64 | Type::I64 | Type::USize | Type::ISize => found.push((owner.to_string(), name.to_string())),
@@ -1783,13 +1787,13 @@ fn uint64s(records: &BTreeMap<Key, Record>, owner: &str, name: &str, ty: &Type, 
     }
 }
 
-/// Whether `one` and `other` name one kind: both present and equal (none on either side is no kind).
+/// Returns whether `one` and `other` name one kind: both present and equal (none on either side is no kind).
 fn same_present(one: Option<usize>, other: Option<usize>) -> bool {
     one.is_some() && one == other
 }
 
-/// Whether an object argument of `kinds` is judged by its device: some kind, and every one of them in `judged` (an argument
-/// of no kind is judged by nothing).
+/// Returns whether an object argument of `kinds` is judged by its device: some kind, and every one of them in `judged`
+/// (an argument of no kind is judged by nothing).
 fn all_judged(kinds: &[usize], judged: &BTreeSet<usize>) -> bool {
     !kinds.is_empty() && kinds.iter().all(|kind| judged.contains(kind))
 }
@@ -1862,7 +1866,7 @@ mod uint64_tests {
         );
     }
 
-    /// A UINT64 in a fixed array is found, one place for the array.
+    /// Checks that a UINT64 in a fixed array is found, one place for the array.
     #[test]
     fn a_uint64_in_an_array_is_found_once() {
         use std::collections::{BTreeMap, BTreeSet};
@@ -1873,7 +1877,7 @@ mod uint64_tests {
         assert_eq!(found, vec![("M".to_string(), "p".to_string())]);
     }
 
-    /// A structure reached twice is walked once.
+    /// Checks that a structure reached twice is walked once.
     ///
     /// The fields of D3D12_RANGE (Begin and End, SIZE_T), through ID3D12Resource::Unmap's pWrittenRange in the pinned
     /// metadata; the second walk adds nothing.
@@ -1966,14 +1970,14 @@ mod size_tests {
 
 #[cfg(test)]
 mod limit_tests {
-    /// The value a limit's text (`1 << n`) states, as the emitted code computes it.
+    /// Returns the value a limit's text (`1 << n`) states, as the emitted code computes it.
     fn shifted(text: &str) -> Option<u64> {
         let (one, shift) = text.split_once(" << ")?;
         (one == "1").then_some(())?;
         1_u64.checked_shl(shift.parse().ok()?)
     }
 
-    /// The text COM's bookkeeping crate defines the constant the limit `path` names as.
+    /// Returns the text COM's bookkeeping crate defines the constant the limit `path` names as.
     fn defined(path: &str) -> Option<&'static str> {
         let name = path.strip_prefix("wcontainers_component_object_model_direct::")?;
         let template = include_str!("../templates/component-object-model-direct/implementation.rs");
@@ -2065,7 +2069,7 @@ mod by_value_tests {
     use super::{FOUNDATION, Generator, Writer};
     use crate::metadata::{Field, Record, RecordKind};
 
-    /// A type naming `namespace`.`name`, made from `template`, a named type the metadata holds.
+    /// Returns a type naming `namespace`.`name`, made from `template`, a named type the metadata holds.
     pub(super) fn named_type(template: &Type, namespace: &str, name: &str) -> Type {
         let mut ty = template.clone();
         if let Type::Name(type_name) = &mut ty {
@@ -2075,7 +2079,7 @@ mod by_value_tests {
         ty
     }
 
-    /// A record of `kind` with `fields` (name, type) and the nested records `nested`.
+    /// Returns a record of `kind` with `fields` (name, type) and the nested records `nested`.
     pub(super) fn record(namespace: &str, name: &str, kind: RecordKind, fields: Vec<(&str, Type)>, nested: Vec<Record>) -> Record {
         Record {
             namespace: namespace.to_string(),
@@ -2089,9 +2093,9 @@ mod by_value_tests {
         }
     }
 
-    /// A value passed by its calling convention alone: a record of integers only (in arrays, nested records, records it
-    /// names, and typedefs of a number) as the unsigned integer of its 1, 2, 4 or 8 bytes; a record holding a float, or of
-    /// another size, fails; a text typedef is a pointer to bytes; COM's status by value fails.
+    /// Checks that a value passed by its calling convention alone: a record of integers only (in arrays, nested
+    /// records, records it names, and typedefs of a number) as the unsigned integer of its 1, 2, 4 or 8 bytes; a record
+    /// holding a float, or of another size, fails; a text typedef is a pointer to bytes; COM's status by value fails.
     ///
     /// Made up: records of the namespace `Made`, and the Foundation typedefs PSTR and HRESULT as the header declares them.
     #[test]
@@ -2239,7 +2243,7 @@ mod made_up_tests {
         test(&Writer::new(&generator));
     }
 
-    /// A named field type the metadata holds, to make named types from.
+    /// Returns a named field type the metadata holds, to make named types from.
     fn template(read: &crate::metadata::Namespaces) -> Type {
         read.records.values().flat_map(|r| &r.fields).map(|f| &f.ty).find(|ty| matches!(ty, Type::Name(name) if !name.namespace.is_empty())).cloned().expect("a named field type")
     }
@@ -2364,10 +2368,12 @@ mod made_up_tests {
         });
     }
 
-    /// A structure holding a structure with a text, by value or in an array, has no byte form, and an array of a
-    /// structure with a text crosses in only, counted by a parameter. An array of a nested structure is read and written
-    /// element by element through the nested structure's own byte form, named after the structure holding it and its
-    /// namespace, each element passed as the reference it already is; a nested type the structure does not nest has none.
+    /// Checks that a structure holding a structure with a text, by value or in an array, has no byte form, and an array
+    /// of a structure with a text crosses in only, counted by a parameter.
+    ///
+    /// An array of a nested structure is read and written element by element through the nested structure's own byte
+    /// form, named after the structure holding it and its namespace, each element passed as the reference it already
+    /// is; a nested type the structure does not nest has none.
     ///
     /// Made up: in COM's set, `Made.TEXTED` (a `PSTR`), `Made.HOLDS_TEXT` and `Made.TEXTS` holding it by value and in an
     /// array of two, and `made.up.ARRAY_NESTED` holding an array of two of its nested `ANON` (a `u32`).
@@ -2432,8 +2438,8 @@ mod made_up_tests {
         });
     }
 
-    /// A GUID by pointer, in or out, is COM's `Guid` laid out in its 16 bytes, holding no text, field, GPU address, pointer
-    /// or picked member; a GUID by value is COM's `Guid` crossing as its C form.
+    /// Checks that a GUID by pointer, in or out, is COM's `Guid` laid out in its 16 bytes, holding no text, field, GPU
+    /// address, pointer or picked member; a GUID by value is COM's `Guid` crossing as its C form.
     ///
     /// Made up: a method `M` taking a `const GUID*` in and a `GUID*` out, and one taking a GUID by value.
     #[test]
@@ -2466,7 +2472,7 @@ mod made_up_tests {
         });
     }
 
-    /// The offset of the field that picks a union's member is the field's own, wherever it lies.
+    /// Checks that the offset of the field that picks a union's member is the field's own, wherever it lies.
     ///
     /// Made up from the Direct3D set: D3D12_RESOURCE_BARRIER has a `u32` before its `Type`, which then lies at 4.
     #[test]
@@ -2520,19 +2526,19 @@ mod made_up_tests {
         });
     }
 
-    /// A parameter of `ty` named `name`, in or out as `is_in` and `is_out` say, with `attributes`.
+    /// Returns a parameter of `ty` named `name`, in or out as `is_in` and `is_out` say, with `attributes`.
     fn param(name: &str, ty: Type, is_in: bool, is_out: bool, attributes: Vec<Attribute>) -> Param {
         Param { name: name.to_string(), ty, is_in, is_out, is_optional: false, attributes }
     }
 
-    /// A method named `name` taking `params` and returning nothing.
+    /// Returns a method named `name` taking `params` and returning nothing.
     fn method(name: &str, params: Vec<Param>) -> Method {
         Method { name: name.to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() }
     }
 
-    /// A refusing entry writes through each pointer out only and not counted: null for an object of the set or not, or for
-    /// an address (a pointer to a pointer); zeros of a value's size; nothing through a pointer to void, one in, or one
-    /// counted.
+    /// Checks that a refusing entry writes through each pointer out only and not counted: null for an object of the set
+    /// or not, or for an address (a pointer to a pointer); zeros of a value's size; nothing through a pointer to void,
+    /// one in, or one counted.
     ///
     /// Made up: in COM's set, a method out-pointing at IStream (an interface of IUnknown's namespace outside the set), at
     /// IUnknown, at a pointer, at a `u32` and at void, and in-pointing and counted-pointing at a `u32`.
@@ -2561,8 +2567,8 @@ mod made_up_tests {
         });
     }
 
-    /// A Direct3D 12 method reaching a UINT64 no line of src/api.rs judges, as a parameter or as a field of a structure it
-    /// points at or returns, is refused, naming each once.
+    /// Checks that a Direct3D 12 method reaching a UINT64 no line of src/api.rs judges, as a parameter or as a field of
+    /// a structure it points at or returns, is refused, naming each once.
     ///
     /// Made up: `ID3D12Made::M` taking a UINT64 `Planted` and two pointers to `Made.S`, whose field `Wide` is a UINT64, and
     /// returning a pointer to `Made.T`, which holds a UINT64 `Long` and an `S`.
@@ -2586,9 +2592,9 @@ mod made_up_tests {
         });
     }
 
-    /// A pointer the callee writes through is one out only, or in and out to memory that is not const: an array it writes
-    /// is an array out, any other an array in, and an array of void is bytes in or refused out; a structure both in and out
-    /// is refused.
+    /// Checks that a pointer the callee writes through is one out only, or in and out to memory that is not const: an
+    /// array it writes is an array out, any other an array in, and an array of void is bytes in or refused out; a
+    /// structure both in and out is refused.
     ///
     /// Made up: in COM's set, a method counting `u32` arrays by its first parameter: in to memory that is not const, out
     /// to const memory, in and out to const memory, and in and out to memory that is not const; and one taking a structure
@@ -2625,10 +2631,10 @@ mod made_up_tests {
         });
     }
 
-    /// The counting rules of a method's parameters, each refusing what it does not carry: a count of an array in and out
-    /// is dropped from the trait; a count by pointer is a UINT; an interface out takes the nearest GUID by pointer before
-    /// it as its id; an array out counted by pointer is carried only as the method's one out; a not-yet line needs a
-    /// status and no out.
+    /// Checks that the counting rules of a method's parameters, each refusing what it does not carry: a count of an
+    /// array in and out is dropped from the trait; a count by pointer is a UINT; an interface out takes the nearest
+    /// GUID by pointer before it as its id; an array out counted by pointer is carried only as the method's one out; a
+    /// not-yet line needs a status and no out.
     ///
     /// Made up: in the Direct3D 11 set, methods `M` of COM's set of each shape, and a method `GetData` returning nothing
     /// at Direct3D 11's not-yet line (`ID3D11DeviceContext::GetData`).
@@ -2675,9 +2681,10 @@ mod made_up_tests {
         });
     }
 
-    /// An object made of an interface several kinds derive is of one of them, asked for the most derived first (of kinds
-    /// equally derived, the first found); an array of such objects out is refused. Both hold where the interface is recorded
-    /// as one of those kinds' own.
+    /// Checks that an object made of an interface several kinds derive is of one of them, asked for the most derived
+    /// first (of kinds equally derived, the first found); an array of such objects out is refused.
+    ///
+    /// Both hold where the interface is recorded as one of those kinds' own.
     ///
     /// Made up: in the Direct3D 11 set, ID3D11Asynchronous (the base of the counter, of the query and of the query's
     /// predicate, the predicate and the query each of five interfaces and the counter of four) recorded as the counter's

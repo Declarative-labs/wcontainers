@@ -42,7 +42,7 @@ struct Pick {
     what: String,
 }
 
-/// A limit of src/glue.rs's, as a number.
+/// Returns a limit of src/glue.rs's, as a number.
 fn limit_number(text: &str) -> u64 {
     if text == super::MOST_BYTES { MOST_BYTES } else { MOST }
 }
@@ -65,9 +65,9 @@ const CHECKED_BIT: u32 = 32;
 /// The bit of a word of `answered` set when a case or export reached its answer with its interface id passed null.
 const NULL_RIID_BIT: u32 = 33;
 
-/// The size in C of a single out a failed call of the serving glue writes zeros to (src/glue_write.rs: every out is
-/// written on every path, zeros on failure), as C names it; none for an array out (zeros only within the glue's limit), a
-/// fixed array out (no entry that can fail has one) and a mapping (the lent memory's own rule).
+/// Returns the size in C of a single out a failed call of the serving glue writes zeros to (src/glue_write.rs: every
+/// out is written on every path, zeros on failure), as C names it; none for an array out (zeros only within the glue's
+/// limit), a fixed array out (no entry that can fail has one) and a mapping (the lent memory's own rule).
 fn failure_zeroed_size(part: &Part) -> Option<String> {
     match part {
         Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => Some("sizeof(void *)".to_string()),
@@ -78,7 +78,7 @@ fn failure_zeroed_size(part: &Part) -> Option<String> {
     }
 }
 
-/// Whether a glued entry takes the id of the interface it hands out (`REFIID riid, void** ppv`).
+/// Returns whether a glued entry takes the id of the interface it hands out (`REFIID riid, void** ppv`).
 fn takes_riid(glued: &Glued) -> bool {
     glued.parts.iter().any(|(_, part)| matches!(part, Part::Riid | Part::InterfaceOut { .. }))
 }
@@ -92,7 +92,7 @@ struct Reach {
     unreachable_interfaces: BTreeSet<String>,
 }
 
-/// The C type of a Rust C-side type the glue's `c_signature` names.
+/// Returns the C type of a Rust C-side type the glue's `c_signature` names.
 fn c_type(rust: &str) -> &'static str {
     match rust {
         "Raw" => "void *",
@@ -151,8 +151,8 @@ struct Plan {
 }
 
 impl Writer<'_, '_> {
-    /// One call of a table entry or an export, as C code inside a `case`: the arguments chosen, the call through the
-    /// function read from the table (or the export's address), and what it handed out kept.
+    /// Returns one call of a table entry or an export, as C code inside a `case`: the arguments chosen, the call
+    /// through the function read from the table (or the export's address), and what it handed out kept.
     fn c_call(&self, plan: &Plan, glued: &Glued, method: &Method, place: &str, function: &str, this: Option<&str>) -> Result<(String, Vec<Pick>), String> {
         let (parameters, returned) = self.c_signature(glued);
         let mut types: Vec<String> = Vec::new();
@@ -478,8 +478,8 @@ impl Writer<'_, '_> {
         Ok((text, picks))
     }
 
-    /// The C caller's source, the exports' fields in the order C takes them, how many entries it calls, the cases'
-    /// names and what it can reach.
+    /// Returns the C caller's source, the exports' fields in the order C takes them, how many entries it calls, the
+    /// cases' names and what it can reach.
     fn c_caller(&self, plan: &Plan) -> Result<Caller, String> {
         let g = self.g;
         let mut c = String::new();
@@ -671,23 +671,24 @@ impl Writer<'_, '_> {
         })
     }
 
-    /// The C caller's number of the interface a kind's objects are first obtained as (its oldest version's), or -1.
+    /// Returns the C caller's number of the interface a kind's objects are first obtained as (its oldest version's), or
+    /// -1.
     fn kind_interface(&self, plan: &Plan, kind: usize) -> String {
         plan.index.get(&self.g.kinds[kind].root).map_or("-1".to_string(), ToString::to_string)
     }
 
-    /// Whether `param` of the method at `place` is a description an exception line has the glues judge.
+    /// Returns whether `param` of the method at `place` is a description an exception line has the glues judge.
     fn checked_param(&self, place: &str, param: &str) -> bool {
         self.g.checked_rule(place, param).is_some()
     }
 
-    /// Whether a glued entry takes a description an exception line has the glues judge.
+    /// Returns whether a glued entry takes a description an exception line has the glues judge.
     fn has_checked(&self, glued: &Glued, method: &Method, place: &str) -> bool {
         glued.parts.iter().zip(&method.params).any(|((_, part), param)| matches!(part, Part::StructIn { .. }) && self.checked_param(place, &param.name))
     }
 
-    /// The kinds of object a glued entry or export of `api` can hand out: its objects out, and for an interface asked
-    /// by its id any kind of the API (the API's `UnknownObject`, asked for that id).
+    /// Returns the kinds of object a glued entry or export of `api` can hand out: its objects out, and for an interface
+    /// asked by its id any kind of the API (the API's `UnknownObject`, asked for that id).
     fn kinds_made(&self, glued: &Glued, api: usize) -> Vec<usize> {
         let mut made = Vec::new();
         for (_, part) in &glued.parts {
@@ -718,7 +719,8 @@ impl Writer<'_, '_> {
         made
     }
 
-    /// The interfaces an object of `kind` answers by QueryInterface: its own chain with every base, and its faces'.
+    /// Returns the interfaces an object of `kind` answers by QueryInterface: its own chain with every base, and its
+    /// faces'.
     fn answered(&self, plan: &Plan, kind: usize) -> BTreeSet<usize> {
         let g = self.g;
         let k = &g.kinds[kind];
@@ -729,8 +731,8 @@ impl Writer<'_, '_> {
         keys.iter().filter_map(|key| plan.index.get(key).copied()).collect()
     }
 
-    /// From the exports, what the caller can come to hold: every interface of every kind made, and what the entries of
-    /// those interfaces make in turn, until nothing more is made.
+    /// Returns, from the exports, what the caller can come to hold: every interface of every kind made, and what the
+    /// entries of those interfaces make in turn, until nothing more is made.
     fn reach(&self, plan: &Plan, case_interface: &[usize], case_makes: &[Vec<usize>], export_makes: &[usize]) -> Reach {
         let g = self.g;
         let is_a = |have: usize, want: usize| g.bases_of(&plan.interfaces[have]).iter().any(|base| plan.index.get(base) == Some(&want));
@@ -755,9 +757,11 @@ impl Writer<'_, '_> {
         Reach { reachable, unreachable_interfaces }
     }
 
-    /// The APIs whose hostile crates count the calls they are asked (src/glue_hostile.rs HOSTILE_ASKED): the API of each
-    /// case and export of the C caller with an out-pointer through which, passed null, the call goes on and hands out
-    /// nothing, whose null sweep reads that count. Worked out once from the C caller itself.
+    /// Returns the APIs whose hostile crates count the calls they are asked (src/glue_hostile.rs HOSTILE_ASKED): the
+    /// API of each case and export of the C caller with an out-pointer through which, passed null, the call goes on and
+    /// hands out nothing, whose null sweep reads that count.
+    ///
+    /// Worked out once from the C caller itself.
     pub(super) fn asked_apis(&self) -> Result<BTreeSet<usize>, String> {
         if let Some(apis) = self.asked.borrow().as_ref() {
             return Ok(apis.clone());
@@ -782,7 +786,7 @@ impl Writer<'_, '_> {
         Ok(apis)
     }
 
-    /// The exports of `api` the serving glue writes, as write_direct selects them.
+    /// Returns the exports of `api` the serving glue writes, as write_direct selects them.
     fn export_functions(&self, api: usize) -> Vec<&Method> {
         let g = self.g;
         let spec = g.apis[api];
@@ -815,7 +819,7 @@ impl OutKind {
     /// Every kind, in the order the C caller's crate lists their counts.
     pub(super) const ALL: [OutKind; 4] = [OutKind::Single, OutKind::Array, OutKind::Counted, OutKind::InOut];
 
-    /// The kind's name in the C caller's crate.
+    /// Returns the kind's name in the C caller's crate.
     pub(super) fn name(self) -> &'static str {
         match self {
             OutKind::Single => "single",
@@ -825,7 +829,7 @@ impl OutKind {
         }
     }
 
-    /// The kind of out-pointer `param` is, from its annotation; none for a parameter the callee does not write.
+    /// Returns the kind of out-pointer `param` is, from its annotation; none for a parameter the callee does not write.
     pub(super) fn of(param: &crate::metadata::Param) -> Option<OutKind> {
         if !param.is_out {
             return None;
@@ -848,21 +852,23 @@ impl OutKind {
 /// The width of each call's masks of parameters: a mask is a `u32` (`CASE_OUTS`, `EXPORT_OUTS`, `NULL_ANSWERED`).
 const OUT_BITS: usize = 32;
 
-/// Each out-pointer of a glued call, one bit per parameter. Read after `null_answered` passed the call, which refuses an
-/// out-pointer past `OUT_BITS`, where the bits end.
+/// Returns each out-pointer of a glued call, one bit per parameter.
+///
+/// Read after `null_answered` passed the call, which refuses an out-pointer past `OUT_BITS`, where the bits end.
 fn out_bits(glued: &Glued) -> u32 {
     let bits = std::iter::successors(Some(1_u32), |bit| bit.checked_shl(1));
     glued.parts.iter().zip(bits).filter(|((_, part), _)| is_out_pointer(part)).map(|(_, bit)| bit).sum()
 }
 
-/// The out-pointers of an entry through which, passed null, the call goes on, reaches the implementation exactly as a
-/// call with it given does and hands nothing out through it: every parameter the header annotates as optional and
-/// written (`OutKind::of`, of whatever kind), the header's promise. A required one passed null is outside the header's
-/// contract: the sweep still passes it null (a status answers E_POINTER, and nothing may leak), but promises no more.
-/// One bit per parameter: an out-pointer past the mask's width fails generation here, the first reading of every
-/// glued call, so every mask after it holds all of its call's out-pointers. The C caller's sweep passes null exactly the
-/// pointers the glue reads as written (`is_out_pointer`); the two readings must name the same parameters, or nothing is
-/// written.
+/// Returns the out-pointers of an entry through which, passed null, the call goes on, reaches the implementation
+/// exactly as a call with it given does and hands nothing out through it: every parameter the header annotates as
+/// optional and written (`OutKind::of`, of whatever kind), the header's promise.
+///
+/// A required one passed null is outside the header's contract: the sweep still passes it null (a status answers
+/// E_POINTER, and nothing may leak), but promises no more. One bit per parameter: an out-pointer past the mask's width
+/// fails generation here, the first reading of every glued call, so every mask after it holds all of its call's
+/// out-pointers. The C caller's sweep passes null exactly the pointers the glue reads as written (`is_out_pointer`);
+/// the two readings must name the same parameters, or nothing is written.
 fn null_answered(glued: &Glued, method: &Method, place: &str) -> Result<u32, String> {
     let mut mask = 0_u32;
     for (position, ((_, part), param)) in glued.parts.iter().zip(&method.params).enumerate() {
@@ -880,7 +886,8 @@ fn null_answered(glued: &Glued, method: &Method, place: &str) -> Result<u32, Str
     Ok(mask)
 }
 
-/// Every parameter of `method` the header annotates as optional and written, with its kind: one row per parameter.
+/// Returns every parameter of `method` the header annotates as optional and written, with its kind: one row per
+/// parameter.
 fn optional_outs(method: &Method) -> Vec<(u32, OutKind)> {
     method
         .params
@@ -891,8 +898,8 @@ fn optional_outs(method: &Method) -> Vec<(u32, OutKind)> {
         .collect()
 }
 
-/// The bytes a value out of a fixed size writes (a value, a structure, a fixed array), which the comparing sweep compares;
-/// none for any other part.
+/// Returns the bytes a value out of a fixed size writes (a value, a structure, a fixed array), which the comparing
+/// sweep compares; none for any other part.
 fn fixed_out_size(part: &Part) -> Option<u64> {
     match part {
         Part::ValueOut { size, .. } => Some(*size),
@@ -902,23 +909,23 @@ fn fixed_out_size(part: &Part) -> Option<u64> {
     }
 }
 
-/// The optional out-pointers of an entry the glues serve that the comparing sweep passes null while another out of a
-/// fixed size is written (bit n: parameter n), of the entry's optional out-pointers `optional` (`null_answered`'s, each
-/// below 32): a call with it null must write every other out as a call with it given does, the header's promise that a
-/// null optional out drops only its own answer.
+/// Returns the optional out-pointers of an entry the glues serve that the comparing sweep passes null while another out
+/// of a fixed size is written (bit n: parameter n), of the entry's optional out-pointers `optional` (`null_answered`'s,
+/// each below 32): a call with it null must write every other out as a call with it given does, the header's promise
+/// that a null optional out drops only its own answer.
 fn compared_outs(glued: &Glued, optional: u32) -> u32 {
     let fixed: Vec<u32> = glued.parts.iter().enumerate().filter(|(_, (_, part))| fixed_out_size(part).is_some()).filter_map(|(position, _)| u32::try_from(position).ok()).collect();
     (0..u32::BITS).filter(|position| optional >> position & 1 == 1 && fixed.iter().any(|other| other != position)).map(|position| 1 << position).fold(0, core::ops::BitOr::bitor)
 }
 
-/// Whether a part is a pointer the callee writes through (an out-pointer, which the sweep passes null).
+/// Returns whether a part is a pointer the callee writes through (an out-pointer, which the sweep passes null).
 fn is_out_pointer(part: &Part) -> bool {
     matches!(part, Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::FixedOut { .. } | Part::BytesOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } | Part::CountByPointer)
 }
 
-/// A call of an entry that refuses its method: arguments of the right types and any values where it reads and writes
-/// nothing, an out-buffer of exactly the size it writes where it writes (null now and then), its answer checked and
-/// what it wrote checked to be COM's null or zeros.
+/// Returns a call of an entry that refuses its method: arguments of the right types and any values where it reads and
+/// writes nothing, an out-buffer of exactly the size it writes where it writes (null now and then), its answer checked
+/// and what it wrote checked to be COM's null or zeros.
 fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Result<String, String> {
     let mut c_types = vec!["void *".to_string()];
     let mut args = vec!["this".to_string()];
@@ -963,8 +970,8 @@ fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Resul
 }
 
 impl Writer<'_, '_> {
-    /// A case of an entry the serving glue answers itself (the descriptor line's start or increment): the call, its answer
-    /// kept (a start, for descriptors to come) and checked against what the line promises.
+    /// Returns a case of an entry the serving glue answers itself (the descriptor line's start or increment): the call,
+    /// its answer kept (a start, for descriptors to come) and checked against what the line promises.
     fn answered_call(&self, place: &str, refusal: &super::Refusal, function: &str) -> Result<String, String> {
         let mut text = String::new();
         if self.answers_address(place) {
@@ -2187,8 +2194,8 @@ mod tests {
         assert_eq!(in_read_as_out, Err("I::M: parameter 0 (Value) is not written by its annotation but written by the glue's reading".to_string()));
     }
 
-    /// A refused entry is called with a random number of each parameter's own C type, a floating-point one for a floating-point
-    /// parameter, whatever its width.
+    /// Checks that a refused entry is called with a random number of each parameter's own C type, a floating-point one
+    /// for a floating-point parameter, whatever its width.
     #[test]
     fn a_refused_entry_is_called_with_floats_for_its_floats() {
         let params = [crate::rust_types::F32, crate::rust_types::F64, crate::rust_types::U32].map(|ty| (String::new(), ty.to_string(), super::super::Writes::Nothing)).to_vec();
@@ -2204,8 +2211,9 @@ mod tests {
         assert_eq!(super::MOST_TEXT_UNITS, 65_536);
     }
 
-    /// Each Rust type the glue's C side names is the C type of the same width and signedness (C's `<stdint.h>`, with
-    /// `intptr_t` and `uintptr_t` for the pointer-sized integers), and a type it has no form for is none.
+    /// Checks that each Rust type the glue's C side names is the C type of the same width and signedness (C's
+    /// `<stdint.h>`, with `intptr_t` and `uintptr_t` for the pointer-sized integers), and a type it has no form for is
+    /// none.
     #[test]
     fn each_rust_type_of_the_c_side_is_the_c_type_of_its_width() {
         let pairs = [
@@ -2224,8 +2232,8 @@ mod tests {
         }
     }
 
-    /// An out-pointer at parameter 31 has its bit; one at parameter 32, past the masks' 32 bits, fails generation,
-    /// whether optional or not.
+    /// Checks that an out-pointer at parameter 31 has its bit; one at parameter 32, past the masks' 32 bits, fails
+    /// generation, whether optional or not.
     #[test]
     fn an_out_pointer_past_the_masks_width_fails_generation() {
         let with_out_at = |at: usize, optional: bool| {
@@ -2243,8 +2251,8 @@ mod tests {
         assert_eq!(null_answered(&glued(vec![value(); 33]), &method(thirty_three_in), "I::M"), Ok(0), "a value past 32 bits is no out-pointer");
     }
 
-    /// The kinds a call's parts make: an array of objects out its one kind, a bound object out the kind its API's line
-    /// binds, and nothing for a name or an API no line binds.
+    /// Checks that the kinds a call's parts make: an array of objects out its one kind, a bound object out the kind its
+    /// API's line binds, and nothing for a name or an API no line binds.
     ///
     /// Made up: parts over the Direct3D 11 set (with DXGI). Its one Binds line (src/api.rs) binds DXGI's `Buffer` to
     /// ID3D11Texture2D.

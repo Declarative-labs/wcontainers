@@ -53,7 +53,8 @@ const STAGE_MARK: &str = "@";
 const METHOD: &str = "@METHOD@";
 const STAGE_DOC: &str = "@STAGE_DOC@";
 
-/// The trait of `stage` the stages a function of `STAGES_TAKEN` takes implement: `TakesPreparedPointsAsSquares`.
+/// Returns the trait of `stage` the stages a function of `STAGES_TAKEN` takes implement:
+/// `TakesPreparedPointsAsSquares`.
 fn taken_marker(function: &str) -> String {
     format!("Takes{}", type_name(function))
 }
@@ -72,7 +73,7 @@ struct Stage {
     pascal: String,
 }
 
-/// The stages, in the enumeration's order (its count left out).
+/// Returns the stages, in the enumeration's order (its count left out).
 fn stages(header: &Header) -> Vec<Stage> {
     header
         .enumerations
@@ -86,12 +87,12 @@ fn stages(header: &Header) -> Vec<Stage> {
         .collect()
 }
 
-/// A shader type as a signature names it: a shader by stage carries `STAGE_MARK` where its stage goes.
+/// Returns a shader type as a signature names it: a shader by stage carries `STAGE_MARK` where its stage goes.
 fn handle_type(handle: &str) -> String {
     if by_stage(handle) { format!("{}{STAGE_MARK}", type_name(handle)) } else { type_name(handle) }
 }
 
-/// The stages a function of a shader by stage is offered for, each with its method.
+/// Returns the stages a function of a shader by stage is offered for, each with its method.
 fn offered_stages(function: &str, header: &Header) -> Result<Vec<(Stage, String)>, String> {
     if let Some((_, taken)) = STAGES_TAKEN.iter().find(|(name, _)| *name == function) {
         return taken
@@ -121,15 +122,15 @@ fn offered_stages(function: &str, header: &Header) -> Result<Vec<(Stage, String)
         .collect())
 }
 
-/// Why a function is not offered: one of `NOT_OFFERED`, or a free (a shader type's drop, or inside the copy that reads
-/// what the bridge filled).
+/// Returns why a function is not offered: one of `NOT_OFFERED`, or a free (a shader type's drop, or inside the copy
+/// that reads what the bridge filled).
 fn not_offered(name: &str) -> Option<&'static str> {
     NOT_OFFERED.iter().find(|(offered, _)| *offered == name).map(|(_, reason)| *reason).or_else(|| {
         name.ends_with("_free").then_some("a free: a shader type's drop, or inside the copy that reads what the bridge filled")
     })
 }
 
-/// A structure holding only bridge memory and its count: read out as a `Vec` of its element.
+/// Returns a structure holding only bridge memory and its count: read out as a `Vec` of its element.
 fn container(name: &str) -> Option<&'static str> {
     match name {
         "wc_bytes" => Some(rust_types::U8),
@@ -139,17 +140,17 @@ fn container(name: &str) -> Option<&'static str> {
     }
 }
 
-/// `wc_flat_type` to `FlatType`.
+/// Returns `wc_flat_type` to `FlatType`.
 fn type_name(c: &str) -> String {
     crate::names::pascal_case_of_upper_snake(c.trim_start_matches("wc_"))
 }
 
-/// `wc_prepared_variant` to `prepared_variant`.
+/// Returns `wc_prepared_variant` to `prepared_variant`.
 fn method_name(c: &str) -> String {
     crate::names::escaped(c.strip_prefix("wc_").unwrap_or(c).to_string())
 }
 
-/// The number an array length names: a number, a define, or an enumerator's place (`WC_STAGES` is the third).
+/// Returns the number an array length names: a number, a define, or an enumerator's place (`WC_STAGES` is the third).
 fn length(header: &Header, name: &str) -> Result<usize, String> {
     if let Ok(number) = name.parse() {
         return Ok(number);
@@ -215,7 +216,7 @@ fn scalar_kind(base: &str, header: &Header) -> Result<FieldKind, String> {
     Err(format!("{base}: no rule"))
 }
 
-/// The kinds of a structure's fields, a pointer's count field consumed with it.
+/// Returns the kinds of a structure's fields, a pointer's count field consumed with it.
 fn fields(name: &str, header: &Header) -> Result<Vec<(String, FieldKind)>, String> {
     let fields = header.structures.get(name).ok_or_else(|| format!("{name}: no structure"))?;
     let mut out = Vec::new();
@@ -253,7 +254,7 @@ fn fields(name: &str, header: &Header) -> Result<Vec<(String, FieldKind)>, Strin
     Ok(out)
 }
 
-/// The handles the kind holds, in the order met (each a generic parameter of the owned structure).
+/// Finds the handles the kind holds, in the order met (each a generic parameter of the owned structure).
 fn handles_of(kind: &FieldKind, header: &Header, out: &mut Vec<String>) {
     match kind {
         FieldKind::Handle(handle) => {
@@ -281,7 +282,7 @@ fn handles_of(kind: &FieldKind, header: &Header, out: &mut Vec<String>) {
     }
 }
 
-/// The handles a structure holds: its generic parameters.
+/// Returns the handles a structure holds: its generic parameters.
 fn handles(name: &str, header: &Header) -> Vec<String> {
     let mut out = Vec::new();
     for (_, kind) in fields(name, header).unwrap_or_default() {
@@ -294,8 +295,8 @@ fn generic(name: &str, header: &Header) -> bool {
     !handles(name, header).is_empty()
 }
 
-/// `SpirvCommonForm<Self::SpirvCommon>` (with `prefix` "Self::"), the owned type of a structure; with a prefix, a
-/// shader by stage carries `STAGE_MARK`.
+/// Returns `SpirvCommonForm<Self::SpirvCommon>` (with `prefix` "Self::"), the owned type of a structure; with a prefix,
+/// a shader by stage carries `STAGE_MARK`.
 fn owned_structure(name: &str, header: &Header, prefix: &str) -> String {
     let params: Vec<String> = handles(name, header)
         .iter()
@@ -317,7 +318,7 @@ fn mirror_type(kind: &FieldKind) -> String {
     }
 }
 
-/// The owned type of a field; handles named with `prefix` ("" in the structure, "Self::" in the trait).
+/// Returns the owned type of a field; handles named with `prefix` ("" in the structure, "Self::" in the trait).
 fn owned_type(kind: &FieldKind, header: &Header, prefix: &str) -> String {
     match kind {
         FieldKind::Number { owned, .. } => (*owned).to_string(),
@@ -335,7 +336,7 @@ fn owned_type(kind: &FieldKind, header: &Header, prefix: &str) -> String {
     }
 }
 
-/// Whether the kind's mirror holds a pointer (so its zero is written, not derived).
+/// Returns whether the kind's mirror holds a pointer (so its zero is written, not derived).
 fn holds_pointer(kind: &FieldKind, header: &Header) -> bool {
     match kind {
         FieldKind::Number { .. } | FieldKind::Bool => false,
@@ -345,7 +346,7 @@ fn holds_pointer(kind: &FieldKind, header: &Header) -> bool {
     }
 }
 
-/// Whether reading the kind out of a mirror needs no pointer read (so the conversion is safe code).
+/// Returns whether reading the kind out of a mirror needs no pointer read (so the conversion is safe code).
 fn plain(kind: &FieldKind, header: &Header) -> bool {
     match kind {
         FieldKind::Number { .. } | FieldKind::Bool => true,
@@ -355,7 +356,7 @@ fn plain(kind: &FieldKind, header: &Header) -> bool {
     }
 }
 
-/// The comment lines before each structure and field in the header text, for the owned types' docs.
+/// Returns the comment lines before each structure and field in the header text, for the owned types' docs.
 fn comments(texts: &[String]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for text in texts {
@@ -391,7 +392,7 @@ fn doc(comments: &BTreeMap<String, String>, key: &str, fallback: &str, indent: &
     format!("{indent}/// {sentence}\n")
 }
 
-/// The structures every function reaches, in the order written.
+/// Returns the structures every function reaches, in the order written.
 fn reached(header: &Header) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     fn visit(name: &str, header: &Header, out: &mut Vec<String>) {
@@ -423,7 +424,8 @@ fn reached(header: &Header) -> Vec<String> {
     out
 }
 
-/// The structures the glue reads out of the bridge's memory: those of the out parameters, and every one inside them.
+/// Returns the structures the glue reads out of the bridge's memory: those of the out parameters, and every one inside
+/// them.
 fn read_out(header: &Header) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     fn visit(name: &str, header: &Header, out: &mut Vec<String>) {
@@ -453,7 +455,7 @@ fn read_out(header: &Header) -> Vec<String> {
     out
 }
 
-/// The owned structures and their mirrors.
+/// Writes the owned structures and their mirrors.
 fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interface: &mut String, mirrors: &mut String) -> Result<(), String> {
     let read_out = read_out(header);
     for name in reached(header) {
@@ -562,7 +564,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
     Ok(())
 }
 
-/// A mirror field's zero.
+/// Returns a mirror field's zero.
 fn zero(kind: &FieldKind) -> String {
     match kind {
         FieldKind::Number { mirror: rust_types::F32, .. } => "0.0".to_string(),
@@ -574,7 +576,7 @@ fn zero(kind: &FieldKind) -> String {
     }
 }
 
-/// The owned value of a mirror's place.
+/// Returns the owned value of a mirror's place.
 fn convert(kind: &FieldKind, place: &str) -> String {
     match kind {
         FieldKind::Number { mirror: rust_types::USIZE, .. } => format!("u64::try_from({place}).unwrap_or(u64::MAX)"),
@@ -597,12 +599,12 @@ fn convert(kind: &FieldKind, place: &str) -> String {
     }
 }
 
-/// The parameter of a mirror's `owned` that makes a shader by stage of the caller's stage (`owning_prepared`).
+/// Returns the parameter of a mirror's `owned` that makes a shader by stage of the caller's stage (`owning_prepared`).
 fn owning_parameter(handle: &str) -> String {
     format!("owning_{}", handle.trim_start_matches("wc_"))
 }
 
-/// The owned value of `element`, a `&mut` to one mirror element.
+/// Returns the owned value of `element`, a `&mut` to one mirror element.
 fn convert_element(kind: &FieldKind) -> String {
     match kind {
         FieldKind::Number { mirror: rust_types::USIZE, .. } => "u64::try_from(*element).unwrap_or(u64::MAX)".to_string(),
@@ -615,7 +617,7 @@ fn convert_element(kind: &FieldKind) -> String {
     }
 }
 
-/// The mirror's value of an owned place (plain kinds only).
+/// Returns the mirror's value of an owned place (plain kinds only).
 fn back(kind: &FieldKind, place: &str) -> String {
     match kind {
         FieldKind::Number { mirror: rust_types::USIZE, .. } => format!("usize::try_from({place}).unwrap_or(usize::MAX)"),
@@ -631,7 +633,7 @@ fn back(kind: &FieldKind, place: &str) -> String {
     }
 }
 
-/// The mirror's value of `element`, a `&` to one element of an owned fixed array (plain kinds only).
+/// Returns the mirror's value of `element`, a `&` to one element of an owned fixed array (plain kinds only).
 fn back_element(kind: &FieldKind) -> String {
     match kind {
         FieldKind::Number { mirror: rust_types::USIZE, .. } => "usize::try_from(*element).unwrap_or(usize::MAX)".to_string(),
@@ -665,7 +667,7 @@ struct Out {
     structure: String,
 }
 
-/// Whether a name is an array length anywhere in the header.
+/// Returns whether a name is an array length anywhere in the header.
 fn uses_as_length(header: &Header, name: &str) -> bool {
     let of = |param: &CParam| param.array.as_deref() == Some(name);
     header.structures.values().flatten().any(of) || header.functions.iter().flat_map(|f| &f.params).any(of)
@@ -868,7 +870,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
     Ok((params, out, written))
 }
 
-/// The C return type in the declaration and what the method returns, before an out parameter.
+/// Returns the C return type in the declaration and what the method returns, before an out parameter.
 fn return_of(function: &CFunction, header: &Header) -> Result<(String, Option<String>), String> {
     let ret = &function.ret;
     let base = ret.base.trim_start_matches("const ");

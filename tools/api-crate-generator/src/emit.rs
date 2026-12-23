@@ -140,7 +140,7 @@ fn package(api: &Api) -> String {
 /// Where every value the generator writes comes from, for a constant Microsoft documents on no page of its own.
 const METADATA_LINK: &str = "https://www.nuget.org/packages/microsoft.windows.sdk.win32metadata/63.0.31";
 
-/// One sentence naming the C item, with Microsoft's page for it, or the metadata's package for a value.
+/// Returns one sentence naming the C item, with Microsoft's page for it, or the metadata's package for a value.
 fn doc_line(indent: &str, c_name: &str, link: Option<&str>) -> String {
     match link {
         Some(link) => format!("{indent}/// The header's `{c_name}`, [as Microsoft documents it]({link}).\n"),
@@ -230,7 +230,7 @@ mod helper_tests {
         assert_eq!(held, [usize, std::any::type_name::<u16>(), std::any::type_name::<i32>(), usize, usize]);
     }
 
-    /// Each primitive of the metadata is the Rust type of its size and sign, and nothing else is one.
+    /// Checks that each primitive of the metadata is the Rust type of its size and sign, and nothing else is one.
     ///
     /// The reference is ECMA-335 II.23.1.16, the element types: a `char` is a UTF-16 code unit.
     #[test]
@@ -257,7 +257,7 @@ mod helper_tests {
         assert_eq!(primitive(&Type::Void), None);
     }
 
-    /// A pointer's pointee, its depth and whether it is const; no other type has one.
+    /// Checks that a pointer's pointee, its depth and whether it is const; no other type has one.
     #[test]
     fn a_pointer_has_its_pointee_depth_and_constness() {
         let constant = Type::PtrConst(Box::new(Type::U32), 1);
@@ -267,7 +267,7 @@ mod helper_tests {
         assert_eq!(pointee(&Type::U32), None);
     }
 
-    /// A taken name gains the fewest `_` that make it free, and every name given is taken from then on.
+    /// Checks that a taken name gains the fewest `_` that make it free, and every name given is taken from then on.
     #[test]
     fn a_taken_name_gains_the_fewest_underscores_that_free_it() {
         let mut used = HashSet::new();
@@ -279,7 +279,7 @@ mod helper_tests {
         assert_eq!(used, expected);
     }
 
-    /// An attribute's argument is the one of its name and its kind, not the first.
+    /// Checks that an attribute's argument is the one of its name and its kind, not the first.
     #[test]
     fn an_attribute_argument_is_found_by_its_name() {
         let attribute = Attribute {
@@ -297,7 +297,7 @@ mod helper_tests {
         assert_eq!(integer_argument(&attribute, "Second"), None);
     }
 
-    /// A literal is written as Rust writes it.
+    /// Checks that a literal is written as Rust writes it.
     ///
     /// An integer above 255 is in hexadecimal, any other in decimal (a negative one with its sign); a float of an `f32`
     /// has its suffix; a text is quoted.
@@ -313,8 +313,8 @@ mod helper_tests {
     }
 }
 
-/// The lifetime a structure holding an object borrows it for: its own (`'a`) inside a structure, which is written over the
-/// API as `A`; the call's (`'_`) in a signature.
+/// Returns the lifetime a structure holding an object borrows it for: its own (`'a`) inside a structure, which is
+/// written over the API as `A`; the call's (`'_`) in a signature.
 fn lifetime(at: At<'_>) -> &'static str {
     if at.api_type == "A" { "'a" } else { "'_" }
 }
@@ -345,7 +345,8 @@ fn literal_text(value: &Literal, rust_type: &str) -> String {
     }
 }
 
-/// The type a newtype holds its typedef's one field as: `usize` for a pointer, else its primitive; none for any other.
+/// Returns the type a newtype holds its typedef's one field as: `usize` for a pointer, else its primitive; none for any
+/// other.
 fn newtype_inner(field: &Field) -> Option<&'static str> {
     match pointee(&field.ty) {
         Some(_) => Some(rust_types::USIZE),
@@ -365,13 +366,13 @@ fn newtype_integer(record: &Record) -> &'static str {
     record.fields.first().and_then(newtype_inner).unwrap_or(rust_types::USIZE)
 }
 
-/// The Rust name of a record nested in another: the outer record's Rust name and the member's name.
+/// Returns the Rust name of a record nested in another: the outer record's Rust name and the member's name.
 fn nested_name(outer: &str, nested: &str) -> String {
     let cleaned = nested.trim_start_matches('_').trim_end_matches("_e__Union").trim_end_matches("_e__Struct");
     format!("{outer}{}", names::pascal_case_of_upper_snake(cleaned))
 }
 
-/// `base` followed by the fewest `_` that make a name `used` does not hold, which is added to `used`.
+/// Returns `base` followed by the fewest `_` that make a name `used` does not hold, which is added to `used`.
 ///
 /// One of the first `used.len() + 1` candidates is always free, so the search is bounded.
 fn unused_name(base: &str, used: &mut HashSet<String>) -> String {
@@ -380,7 +381,7 @@ fn unused_name(base: &str, used: &mut HashSet<String>) -> String {
     name
 }
 
-/// The interfaces a type names, through pointers.
+/// Returns the interfaces a type names, through pointers.
 fn named_interface(ty: &Type, read: &metadata::Namespaces) -> Option<Key> {
     let inner = pointee(ty).map_or(ty, |(inner, _, _)| inner);
     named(inner).filter(|k| read.interfaces.contains_key(k))
@@ -429,7 +430,7 @@ fn slice(apis: &[&Api], read: &mut metadata::Namespaces, interface_api: &mut BTr
     interface_api.retain(|interface_key, position| !sliced(*position) || keep.contains(interface_key));
 }
 
-/// The newest version of a chain of versions, or a failure naming each newest where the chain branches.
+/// Returns the newest version of a chain of versions, or a failure naming each newest where the chain branches.
 ///
 /// It is the one member of `members` no other member is a version of (`has_version`); two such members fail the
 /// generator, since a kind is bound by one newest interface.
@@ -445,7 +446,7 @@ fn newest_of(members: &[Key], has_version: impl Fn(&Key) -> bool) -> Result<Key,
 mod newest_tests {
     use super::{key, newest_of};
 
-    /// A chain A, A1, A2 has the newest version A2; one that branches fails, naming both newest.
+    /// Checks that a chain A, A1, A2 has the newest version A2; one that branches fails, naming both newest.
     ///
     /// It branches where A2 and A3 are both versions of A1, neither of the other.
     #[test]
@@ -461,7 +462,8 @@ mod newest_tests {
     }
 }
 
-/// The metadata of the APIs `apis`, read from `index`, every structure returned by value moved to a pointer parameter.
+/// Returns the metadata of the APIs `apis`, read from `index`, every structure returned by value moved to a pointer
+/// parameter.
 ///
 /// It is their namespaces, those they reference, and IUnknown's.
 fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
@@ -476,7 +478,7 @@ fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
     read
 }
 
-/// Each API's supertraits as positions in `apis`, in its order.
+/// Returns each API's supertraits as positions in `apis`, in its order.
 ///
 /// It fails where one names an API not among them, names itself, or names one API twice: each supertrait is another
 /// API's top-level trait, named once.
@@ -502,7 +504,7 @@ fn supertraits_of(apis: &[&Api]) -> Result<Vec<Vec<usize>>, String> {
         .collect()
 }
 
-/// The name of each API's top-level trait, by position in `apis`, for every API with one.
+/// Returns the name of each API's top-level trait, by position in `apis`, for every API with one.
 ///
 /// It fails where an API with none (COM's) holds an interface of the set, or is named as a supertrait.
 ///
@@ -530,7 +532,7 @@ fn top_names_of(apis: &[&Api], supertraits: &[Vec<usize>], interface_api: &BTree
 pub(crate) type SelectedLine = (&'static str, &'static str, &'static [(i32, &'static str)]);
 
 impl<'a> Generator<'a> {
-    /// A generator over the APIs `apis` of the metadata `read` (`read_of`).
+    /// Returns a generator over the APIs `apis` of the metadata `read` (`read_of`).
     ///
     /// It fails where a chain of interface versions branches.
     fn over(mut read: metadata::Namespaces, apis: &'a [&'a Api]) -> Result<Generator<'a>, String> {
@@ -608,8 +610,8 @@ impl<'a> Generator<'a> {
         current
     }
 
-    /// The interfaces of other kinds an object of `kind` answers (src/api.rs `faces_of`), each by its key, in that order:
-    /// a face naming no interface of the set's crates (one a slice left out) is not answered.
+    /// Returns the interfaces of other kinds an object of `kind` answers (src/api.rs `faces_of`), each by its key, in
+    /// that order: a face naming no interface of the set's crates (one a slice left out) is not answered.
     fn face_keys(&self, kind: &Kind) -> Vec<Key> {
         self.apis[kind.api].faces_of(&kind.root.1).into_iter().filter_map(|face| self.interface_api.keys().find(|key| key.1 == face).cloned()).collect()
     }
@@ -624,12 +626,12 @@ impl<'a> Generator<'a> {
         chain
     }
 
-    /// The first interface of a chain of bases that is in one of the set's crates.
+    /// Returns the first interface of a chain of bases that is in one of the set's crates.
     fn chain_root(&self, interface_key: &Key) -> Key {
         self.bases_of(interface_key).into_iter().filter(|base| self.interface_api.contains_key(base)).last().unwrap_or_else(|| interface_key.clone())
     }
 
-    /// The bound by the interface `interface_key` of an associated type of API `api`'s top-level trait.
+    /// Returns the bound by the interface `interface_key` of an associated type of API `api`'s top-level trait.
     ///
     /// It is the interface's trait, bound to the API where its chain names one.
     fn bound_of(&self, interface_key: &Key, api: usize) -> String {
@@ -687,7 +689,8 @@ impl<'a> Generator<'a> {
         Ok(())
     }
 
-    /// The interfaces of the set an object of kind `kind` is: its newest version, then each of its bases in the set.
+    /// Returns the interfaces of the set an object of kind `kind` is: its newest version, then each of its bases in the
+    /// set.
     fn kind_traits(&self, kind: &Kind) -> Vec<Key> {
         self.bases_of(&kind.newest).into_iter().filter(|base| self.interface_api.contains_key(base)).collect()
     }
@@ -701,24 +704,24 @@ impl<'a> Generator<'a> {
         self.unmapped.borrow_mut().push(what);
     }
 
-    /// The name of API `api`'s top-level trait.
+    /// Returns the name of API `api`'s top-level trait.
     ///
     /// It is asked only for an API that holds an interface or is a supertrait, which has one (`top_names_of`).
     fn top_name(&self, api: usize) -> &'static str {
         self.top_names[&api]
     }
 
-    /// The path of API `api`'s top-level trait inside its own interface crate.
+    /// Returns the path of API `api`'s top-level trait inside its own interface crate.
     fn own_top_path(&self, api: usize) -> String {
         format!("crate::{}", self.top_name(api))
     }
 
-    /// The path of API `api`'s top-level trait from any other crate: through its interface crate's name.
+    /// Returns the path of API `api`'s top-level trait from any other crate: through its interface crate's name.
     fn outside_top_path(&self, api: usize) -> String {
         format!("{}::{}", alias(self.apis[api]), self.top_name(api))
     }
 
-    /// The path of API `api`'s top-level trait written in API `from`'s interface crate.
+    /// Returns the path of API `api`'s top-level trait written in API `from`'s interface crate.
     fn top_path(&self, api: usize, from: usize) -> String {
         if api == from { self.own_top_path(api) } else { self.outside_top_path(api) }
     }
@@ -734,62 +737,62 @@ impl<'a> Generator<'a> {
         format!("<{} as {}>::{}", at.api_type, self.top_path(kind.api, at.api), kind.name)
     }
 
-    /// The type of an `IUnknown*` of no kind of the set: COM's `Foreign`.
+    /// Returns the type of an `IUnknown*` of no kind of the set: COM's `Foreign`.
     fn unknown_type(&self, at: At<'_>) -> String {
         self.data_path(0, Module::Structures, "Foreign", at.api)
     }
 
-    /// Every exception line of the set's APIs.
+    /// Returns every exception line of the set's APIs.
     fn exceptions(&self) -> impl Iterator<Item = &'static Exception> + '_ {
         self.apis.iter().flat_map(|api| api.exceptions.iter())
     }
 
-    /// The holds of every pin of `method` in the set's APIs (src/api.rs).
+    /// Returns the holds of every pin of `method` in the set's APIs (src/api.rs).
     fn holds_of(&self, method: &str) -> Vec<&'static crate::api::Hold> {
         self.apis.iter().flat_map(|api| api.pins.iter()).filter(|pin| pin.method == method).map(|pin| &pin.hold).collect()
     }
 
-    /// The calling glue's treatment of a method (src/kinds.rs), once classified.
+    /// Returns the calling glue's treatment of a method (src/kinds.rs), once classified.
     fn treatment(&self, method: &str) -> Option<kinds::Treatment> {
         self.classified.borrow().as_ref().and_then(|classified| classified.treatments.get(method).cloned())
     }
 
-    /// The checks of enumeration values on a method's parameters passed by value (src/kinds.rs).
+    /// Returns the checks of enumeration values on a method's parameters passed by value (src/kinds.rs).
     fn value_rules(&self, method: &str) -> Vec<kinds::ValueRule> {
         self.classified.borrow().as_ref().and_then(|classified| classified.rules.get(method).cloned()).unwrap_or_default()
     }
 
-    /// The initial-data exception line of a method's parameter, if any.
+    /// Returns the initial-data exception line of a method's parameter, if any.
     fn initial_data(&self, method: &str, param: &str) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::InitialData { method: m, param: p, .. } if *m == method && *p == param))
     }
 
-    /// The lent-memory exception line of a method, if any.
+    /// Returns the lent-memory exception line of a method, if any.
     fn lent_of(&self, method: &str) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::Lent { method: m, .. } if *m == method))
     }
 
-    /// The Mapped line (src/api.rs `Exception::Mapped`) whose Map or whose Unmap `place` is, if any.
+    /// Returns the Mapped line (src/api.rs `Exception::Mapped`) whose Map or whose Unmap `place` is, if any.
     fn mapped_line_of(&self, place: &str) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::Mapped { method, until, .. } if *method == place || *until == place))
     }
 
-    /// Whether `place`'s parameter `param` is the `void**` through which the Mapped line's Map lends memory.
+    /// Returns whether `place`'s parameter `param` is the `void**` through which the Mapped line's Map lends memory.
     fn mapped_data(&self, place: &str, param: &str) -> bool {
         self.exceptions().any(|e| matches!(e, Exception::Mapped { method, data, .. } if *method == place && *data == param))
     }
 
-    /// The lent-memory exception line whose record is this one, if any.
+    /// Returns the lent-memory exception line whose record is this one, if any.
     fn lent_record(&self, record: &str) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::Lent { record: r, .. } if *r == record))
     }
 
-    /// Whether `record.field` is the read-only bytes of an initial-data exception line.
+    /// Returns whether `record.field` is the read-only bytes of an initial-data exception line.
     fn initial_bytes_field(&self, record: &str, field: &str) -> bool {
         self.exceptions().any(|e| matches!(e, Exception::InitialData { record: r, bytes, .. } if *r == record && *bytes == field))
     }
 
-    /// The length field of `record`'s bytes field `field` (src/api.rs `Exception::BytesField`), when it is one.
+    /// Returns the length field of `record`'s bytes field `field` (src/api.rs `Exception::BytesField`), when it is one.
     fn bytes_field(&self, record: &str, field: &str) -> Option<&'static str> {
         self.exceptions().find_map(|e| match e {
             Exception::BytesField { record: r, field: f, length } if (*r, *f) == (record, field) => Some(*length),
@@ -797,12 +800,14 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Whether `record`'s text field `field` may be null (src/api.rs `Exception::TextOrNull`): its Rust form an `Option`.
+    /// Returns whether `record`'s text field `field` may be null (src/api.rs `Exception::TextOrNull`): its Rust form an
+    /// `Option`.
     pub(crate) fn text_or_null(&self, record: &str, field: &str) -> bool {
         self.exceptions().any(|e| matches!(e, Exception::TextOrNull { record: r, field: f } if (*r, *f) == (record, field)))
     }
 
-    /// The selected-union line of `record` (src/api.rs `Exception::Selected`): its picking field, its union field, and each value with the member it picks.
+    /// Returns the selected-union line of `record` (src/api.rs `Exception::Selected`): its picking field, its union
+    /// field, and each value with the member it picks.
     pub(crate) fn selected(&self, record: &str) -> Option<SelectedLine> {
         self.exceptions().find_map(|e| match e {
             Exception::Selected { record: r, selector, union, members } if *r == record => Some((*selector, *union, *members)),
@@ -810,8 +815,8 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Whether `record`'s field `field` is left out of its Rust form: the length of a bytes field (an exception line), or
-    /// the count of exactly one array field (its `NativeArrayInfo` names it), which the `Vec`'s length is.
+    /// Returns whether `record`'s field `field` is left out of its Rust form: the length of a bytes field (an exception
+    /// line), or the count of exactly one array field (its `NativeArrayInfo` names it), which the `Vec`'s length is.
     fn dropped_field(&self, record: &Record, field: &str) -> bool {
         if self.exceptions().any(|e| matches!(e, Exception::BytesField { record: r, length, .. } if *r == record.name && *length == field)) {
             return true;
@@ -824,12 +829,12 @@ impl<'a> Generator<'a> {
             == 1
     }
 
-    /// The count-range exception line of a method's count parameter, if any.
+    /// Returns the count-range exception line of a method's count parameter, if any.
     fn count_range(&self, method: &str, count: &str) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::CountRange { method: m, count: c, .. } if *m == method && *c == count))
     }
 
-    /// The status a method answers while what it is asked for is not ready (a not-yet exception line), if any.
+    /// Returns the status a method answers while what it is asked for is not ready (a not-yet exception line), if any.
     fn not_yet_of(&self, method: &str) -> Option<i32> {
         self.exceptions().find_map(|e| match e {
             Exception::NotYet { method: m, not_yet } if *m == method => Some(*not_yet),
@@ -837,23 +842,23 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// The upload exception line of a method whose bytes are this parameter, if any.
+    /// Returns the upload exception line of a method whose bytes are this parameter, if any.
     fn upload_of(&self, method: &str, param: &str) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::Upload { method: m, bytes, .. } if *m == method && *bytes == param))
     }
 
-    /// The bound-object exception line of a method, if any.
+    /// Returns the bound-object exception line of a method, if any.
     fn bound_object(&self, method: &str) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::BoundObject { method: m, .. } if *m == method))
     }
 
-    /// The (heap, index) descriptor line of the set, if any (src/api.rs `Exception::Descriptors`).
+    /// Returns the (heap, index) descriptor line of the set, if any (src/api.rs `Exception::Descriptors`).
     fn descriptors_line(&self) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::Descriptors { .. }))
     }
 
-    /// The heap type a method's descriptor parameter is of, its list (count, range flag, most), and whether it is a GPU
-    /// descriptor, if the parameter is one (src/api.rs `Exception::DescriptorOf`).
+    /// Returns the heap type a method's descriptor parameter is of, its list (count, range flag, most), and whether it
+    /// is a GPU descriptor, if the parameter is one (src/api.rs `Exception::DescriptorOf`).
     #[allow(clippy::type_complexity, reason = "the line's own fields")]
     fn descriptor_of(&self, method: &str, param: &str) -> Option<(i32, Option<(&'static str, &'static str, &'static str)>, bool)> {
         self.exceptions().find_map(|e| match e {
@@ -890,7 +895,7 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// The path, named from outside the crates, of the constant of the descriptor line's heap type `heap_type`:
+    /// Returns the path, named from outside the crates, of the constant of the descriptor line's heap type `heap_type`:
     /// the value of the enumeration its making method's description's `Type` field is of; none when no constant has it.
     fn heap_type_constant(&self, heap_type: i32) -> Option<String> {
         let Some(Exception::Descriptors { made_by, desc, .. }) = self.descriptors_line() else { return None };
@@ -903,9 +908,9 @@ impl<'a> Generator<'a> {
         Some(self.data_path(self.record_owner(&kind_key), Module::Enumerations, &value.name, usize::MAX))
     }
 
-    /// The path, named from outside the crates, of the constant whose value is `value` in the enumeration that export
-    /// `function`'s parameter `param` points at (D3D11CreateDevice's pFeatureLevel: D3D_FEATURE_LEVEL); none when the
-    /// parameter points at no enumeration or no constant has the value.
+    /// Returns the path, named from outside the crates, of the constant whose value is `value` in the enumeration that
+    /// export `function`'s parameter `param` points at (D3D11CreateDevice's pFeatureLevel: D3D_FEATURE_LEVEL); none
+    /// when the parameter points at no enumeration or no constant has the value.
     pub(crate) fn pointed_enum_constant(&self, function: &str, param: &str, value: i32) -> Option<String> {
         let method = self.read.functions.iter().find(|((_, name), _)| name == function)?.1;
         let (inner, _, _) = pointee(&method.params.iter().find(|p| p.name == param)?.ty)?;
@@ -914,23 +919,25 @@ impl<'a> Generator<'a> {
         Some(self.data_path(self.record_owner(&kind_key), Module::Enumerations, &constant.name, usize::MAX))
     }
 
-    /// The path, named from outside the crates, of the API's constant `name` (the most of a list of descriptors).
+    /// Returns the path, named from outside the crates, of the API's constant `name` (the most of a list of
+    /// descriptors).
     fn descriptor_constant(&self, name: &str) -> Option<String> {
         Some(self.data_path(self.descriptor_api()?, Module::Constants, name, usize::MAX))
     }
 
-    /// The API whose interface crate holds the descriptor line's `Descriptor`: the one of its heap's interface.
+    /// Returns the API whose interface crate holds the descriptor line's `Descriptor`: the one of its heap's interface.
     fn descriptor_api(&self) -> Option<usize> {
         let Some(Exception::Descriptors { heap, .. }) = self.descriptors_line() else { return None };
         self.interface_api.iter().find(|(k, _)| k.1 == *heap).map(|(_, &api)| api)
     }
 
-    /// The (resource, offset) GPU address line of the set, if any (src/api.rs `Exception::Addresses`).
+    /// Returns the (resource, offset) GPU address line of the set, if any (src/api.rs `Exception::Addresses`).
     fn addresses_line(&self) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::Addresses { .. }))
     }
 
-    /// What the system reads from `owner`'s GPU address `field` and the field whose zero leaves it unused, if it is one (src/api.rs `Exception::AddressOf`).
+    /// Returns what the system reads from `owner`'s GPU address `field` and the field whose zero leaves it unused, if
+    /// it is one (src/api.rs `Exception::AddressOf`).
     fn address_of(&self, owner: &str, field: &str) -> Option<(crate::api::Need, Option<&'static str>)> {
         self.exceptions().find_map(|e| match e {
             Exception::AddressOf { owner: o, field: f, need, unused_when } if *o == owner && *f == field => Some((*need, *unused_when)),
@@ -938,9 +945,9 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Whether the structure `record` holds GPU addresses of the line: it is then generic over the type its addresses
-    /// are (`u64` as C lays it out, the trait's `GpuAddress` as the call holds it), and the field whose zero leaves them
-    /// unused, if any.
+    /// Returns whether the structure `record` holds GPU addresses of the line: it is then generic over the type its
+    /// addresses are (`u64` as C lays it out, the trait's `GpuAddress` as the call holds it), and the field whose zero
+    /// leaves them unused, if any.
     fn address_record(&self, record: &str) -> Option<Option<&'static str>> {
         self.exceptions().find_map(|e| match e {
             Exception::AddressOf { owner, unused_when, .. } if *owner == record => Some(*unused_when),
@@ -948,21 +955,22 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// The type a GPU address of the line is in the trait, inside the API typed `api_type`: `GpuAddress`, or an `Option` of
-    /// one where a field of its structure leaves it unused.
+    /// Returns the type a GPU address of the line is in the trait, inside the API typed `api_type`: `GpuAddress`, or an
+    /// `Option` of one where a field of its structure leaves it unused.
     fn address_type(&self, api_type: &str, unused_when: Option<&str>) -> String {
         // The line's methods and structures are its own API's, so the path is the crate's own.
         let one = format!("crate::GpuAddress<'_, {api_type}>");
         if unused_when.is_some() { format!("Option<{one}>") } else { one }
     }
 
-    /// The API whose interface crate holds the GPU address line's `GpuAddress`: the one of its resource's interface.
+    /// Returns the API whose interface crate holds the GPU address line's `GpuAddress`: the one of its resource's
+    /// interface.
     fn address_api(&self) -> Option<usize> {
         let Some(Exception::Addresses { resource, .. }) = self.addresses_line() else { return None };
         self.interface_api.iter().find(|(k, _)| k.1 == *resource).map(|(_, &api)| api)
     }
 
-    /// The kinds an interface pointer of this type may point at.
+    /// Returns the kinds an interface pointer of this type may point at.
     fn kinds_deriving(&self, interface_key: &Key) -> Vec<usize> {
         (0..self.kinds.len()).filter(|&kind| self.kinds[kind].ancestors.contains(interface_key)).collect()
     }
@@ -971,7 +979,8 @@ impl<'a> Generator<'a> {
         if api == from { format!("crate::{}::{name}", module.file()) } else { self.outside_data_path(api, module, name) }
     }
 
-    /// The path of `name` in API `api`'s data module `module` from any other crate: through its interface crate's name.
+    /// Returns the path of `name` in API `api`'s data module `module` from any other crate: through its interface
+    /// crate's name.
     fn outside_data_path(&self, api: usize, module: Module, name: &str) -> String {
         format!("{}::{}::{name}", alias(self.apis[api]), module.file())
     }
@@ -980,7 +989,7 @@ impl<'a> Generator<'a> {
         self.data_path(0, Module::Structures, "Guid", from)
     }
 
-    /// The path of COM's `Guid` from any crate but COM's interface crate.
+    /// Returns the path of COM's `Guid` from any crate but COM's interface crate.
     fn outside_guid_path(&self) -> String {
         self.outside_data_path(0, Module::Structures, "Guid")
     }
@@ -989,12 +998,12 @@ impl<'a> Generator<'a> {
         self.data_path(0, Module::Structures, "HResult", from)
     }
 
-    /// The path of COM's `HResult` from any crate but COM's interface crate.
+    /// Returns the path of COM's `HResult` from any crate but COM's interface crate.
     fn outside_status_path(&self) -> String {
         self.outside_data_path(0, Module::Structures, "HResult")
     }
 
-    /// The crate a record goes to: its own API's, or the first crate (COM's) for one met in another namespace.
+    /// Returns the crate a record goes to: its own API's, or the first crate (COM's) for one met in another namespace.
     fn record_owner(&self, record_key: &Key) -> usize {
         if let Some(&api) = self.record_api.borrow().get(record_key) {
             return api;
@@ -1038,7 +1047,7 @@ impl<'a> Generator<'a> {
         name
     }
 
-    /// A typedef's form, by its name.
+    /// Returns a typedef's form, by its name.
     ///
     /// The text, truth and status forms are Foundation's typedefs alone, so a record of another kind is never of one.
     fn typedef_form(&self, record_key: &Key) -> Typedef {
@@ -1051,7 +1060,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Whether a record holds an object, so that it is generic over the API.
+    /// Returns whether a record holds an object, so that it is generic over the API.
     fn record_is_generic(&self, record_key: &Key) -> bool {
         if let Some(&memo) = self.generic_memo.borrow().get(record_key) {
             return memo;
@@ -1087,7 +1096,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// A value of a type, in a field or passed by value.
+    /// Returns a value of a type, in a field or passed by value.
     fn value(&self, ty: &Type, at: At<'_>, outer: Option<(&Record, &str)>, place: &str) -> String {
         if let Some(rust) = primitive(ty) {
             self.count(Row::Scalar);
@@ -1190,9 +1199,10 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// An object handed out of the interface `interface_key`, owned, and its row: its kind's type where the interface's one
-    /// deriving kind is its own (ObjectOut), else the enum of the kinds deriving it, or of every kind and a foreign object
-    /// for IUnknown (BaseObjectOut); none where no kind derives it (counted Unmapped and listed, the parameter a base's).
+    /// Returns an object handed out of the interface `interface_key`, owned, and its row: its kind's type where the
+    /// interface's one deriving kind is its own (ObjectOut), else the enum of the kinds deriving it, or of every kind
+    /// and a foreign object for IUnknown (BaseObjectOut); none where no kind derives it (counted Unmapped and listed,
+    /// the parameter a base's).
     fn object_owned(&self, interface_key: &Key, at: At<'_>, place: &str) -> (String, Row) {
         if *interface_key == key(UNKNOWN.0, UNKNOWN.1) {
             self.needs_unknown.borrow_mut().insert(at.api);
@@ -1232,8 +1242,8 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// An object a structure holds, as the call that passes the structure holds it: borrowed for the structure's lifetime
-    /// (`'a` in the structure, `'_` in a signature).
+    /// Returns an object a structure holds, as the call that passes the structure holds it: borrowed for the
+    /// structure's lifetime (`'a` in the structure, `'_` in a signature).
     fn object_held(&self, interface_key: &Key, at: At<'_>, place: &str) -> String {
         let (borrowed, _) = self.object_borrowed(interface_key, at, place);
         let lifetime = lifetime(at);
@@ -1249,7 +1259,7 @@ impl<'a> Generator<'a> {
         if api == from { format!("crate::{name}") } else { self.outside_enum_path(interface_key, suffix) }
     }
 
-    /// The path of the enumeration `enum_path` names, from any crate but its interface's API's interface crate.
+    /// Returns the path of the enumeration `enum_path` names, from any crate but its interface's API's interface crate.
     fn outside_enum_path(&self, interface_key: &Key, suffix: &str) -> String {
         format!("{}::{}{suffix}", alias(self.apis[self.interface_api[interface_key]]), self.trait_names[interface_key])
     }
@@ -1277,7 +1287,7 @@ impl<'a> Generator<'a> {
         self.value(ty, at, None, place)
     }
 
-    /// One method's signature after `&self`, by the rows of MAPPING.md.
+    /// Returns one method's signature after `&self`, by the rows of MAPPING.md.
     fn signature(&self, method: &Method, at: At<'_>, place: &str) -> (Vec<(String, String)>, String) {
         let mut dropped: HashSet<usize> = HashSet::new();
         let mut returned_counts: HashSet<usize> = HashSet::new();
@@ -1372,7 +1382,7 @@ impl<'a> Generator<'a> {
         (inputs, result)
     }
 
-    /// A parameter an exception line of src/api.rs maps, if any.
+    /// Returns a parameter an exception line of src/api.rs maps, if any.
     fn exception_parameter(&self, method: &str, param: &Param, at: At<'_>) -> Option<Passed> {
         if let Some((_, unused_when)) = self.address_of(method, &param.name) {
             // A GPU address (the (resource, offset) line): a resource the call holds and an offset into it.
@@ -1744,7 +1754,7 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Whether every field of a record is plain bits, so that the record derives Copy.
+    /// Returns whether every field of a record is plain bits, so that the record derives Copy.
     fn fields_copy(&self, record: &Record) -> bool {
         record.fields.iter().all(|field| self.type_copy(&field.ty, record))
     }
@@ -2048,7 +2058,7 @@ fn guid_text(guid: metadata::Guid, path: &str) -> String {
 
 /// Adds the `use` lines a file's text needs for the other crates of the set it names.
 impl Generator<'_> {
-    /// The exports of API `api` its top-level trait carries, by name.
+    /// Returns the exports of API `api` its top-level trait carries, by name.
     fn exports(&self, api: usize) -> Vec<&Method> {
         let spec = self.apis[api];
         let mut listed: Vec<&Method> = self
@@ -2129,7 +2139,7 @@ impl Generator<'_> {
             .cloned()
     }
 
-    /// The path, from a file of the set, of the constant holding the text of kind `kind` (`alias::Kind`).
+    /// Returns the path, from a file of the set, of the constant holding the text of kind `kind` (`alias::Kind`).
     pub(crate) fn kind_path(&self, kind: usize) -> String {
         format!("{}::names::{}", alias(self.apis[self.kinds[kind].api]), names::kind_name(&self.kinds[kind].name))
     }
@@ -2164,7 +2174,7 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
     generate_over(read_of(index, apis), apis, out, writes_glue)
 }
 
-/// `generate` over the metadata `read` of the APIs `apis` (`read_of`).
+/// Returns `generate` over the metadata `read` of the APIs `apis` (`read_of`).
 fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_glue: bool) -> Result<String, String> {
     let generator = Generator::over(read, apis)?;
     let mut report = String::new();
@@ -2463,12 +2473,12 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
     Ok(report)
 }
 
-/// In a direct crate, the items of its own API's interface crate are named by the crate's alias.
+/// Names the items of a direct crate's own API's interface crate by the crate's alias.
 fn rewrite_direct_paths(text: &str, generator: &Generator<'_>, api: usize) -> String {
     text.replace("crate::", &format!("{}::", alias(generator.apis[api])))
 }
 
-/// In interface.rs, items of the crate's root are named without `crate::`.
+/// Names the items of the crate's root without `crate::`, as interface.rs does.
 fn rewrite_root_paths(text: &str) -> String {
     text.replace("<Self::Api as crate::", "<Self::Api as ").replace("<Self as crate::", "<Self as ").replace("<A as crate::", "<A as ").replace("&crate::", "&").replace("(crate::", "(").replace(" crate::", " ").replace("<crate::", "<").replace("[crate::", "[")
 }
@@ -2555,7 +2565,7 @@ enum ListMember {
     Range,
 }
 
-/// The text of `files` and of every file they take in by `#[path = "..."]`, each read once.
+/// Returns the text of `files` and of every file they take in by `#[path = "..."]`, each read once.
 fn code_taken_in(mut files: Vec<std::path::PathBuf>) -> Result<String, String> {
     let mut read = BTreeSet::new();
     let mut code = String::new();
@@ -2572,12 +2582,12 @@ fn code_taken_in(mut files: Vec<std::path::PathBuf>) -> Result<String, String> {
     Ok(code)
 }
 
-/// The files `code` takes in by `#[path = "..."]`, as written.
+/// Returns the files `code` takes in by `#[path = "..."]`, as written.
 fn path_attributes(code: &str) -> impl Iterator<Item = &str> {
     code.lines().filter_map(|line| line.trim().strip_prefix("#[path = \"").and_then(|rest| rest.strip_suffix("\"]")))
 }
 
-/// The path of each `[[test]]` of `manifest`, as written.
+/// Returns the path of each `[[test]]` of `manifest`, as written.
 fn test_paths(manifest: &str) -> impl Iterator<Item = &str> {
     let mut section = "";
     manifest.lines().filter_map(move |line| {
@@ -2588,9 +2598,9 @@ fn test_paths(manifest: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// `manifest` with each of its `[dependencies]` kept where `library` names it by its crate name (the dependency's name
-/// with `_` for `-`) as a whole word, moved to the end of `[dev-dependencies]` (made before `[lints]` where there is
-/// none) where only `tests` names it, and dropped where neither does.
+/// Returns `manifest` with each of its `[dependencies]` kept where `library` names it by its crate name (the
+/// dependency's name with `_` for `-`) as a whole word, moved to the end of `[dev-dependencies]` (made before `[lints]`
+/// where there is none) where only `tests` names it, and dropped where neither does.
 fn with_dependencies_named(manifest: &str, library: &str, tests: &str) -> String {
     let mut section = "";
     let mut kept = String::new();
@@ -2622,7 +2632,7 @@ fn with_dependencies_named(manifest: &str, library: &str, tests: &str) -> String
     kept
 }
 
-/// Whether `code` holds `word` with no letter, digit or `_` on either side.
+/// Returns whether `code` holds `word` with no letter, digit or `_` on either side.
 fn names_word(code: &str, word: &str) -> bool {
     let part_of_a_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
     code.match_indices(word).any(|(at, _)| !part_of_a_word(code[..at].chars().next_back()) && !part_of_a_word(code[at + word.len()..].chars().next()))
@@ -2632,14 +2642,14 @@ fn names_word(code: &str, word: &str) -> bool {
 mod dependency_tests {
     use super::{drop_unused_dependencies, names_word, path_attributes, test_paths, with_dependencies_named};
 
-    /// A file taken in is each `#[path = "..."]` line's path, as written, wherever the line is indented.
+    /// Checks that a file taken in is each `#[path = "..."]` line's path, as written, wherever the line is indented.
     #[test]
     fn a_file_taken_in_is_each_path_lines_path() {
         let code = "#[path = \"../direct/data.rs\"]\nmod data;\n    #[path = \"inner.rs\"]\n    mod inner;\n// #[path] in prose\n#[path(other)]\n#[doc = \"a\"]\n";
         assert_eq!(path_attributes(code).collect::<Vec<_>>(), vec!["../direct/data.rs", "inner.rs"]);
     }
 
-    /// A word is named only whole: never as a part of a longer name, on either side.
+    /// Checks that a word is named only whole: never as a part of a longer name, on either side.
     #[test]
     fn a_word_is_named_only_whole() {
         assert!(names_word("use wcontainers_a as a;", "wcontainers_a"));
@@ -2653,8 +2663,8 @@ mod dependency_tests {
         assert!(!names_word("", "wcontainers_a"));
     }
 
-    /// Only a dependency nothing names goes, and one only the tests name moves to the end of the dev-dependencies: the
-    /// package's own lines, other sections and the library's dependencies stay, in order.
+    /// Checks that only a dependency nothing names goes, and one only the tests name moves to the end of the
+    /// dev-dependencies: the package's own lines, other sections and the library's dependencies stay, in order.
     #[test]
     fn a_dependency_stays_moves_to_the_tests_or_goes_by_who_names_it() {
         let head = "[package]\nname = \"wcontainers-x\"\n\n[lib]\npath = \"x.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n";
@@ -2689,9 +2699,9 @@ mod dependency_tests {
         );
     }
 
-    /// Over a package's folder: a dependency its library's Rust files (one taken in by path from outside the folder too)
-    /// name stays, one only a test file names moves to the dev-dependencies, and one only a file that is not Rust names
-    /// goes.
+    /// Checks, over a package's folder: a dependency its library's Rust files (one taken in by path from outside the
+    /// folder too) name stays, one only a test file names moves to the dev-dependencies, and one only a file that is
+    /// not Rust names goes.
     #[test]
     fn a_packages_dependencies_are_judged_by_its_rust_files() {
         let root = std::env::temp_dir().join(format!("gac-dependencies-{}-{:?}", std::process::id(), std::thread::current().id()));
@@ -2713,15 +2723,16 @@ mod dependency_tests {
         assert_eq!(answer, Ok(expected.to_string()));
     }
 
-    /// A test's path is a `[[test]]` section's `path` line only.
+    /// Checks that a test's path is a `[[test]]` section's `path` line only.
     #[test]
     fn a_tests_path_is_its_sections_path_line() {
         let manifest = "[lib]\npath = \"x.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n[[bench]]\npath = \"b.rs\"\n\n[[test]]\npath = \"u.rs\"\n";
         assert_eq!(test_paths(manifest).collect::<Vec<_>>(), vec!["t.rs", "u.rs"]);
     }
 
-    /// A package that cannot be read fails, naming the path and the system's own reason: its manifest missing, a folder
-    /// it may not list, a file its library or a test takes in by path missing, and a file taken in that is a folder.
+    /// Checks that a package that cannot be read fails, naming the path and the system's own reason: its manifest
+    /// missing, a folder it may not list, a file its library or a test takes in by path missing, and a file taken in
+    /// that is a folder.
     #[test]
     fn a_package_that_cannot_be_read_fails_naming_the_path_and_why() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -2772,7 +2783,7 @@ mod dependency_tests {
     }
 }
 
-/// A structure a COM method returns by value is, in the method's C form (d3d12.h's `RetVal`), written through a pointer
+/// Writes a structure a COM method returns by value as, in the method's C form (d3d12.h's `RetVal`), written through a pointer
 /// the caller passes after `this`, which the method also returns. Each such method is read as taking that pointer first
 /// (`RetVal`, a structure out; every parameter index of its attributes moved by one) and returning nothing, marked
 /// `ReturnsPointer`, so that the trait returns the structure as it returns any structure out and both glues return the
@@ -2808,7 +2819,7 @@ fn returned_structures_through_pointers(read: &mut metadata::Namespaces) {
 
 #[cfg(test)]
 mod returned_structure_tests {
-    /// The parameter `CountParamIndex` names for `param` of `interface::method` in `read`.
+    /// Returns the parameter `CountParamIndex` names for `param` of `interface::method` in `read`.
     fn count_of(read: &crate::metadata::Namespaces, interface: &str, method: &str, param: &str) -> Option<i128> {
         let interface = read.interfaces.get(&("Windows.Win32.Graphics.Direct3D12".to_string(), interface.to_string()))?;
         let method = interface.methods.iter().find(|m| m.name == method)?;
@@ -2819,7 +2830,7 @@ mod returned_structure_tests {
         })
     }
 
-    /// ID3D12Device::GetResourceAllocationInfo returns D3D12_RESOURCE_ALLOCATION_INFO by value and counts
+    /// Checks that ID3D12Device::GetResourceAllocationInfo returns D3D12_RESOURCE_ALLOCATION_INFO by value and counts
     /// pResourceDescs by its parameter 1 (numResourceDescs): once the returned structure's pointer is the first
     /// parameter, the count is parameter 2.
     #[test]
@@ -2839,7 +2850,7 @@ mod returned_structure_tests {
 mod failing_generation_tests {
     use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE, Exception};
 
-    /// Generation itself fails on a writer's failure, here the Direct3D set with no selected-union line.
+    /// Checks that generation itself fails on a writer's failure, here the Direct3D set with no selected-union line.
     ///
     /// Without its one such line (`D3D12_RESOURCE_BARRIER`) the barrier is a C union, and the suite's known list of
     /// barriers (ResourceBarrier) and its structure of objects cannot be made without a salt: the writers push both
@@ -2868,7 +2879,8 @@ mod failing_generation_tests {
         );
     }
 
-    /// Generation fails where a file of the glue cannot be written, at each writer, with the failure the writer gives.
+    /// Checks that generation fails where a file of the glue cannot be written, at each writer, with the failure the
+    /// writer gives.
     ///
     /// Made up: the `direct3d-11-glue` set written where one path it writes is already taken, a file where a folder goes
     /// or a folder where a file goes: Direct3D common's recorder, served form and hostile set, Direct3D 11's suite, and
@@ -2920,7 +2932,7 @@ mod failing_generation_tests {
         }
     }
 
-    /// Generation fails on a chain of interface versions that branches, naming both newest versions.
+    /// Checks that generation fails on a chain of interface versions that branches, naming both newest versions.
     ///
     /// Made up from the Direct3D 11 set: ID3D11Device5's base is moved from ID3D11Device4 to ID3D11Device3, so that both
     /// are versions of ID3D11Device3 and neither is a version of the other.
@@ -2939,7 +2951,7 @@ mod failing_generation_tests {
         assert_eq!(answer, Err("KIND: 2 newest versions (ID3D11Device4, ID3D11Device5); a kind is one chain of versions".to_string()));
     }
 
-    /// Generation fails, naming both, where an API extends one not written with it.
+    /// Checks that generation fails, naming both, where an API extends one not written with it.
     ///
     /// Made up: Direct3D 11's set without DXGI, whose top trait is a supertrait of Direct3D 11's (src/api.rs).
     #[test]
@@ -2954,7 +2966,8 @@ mod failing_generation_tests {
         assert_eq!(answer, Err("SUPERTRAIT: direct3d-11 extends directx-graphics-infrastructure, which is not written with it".to_string()));
     }
 
-    /// A top-level trait's supertrait is named by the path of the other API's crate, wherever that API sits in the set.
+    /// Checks that a top-level trait's supertrait is named by the path of the other API's crate, wherever that API sits
+    /// in the set.
     ///
     /// Made up: d3dcommon first, then DXGI extending it.
     #[test]
@@ -2970,7 +2983,8 @@ mod failing_generation_tests {
         assert_eq!(out.lines().find(|line| line.starts_with("pub trait ")), Some("pub trait DirectXGraphicsInfrastructure: Sized + direct3d_common::Direct3DCommon {"));
     }
 
-    /// A set fails where an API with no top-level trait is named as a supertrait or holds an interface once sliced.
+    /// Checks that a set fails where an API with no top-level trait is named as a supertrait or holds an interface once
+    /// sliced.
     ///
     /// The API is COM's; the failure names it.
     ///
@@ -2992,14 +3006,14 @@ mod failing_generation_tests {
         assert_eq!(failure(&sliced), None, "the slice leaves COM no interface: it holds none");
     }
 
-    /// Each API's supertraits are the positions of the APIs it names (src/api.rs), in its order.
+    /// Checks that each API's supertraits are the positions of the APIs it names (src/api.rs), in its order.
     #[test]
     fn supertraits_are_positions_in_the_set() {
         let apis: [&Api; 5] = [&COMPONENT_OBJECT_MODEL, &DIRECTX_GRAPHICS_INFRASTRUCTURE, &DIRECT3D_COMMON, &DIRECT3D_11, &DIRECT3D_12];
         assert_eq!(super::supertraits_of(&apis), Ok(vec![vec![], vec![], vec![], vec![2, 1], vec![2]]));
     }
 
-    /// Generation fails, naming the argument and the union, where a C union lies beside a GPU address.
+    /// Checks that generation fails, naming the argument and the union, where a C union lies beside a GPU address.
     ///
     /// The structure is one of GPU addresses the suite passes.
     ///
@@ -3036,7 +3050,8 @@ mod face_tests {
     /// DXGI made up with one line of faces: its factory answers IDXGIAdapter and an interface the metadata lacks.
     const FACED: Api = Api { faces: &[("IDXGIFactory", &["IDXGIAdapter", "IDXGINotInTheMetadata"])], every_kind: &[], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
 
-    /// A kind answers each face its line names that is an interface of the set, by its key; a face naming none is left out.
+    /// Checks that a kind answers each face its line names that is an interface of the set, by its key; a face naming
+    /// none is left out.
     ///
     /// A kind no line names answers none.
     #[test]
@@ -3064,21 +3079,21 @@ mod version_tests {
     const VERSIONS: [(&str, &str, &str); 3] =
         [("ID3D12DescriptorHeap1", "ID3D12DescriptorHeap", "GetDesc"), ("ID3D12Resource1", "ID3D12Resource", "GetDesc"), ("ID3D12Device1", "ID3D12Device", "CreateCommandAllocator")];
 
-    /// The text of the written file `path` under `out`, every white space removed (the files are formatted).
+    /// Returns the text of the written file `path` under `out`, every white space removed (the files are formatted).
     ///
     /// It is empty where the file is not written.
     fn squeezed(out: &std::path::Path, path: &str) -> String {
         std::fs::read_to_string(out.join(path)).unwrap_or_default().split_whitespace().collect()
     }
 
-    /// The part of `text` from `start` to the first `end` after it.
+    /// Returns the part of `text` from `start` to the first `end` after it.
     fn between<'t>(text: &'t str, start: &str, end: &str) -> &'t str {
         let from = text.find(start).expect("the start");
         let rest = &text[from..];
         &rest[..rest[start.len()..].find(end).expect("the end") + start.len()]
     }
 
-    /// A kind of two versions is named by its newest version; a face is bound by its own trait.
+    /// Checks that a kind of two versions is named by its newest version; a face is bound by its own trait.
     ///
     /// The newest version names an object where it is made, asked for and tabled. A face is bound by itself even where
     /// its kind has a newer version.
@@ -3123,8 +3138,8 @@ mod version_tests {
         assert_eq!(device, "typeDevice:Device5<Api=Self>+directx_graphics_infrastructure::Device2<Api=Self>+Multithread+direct3d_common::DestructionNotifier");
     }
 
-    /// The enumeration of the objects deriving an interface is named through `crate` in its own API's interface crate, and
-    /// through that crate's name in any other.
+    /// Checks that the enumeration of the objects deriving an interface is named through `crate` in its own API's
+    /// interface crate, and through that crate's name in any other.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_enumeration_is_named_through_crate_only_in_its_own_crate() {
@@ -3138,8 +3153,8 @@ mod version_tests {
         assert_eq!(g.outside_enum_path(&resource, "Object"), "direct3d_11::ResourceObject");
     }
 
-    /// Generation fails where a crate it writes holds a Rust file it cannot read while finding the packages the crate
-    /// names, naming the file and the system's reason.
+    /// Checks that generation fails where a crate it writes holds a Rust file it cannot read while finding the packages
+    /// the crate names, naming the file and the system's reason.
     ///
     /// Made up: before generation, Direct3D 12's hostile crate holds `stray.rs`, a link to a file that does not exist.
     #[test]
@@ -3190,7 +3205,8 @@ mod place_tests {
         generator.read.interfaces[&interface].methods.iter().find(|method| method.name == name).expect("the method")
     }
 
-    /// An element in, an element out and a held object of an interface no kind is are each unmapped at their place.
+    /// Checks that an element in, an element out and a held object of an interface no kind is are each unmapped at
+    /// their place.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_object_of_no_kind_is_unmapped_at_its_place() {
@@ -3205,7 +3221,8 @@ mod place_tests {
         });
     }
 
-    /// A signature's objects of no kind, passed in, as a list in and handed out, are each unmapped at their parameter.
+    /// Checks that a signature's objects of no kind, passed in, as a list in and handed out, are each unmapped at their
+    /// parameter.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_signatures_objects_of_no_kind_are_unmapped_at_their_parameters() {
@@ -3240,7 +3257,7 @@ mod direction_tests {
     const AT: At<'static> = At { api: 3, api_type: "Self::Api" };
     const BYTES_OUT: &str = super::HELD_BYTES;
 
-    /// The parameter `p` of type `ty` as the generator maps it, and the rows it counts but the pointee's own.
+    /// Returns the parameter `p` of type `ty` as the generator maps it, and the rows it counts but the pointee's own.
     ///
     /// `p` is in, out or both; where `annotation` names an annotation, it names the count parameter `n` (position 1).
     fn mapped(g: &Generator<'_>, ty: Type, (is_in, is_out): (bool, bool), annotation: Option<(&str, &str)>) -> (Passed, Vec<Row>) {
@@ -3253,7 +3270,7 @@ mod direction_tests {
         (passed, g.rows.borrow().keys().copied().filter(|row| *row != Row::Scalar).collect())
     }
 
-    /// A pointer the system writes is mapped as written memory, one it only reads as read memory.
+    /// Checks that a pointer the system writes is mapped as written memory, one it only reads as read memory.
     ///
     /// The system writes a pointer that is out, or in and out and not const.
     ///
@@ -3291,8 +3308,8 @@ mod direction_tests {
         }
     }
 
-    /// An array's count given in is kept only where the array is out alone (ArrayOut: how many to write); where the array
-    /// is read, or read and written, the count is dropped (CountDropped: the slice's length).
+    /// Checks that an array's count given in is kept only where the array is out alone (ArrayOut: how many to write);
+    /// where the array is read, or read and written, the count is dropped (CountDropped: the slice's length).
     ///
     /// Made up: `p` a pointer to UINTs counted by `n` (position 1), of each direction.
     #[test]
@@ -3313,7 +3330,7 @@ mod direction_tests {
         assert_eq!([count_kept((false, true)), count_kept((true, true)), count_kept((true, false))], [true, false, false], "out, in and out, in");
     }
 
-    /// A pointer to a text pointer has no row: written as the caller's bytes, and listed.
+    /// Checks that a pointer to a text pointer has no row: written as the caller's bytes, and listed.
     ///
     /// Made up: `p` a `PCSTR*` in (D3D11_INPUT_ELEMENT_DESC's SemanticName is a PCSTR).
     #[test]
@@ -3336,7 +3353,8 @@ mod direction_tests {
 mod bound_tests {
     use super::Generator;
 
-    /// A bound object's type is bound by its kind's newest version, or by the interface itself where no kind is it.
+    /// Checks that a bound object's type is bound by its kind's newest version, or by the interface itself where no
+    /// kind is it.
     ///
     /// Made up from the `direct3d-11` set: DXGI's GetBuffer line (src/api.rs) hands out an IDXGISurface, whose kind's
     /// newest version is IDXGISurface2; then no kind is an IDXGISurface.
@@ -3377,7 +3395,7 @@ mod set_rule_tests {
         Api { supertraits: &[], ..DIRECT3D_12 },
     ];
 
-    /// The set of `OTHERS` with the subject, DXGI naming `names`, at `at`; each made for the test's life.
+    /// Returns the set of `OTHERS` with the subject, DXGI naming `names`, at `at`; each made for the test's life.
     fn set_with(names: Vec<&'static str>, at: usize) -> Vec<&'static Api> {
         let subject: &'static Api = Box::leak(Box::new(Api { supertraits: Box::leak(names.into_boxed_slice()), ..DIRECTX_GRAPHICS_INFRASTRUCTURE }));
         let mut set: Vec<&'static Api> = OTHERS.iter().collect();
@@ -3385,12 +3403,12 @@ mod set_rule_tests {
         set
     }
 
-    /// The position in `set_with`'s set of `OTHERS[other]` when the subject is at `at`.
+    /// Returns the position in `set_with`'s set of `OTHERS[other]` when the subject is at `at`.
     fn place_of(other: usize, at: usize) -> usize {
         if other < at { other } else { other + 1 }
     }
 
-    /// An API naming itself fails, named, at every position among its names and every place in the set.
+    /// Checks that an API naming itself fails, named, at every position among its names and every place in the set.
     #[test]
     fn an_api_extending_itself_is_refused_at_every_position() {
         for at in 0..=OTHERS.len() {
@@ -3405,7 +3423,8 @@ mod set_rule_tests {
         }
     }
 
-    /// An API naming one API twice fails, naming both, at every pair of positions and every place in the set.
+    /// Checks that an API naming one API twice fails, naming both, at every pair of positions and every place in the
+    /// set.
     #[test]
     fn an_api_extending_one_api_twice_is_refused_at_every_pair_of_positions() {
         for at in 0..=OTHERS.len() {
@@ -3426,7 +3445,7 @@ mod set_rule_tests {
         }
     }
 
-    /// An API naming one not in the set fails, naming both, wherever that name stands.
+    /// Checks that an API naming one not in the set fails, naming both, wherever that name stands.
     #[test]
     fn an_api_extending_one_not_in_the_set_is_refused_at_every_position() {
         for at in 0..=OTHERS.len() {
@@ -3442,7 +3461,7 @@ mod set_rule_tests {
         }
     }
 
-    /// Distinct other APIs, in any order, pass as their positions in the set, in the order named.
+    /// Checks that distinct other APIs, in any order, pass as their positions in the set, in the order named.
     #[test]
     fn distinct_supertraits_are_their_positions_in_any_order() {
         for at in 0..=OTHERS.len() {
@@ -3459,12 +3478,13 @@ mod set_rule_tests {
         }
     }
 
-    /// The made-up key of an interface named `name`.
+    /// Returns the made-up key of an interface named `name`.
     fn interface(name: &str) -> Key {
         key("Made.Up", name)
     }
 
-    /// A set's top-level trait names are those of each API with one, by position, wherever COM (with none) stands.
+    /// Checks that a set's top-level trait names are those of each API with one, by position, wherever COM (with none)
+    /// stands.
     #[test]
     fn top_names_are_those_of_each_api_with_one() {
         for at in 0..=2 {
@@ -3480,7 +3500,8 @@ mod set_rule_tests {
         }
     }
 
-    /// An API with no top-level trait holding an interface fails, naming its first, at every place and every order.
+    /// Checks that an API with no top-level trait holding an interface fails, naming its first, at every place and
+    /// every order.
     #[test]
     fn an_api_with_no_top_trait_holding_an_interface_is_refused_everywhere() {
         for at in 0..=2 {
@@ -3500,7 +3521,8 @@ mod set_rule_tests {
         }
     }
 
-    /// An API with no top-level trait named as a supertrait fails, naming the first API extending it, at every place.
+    /// Checks that an API with no top-level trait named as a supertrait fails, naming the first API extending it, at
+    /// every place.
     ///
     /// Each API stands at every place in the set and among the names.
     #[test]
@@ -3538,13 +3560,14 @@ mod version_and_slice_tests {
         windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata")
     }
 
-    /// The `direct3d-11` set with Direct3D 11 cut to `only`.
+    /// Returns the `direct3d-11` set with Direct3D 11 cut to `only`.
     fn sliced_set(only: &'static [&'static str]) -> Vec<&'static Api> {
         let apis = crate::api::by_name("direct3d-11").expect("the set");
         apis.iter().map(|&api| if api.folder == "direct3d-11" { &*Box::leak(Box::new(Api { only, ..*api })) } else { api }).collect()
     }
 
-    /// An interface is a version of its base only where its name is the base's with digits added, the base in the set.
+    /// Checks that an interface is a version of its base only where its name is the base's with digits added, the base
+    /// in the set.
     ///
     /// Made up: interfaces of Direct3D 11's namespace, each named and based as its row says.
     #[test]
@@ -3571,7 +3594,7 @@ mod version_and_slice_tests {
         }
     }
 
-    /// A slice keeps the interfaces its named methods and exports need, with their bases, and nothing else.
+    /// Checks that a slice keeps the interfaces its named methods and exports need, with their bases, and nothing else.
     ///
     /// Those are the interfaces holding a method it names and those an export it names takes; an export it does not
     /// name keeps nothing.
@@ -3591,7 +3614,8 @@ mod version_and_slice_tests {
         assert_eq!(kept(&["D3D11CreateDevice"]), ["ID3D11Device", "ID3D11DeviceChild", "ID3D11DeviceContext"]);
     }
 
-    /// A record's name clashing with a name of its own crate takes `Data` after it; one clashing with none is kept.
+    /// Checks that a record's name clashing with a name of its own crate takes `Data` after it; one clashing with none
+    /// is kept.
     ///
     /// Its crate's names are its traits, its top-level trait, its other records and the names every crate takes
     /// (`Guid`, `HResult`, `Foreign`); a record of another crate of the same name is no clash.
@@ -3624,7 +3648,8 @@ mod version_and_slice_tests {
         }
     }
 
-    /// A field holds an object, making its record generic over the API, through any form of type, and never otherwise.
+    /// Checks that a field holds an object, making its record generic over the API, through any form of type, and never
+    /// otherwise.
     ///
     /// The forms are an object's pointer, a fixed array of them, a nested record of its own holding one, or a structure
     /// or union holding one.
@@ -3681,7 +3706,8 @@ mod object_type_tests {
         Generator::over(super::read_of(index, apis), apis).expect("a generator of the set")
     }
 
-    /// An object is its kind's type only where the interface's one deriving kind is its own; otherwise the enum of them.
+    /// Checks that an object is its kind's type only where the interface's one deriving kind is its own; otherwise the
+    /// enum of them.
     ///
     /// That holds owned and borrowed alike; an IUnknown handed out is the API's own enum of every kind and a foreign one.
     ///
@@ -3728,7 +3754,8 @@ mod object_type_tests {
         assert_eq!(g.object_owned(&unknown, AT, "A::Out(p)"), ("crate::UnknownObject<Self::Api>".to_string(), Row::BaseObjectOut), "IUnknown");
     }
 
-    /// An interface no kind derives is no type, owned a base's row and borrowed Unmapped, and each is listed unmapped.
+    /// Checks that an interface no kind derives is no type, owned a base's row and borrowed Unmapped, and each is
+    /// listed unmapped.
     ///
     /// Made up: `ID3D11Nowhere`, an interface of no kind of the `direct3d-11` set.
     #[test]
@@ -3743,7 +3770,8 @@ mod object_type_tests {
         assert_eq!(*g.unmapped.borrow(), ["A::Out(p): no object kind is an ID3D11Nowhere", "A::In(p): no object kind is an ID3D11Nowhere"]);
     }
 
-    /// An interface's trait is a root, bound by its API's top-level trait, where its base is no interface of the set.
+    /// Checks that an interface's trait is a root, bound by its API's top-level trait, where its base is no interface
+    /// of the set.
     ///
     /// The base is then none, IUnknown, or one of an API not in the set; otherwise the trait extends its base's trait, by
     /// its crate's path.
@@ -3786,7 +3814,7 @@ mod written_text_tests {
     const PACKAGE: &str = "[package]\nname = \"x\"\n\n[dependencies]\nfoo = { workspace = true }\nbar = \"1\"\n";
     const BOUNDARY: &str = "\n# A C boundary\n[lints]\n";
 
-    /// Each new package's first line is added once, where the manifest keeps its development dependencies.
+    /// Checks that each new package's first line is added once, where the manifest keeps its development dependencies.
     ///
     /// That is under an existing `[dev-dependencies]`, else in a new one before the C boundary's tables, else at the end;
     /// a package the manifest names in either form (`= {` or `= "`) is left out.
@@ -3827,7 +3855,7 @@ mod written_text_tests {
         assert_eq!((written, g.unmapped.borrow().clone()), (std::any::type_name::<u8>().to_string(), vec!["A::M(p): nested type Inner outside its record".to_string()]));
     }
 
-    /// A typedef is a newtype of `usize` for a pointer field, of the field's primitive for a primitive one.
+    /// Checks that a typedef is a newtype of `usize` for a pointer field, of the field's primitive for a primitive one.
     ///
     /// A typedef of any other field, or of none, is listed unmapped and written as nothing.
     ///
@@ -3868,7 +3896,7 @@ mod written_text_tests {
         }
     }
 
-    /// A constant of an enumeration's or a newtype's type is that type's value, by its crate's path.
+    /// Checks that a constant of an enumeration's or a newtype's type is that type's value, by its crate's path.
     ///
     /// One of a typedef written as no newtype (BOOL, or one of no pointer or primitive) or of a structure is listed
     /// unmapped.

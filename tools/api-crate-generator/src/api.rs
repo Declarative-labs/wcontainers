@@ -52,8 +52,8 @@ pub struct Api {
 }
 
 impl Api {
-    /// The interfaces of other kinds an object of the kind rooted at `root` answers by QueryInterface: its own faces,
-    /// then those every kind of the API answers.
+    /// Returns the interfaces of other kinds an object of the kind rooted at `root` answers by QueryInterface: its own
+    /// faces, then those every kind of the API answers.
     pub fn faces_of(&self, root: &str) -> Vec<&'static str> {
         let own = self.faces.iter().filter(|(r, _)| *r == root).flat_map(|(_, faces)| faces.iter().copied());
         own.chain(self.every_kind.iter().copied().filter(|face| *face != root)).collect()
@@ -173,12 +173,12 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// The suffix of the rule's functions in lengths.rs: its kind in snake case.
+    /// Returns the suffix of the rule's functions in lengths.rs: its kind in snake case.
     pub fn suffix(self) -> String {
         crate::names::snake_case(&self.kind())
     }
 
-    /// The object kind of a resource of this shape, by its root interface's name without the API's prefix.
+    /// Returns the object kind of a resource of this shape, by its root interface's name without the API's prefix.
     ///
     /// Each shape's name is that name.
     pub fn kind(self) -> String {
@@ -1047,7 +1047,7 @@ pub const LIMITS_NOT_SWEPT: &[(&str, &str)] = &[
     ("ID3D12GraphicsCommandList::ClearRenderTargetView", "the descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptor"),
 ];
 
-/// Whether a set's direct crates are written, as its line in `SETS` says; a name of no set writes none.
+/// Returns whether a set's direct crates are written, as its line in `SETS` says; a name of no set writes none.
 pub fn writes_glue(name: &str) -> bool {
     SETS.iter().any(|set| set.name == name && set.writes_glue)
 }
