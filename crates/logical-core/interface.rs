@@ -108,7 +108,7 @@ pub trait LogicalCore<
     >;
 
     /// Makes an allocation of `length` bytes of this machine's memory, which is attached to no address space yet.
-    fn allocate(&mut self, length: u64, access_ordering: AccessOrdering) -> (allocated: Result<
+    fn allocate(&mut self, length: u64) -> (allocated: Result<
         Memory::UnattachedAllocation,
         Memory::AllocateError,
     >)
@@ -128,7 +128,7 @@ pub trait LogicalCore<
                 &&& allocation.identifier.initial_contents.len() == length
                 &&& allocation.policy == (WriterPolicy {
                     allows: |write: ByteValue| true,
-                    access_ordering,
+                    access_ordering: AccessOrdering::Parallel,
                 })
                 &&& allocation.policy_epoch == 0
                 &&& allocation.policy_starting_values == allocation.identifier.initial_values()
