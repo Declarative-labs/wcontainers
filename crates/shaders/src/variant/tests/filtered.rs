@@ -8,11 +8,14 @@ use wcontainers_gpu::resource::AddressMode;
 const SIZE: [u32; 3] = [16, 8, 4];
 const LEVELS: u32 = 5;
 
-/// A sampler's state, border colour and bias, the view's components and its clamp.
+/// A sampler's state, border colour and bias, the view's components and its clamp: `linear` filters where a
+/// sample is minified, `magnified_linear` where it is magnified.
 #[derive(Clone, Copy, Debug)]
 struct State {
     linear: bool,
+    magnified_linear: bool,
     mip_linear: bool,
+    anisotropy: u32,
     modes: [AddressMode; 3],
     range: [f32; 2],
     border: [f32; 4],
@@ -24,7 +27,9 @@ struct State {
 
 const PLAIN: State = State {
     linear: false,
+    magnified_linear: false,
     mip_linear: false,
+    anisotropy: 1,
     modes: [AddressMode::Clamp; 3],
     range: [0.0, 100.0],
     border: [0.25, 0.5, 0.75, 0.125],
@@ -34,24 +39,37 @@ const PLAIN: State = State {
     levels: LEVELS,
 };
 
-/// The helper block's value for `value`.
-fn helper_value(state: &State, value: HelperValue) -> Value {
+/// The helper block's value for `value` of a program filtering the texture of slot `slot` through sampler
+/// [`S`]; another slot's value fails the test.
+fn helper_value(state: &State, slot: u32, value: HelperValue) -> Value {
     match value {
         HelperValue::SamplerState { sampler: S } => {
-            let filter = u32::from(state.linear);
+            let [least_filter, most_filter] = [state.linear, state.magnified_linear].map(u32::from);
             let [u_mode, v_mode, w_mode] = state.modes.map(|m| m as u32);
             let [least, most] = state.range.map(f32::to_bits);
             Value::Parts(alloc::vec![
-                parts(u, &[filter, filter, u32::from(state.mip_linear), u_mode]),
-                parts(u, &[v_mode, w_mode, 1, least]),
+                parts(
+                    u,
+                    &[
+                        least_filter,
+                        most_filter,
+                        u32::from(state.mip_linear),
+                        u_mode
+                    ]
+                ),
+                parts(u, &[v_mode, w_mode, state.anisotropy, least]),
                 parts(u, &[most, 77, 77, 77]),
             ])
         }
         HelperValue::BorderColor { sampler: S } => vec4(state.border),
-        HelperValue::TextureComponents { .. } => u((1 << state.components) - 1),
+        HelperValue::TextureComponents { texture } if texture == slot => {
+            u((1 << state.components) - 1)
+        }
         HelperValue::LodBias { sampler: S } => f(state.bias),
-        HelperValue::MinLod { .. } => parts(u, &[state.min_lod.to_bits(), state.levels]),
-        HelperValue::TextureLevels { .. } => u(state.levels),
+        HelperValue::MinLod { texture } if texture == slot => {
+            parts(u, &[state.min_lod.to_bits(), state.levels])
+        }
+        HelperValue::TextureLevels { texture } if texture == slot => u(state.levels),
         other => panic!("{other:?}"),
     }
 }
@@ -69,13 +87,25 @@ fn depth_of([x, y, z, level]: [f32; 4]) -> f32 {
 /// The output of `value`, taken of the texture of slot `slot` through sampler [`S`] filtered in the
 /// program, whose loads give [`texel`]; `deep` for a depth texture.
 fn taken(value: &str, slot: u32, deep: bool, state: &State, extra: &VariantKey) -> [f32; 4] {
+    ran(value, slot, deep, state, extra).0
+}
+
+/// The output of `value` as [`taken`] gives it, and the coordinate and level of each texel the program
+/// loads, in order.
+fn ran(
+    value: &str,
+    slot: u32,
+    deep: bool,
+    state: &State,
+    extra: &VariantKey,
+) -> ([f32; 4], Vec<([i32; 2], i32)>) {
     let program = sampling(value, true, &[(slot, S)]).rewritten(&VariantKey {
         filter_in_shader: 1 << slot,
         ..extra.clone()
     });
     assert!(program.functions().contains(&"filter_2"), "{value}");
     let mut machine = program
-        .machine(|value| helper_value(state, value))
+        .machine(|value| helper_value(state, slot, value))
         .textured(|t| match t {
             Texture::Load {
                 coordinate,
@@ -117,7 +147,27 @@ fn taken(value: &str, slot: u32, deep: bool, state: &State, extra: &VariantKey) 
         });
     let end = machine.enter(program.arguments(|_| coordinate()));
     let out = located(&program.outputs(end), 0).floats();
-    [out[0], out[1], out[2], out[3]]
+    let image = bound_texture(&program, slot);
+    let mut loads = Vec::new();
+    for t in &machine.textures {
+        let of = match t {
+            Texture::Load {
+                image,
+                coordinate,
+                level,
+                ..
+            } => {
+                let at = coordinate.words();
+                let level = level.as_ref().expect("a level").bits().cast_signed();
+                loads.push(([at[0], at[1]].map(u32::cast_signed), level));
+                image
+            }
+            Texture::Size { image, .. } | Texture::Levels(image) | Texture::Layers(image) => image,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(*of, image, "{t:?}");
+    }
+    ([out[0], out[1], out[2], out[3]], loads)
 }
 
 /// A nearest sample of each shape of texture, at a level it names, reads the one texel it falls in,
@@ -213,8 +263,18 @@ fn each_texture_is_filtered_by_its_own_shapes_function() {
         });
     assert!(program.functions().contains(&"decode_texel"));
     let [layered, volume] = ["layered", "volume"].map(|n| Machine::new(&program.module).named(n));
+    let asked = core::cell::RefCell::new(Vec::new());
     let mut machine = program
-        .machine(|value| helper_value(&PLAIN, value))
+        .machine(|value| {
+            let slot = match value {
+                HelperValue::TextureComponents { texture } => {
+                    asked.borrow_mut().push(texture);
+                    texture
+                }
+                _ => LAYERED,
+            };
+            helper_value(&PLAIN, slot, value)
+        })
         .textured(move |t| match t {
             Texture::Load { image, layer, .. } => match (*image == layered, layer) {
                 (true, Some(layer)) => {
@@ -230,6 +290,10 @@ fn each_texture_is_filtered_by_its_own_shapes_function() {
             Texture::Layers(_) => u(SIZE[2]),
             other => panic!("{other:?}"),
         });
+    // Each filtered texture's components are its own slot's, the decoded one's among them.
+    let mut slots = asked.into_inner();
+    slots.sort_unstable();
+    assert_eq!(slots, [T, LAYERED, VOLUME]);
     let end = machine.enter(program.arguments(|_| coordinate()));
     let got = located(&program.outputs(end), 0).floats();
     let want = [51.0f32, 102.0, 153.0, 255.0].map(|c| c / 255.0);
@@ -306,6 +370,15 @@ fn a_filtered_samples_level_follows_each_way_to_name_it() {
                 },
                 level.max(3.0),
             ),
+            (
+                // The resource's clamp holds past the sampler's largest level.
+                State {
+                    range: [0.0, 1.0],
+                    min_lod: 3.0,
+                    ..PLAIN
+                },
+                3.0,
+            ),
             (State { levels: 2, ..PLAIN }, level),
         ] {
             let key = VariantKey {
@@ -358,7 +431,7 @@ fn a_linear_sample_weighs_the_texels_around_it() {
     for (across, down) in MODES.into_iter().zip(MODES.into_iter().cycle().skip(2)) {
         for components in [1, 2, 4] {
             let state = State {
-                linear: true,
+                magnified_linear: true,
                 modes: [across, down, AddressMode::Clamp],
                 components,
                 ..PLAIN
@@ -450,4 +523,144 @@ fn a_mip_filter_blends_two_levels_and_a_gather_gives_four_texels() {
         gathered(&format!("textureGather(depth, s, {xy})"), DEPTH, true),
         depths
     );
+}
+
+/// A sample at a level of detail of zero or below is magnified and filtered by the sampler's magnification
+/// filter at level 0, one above by its minification filter (functional specification, 7.18.7).
+#[test]
+fn magnified_and_minified_samples_have_their_own_filters() {
+    // (0.6, 0.7) of 16 by 8 is at (9.6, 5.6): in texel (9, 5), and a linear sample's is (9.1, 5.1), to an
+    // eighth bit of precision 9 and 26/256.
+    let nearest = [9.0, 5.0, 0.0, 0.0];
+    let linear = [9.0 + 26.0 / 256.0, 5.0 + 26.0 / 256.0, 0.0, 0.0];
+    for minified in [false, true] {
+        for magnified in [false, true] {
+            for mip_linear in [false, true] {
+                let state = State {
+                    linear: minified,
+                    magnified_linear: magnified,
+                    mip_linear,
+                    ..PLAIN
+                };
+                for (level, by) in [("-1.5", magnified), ("0.0", magnified), ("0.001", minified)] {
+                    let value = format!("textureSampleLevel(t, s, vec2<f32>(0.6, 0.7), {level})");
+                    let got = taken(&value, T, false, &state, &VariantKey::default());
+                    let want = if by { linear } else { nearest };
+                    assert_eq!(got, want, "level {level}, {state:?}");
+                }
+            }
+        }
+    }
+}
+
+/// A linear filter weighs texels and levels by eight bits of fraction (functional specification, 7.18.8 and
+/// 7.18.9: a coordinate and a level of detail are fixed-point numbers with eight fractional bits).
+#[test]
+fn weights_have_eight_fractional_bits() {
+    let state = State {
+        linear: true,
+        magnified_linear: true,
+        ..PLAIN
+    };
+    for (x, steps) in [
+        (4.3f32, 77.0),
+        (4.001, 0.0),
+        (4.0025, 1.0),
+        (4.998, 255.0),
+        (4.999, 256.0),
+    ] {
+        let value = format!(
+            "textureSampleLevel(t, s, vec2<f32>({:?}, 0.5), 0.0)",
+            (x + 0.5) / 16.0
+        );
+        let got = taken(&value, T, false, &state, &VariantKey::default());
+        assert_eq!(got[0], 4.0 + steps / 256.0, "{x}");
+    }
+    let state = State {
+        mip_linear: true,
+        ..PLAIN
+    };
+    for (level, steps) in [
+        (1.3f32, 77.0),
+        (1.001, 0.0),
+        (1.0025, 1.0),
+        (1.998, 255.0),
+        (1.999, 256.0),
+    ] {
+        let value = format!("textureSampleLevel(t, s, vec2<f32>(0.5, 0.5), {level:?})");
+        let got = taken(&value, T, false, &state, &VariantKey::default());
+        assert_eq!(got[3], 1.0 + steps / 256.0, "{level}");
+    }
+}
+
+/// An anisotropic sample takes as many taps as its footprint is longer than wide, at most as many as the
+/// sampler allows, spread evenly along the longer gradient about its place, at the level of detail of the
+/// footprint cut among them (functional specification, 7.18.11): the texels its taps fall in, worked out
+/// here, are read in order and averaged.
+#[test]
+fn an_anisotropic_sample_spreads_its_taps_along_the_longer_gradient() {
+    // The gradients in texels of 16 by 8, and the place (8.25, 4.25).
+    let along = [8.0, 0.0];
+    let across = [0.0, 2.0];
+    for (dx, dy, most, taps, level) in [
+        // Four times as long: four taps of a footprint of two texels.
+        (along, across, 16, 4, 1),
+        (across, along, 16, 4, 1),
+        ([0.0, 8.0], [2.0, 0.0], 16, 4, 1),
+        ([-8.0, 0.0], [0.0, 2.0], 4, 4, 1),
+        // As many as the sampler allows, of a footprint of four.
+        (along, across, 2, 2, 2),
+        (across, along, 2, 2, 2),
+        // Eight allowed taps of nine.
+        ([18.0, 0.0], [0.0, 2.0], 9, 9, 1),
+        // A sampler without anisotropy, and a footprint with no width: one tap of the longer.
+        (along, across, 1, 1, 3),
+        (along, [0.0, 0.0], 16, 1, 3),
+        // As wide as long: one tap.
+        ([4.0, 0.0], [0.0, 4.0], 16, 1, 2),
+    ] {
+        let state = State {
+            anisotropy: most,
+            ..PLAIN
+        };
+        let [ddx, ddy] = [dx, dy].map(|[x, y]: [f32; 2]| [x / 16.0, y / 8.0]);
+        let value = format!(
+            "textureSampleGrad(t, s, vec2<f32>({:?}, {:?}), vec2<f32>({:?}, {:?}), vec2<f32>({:?}, {:?}))",
+            8.25 / 16.0,
+            4.25 / 8.0,
+            ddx[0],
+            ddx[1],
+            ddy[0],
+            ddy[1],
+        );
+        let longer = match dx[0].hypot(dx[1]) >= dy[0].hypot(dy[1]) {
+            true => dx,
+            false => dy,
+        };
+        let scale = 0.5f32.powi(level);
+        let want: Vec<([i32; 2], i32)> = (0..taps)
+            .map(|k| {
+                let at = (2 * k + 1 - taps) as f32 / (2 * taps) as f32;
+                let place = [8.25 + at * longer[0], 4.25 + at * longer[1]];
+                let [column, line] = place.map(|v| (v * scale).floor() as i32);
+                let size = [16 >> level, 8 >> level];
+                (
+                    [column.clamp(0, size[0] - 1), line.clamp(0, size[1] - 1)],
+                    level,
+                )
+            })
+            .collect();
+        let (got, loads) = ran(&value, T, false, &state, &VariantKey::default());
+        assert_eq!(loads, want, "{dx:?} {dy:?} of {most}");
+        let mean = |of: fn(&([i32; 2], i32)) -> i32| {
+            want.iter().map(of).sum::<i32>() as f32 / want.len() as f32
+        };
+        let means = [mean(|t| t.0[0]), mean(|t| t.0[1]), 0.0, level as f32];
+        for (got, want) in got.into_iter().zip(means) {
+            assert!(
+                (got - want).abs() < 1e-5,
+                "{got} of {want}: {dx:?} {dy:?} of {most}"
+            );
+        }
+    }
 }

@@ -74,9 +74,15 @@ fn clamped_samples_go_through_their_pairs_merged_sampler() {
     ] {
         let program = clamping(value, &PAIRS).rewritten(&key(1 << T | 1 << LAYERED | 1 << 90));
         let volume = value.contains("volume");
+        let slot = if value.contains("layered") {
+            LAYERED
+        } else {
+            T
+        };
+        let image = bound_texture(&program, if volume { VOLUME } else { slot });
         for (clamp, levels) in [(0.0, 4), (0.75, 4), (1.0, 4), (3.0, 4), (3.25, 4)] {
             let (done, out) = asked(&program, |value| match value {
-                HelperValue::MinLod { texture } if texture != 90 => {
+                HelperValue::MinLod { texture } if texture == slot => {
                     parts(u, &[f32::to_bits(clamp), levels])
                 }
                 other => panic!("{other:?}"),
@@ -84,6 +90,7 @@ fn clamped_samples_go_through_their_pairs_merged_sampler() {
             assert_eq!(samplers(&program, &done), [sampler], "{value}");
             let [
                 Texture::Sample {
+                    image: sampled,
                     coordinate: c,
                     layer: l,
                     level: taken,
@@ -93,6 +100,7 @@ fn clamped_samples_go_through_their_pairs_merged_sampler() {
             else {
                 panic!("{done:?}")
             };
+            assert_eq!(*sampled, image, "{value}");
             if !volume {
                 assert_eq!(c, &xy, "{value}");
             }
@@ -133,7 +141,7 @@ fn a_clamped_sample_is_mirrored_and_biased() {
         });
         let state = Value::Parts(alloc::vec![parts(u, &[4; 4]); 3]);
         let (done, _) = asked(&program, |value| match value {
-            HelperValue::MinLod { .. } => parts(u, &[0, 4]),
+            HelperValue::MinLod { texture } if texture == slot => parts(u, &[0, 4]),
             HelperValue::LodBias { sampler: S } => f(0.5),
             HelperValue::SamplerState { sampler: S } => state.clone(),
             other => panic!("{other:?}"),
@@ -204,8 +212,7 @@ fn a_border_alone_and_a_stored_format_alone_change_the_samples() {
                     parts(u, &[f32::to_bits(100.0), 0, 0, 0]),
                 ]),
                 HelperValue::BorderColor { sampler: S } => vec4([0.25, 0.5, 0.75, 0.125]),
-                HelperValue::TextureComponents { .. } => u(15),
-                HelperValue::TextureLevels { .. } => u(1),
+                HelperValue::TextureComponents { texture: T } => u(15),
                 other => panic!("{other:?}"),
             })
             .textured(|t| match t {

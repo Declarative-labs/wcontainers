@@ -8,11 +8,13 @@ use crate::evaluator::{End, Level, Machine, Texture, Value, b, f, i, parts, slop
 use wcontainers_gpu::reflect::SourceStage;
 
 mod clamped;
+mod combined;
 mod constants;
 mod early;
 mod filtered;
 mod passed;
 mod pulled;
+mod slots;
 mod swizzled;
 mod texels;
 
@@ -120,8 +122,8 @@ fn emitting_nothing(m: &mut Module) -> usize {
 
 impl Program {
     /// The program rewritten for `variant`, which naga's validator takes. The rewrite makes no statement
-    /// that emits nothing, but for the filter library's functions and where naga's compaction drops
-    /// what a statement emitted.
+    /// that emits nothing, but for the filter and combine libraries' functions and where naga's compaction
+    /// drops what a statement emitted.
     fn rewritten(mut self, variant: &VariantKey) -> Program {
         let before = emitting_nothing(&mut self.module);
         apply(&mut self.module, self.stage, variant, &mut self.reflection)
@@ -129,7 +131,8 @@ impl Program {
         valid(&self.module);
         let kept = variant.constants_as_texture == 0;
         let filters = variant.filter_in_shader != 0 || variant.border_in_shader != 0;
-        if !filters && variant.decoded.is_empty() && kept {
+        let combines = variant.targets_in_shader.iter().any(|t| t.combine);
+        if !filters && !combines && variant.decoded.is_empty() && kept {
             let after = emitting_nothing(&mut self.module);
             assert!(after <= before, "{after} statements emit nothing");
         }
@@ -240,6 +243,17 @@ fn located(outputs: &[(Binding, Value)], at: u32) -> &Value {
     &found
         .unwrap_or_else(|| panic!("nothing at location {at}: {outputs:?}"))
         .1
+}
+
+/// The variable of the texture of slot `slot`.
+fn bound_texture(program: &Program, slot: u32) -> Handle<GlobalVariable> {
+    let binding = SLOT_KINDS[SlotKind::Texture as usize].first_binding + slot;
+    let mut globals = program.module.global_variables.iter();
+    let found = globals.find(|(_, g)| {
+        let own = g.binding.as_ref();
+        own.is_some_and(|b| b.group == 1 && b.binding == binding)
+    });
+    found.expect("a texture of the slot").0
 }
 
 fn built(outputs: &[(Binding, Value)], which: BuiltIn) -> Option<&Value> {
@@ -709,7 +723,8 @@ fn draw_bases_are_read_from_the_draws_arguments() {
     }
 }
 
-/// Texture slots 3 (2D), 4 (2D array), 5 (3D), 6 (cube) and 7 (depth), and samplers 2 and 9.
+/// Texture slots 3 (2D), 4 (2D array), 5 (3D), 6 (cube), 7 and 8 (depth), 20 and 21 (multisampled), and
+/// samplers 2, 9 and 10.
 const TEXTURES: &str = "
     @group(1) @binding(35) var t: texture_2d<f32>;
     @group(1) @binding(36) var layered: texture_2d_array<f32>;
@@ -717,6 +732,8 @@ const TEXTURES: &str = "
     @group(1) @binding(38) var cube: texture_cube<f32>;
     @group(1) @binding(39) var depth: texture_depth_2d;
     @group(1) @binding(40) var depths: texture_depth_2d_array;
+    @group(1) @binding(52) var several: texture_multisampled_2d<f32>;
+    @group(1) @binding(53) var few: texture_multisampled_2d<f32>;
     @group(1) @binding(18) var s: sampler;
     @group(1) @binding(25) var other: sampler;
     @group(1) @binding(26) var compared: sampler_comparison;
@@ -1029,16 +1046,14 @@ fn a_clamped_texture_loads_zero_below_its_clamp() {
                     vec4(want),
                     "level {level} of slot {slot}, clamp {clamp}"
                 );
-                let [
-                    Texture::Load {
-                        level: read, layer, ..
-                    },
-                ] = &done[..]
-                else {
-                    panic!("{done:?}")
+                let load = Texture::Load {
+                    image: bound_texture(&program, slot),
+                    coordinate: parts(i, &[5, 6]),
+                    layer: (slot != T).then(|| i(2)),
+                    sample: None,
+                    level: Some(i(level)),
                 };
-                assert_eq!(read, &Some(i(level)));
-                assert_eq!(layer, &(slot != T).then(|| i(2)));
+                assert_eq!(done, [load]);
             }
         }
     }
@@ -1101,6 +1116,15 @@ fn texture_counts_are_the_helpers_and_sizes_end_with_them() {
     assert_eq!(counts.functions(), ["levels_3", "levels_4"]);
     let (done, out) = asked(&counts, helpers(5));
     assert_eq!((done, out), (Vec::new(), vec4([5.0, 6.0, 0.0, 0.0])));
+    let samples =
+        info("vec4<f32>(f32(textureNumSamples(several)), f32(textureNumSamples(few)), 0.0, 0.0)");
+    assert_eq!(samples.functions(), ["samples_20", "samples_21"]);
+    let (done, out) = asked(&samples, |value| match value {
+        HelperValue::TextureSamples { texture: 20 } => u(4),
+        HelperValue::TextureSamples { texture: 21 } => u(8),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!((done, out), (Vec::new(), vec4([4.0, 8.0, 0.0, 0.0])));
     let size = info("vec4<f32>(vec2<f32>(textureDimensions(t, LEVEL)), 0.0, 0.0)");
     assert_eq!(size.functions(), ["texture_size_3"]);
     for level in [-1, 0, 1, 2, 3] {

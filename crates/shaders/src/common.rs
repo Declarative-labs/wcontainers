@@ -272,7 +272,7 @@ pub(crate) fn storage_textures(
 ) -> Result<()> {
     let named = |slot: u32| {
         variant.storage_formats.iter().any(|(s, _)| *s == slot)
-            || u64::checked_shr(variant.texels_through_buffer, slot).is_some_and(|b| b & 1 != 0)
+            || crate::variant::in_set(variant.texels_through_buffer.into(), slot)
     };
     let globals: Vec<(Handle<GlobalVariable>, Declared)> = module
         .global_variables

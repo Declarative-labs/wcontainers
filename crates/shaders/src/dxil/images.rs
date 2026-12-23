@@ -1535,7 +1535,7 @@ pub(super) fn remap(atomics: &mut [TexelAtomic], moved: &[Handle<Function>]) {
 /// Whether a storage image (never a typed buffer, `buffer`) at `slot` is read through a buffer of
 /// its texels: its bit of `through` is set. A slot past the mask's 64 never is.
 fn through_buffer(buffer: bool, slot: u32, through: u64) -> bool {
-    !buffer && slot < 64 && through >> slot & 1 != 0
+    !buffer && crate::variant::in_set(through.into(), slot)
 }
 
 /// Brings the reader's typed buffers and storage images to their final forms: typed buffers by the

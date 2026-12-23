@@ -153,12 +153,12 @@ fn view(
         }
     };
     let binding = Some(naga::ResourceBinding {
-        group: 0,
+        group: 1,
         binding: 165,
     });
     let var = crate::build::global(m, WORDS, space, binding, ty);
     let stage = ShaderStage::Compute;
-    let mut buffer = TexelBuffer::declared(var, layout, declared, atomic, place, stage, 0, 165);
+    let mut buffer = TexelBuffer::declared(var, layout, declared, atomic, place, stage, 1, 165);
     made(&mut buffer, m, &mut p.reflection);
     valid(m);
     p
@@ -168,7 +168,7 @@ fn view(
 fn placed(offset: u32, count: u32) -> impl Fn(HelperValue) -> Value {
     move |value| match value {
         HelperValue::TexelBufferView {
-            set: 0,
+            set: 1,
             binding: 165,
         } => parts(u, &[offset, count]),
         other => panic!("{other:?}"),
@@ -250,7 +250,7 @@ fn every_formats_elements_load_from_their_words() {
                 for index in 0..count + 2 {
                     let from = offset + index as usize * size;
                     let from = (index < count).then_some(from);
-                    let got = machine.run("texels_0_165_load", alloc::vec![u(index)]);
+                    let got = machine.run("texels_1_165_load", alloc::vec![u(index)]);
                     let want = of_bits(declared, element(format, &bytes, from));
                     let got = got.expect("a value");
                     assert_eq!(got, want, "{format:?} {index} at {offset} of {bytes:?}");
@@ -275,7 +275,7 @@ fn elements_through_a_texture_are_its_texels() {
             let mut machine = program
                 .machine(placed(first * size, index + 1))
                 .textured(|_| texel.clone());
-            let got = machine.run("texels_0_165_load", alloc::vec![u(index)]);
+            let got = machine.run("texels_1_165_load", alloc::vec![u(index)]);
             assert_eq!(got.as_ref(), Some(&texel));
             let at = first + index;
             let [
@@ -288,7 +288,7 @@ fn elements_through_a_texture_are_its_texels() {
             };
             assert_eq!(coordinate, &parts(u, &[at % 2048, at / 2048]));
             assert_eq!(level, &Some(u(0)));
-            let past = machine.run("texels_0_165_load", alloc::vec![u(index + 1)]);
+            let past = machine.run("texels_1_165_load", alloc::vec![u(index + 1)]);
             let missing = element(format, &[], None);
             assert_eq!(past, Some(of_bits(kind, missing)), "{format:?}");
         }
@@ -425,7 +425,7 @@ fn every_formats_elements_store_into_their_words() {
                 let mut machine = program.machine(placed(offset as u32, count));
                 machine.set(WORDS, words_held(atomic, &words(&before)));
                 let arguments = alloc::vec![u(index), of_bits(declared, value)];
-                assert_eq!(machine.run("texels_0_165_store", arguments), None);
+                assert_eq!(machine.run("texels_1_165_store", arguments), None);
                 let after: Vec<u8> = machine
                     .global(WORDS)
                     .words()
@@ -575,19 +575,19 @@ fn a_storage_textures_texels_lie_as_its_layout_says() {
                 let at = (z * rows + y) * pitch + x;
                 let want = if inside { at } else { u32::MAX };
                 let place = [x, y, z].map(u).to_vec();
-                let got = machine.run("texels_0_165_at", place).expect("an index");
+                let got = machine.run("texels_1_165_at", place).expect("an index");
                 assert_eq!(got, u(want), "({x}, {y}, {z})");
-                let read = machine.run("texels_0_165_load", alloc::vec![got]);
+                let read = machine.run("texels_1_165_load", alloc::vec![got]);
                 let value = if inside { 1000 + at } else { 0 };
                 assert_eq!(read, Some(parts(u, &[value, 0, 0, 1])));
             }
         }
     }
     for (index, value) in [(texels - 1, 1000 + texels - 1), (texels, 0)] {
-        let read = machine.run("texels_0_165_load", alloc::vec![u(index)]);
+        let read = machine.run("texels_1_165_load", alloc::vec![u(index)]);
         assert_eq!(read, Some(parts(u, &[value, 0, 0, 1])));
     }
-    let size = machine.run("texels_0_165_size", Vec::new());
+    let size = machine.run("texels_1_165_size", Vec::new());
     assert_eq!(size, Some(parts(u, &[width, height, layers])));
 }
 
