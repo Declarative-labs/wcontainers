@@ -2,14 +2,10 @@
 //! pool of instances that conversions on many threads share.
 
 use super::*;
+use std::sync::Barrier;
 use std::sync::mpsc;
-use std::sync::{Arc, Barrier};
 use std::time::Duration;
 use wcontainers_shader_converters::NO_FLAGS;
-
-/// Held by each test that takes instances of the pool, so that one test's count of them is not
-/// another's.
-static POOL: Mutex<()> = Mutex::new(());
 
 /// A shader every conversion here reads: `texels.hlsl`'s `cs_texels`, as the shared suite has it.
 const TEXELS: &[u8] = include_bytes!("../../conformance/shaders/cs_texels.dxil");
@@ -17,20 +13,23 @@ const TEXELS: &[u8] = include_bytes!("../../conformance/shaders/cs_texels.dxil")
 /// Far longer than a conversion of `TEXELS` takes while an instance is free.
 const PATIENCE: Duration = Duration::from_secs(120);
 
-/// The instances the pool holds, as `loaded` makes it.
-fn pool_instances() -> usize {
-    std::thread::available_parallelism().map_or(1, usize::from)
+/// A test's own pool, which no thread another test left behind takes from or gives back to.
+fn pool(instances: u32) -> Arc<Pool> {
+    Arc::new(Pool::new(instances))
 }
 
-/// Converts `TEXELS` on a thread of its own and says whether it finished within `PATIENCE`, with
-/// what it gave.
-fn converted_in_time() -> Option<Result<Buffers, Failure>> {
+/// Reads `TEXELS`' declared registers through `converters`.
+fn registers(converters: &ContainedShaderConverters) -> Result<Buffers, Failure> {
+    converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS)
+}
+
+/// What `work` gives on a thread of its own, once it is done.
+fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
     let (sent, received) = mpsc::channel();
     std::thread::spawn(move || {
-        let converters = ContainedShaderConverters::new(());
-        let _ = sent.send(converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS));
+        let _ = sent.send(work());
     });
-    received.recv_timeout(PATIENCE).ok()
+    received
 }
 
 /// A write's vectors are taken whole and in order, and the count it answers is all their bytes: two
@@ -64,9 +63,9 @@ fn the_memory_bound_refuses_growth_past_it_for_the_rest_of_the_run() {
 /// A shader larger than the memory bound ends its conversion by that bound.
 #[test]
 fn a_shader_past_the_memory_bound_ends_by_it() {
-    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
     let large = vec![0u8; MEMORY_BOUND + 1];
-    let ended = ContainedShaderConverters::new(()).call(Function::DxilViews, &large, NO_FLAGS);
+    let converters = ContainedShaderConverters::of(&pool(1));
+    let ended = converters.call(Function::DxilViews, &large, NO_FLAGS);
     assert_eq!(
         ended,
         Err(Failure::Ended(format!(
@@ -79,31 +78,29 @@ fn a_shader_past_the_memory_bound_ends_by_it() {
 /// gone back by now does not wait, as one may be free.
 #[test]
 fn a_wait_ends_with_an_instance_that_went_back_since() {
-    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    returned();
-    let now = *RETURNED.0.lock().unwrap_or_else(|e| e.into_inner());
+    let pool = pool(1);
+    pool.give_back();
+    assert_eq!(pool.returned(), 1);
     let waited = |seen: u64| {
-        let (sent, passed) = mpsc::channel();
-        std::thread::spawn(move || {
-            wait_past(seen);
-            let _ = sent.send(());
-        });
-        passed
+        let pool = pool.clone();
+        beside(move || pool.wait_past(seen))
     };
-    assert_eq!(waited(now - 1).recv_timeout(PATIENCE), Ok(()));
-    let waiting = waited(now);
+    assert_eq!(waited(0).recv_timeout(PATIENCE), Ok(()));
+    let waiting = waited(1);
     let early = waiting.recv_timeout(Duration::from_secs(1));
     assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout));
-    returned();
+    pool.give_back();
     assert_eq!(waiting.recv_timeout(PATIENCE), Ok(()));
 }
 
-/// The pool's instances go back when a thread's last value is dropped, while the thread lives on; and
-/// a conversion that finds every instance taken waits, then starts once one goes back.
+/// The process' own pool holds an instance for each thread the host runs. They go back when a thread's last value is
+/// dropped, while the thread lives on; and a conversion that finds every instance taken waits, then starts once one
+/// goes back.
 #[test]
 fn instances_go_back_to_the_pool_and_waiting_conversions_start() {
-    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    let n = pool_instances();
+    // No other test here takes from the process' pool.
+    let further = || beside(|| registers(&ContainedShaderConverters::new(())));
+    let n = std::thread::available_parallelism().map_or(1, usize::from);
     // Every instance taken and given back by threads that then stay alive: a further conversion
     // finds them all free.
     let alive = Arc::new(Barrier::new(n + 1));
@@ -113,7 +110,7 @@ fn instances_go_back_to_the_pool_and_waiting_conversions_start() {
             let (alive, done) = (alive.clone(), done.clone());
             std::thread::spawn(move || {
                 let converters = ContainedShaderConverters::new(());
-                let held = converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS);
+                let held = registers(&converters);
                 drop(converters);
                 alive.wait();
                 done.wait();
@@ -122,7 +119,8 @@ fn instances_go_back_to_the_pool_and_waiting_conversions_start() {
         })
         .collect();
     alive.wait();
-    let after = converted_in_time().expect("a conversion while every thread lives on");
+    let after = further().recv_timeout(PATIENCE);
+    let after = after.expect("a conversion while every thread lives on");
     done.wait();
     let first = threads
         .into_iter()
@@ -133,13 +131,13 @@ fn instances_go_back_to_the_pool_and_waiting_conversions_start() {
     // Every instance held by a live value: a further conversion waits until one goes back.
     let holding = Arc::new(Barrier::new(n + 1));
     let (release, released) = mpsc::channel::<()>();
-    let released = Arc::new(std::sync::Mutex::new(released));
+    let released = Arc::new(Mutex::new(released));
     let holders: Vec<_> = (0..n)
         .map(|_| {
             let (holding, released) = (holding.clone(), released.clone());
             std::thread::spawn(move || {
                 let converters = ContainedShaderConverters::new(());
-                let held = converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS);
+                let held = registers(&converters);
                 holding.wait();
                 let _ = released.lock().unwrap().recv();
                 drop(converters);
@@ -148,11 +146,7 @@ fn instances_go_back_to_the_pool_and_waiting_conversions_start() {
         })
         .collect();
     holding.wait();
-    let (sent, waited) = mpsc::channel();
-    std::thread::spawn(move || {
-        let converters = ContainedShaderConverters::new(());
-        let _ = sent.send(converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS));
-    });
+    let waited = further();
     assert!(
         waited.recv_timeout(Duration::from_secs(2)).is_err(),
         "a conversion started with every instance held"
@@ -180,36 +174,21 @@ fn stated() -> Result<Buffers, Failure> {
 }
 
 /// A failed assertion ends the conversion with what the converter wrote to standard error after the
-/// trap it ends by, and the next call on the same value starts a fresh instance.
+/// trap it ends by, and the next call on the same value starts a fresh instance, of a pool of one.
 #[test]
 fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
-    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let pool = pool(1);
     let changed = wcontainers_shader_converters_conformance::texels_without_bitcode_magic();
-    // The calls run on a thread of their own, each awaited for `PATIENCE`: a write the host counted
-    // short would keep the module writing, and the run would end only by its fuel. Such a run keeps
-    // its instance, which every later test of the pool waits for, so the binary ends there, failed.
-    let (sent, received) = mpsc::channel();
-    std::thread::spawn(move || {
-        let converters = ContainedShaderConverters::new(());
-        for _ in 0..2 {
-            let _ = sent.send(converters.call(Function::DxilToSpirv, &changed, NO_FLAGS));
-        }
-        let _ = sent.send(converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS));
+    // On a thread of their own, awaited for `PATIENCE`: a write the host counted short would keep the module writing,
+    // and the run would end only by its fuel.
+    let runs = beside(move || {
+        let converters = ContainedShaderConverters::of(&pool);
+        let ended = [(); 2].map(|()| converters.call(Function::DxilToSpirv, &changed, NO_FLAGS));
+        (ended, registers(&converters))
     });
-    let next = |what: &str| {
-        received.recv_timeout(PATIENCE).unwrap_or_else(|_| {
-            eprintln!("{what} did not end within {PATIENCE:?}");
-            std::process::exit(1)
-        })
-    };
-    for run in 0..2 {
-        assert_eq!(
-            next("a conversion of the changed shader"),
-            stated(),
-            "run {run}"
-        );
-    }
-    let [registers, none] = next("the registers' read").unwrap();
+    let (ended, read) = runs.recv_timeout(PATIENCE).expect("three runs that end");
+    assert_eq!(ended, [stated(), stated()]);
+    let [registers, none] = read.unwrap();
     // Seven resources, three words each.
     assert_eq!((registers.len(), none.len()), (7 * 3 * 4, 0));
 }
@@ -218,20 +197,23 @@ fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
 /// conversion waiting for one starts, and the thread keeps none.
 #[test]
 fn an_ended_conversion_gives_its_instance_back_at_once() {
-    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    let returned = || *RETURNED.0.lock().unwrap_or_else(|e| e.into_inner());
+    let pool = pool(1);
     let large = vec![0u8; MEMORY_BOUND + 1];
     let changed = wcontainers_shader_converters_conformance::texels_without_bitcode_magic();
-    let converters = ContainedShaderConverters::new(());
+    let converters = ContainedShaderConverters::of(&pool);
     for (function, shader) in [
         (Function::DxilViews, &large),
         (Function::DxilToSpirv, &changed),
     ] {
-        let before = returned();
+        let before = pool.returned();
         let ended = converters.call(function, shader, NO_FLAGS);
         assert!(matches!(ended, Err(Failure::Ended(_))), "{ended:?}");
-        assert_eq!(returned(), before + 1, "{function:?}");
+        assert_eq!(pool.returned(), before + 1, "{function:?}");
         assert!(SESSION.with_borrow(Option::is_none), "{function:?}");
+        let other = pool.clone();
+        let further = beside(move || registers(&ContainedShaderConverters::of(&other)));
+        let further = further.recv_timeout(PATIENCE);
+        assert!(further.expect("a start").is_ok(), "{function:?}");
     }
 }
 
@@ -239,49 +221,44 @@ fn an_ended_conversion_gives_its_instance_back_at_once() {
 /// takes one for the other, so it does not wait for itself.
 #[test]
 fn the_last_instance_goes_from_one_shader_to_the_next() {
-    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
-    let others = pool_instances() - 1;
-    let holding = Arc::new(Barrier::new(others + 1));
-    let done = Arc::new(Barrier::new(others + 1));
-    let holders: Vec<_> = (0..others)
-        .map(|_| {
-            let (holding, done) = (holding.clone(), done.clone());
-            std::thread::spawn(move || {
-                let converters = ContainedShaderConverters::new(());
-                let held = converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS);
-                holding.wait();
-                done.wait();
-                held.is_ok()
-            })
-        })
-        .collect();
-    holding.wait();
-    let (sent, received) = mpsc::channel();
-    std::thread::spawn(move || {
-        let converters = ContainedShaderConverters::new(());
-        let first = converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS);
+    let pool = pool(1);
+    let both = beside(move || {
+        let converters = ContainedShaderConverters::of(&pool);
+        let first = registers(&converters);
         // The same shader with a byte past its end is another.
         let mut longer = TEXELS.to_vec();
         longer.push(0);
         let second = converters.call(Function::DxilDeclaredRegisters, &longer, NO_FLAGS);
-        let _ = sent.send((first, second));
+        (first, second, pool.returned())
     });
-    let both = received.recv_timeout(PATIENCE);
-    done.wait();
-    assert!(holders.into_iter().all(|h| h.join().unwrap()));
-    let (first, second) =
-        both.expect("a second shader's start while the thread held the last instance");
+    let (first, second, back) = both
+        .recv_timeout(PATIENCE)
+        .expect("a second shader's start while the thread held the last instance");
     assert!(first.is_ok(), "{first:?}");
     assert!(!matches!(second, Err(Failure::Ended(_))), "{second:?}");
+    assert_eq!(back, 1);
+}
+
+/// Calls on one shader share the thread's instance, whichever value makes them, and a value of another pool takes one
+/// of its own pool.
+#[test]
+fn a_shaders_calls_share_an_instance_of_their_own_pool() {
+    let [a, b] = [pool(1), pool(1)];
+    let values = [&a, &a, &b].map(ContainedShaderConverters::of);
+    for (value, back) in values.iter().zip([[0, 0], [0, 0], [1, 0]]) {
+        assert!(registers(value).is_ok());
+        assert_eq!([a.returned(), b.returned()], back);
+    }
+    drop(values);
+    assert_eq!([a.returned(), b.returned()], [1, 1]);
 }
 
 /// What an earlier call on the same shader wrote, and whether it asked for too much memory, is not said of the next
 /// one.
 #[test]
 fn a_call_answers_for_itself_alone() {
-    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
     let changed = wcontainers_shader_converters_conformance::texels_without_bitcode_magic();
-    let converters = ContainedShaderConverters::new(());
+    let converters = ContainedShaderConverters::of(&pool(1));
     // No DXBC program: refused, and its instance kept for the next call.
     let refused = converters.call(Function::DxbcToIr, &changed, NO_FLAGS);
     assert!(matches!(refused, Err(Failure::Refused(_))), "{refused:?}");

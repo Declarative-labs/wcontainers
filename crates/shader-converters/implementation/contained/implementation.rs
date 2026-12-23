@@ -7,7 +7,7 @@
 //! none free, a conversion waits for one.
 
 use core::cell::{Cell, RefCell};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use wasmtime::{
     Caller, Config, Engine, Export, Instance, InstanceAllocationStrategy, InstancePre, Linker,
@@ -57,10 +57,13 @@ const INITIALIZE: &str = "_initialize";
 const SUCCESS: i32 = 0;
 const NO_SYSTEM_CALL: i32 = 52;
 
-/// The engine and the module, compiled once.
-struct Loaded {
+/// The module, compiled, and the pool its instances come from.
+struct Pool {
     engine: Engine,
     module: InstancePre<State>,
+    /// How many instances went back to the pool, for conversions waiting on a full one.
+    returned: Mutex<u64>,
+    went_back: Condvar,
 }
 
 /// What one call's store holds: its memory bound's state and the standard error it wrote.
@@ -96,15 +99,23 @@ impl ResourceLimiter for State {
     }
 }
 
-fn loaded() -> &'static Loaded {
-    static LOADED: OnceLock<Loaded> = OnceLock::new();
-    LOADED.get_or_init(|| {
-        let mut config = Config::new();
-        // As many instances at once as the host runs threads: a conversion is bound by the
-        // processor, so more gain nothing, and the converters' memory together stays within that
-        // many bounds. A conversion finding every instance taken waits for one.
+/// The pool of every conversion of the process, its module compiled once.
+///
+/// It holds as many instances as the host runs threads: a conversion is bound by the processor, so more gain nothing,
+/// and the converters' memory together stays within that many bounds.
+fn shared() -> &'static Arc<Pool> {
+    static SHARED: OnceLock<Arc<Pool>> = OnceLock::new();
+    SHARED.get_or_init(|| {
         let instances = std::thread::available_parallelism()
             .map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
+        Arc::new(Pool::new(instances))
+    })
+}
+
+impl Pool {
+    /// A pool of `instances`; a conversion finding every one taken waits for one.
+    fn new(instances: u32) -> Pool {
+        let mut config = Config::new();
         let mut pool = PoolingAllocationConfig::default();
         pool.max_memory_size(MEMORY_BOUND)
             .linear_memory_keep_resident(KEPT_RESIDENT)
@@ -134,8 +145,34 @@ fn loaded() -> &'static Loaded {
         let module = linker
             .instantiate_pre(&module)
             .expect("every import of the converters' module is defined");
-        Loaded { engine, module }
-    })
+        Pool {
+            engine,
+            module,
+            returned: Mutex::new(0),
+            went_back: Condvar::new(),
+        }
+    }
+
+    /// How many instances went back so far.
+    fn returned(&self) -> u64 {
+        *self.returned.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Tells a conversion waiting on a full pool that an instance went back.
+    fn give_back(&self) {
+        *self.returned.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        self.went_back.notify_one();
+    }
+
+    /// Waits until more instances went back than the `seen` counted before.
+    fn wait_past(&self, seen: u64) {
+        let count = self.returned.lock().unwrap_or_else(|e| e.into_inner());
+        drop(
+            self.went_back
+                .wait_while(count, |count| *count == seen)
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+    }
 }
 
 /// The C library's calls into WASI: what it writes is kept (the converters write only to standard
@@ -249,37 +286,16 @@ struct Session {
     length: i32,
     shader: Vec<u8>,
     /// Declared last, so it tells waiting conversions after the instance went back to the pool.
-    _returned: Returned,
+    from: Returned,
 }
 
-/// How many instances went back to the pool, for conversions waiting on a full pool.
-static RETURNED: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
-
-/// Counts its instance back into the pool when dropped.
-struct Returned;
+/// Counts its instance back into its pool when dropped.
+struct Returned(Arc<Pool>);
 
 impl Drop for Returned {
     fn drop(&mut self) {
-        returned();
+        self.0.give_back();
     }
-}
-
-/// Tells a conversion waiting on a full pool that an instance went back.
-fn returned() {
-    let (count, returned) = &RETURNED;
-    *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-    returned.notify_one();
-}
-
-/// Waits until more instances went back to the pool than the `seen` counted before.
-fn wait_past(seen: u64) {
-    let (count, returned) = &RETURNED;
-    let count = count.lock().unwrap_or_else(|e| e.into_inner());
-    drop(
-        returned
-            .wait_while(count, |count| *count == seen)
-            .unwrap_or_else(|e| e.into_inner()),
-    );
 }
 
 thread_local! {
@@ -290,14 +306,27 @@ thread_local! {
 
 /// The converters run as their own module, one instance a conversion: while values live on a thread, its calls on
 /// the same shader share one instance, which goes back to the pool when the last of them is dropped.
-pub struct ContainedShaderConverters(Open);
+pub struct ContainedShaderConverters {
+    pool: Arc<Pool>,
+    _open: Open,
+}
+
+impl ContainedShaderConverters {
+    /// A conversion whose instance comes from `pool`.
+    fn of(pool: &Arc<Pool>) -> ContainedShaderConverters {
+        OPEN.set(OPEN.get() + 1);
+        ContainedShaderConverters {
+            pool: pool.clone(),
+            _open: Open,
+        }
+    }
+}
 
 impl StandaloneShaderConverters for ContainedShaderConverters {
     type Config = ();
 
     fn new(_config: ()) -> ContainedShaderConverters {
-        OPEN.set(OPEN.get() + 1);
-        ContainedShaderConverters(Open)
+        ContainedShaderConverters::of(shared())
     }
 }
 
@@ -316,16 +345,18 @@ impl Drop for Open {
 
 impl ShaderConverters for ContainedShaderConverters {
     fn call(&self, function: Function, bytes: &[u8], flags: u32) -> Result<Buffers, Failure> {
-        call(function, bytes, flags)
+        call(&self.pool, function, bytes, flags)
     }
 }
 
-/// Runs `function` on `data` in the session of this thread's conversion, started afresh for another shader.
-fn call(entry: Function, data: &[u8], samples: u32) -> Result<Buffers, Failure> {
+/// Runs `function` on `data` in the session of this thread's conversion, started afresh from `pool` for another
+/// shader or from another pool.
+fn call(pool: &Arc<Pool>, entry: Function, data: &[u8], samples: u32) -> Result<Buffers, Failure> {
     SESSION.with_borrow_mut(|session| {
-        if session.as_ref().is_none_or(|s| s.shader != data) {
+        let serves = |s: &Session| s.shader == data && Arc::ptr_eq(&s.from.0, pool);
+        if !session.as_ref().is_some_and(serves) {
             *session = None;
-            *session = Some(started(entry, data)?);
+            *session = Some(started(pool, entry, data)?);
         }
         let started = session.as_mut().expect("a session for this shader");
         let state = started.store.data_mut();
@@ -344,23 +375,22 @@ fn call(entry: Function, data: &[u8], samples: u32) -> Result<Buffers, Failure> 
 }
 
 /// A fresh session holding `data`, once the pool has an instance free; or why it ended.
-fn started(entry: Function, data: &[u8]) -> Result<Session, Failure> {
-    let loaded = loaded();
+fn started(pool: &Arc<Pool>, entry: Function, data: &[u8]) -> Result<Session, Failure> {
     loop {
-        let seen = *RETURNED.0.lock().unwrap_or_else(|e| e.into_inner());
-        let mut store = Store::new(&loaded.engine, State::default());
+        let seen = pool.returned();
+        let mut store = Store::new(&pool.engine, State::default());
         store.limiter(|state| state);
         store
             .set_fuel(FUEL_BOUND)
             .expect("fuel is on in the engine");
-        match start(store, &loaded.module, data) {
+        match start(store, pool, data) {
             Err((_, e)) if e.downcast_ref::<PoolConcurrencyLimitError>().is_some() => {
-                wait_past(seen);
+                pool.wait_past(seen);
             }
             Err((store, e)) => {
                 let reason = ended(entry, &store, &e);
                 drop(store);
-                returned();
+                pool.give_back();
                 return Err(Failure::Ended(reason));
             }
             Ok(started) => return Ok(started),
@@ -371,11 +401,11 @@ fn started(entry: Function, data: &[u8]) -> Result<Session, Failure> {
 /// A fresh instance holding `data`, or the store and why it ended.
 fn start(
     mut store: Store<State>,
-    module: &InstancePre<State>,
+    pool: &Arc<Pool>,
     data: &[u8],
 ) -> Result<Session, (Store<State>, wasmtime::Error)> {
     let parts = (|| {
-        let instance: Instance = module.instantiate(&mut store)?;
+        let instance: Instance = pool.module.instantiate(&mut store)?;
         if let Ok(initialize) = instance.get_typed_func::<(), ()>(&mut store, INITIALIZE) {
             initialize.call(&mut store, ())?;
         }
@@ -406,7 +436,7 @@ fn start(
             slots,
             length,
             shader: data.to_vec(),
-            _returned: Returned,
+            from: Returned(pool.clone()),
         }),
         Err(e) => Err((store, e)),
     }
