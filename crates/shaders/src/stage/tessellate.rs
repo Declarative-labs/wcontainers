@@ -2,13 +2,13 @@
 //! leave the domain points, the indices joining them and an indexed indirect draw of them in buffers
 //! the tessellator owns.
 
-use super::helper::{Owned, StageError, compute_program, dispatch, grow, storage, storage_range};
+use super::helper::{Owned, StageError, dispatch, grow, made_program, storage, storage_range};
 use super::{RECORD_SLOT_BYTES, VALUES_BINDING, WORKGROUP, tess};
 use crate::build::WORD;
 use core::mem::size_of;
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS, RingKind, resource::BindingEntry, resource::BindingResource,
-    resource::BufferRange, resource::BufferUsage, shader::StageSet,
+    Gpu, MAX_BINDING_SETS, RingKind, helpers::Making, resource::BindingEntry,
+    resource::BindingResource, resource::BufferRange, resource::BufferUsage, shader::StageSet,
 };
 
 /// The fixed-function tessellator's state, as a hull shader declares it (`StageExtras::Hull`'s
@@ -74,8 +74,16 @@ fn buffer_bytes(patches: u32, (per_points, per_indices): (u32, u32)) -> [u64; 3]
 
 impl<B: Gpu> Tessellator<B> {
     pub fn new(backend: &mut B) -> Result<Self, StageError> {
+        let mut making = Making::new(backend);
+        let made = Self::made(&mut making)?;
+        making.keep();
+        Ok(made)
+    }
+
+    /// [`Self::new`], released with the others being made where a later one is refused.
+    pub(super) fn made(making: &mut Making<'_, B>) -> Result<Self, StageError> {
         Ok(Tessellator {
-            program: compute_program(backend, &super::tessellator_program()?)?,
+            program: made_program(making, &super::tessellator_program()?)?,
             counts: None,
             points: None,
             indices: None,

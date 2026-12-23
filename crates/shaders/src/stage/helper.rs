@@ -15,10 +15,10 @@ use alloc::vec::Vec;
 use core::mem::{offset_of, size_of};
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, Object, RingKind, draw::DispatchCall, draw::DispatchGroups,
-    draw::DrawRange, draw::Viewport, error::GpuError, reflect::StageExtras, reflect::StageValue,
-    reflect::SystemValue, resource::BindingEntry, resource::BindingResource, resource::BufferDesc,
-    resource::BufferRange, resource::BufferUsage, resource::MapIntent, shader::Program,
-    shader::ShaderModule, shader::StageSet, slow::SlowPath, state::IndexFormat,
+    draw::DrawRange, draw::Viewport, error::GpuError, helpers::Making, reflect::StageExtras,
+    reflect::StageValue, reflect::SystemValue, resource::BindingEntry, resource::BindingResource,
+    resource::BufferDesc, resource::BufferRange, resource::BufferUsage, resource::MapIntent,
+    shader::Program, shader::ShaderModule, shader::StageSet, slow::SlowPath, state::IndexFormat,
     state::ProvokingVertex, state::StepMode, state::Topology, state::VertexAttribute,
     state::VertexFormat, state::VertexLayoutDesc, state::VertexStream,
 };
@@ -275,8 +275,8 @@ struct Cull<B: Gpu> {
 
 impl<B: Gpu> Cull<B> {
     /// The cull program for records `programs` writes and its pass-through draws.
-    fn new(backend: &mut B, programs: super::CullPrograms) -> Result<Self, StageError> {
-        let program = compute_program(backend, &super::cull_program()?)?;
+    fn new(making: &mut Making<'_, B>, programs: super::CullPrograms) -> Result<Self, StageError> {
+        let program = made_program(making, &super::cull_program()?)?;
         let drawn_slots =
             programs.locations.len() as u32 + super::distance_slots(programs.clip_distances);
         Ok(Cull {
@@ -637,13 +637,15 @@ impl<B: Gpu> Stages<B> {
         let shape = geometry.map(GeometryShape::of).transpose()?;
         let declared = declared_on(stream_output, last, shape.as_ref())?;
         let vertex_form = super::vertex_program_for(vertex, &read, distances)?;
-        let vertex_program = compute_program(backend, &vertex_form)?;
+        let mut making = Making::new(backend);
+        let vertex_program = made_program(&mut making, &vertex_form)?;
         let geometry = match (geometry, shape) {
-            (Some(g), Some(shape)) => Some(geometry_parts(backend, g, shape)?),
+            (Some(g), Some(shape)) => Some(geometry_parts(&mut making, g, shape)?),
             _ => None,
         };
-        let stream = stream_parts(backend, declared)?;
-        let (unused, unused_stride) = stand_in(backend)?;
+        let stream = stream_parts(&mut making, declared)?;
+        let (unused, unused_stride) = stand_in(&mut making)?;
+        making.keep();
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
@@ -710,10 +712,12 @@ impl<B: Gpu> Stages<B> {
             return Err(StageError::Unsupported(CULL_DISTANCE_STREAM_LOCATIONS));
         }
         let declared = declared_on(stream_output, outputs, None)?;
-        let vertex_program = compute_program(backend, &programs.compute)?;
-        let stream = stream_parts(backend, declared)?;
-        let cull = Cull::new(backend, programs)?;
-        let (unused, unused_stride) = stand_in(backend)?;
+        let mut making = Making::new(backend);
+        let vertex_program = made_program(&mut making, &programs.compute)?;
+        let stream = stream_parts(&mut making, declared)?;
+        let cull = Cull::new(&mut making, programs)?;
+        let (unused, unused_stride) = stand_in(&mut making)?;
+        making.keep();
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
@@ -746,11 +750,13 @@ impl<B: Gpu> Stages<B> {
         pixel: &wcontainers_gpu::reflect::VariantKey,
     ) -> Result<Self, StageError> {
         let programs = super::line_programs(vertex, pixel)?;
-        let vertex_program = compute_program(backend, &programs.records)?;
-        let program = compute_program(backend, &super::line_program()?)?;
+        let mut making = Making::new(backend);
+        let vertex_program = made_program(&mut making, &programs.records)?;
+        let program = made_program(&mut making, &super::line_program()?)?;
         let record_slots =
             programs.locations.len() as u32 + super::distance_slots(programs.clip_distances);
-        let (unused, unused_stride) = stand_in(backend)?;
+        let (unused, unused_stride) = stand_in(&mut making)?;
+        making.keep();
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
@@ -789,11 +795,13 @@ impl<B: Gpu> Stages<B> {
         pixel: &wcontainers_gpu::reflect::VariantKey,
     ) -> Result<Self, StageError> {
         let programs = super::primitive_programs(vertex, pixel)?;
-        let vertex_program = compute_program(backend, &programs.compute)?;
-        let program = compute_program(backend, &super::primitive_program()?)?;
+        let mut making = Making::new(backend);
+        let vertex_program = made_program(&mut making, &programs.compute)?;
+        let program = made_program(&mut making, &super::primitive_program()?)?;
         let record_slots =
             programs.locations.len() as u32 + super::distance_slots(programs.clip_distances);
-        let (unused, unused_stride) = stand_in(backend)?;
+        let (unused, unused_stride) = stand_in(&mut making)?;
+        making.keep();
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
@@ -893,25 +901,16 @@ impl<B: Gpu> Stages<B> {
         }
         let last = geometry.unwrap_or(domain);
         let declared = declared_on(stream_output, &last.reflection.outputs, shape.as_ref())?;
-        let vertex_program = compute_program(backend, &vertex_form)?;
-        let hull_program = compute_program(backend, &hull.modules[0])?;
-        let mut cull = None;
-        let (geometry, domain_stage, stream) = match (geometry, declared) {
-            (None, None) if culled => {
-                let programs = super::domain_cull_programs(domain)?;
-                let program = compute_program(backend, &programs.compute)?;
-                let c = Cull::new(backend, programs)?;
-                let domain = Domain {
-                    program,
-                    words: c.words,
-                    records: None,
-                    total: None,
-                };
-                cull = Some(c);
-                (None, Some(domain), None)
-            }
-            (None, None) => (None, None, None),
-            (geometry, declared) => {
+        // A culling domain program's records are for the cull program; those of one before a geometry stage or stream
+        // output for that stage; without either the domain program is the draw's own vertex program.
+        let culls = match culled {
+            true => Some(super::domain_cull_programs(domain)?),
+            false => None,
+        };
+        let followed = geometry.is_some() || declared.is_some();
+        let form = match (followed, geometry) {
+            (false, _) => None,
+            (true, geometry) => {
                 let (read, distances) = match geometry {
                     Some(g) => (
                         super::locations(&g.reflection.inputs),
@@ -919,30 +918,38 @@ impl<B: Gpu> Stages<B> {
                     ),
                     None => (super::locations(&domain.reflection.outputs), (0, 0)),
                 };
-                let form = super::domain_program_for(domain, &read, distances)?;
-                let program = compute_program(backend, &form)?;
-                let geometry = match (geometry, shape) {
-                    (Some(g), Some(shape)) => Some(geometry_parts(backend, g, shape)?),
-                    _ => None,
-                };
-                let stream = stream_parts(backend, declared)?;
-                let domain = Domain {
-                    program,
-                    words: super::record_words(super::read_slots(&read, distances)),
-                    records: None,
-                    total: None,
-                };
-                (geometry, Some(domain), stream)
+                let words = super::record_words(super::read_slots(&read, distances));
+                Some((super::domain_program_for(domain, &read, distances)?, words))
             }
         };
-        let (unused, unused_stride) = stand_in(backend)?;
+        let mut making = Making::new(backend);
+        let vertex_program = made_program(&mut making, &vertex_form)?;
+        let hull_program = made_program(&mut making, &hull.modules[0])?;
+        let mut cull = None;
+        let domain_stage = match (culls, form) {
+            (Some(programs), _) => {
+                let program = made_program(&mut making, &programs.compute)?;
+                let c = cull.insert(Cull::new(&mut making, programs)?);
+                Some((program, c.words))
+            }
+            (None, Some((module, words))) => Some((made_program(&mut making, &module)?, words)),
+            (None, None) => None,
+        };
+        let geometry = match (geometry, shape) {
+            (Some(g), Some(shape)) => Some(geometry_parts(&mut making, g, shape)?),
+            _ => None,
+        };
+        let stream = stream_parts(&mut making, declared)?;
+        let (unused, unused_stride) = stand_in(&mut making)?;
+        let tessellator = Tessellator::made(&mut making)?;
+        making.keep();
         Ok(Stages {
             vertex: vertex_program,
             stores: super::writes_storage(vertex),
             geometry,
             hull: Some(Hull {
                 program: hull_program,
-                tessellator: Tessellator::new(backend)?,
+                tessellator,
                 tessellation: Tessellation {
                     domain: hull_domain,
                     partitioning,
@@ -953,7 +960,12 @@ impl<B: Gpu> Stages<B> {
                 patch_words,
                 patches: None,
             }),
-            domain: domain_stage,
+            domain: domain_stage.map(|(program, words)| Domain {
+                program,
+                words,
+                records: None,
+                total: None,
+            }),
             stream,
             cull,
             lines: None,
@@ -1991,13 +2003,15 @@ pub(super) fn stream_out_ranges<H: Copy>(
 }
 
 /// The stand-in buffer of [`UNUSED_RANGES`] ranges, and the bytes between them.
-fn stand_in<B: Gpu>(backend: &mut B) -> Result<(B::Buffer, u64), GpuError> {
-    let (stride, size) = stand_in_layout(backend.caps().limits.min_storage_offset_alignment);
-    let buffer = backend.create_buffer(&BufferDesc {
+fn stand_in<B: Gpu>(making: &mut Making<'_, B>) -> Result<(B::Buffer, u64), GpuError> {
+    let alignment = making.backend().caps().limits.min_storage_offset_alignment;
+    let (stride, size) = stand_in_layout(alignment);
+    let desc = BufferDesc {
         size,
         usage: BufferUsage::STORAGE,
         intent: MapIntent::Rarely,
-    })?;
+    };
+    let buffer = making.make(|b| b.create_buffer(&desc), Object::Buffer)?;
     Ok((buffer, stride))
 }
 
@@ -2037,7 +2051,7 @@ impl GeometryShape {
 
 /// The geometry stage's compute program and its output's shape.
 fn geometry_parts<B: Gpu>(
-    backend: &mut B,
+    making: &mut Making<'_, B>,
     geometry: &Converted,
     shape: GeometryShape,
 ) -> Result<Geometry<B>, StageError> {
@@ -2047,13 +2061,13 @@ fn geometry_parts<B: Gpu>(
     let cull = match culled {
         0 => None,
         _ => Some(GeometryCull {
-            program: compute_program(backend, &super::geometry_cull_program()?)?,
+            program: made_program(making, &super::geometry_cull_program()?)?,
             cull_word: super::record_words(slots),
             distances: culled,
         }),
     };
     Ok(Geometry {
-        program: compute_program(backend, &geometry.modules[0])?,
+        program: made_program(making, &geometry.modules[0])?,
         passthrough: geometry.modules[1].clone(),
         input_vertices: shape.input_vertices,
         max_vertices: shape.max_vertices,
@@ -2087,14 +2101,14 @@ fn declared_on(
 
 /// The stream output program of `declared`, where there is a declaration.
 fn stream_parts<B: Gpu>(
-    backend: &mut B,
+    making: &mut Making<'_, B>,
     declared: Option<StreamDeclaration>,
 ) -> Result<Option<Stream<B>>, StageError> {
     let Some(declared) = declared else {
         return Ok(None);
     };
     Ok(Some(Stream {
-        program: compute_program(backend, &super::stream_program()?)?,
+        program: made_program(making, &super::stream_program()?)?,
         entries: declared.entries,
         strides: declared.strides,
         buffer_streams: declared.buffer_streams,
@@ -2395,6 +2409,14 @@ pub(super) fn compute_program<B: Gpu>(
     let program = backend.create_program(&Program::Compute(&shader));
     backend.destroy(Object::Shader(shader));
     program
+}
+
+/// [`compute_program`], released with the others being made where a later one is refused.
+pub(super) fn made_program<B: Gpu>(
+    making: &mut Making<'_, B>,
+    module: &ShaderModule,
+) -> Result<B::Program, GpuError> {
+    making.make(|b| compute_program(b, module), Object::Program)
 }
 
 /// The workgroups of a program that is one invocation.

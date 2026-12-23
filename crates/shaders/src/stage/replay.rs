@@ -27,16 +27,16 @@ use core::mem::{offset_of, size_of};
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, MAX_COLOR_TARGETS, Object, RingKind, caps::Features, draw::DrawCall,
     draw::DrawRange, draw::IndexBinding, draw::VertexBinding, draw::Viewport, error::GpuError,
-    format::Format, reflect::StageExtras, reflect::VariantKey, resource::BindingEntry,
-    resource::BindingResource, resource::BufferRange, resource::BufferUsage,
-    resource::CopyBufferTexture, resource::Extent, resource::Origin, resource::ReadSource,
-    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
-    resource::TextureUsage, resource::TextureViewDesc, resource::ViewDimension,
-    resource::WriteMode, shader::Program, shader::ShaderModule, shader::ShaderStage,
-    shader::StageSet, slow::SlowPath, state::BlendDesc, state::ColorWrites, state::CullMode,
-    state::DepthStencilDesc, state::FillMode, state::FrontFace, state::IndexFormat,
-    state::ProvokingVertex, state::RasterDesc, state::RenderTargetBlend, state::Topology,
-    state::VertexLayoutDesc,
+    format::Format, helpers::Making, reflect::StageExtras, reflect::VariantKey,
+    resource::BindingEntry, resource::BindingResource, resource::BufferRange,
+    resource::BufferUsage, resource::CopyBufferTexture, resource::Extent, resource::Origin,
+    resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
+    resource::TextureRegion, resource::TextureUsage, resource::TextureViewDesc,
+    resource::ViewDimension, resource::WriteMode, shader::Program, shader::ShaderModule,
+    shader::ShaderStage, shader::StageSet, slow::SlowPath, state::BlendDesc, state::ColorWrites,
+    state::CullMode, state::DepthStencilDesc, state::FillMode, state::FrontFace,
+    state::IndexFormat, state::ProvokingVertex, state::RasterDesc, state::RenderTargetBlend,
+    state::Topology, state::VertexLayoutDesc,
 };
 
 /// A strip with adjacency, which the capture cannot list.
@@ -195,8 +195,10 @@ pub(super) struct CaptureStates<B: Gpu> {
     pub(super) raster: B::Raster,
 }
 
-pub(super) fn capture_states<B: Gpu>(backend: &mut B) -> Result<CaptureStates<B>, GpuError> {
-    let blend = backend.create_blend(&BlendDesc {
+pub(super) fn capture_states<B: Gpu>(
+    making: &mut Making<'_, B>,
+) -> Result<CaptureStates<B>, GpuError> {
+    let blend = BlendDesc {
         targets: [RenderTargetBlend {
             blend: None,
             writes: ColorWrites::empty(),
@@ -204,16 +206,17 @@ pub(super) fn capture_states<B: Gpu>(backend: &mut B) -> Result<CaptureStates<B>
         same_for_all: true,
         alpha_to_coverage: false,
         logic_op: None,
-    })?;
-    let depth_stencil = backend.create_depth_stencil(&DepthStencilDesc {
+    };
+    let depth_stencil = DepthStencilDesc {
         depth_compare: None,
         depth_write: false,
         stencil: None,
         stencil_read_mask: [u8::MAX; 2],
         stencil_write_mask: [u8::MAX; 2],
         depth_bounds: None,
-    })?;
-    let raster = backend.create_raster(&RasterDesc {
+    };
+    let features = making.backend().caps().features;
+    let raster = RasterDesc {
         fill: FillMode::Solid,
         cull: CullMode::None,
         front: FrontFace::Clockwise,
@@ -225,17 +228,26 @@ pub(super) fn capture_states<B: Gpu>(backend: &mut B) -> Result<CaptureStates<B>
         line_width: 1.0f32.to_bits(),
         provoking: ProvokingVertex::First,
         // Nothing is drawn; the clip depth convention the back end takes.
-        depth_minus_one: !backend
-            .caps()
-            .features
-            .contains(Features::CLIP_DEPTH_ZERO_ONE),
+        depth_minus_one: !features.contains(Features::CLIP_DEPTH_ZERO_ONE),
         sample_mask: !0,
-    })?;
+    };
     Ok(CaptureStates {
-        blend,
-        depth_stencil,
-        raster,
+        blend: making.make(|b| b.create_blend(&blend), Object::Blend)?,
+        depth_stencil: making.make(
+            |b| b.create_depth_stencil(&depth_stencil),
+            Object::DepthStencil,
+        )?,
+        raster: making.make(|b| b.create_raster(&raster), Object::Raster)?,
     })
+}
+
+/// The layout of a replay's draws, which read no vertex buffer.
+fn no_streams<B: Gpu>(making: &mut Making<'_, B>) -> Result<B::VertexLayout, GpuError> {
+    let desc = VertexLayoutDesc {
+        streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+        attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
+    };
+    making.make(|b| b.create_vertex_layout(&desc), Object::VertexLayout)
 }
 
 impl<B: Gpu> GeometryReplay<B> {
@@ -266,8 +278,10 @@ impl<B: Gpu> GeometryReplay<B> {
             return Err(StageError::Unsupported(STREAMED_LOCATIONS));
         }
         let stream = stream_declaration(stream_output, &vertex.reflection.outputs, 1)?;
-        let capture = render_program(backend, &programs.capture)?;
-        let states = capture_states(backend)?;
+        let mut making = Making::new(backend);
+        let capture = made_program(&mut making, &programs.capture)?;
+        let states = capture_states(&mut making)?;
+        making.keep();
         Ok(GeometryReplay {
             capture,
             geometry: None,
@@ -332,13 +346,12 @@ impl<B: Gpu> GeometryReplay<B> {
         let primitive_vertices =
             instances.max(1) * super::replay_slots(max_output_vertices, output) * output;
         let capture = super::capture_program(vertex, geometry)?;
-        let capture = render_program(backend, &capture)?;
-        let program = render_program(backend, &geometry.modules[0])?;
-        let states = capture_states(backend)?;
-        let no_streams = backend.create_vertex_layout(&VertexLayoutDesc {
-            streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
-            attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
-        })?;
+        let mut making = Making::new(backend);
+        let capture = made_program(&mut making, &capture)?;
+        let program = made_program(&mut making, &geometry.modules[0])?;
+        let states = capture_states(&mut making)?;
+        let no_streams = no_streams(&mut making)?;
+        making.keep();
         Ok(GeometryReplay {
             capture,
             geometry: Some(Replayed {
@@ -388,13 +401,13 @@ impl<B: Gpu> GeometryReplay<B> {
         if (in_slots + 1) * VEC4 > backend.caps().limits.capture_components {
             return Err(StageError::Unsupported(RECORD_COMPONENTS));
         }
-        let capture = render_program(backend, &programs.records)?;
-        let program = render_program(backend, &super::line_replay_program(in_slots + 1)?)?;
-        let no_streams = backend.create_vertex_layout(&VertexLayoutDesc {
-            streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
-            attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
-        })?;
-        let states = capture_states(backend)?;
+        let replay = super::line_replay_program(in_slots + 1)?;
+        let mut making = Making::new(backend);
+        let capture = made_program(&mut making, &programs.records)?;
+        let program = made_program(&mut making, &replay)?;
+        let no_streams = no_streams(&mut making)?;
+        let states = capture_states(&mut making)?;
+        making.keep();
         Ok(GeometryReplay {
             capture,
             geometry: None,
@@ -463,14 +476,13 @@ impl<B: Gpu> GeometryReplay<B> {
         if in_slots.max(programs.drawn_slots) * VEC4 > backend.caps().limits.capture_components {
             return Err(StageError::Unsupported(RECORD_COMPONENTS));
         }
-        let capture = render_program(backend, &programs.capture)?;
         let replay = super::primitive_replay_program(programs.drawn_slots, in_slots)?;
-        let program = render_program(backend, &replay)?;
-        let no_streams = backend.create_vertex_layout(&VertexLayoutDesc {
-            streams: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
-            attributes: [None; wcontainers_gpu::MAX_VERTEX_STREAMS],
-        })?;
-        let states = capture_states(backend)?;
+        let mut making = Making::new(backend);
+        let capture = made_program(&mut making, &programs.capture)?;
+        let program = made_program(&mut making, &replay)?;
+        let no_streams = no_streams(&mut making)?;
+        let states = capture_states(&mut making)?;
+        making.keep();
         Ok(GeometryReplay {
             capture,
             geometry: None,
@@ -956,7 +968,7 @@ impl<B: Gpu> GeometryReplay<B> {
                 return Err(GpuError::OutOfMemory);
             }
             let height = rows.next_power_of_two().min(widest);
-            let texture = backend.create_texture(&TextureDesc {
+            let texture = TextureDesc {
                 dimension: TextureDimension::D2,
                 format: RECORD_FORMAT,
                 width,
@@ -967,19 +979,20 @@ impl<B: Gpu> GeometryReplay<B> {
                 usage: TextureUsage::SAMPLE.union(TextureUsage::COPY_DST),
                 cube: false,
                 reinterpret: false,
-            })?;
-            let view = backend.create_view(
-                &texture,
-                &TextureViewDesc {
-                    format: RECORD_FORMAT,
-                    dimension: ViewDimension::D2,
-                    base_mip: 0,
-                    mip_count: 1,
-                    base_layer: 0,
-                    layer_count: 1,
-                    stencil: false,
-                },
-            )?;
+            };
+            let view = TextureViewDesc {
+                format: RECORD_FORMAT,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            };
+            let mut making = Making::new(backend);
+            let texture = making.make(|b| b.create_texture(&texture), Object::Texture)?;
+            let view = making.make(|b| b.create_view(&texture, &view), Object::TextureView)?;
+            making.keep();
             if let Some(old) = self.records.take() {
                 backend.destroy(Object::TextureView(old.view));
                 backend.destroy(Object::Texture(old.texture));
@@ -1309,6 +1322,14 @@ fn render_program<B: Gpu>(backend: &mut B, module: &ShaderModule) -> Result<B::P
     });
     backend.destroy(Object::Shader(shader));
     program
+}
+
+/// [`render_program`], released with the others being made where a later one is refused.
+fn made_program<B: Gpu>(
+    making: &mut Making<'_, B>,
+    module: &ShaderModule,
+) -> Result<B::Program, GpuError> {
+    making.make(|b| render_program(b, module), Object::Program)
 }
 
 /// Whether a global variable of `module` is an array of arrays.

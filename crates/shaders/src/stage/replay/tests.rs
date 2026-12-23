@@ -276,7 +276,7 @@ fn a_capture_draws_under_a_state_its_back_end_has() {
     caps.features.remove(Features::SAMPLE_MASK);
     let config = RecorderConfig { caps: Some(caps) };
     let mut b = <Recorder as StandaloneGpu>::new(config).expect("a recording back end");
-    assert!(capture_states(&mut b).is_ok());
+    assert!(capture_states(&mut Making::new(&mut b)).is_ok());
     assert!(b.violations().is_empty(), "{:?}", b.violations());
 }
 

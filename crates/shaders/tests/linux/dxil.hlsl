@@ -600,3 +600,22 @@ RWStructuredBuffer<float4> ranged_out : register(u0);
 void cs_partly_read_range() {
     ranged_out[0] = ranged[2].Load(int3(0, 0, 0)) + past_range.Load(int3(1, 0, 0));
 }
+
+// Isolines moved by the domain program's own constants, and a geometry program run twice a line that moves them by its
+// own and numbers each run.
+cbuffer Moves : register(b0) { float4 moves; };
+struct LinePoint { uint id : INDEX; };
+struct LineFactors { float edges[2] : SV_TessFactor; };
+struct MovedPoint { float4 pos : SV_Position; float3 location : DOMAIN; uint primitive : PRIMITIVE; };
+[domain("isoline")]
+MovedPoint ds_line_moved(LineFactors f, float2 uv : SV_DomainLocation, uint p : SV_PrimitiveID,
+                         const OutputPatch<LinePoint, 1> c) {
+    MovedPoint o; o.pos = float4(uv, 0, 1); o.location = float3(uv, 0) + moves.xyz; o.primitive = p; return o;
+}
+[instance(2)]
+[maxvertexcount(2)]
+void gs_line_moved(line MovedPoint l[2], uint run : SV_GSInstanceID, inout LineStream<MovedPoint> stream) {
+    for (uint i = 0; i < 2; i++) {
+        MovedPoint o = l[i]; o.location += moves.xyz; o.primitive = 2 * o.primitive + run; stream.Append(o);
+    }
+}

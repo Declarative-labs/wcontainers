@@ -255,8 +255,12 @@ fn only_geometry_programs_reading_primitive_numbers_take_them() {
         ),
     ] {
         let g = convert(source, &VariantKey::default(), None).unwrap();
-        let parts = geometry_parts(&mut b, &g, GeometryShape::of(&g).expect("a shape"))
-            .unwrap_or_else(|e| panic!("{e:?}"));
+        let parts = geometry_parts(
+            &mut Making::new(&mut b),
+            &g,
+            GeometryShape::of(&g).expect("a shape"),
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(parts.numbered, numbered, "{source:?}");
         assert_eq!(parts.cull.map(|c| c.distances), distances, "{source:?}");
     }

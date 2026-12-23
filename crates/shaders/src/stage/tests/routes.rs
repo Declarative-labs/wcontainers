@@ -9,6 +9,7 @@ use alloc::boxed::Box;
 use wcontainers_gpu::caps::{Caps, Features};
 use wcontainers_gpu::draw::{DrawCall, DrawRange, IndexBinding, VertexBinding, Viewport};
 use wcontainers_gpu::error::DeviceStatus;
+use wcontainers_gpu::helpers::Making;
 use wcontainers_gpu::reflect::{LinkedValues, VariantFlags};
 use wcontainers_gpu::resource::{
     BufferDesc, BufferRange, BufferUsage, MapIntent, ReadSource, WriteMode,
@@ -502,7 +503,9 @@ fn read(b: &mut Device, last: &FinalDraw<Device>, layout: &VertexLayoutDesc) -> 
         fragment: None,
     });
     let program = program.expect("a program");
-    let states = super::super::replay::capture_states(b).expect("the states");
+    let mut making = Making::new(b);
+    let states = super::super::replay::capture_states(&mut making).expect("the states");
+    making.keep();
     let vertex_layout = b.create_vertex_layout(layout).expect("a layout");
     let size = u64::from(last.count) * slots as u64 * 16;
     let target = b.create_buffer(&BufferDesc {
