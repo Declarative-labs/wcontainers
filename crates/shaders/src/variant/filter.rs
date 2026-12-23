@@ -260,8 +260,6 @@ pub(super) struct Sources {
     pub image: Handle<naga::GlobalVariable>,
     pub texture: Option<u32>,
     pub sampler: u32,
-    /// The texture is in `filter_in_shader` (otherwise the sampler is in `border_in_shader`).
-    pub by_texture: bool,
     pub state: HelperMember,
     pub bias: Option<HelperMember>,
     pub clamp: Option<HelperMember>,
@@ -305,11 +303,7 @@ pub(super) fn sample(
         return Err(ConvertError::Unsupported(crate::refusal::DECODED_TEXTURE));
     }
     if depth_ref.is_some() {
-        return Err(ConvertError::Unsupported(if sources.by_texture {
-            "FilterInShaderOnComparison"
-        } else {
-            "BorderInShaderOnComparison"
-        }));
+        return Err(ConvertError::Unsupported("BorderInShaderOnComparison"));
     }
     let mut operands = alloc::vec![image, coordinate];
     operands.extend(array_index);
@@ -392,11 +386,7 @@ pub(super) fn sample(
     let vec3u = vector(module, 3, Scalar::U32);
     let vec3i = vector(module, 3, Scalar::I32);
     // Coordinates and gradients as three components, zero past the texture's axes.
-    let components = |ty: Handle<Type>| match module.types[ty].inner {
-        TypeInner::Vector { size, .. } => size as usize,
-        _ => 1,
-    };
-    let count = components(types[1]);
+    let count = if shape == Shape::D3 { 3 } else { 2 };
     let widen = |callee: &mut Function, body: &mut Block, e: Handle<Expression>, ty| {
         if count == 3 {
             return e;

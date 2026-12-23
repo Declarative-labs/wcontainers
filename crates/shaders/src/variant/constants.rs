@@ -46,8 +46,7 @@ pub(super) fn constants_as_texture(
         },
         Span::UNDEFINED,
     );
-    // Each moved buffer: its old variable, now private (nothing writes it, so the pointers into it
-    // stay valid until compaction drops them), and its texture.
+    // Each moved buffer: its old variable, which compaction drops with the pointers into it, and its texture.
     let mut moved = Vec::new();
     for b in &mut reflection.bindings {
         if b.kind != SlotKind::Uniform || !in_set(slots.into(), slot_number(b)) {
@@ -65,15 +64,13 @@ pub(super) fn constants_as_texture(
             group: b.set,
             binding: b.binding,
         };
-        let (g, var) = module
+        let (g, _) = module
             .global_variables
-            .iter_mut()
+            .iter()
             .find(|(_, g)| g.binding == Some(old))
             .ok_or(ConvertError::Malformed(
                 "a constant buffer without its variable".into(),
             ))?;
-        var.space = AddressSpace::Private;
-        var.binding = None;
         let texture = module.global_variables.append(
             GlobalVariable {
                 name: Some(format!("constants_{}", b.register)),

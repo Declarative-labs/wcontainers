@@ -756,9 +756,6 @@ impl Wrapped {
                 module.types.replace(ty, unbound);
             }
         }
-        if value.is_none() {
-            f.result = None;
-        }
         self.body.push(Statement::Return { value }, Span::UNDEFINED);
         f.body = self.body;
         module.entry_points[0].function = self.f;
@@ -2149,12 +2146,12 @@ fn samples(
         mirrored: bool,
         /// Filtered in the program: by its texture (`filter_in_shader`, `decoded`) or its sampler
         /// (`border_in_shader`).
-        filtered: Option<bool>,
+        filtered: bool,
         decoded: Option<Format>,
     }
     let mut sites = Vec::new();
-    // Pairs sampled natively and pairs only filtered in the program, which leave the reflection.
-    let mut native = Vec::new();
+    // The pairs filtered in the program, which leave the reflection: a pair is sampled one way alone, as
+    // its sampler either compares or does not.
     let mut unpaired = Vec::new();
     for (owner, f) in owners(module) {
         for (h, e) in f.expressions.iter() {
@@ -2182,28 +2179,18 @@ fn samples(
                 .map(|r| (r, module.global_variables[g].ty));
             let biased = gather.is_none() && in_sampler_set(variant.lod_bias);
             let mirrored = in_sampler_set(variant.mirror_once_in_shader);
-            // A comparison takes a depth texture, which every back end compares and filters natively.
-            let compared_depth = depth_ref.is_some()
-                && matches!(
-                    module.types[module.global_variables[t].ty].inner,
-                    TypeInner::Image {
-                        class: ImageClass::Depth { .. },
-                        ..
-                    }
-                );
             let decoded = decoded::format_of(&variant.decoded, texture);
-            let by_texture = decoded.is_some()
-                || !compared_depth && texture.is_some_and(|r| in_set(variant.filter_in_shader, r));
-            let by_sampler = in_sampler_set(variant.border_in_shader);
-            let filtered = (by_texture || by_sampler).then_some(by_texture);
-            if let Some(r) = texture {
-                if filtered.is_some() {
-                    unpaired.push((r, s));
-                } else {
-                    native.push((r, s));
-                }
+            let filtered = decoded.is_some()
+                || in_sampler_set(variant.border_in_shader)
+                // A comparison takes a depth texture, which every back end compares and filters natively.
+                || depth_ref.is_none()
+                    && texture.is_some_and(|r| in_set(variant.filter_in_shader, r));
+            if let Some(r) = texture
+                && filtered
+            {
+                unpaired.push((r, s));
             }
-            if biased || clamped.is_some() || mirrored || filtered.is_some() {
+            if biased || clamped.is_some() || mirrored || filtered {
                 sites.push(Site {
                     owner,
                     h,
@@ -2219,9 +2206,7 @@ fn samples(
             }
         }
     }
-    reflection
-        .sampled_pairs
-        .retain(|p| native.contains(p) || !unpaired.contains(p));
+    reflection.sampled_pairs.retain(|p| !unpaired.contains(p));
     let mut merged: Vec<(usize, Handle<GlobalVariable>)> = Vec::new();
     for site in sites {
         let bias_at = site.biased.then(|| {
@@ -2231,7 +2216,7 @@ fn samples(
             };
             helper_once(module, reflection, stage, value, f32_ty)
         });
-        if let Some(by_texture) = site.filtered {
+        if site.filtered {
             let state = sampler_state(module, reflection, stage, site.sampler);
             let clamp = site
                 .clamped
@@ -2247,7 +2232,6 @@ fn samples(
                     image: site.image,
                     texture: site.texture,
                     sampler: site.sampler,
-                    by_texture,
                     state,
                     bias: bias_at,
                     clamp,

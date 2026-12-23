@@ -299,7 +299,7 @@ pub(crate) fn clamped(
     Ok(called(f, body, function, arguments, result))
 }
 
-/// The two columns of `clamped`'s result `gradients`, each cut to `size` components (a float for one).
+/// The two columns of `clamped`'s result `gradients`, each cut to `size` components, two or three.
 pub(crate) fn columns(
     f: &mut Function,
     body: &mut Block,
@@ -317,7 +317,7 @@ pub(crate) fn columns(
         );
         if size >= AXES {
             column
-        } else if size == VectorSize::Bi as u8 {
+        } else {
             push(
                 f,
                 body,
@@ -325,15 +325,6 @@ pub(crate) fn columns(
                     size: VectorSize::Bi,
                     vector: column,
                     pattern: SwizzleComponent::XYZW,
-                },
-            )
-        } else {
-            push(
-                f,
-                body,
-                Expression::AccessIndex {
-                    base: column,
-                    index: 0,
                 },
             )
         }
