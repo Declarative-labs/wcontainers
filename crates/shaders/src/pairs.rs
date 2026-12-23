@@ -573,7 +573,7 @@ fn key(name: &str) -> VariantKey {
         key.filter_in_shader = 0xff;
     }
     if name == "ps_msarray" {
-        key.texture_layers = alloc::vec![(0, 3), (1, 3)];
+        key.texture_layers = alloc::vec![(0, 3)];
     }
     for (read, flag) in [
         ("ps_clip_read", VariantFlags::CLIP_DISTANCE),

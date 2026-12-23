@@ -1913,7 +1913,7 @@ mod tests {
 
     /// The conversions of every entry point are rewritten, not only of the first: in a module of two
     /// entry points and no function, each converting an f32 to an i32, each entry point calls the
-    /// helper `d3d_ftoi`, and the module validates.
+    /// helper `d3d_ftoi`, the second one `d3d_halves` too for the halves it makes, and the module validates.
     #[test]
     fn the_conversions_of_every_entry_point_call_the_helper() {
         let mut module = naga::front::wgsl::parse_str(
@@ -1921,7 +1921,7 @@ mod tests {
                  return vec4<i32>(p);
              }
              @fragment fn b(@builtin(position) p: vec4<f32>) -> @location(0) vec4<i32> {
-                 return vec4<i32>(i32(p.x * 0.5));
+                 return vec4<i32>(i32(p.x * 0.5), i32(pack2x16float(p.xy)), 0, 0);
              }",
         )
         .expect("parses");
@@ -1942,7 +1942,7 @@ mod tests {
                 names
             })
             .collect();
-        assert_eq!(called, [["d3d_ftoi"], ["d3d_ftoi"]]);
+        assert_eq!(called, [vec!["d3d_ftoi"], vec!["d3d_ftoi", "d3d_halves"]]);
         crate::validate(&module).expect("the module validates");
     }
 
