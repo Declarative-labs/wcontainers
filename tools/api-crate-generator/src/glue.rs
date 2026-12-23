@@ -2155,6 +2155,39 @@ mod by_value_tests {
 }
 
 #[cfg(test)]
+mod union_tests {
+    use windows_metadata::Type;
+
+    use super::by_value_tests::{named_type, record};
+    use super::{Generator, Writer};
+    use crate::metadata::RecordKind;
+
+    /// Checks that a union is carried only where one member covers every byte another covers.
+    ///
+    /// Made up, in Direct3D 11's namespace: `PADDED` is a byte and a 32-bit value, which covers bytes 0 and 4 to 7 of 8.
+    /// Beside a 16-bit value, byte 1 is the 16-bit value's alone; beside a byte none is; beside a 64-bit value, that one
+    /// covers all, though it is declared last.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_union_no_member_of_which_covers_every_byte_is_not_carried() {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let mut read = super::super::read_of(&index, apis);
+        let namespace = "Windows.Win32.Graphics.Direct3D11";
+        let template = read.records.values().flat_map(|r| &r.fields).map(|f| &f.ty).find(|ty| matches!(ty, Type::Name(name) if !name.namespace.is_empty())).cloned().expect("a named field type");
+        read.records.insert((namespace.to_string(), "PADDED".to_string()), record(namespace, "PADDED", RecordKind::Struct, vec![("First", Type::U8), ("Word", Type::U32)], Vec::new()));
+        let generator = Generator::over(read, apis).expect("a generator of the set");
+        let writer = Writer::new(&generator);
+        let carried = |name: &str, beside: Type| {
+            let union = record(namespace, name, RecordKind::Union, vec![("Padded", named_type(&template, namespace, "PADDED")), ("Beside", beside)], Vec::new());
+            writer.codec(&union, "a::Either", &name.to_ascii_lowercase(), name).is_some()
+        };
+        assert_eq!([carried("HALF", Type::U16), carried("BYTE", Type::U8), carried("LONG", Type::U64)], [false, true, true]);
+    }
+}
+
+#[cfg(test)]
 mod pointed_tests {
     use windows_metadata::Type;
 

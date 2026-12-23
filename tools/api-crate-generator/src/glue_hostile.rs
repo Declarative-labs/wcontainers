@@ -1508,11 +1508,7 @@ impl Writer<'_, '_> {
             let path = bare.split_once('<').map_or(bare, |(path, _)| path);
             let mut arms = Vec::new();
             for (at, (variant, member)) in variants.iter().enumerate() {
-                let mut member_prelude = String::new();
-                let member = self.argument_random(member, scope, codecs, &mut member_prelude, counter)?;
-                if !member_prelude.is_empty() {
-                    return None;
-                }
+                let member = self.argument_random(member, scope, codecs, prelude, counter)?;
                 let pattern = if at + 1 == variants.len() { "_".to_string() } else { at.to_string() };
                 arms.push(format!("{pattern} => {path}::{variant}({member})"));
             }
