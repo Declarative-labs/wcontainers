@@ -211,3 +211,64 @@ fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
     // Seven resources, three words each.
     assert_eq!((registers.len(), none.len()), (7 * 3 * 4, 0));
 }
+
+/// A start that fails, and a run that ends, give their instance back at once: each counts one back, so that a
+/// conversion waiting for one starts, and the thread keeps none.
+#[test]
+fn an_ended_conversion_gives_its_instance_back_at_once() {
+    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let returned = || *RETURNED.0.lock().unwrap_or_else(|e| e.into_inner());
+    let large = vec![0u8; MEMORY_BOUND + 1];
+    let changed = wcontainers_shader_converters_conformance::texels_without_bitcode_magic();
+    let converters = ContainedShaderConverters::new(());
+    for (function, shader) in [
+        (Function::DxilViews, &large),
+        (Function::DxilToSpirv, &changed),
+    ] {
+        let before = returned();
+        let ended = converters.call(function, shader, NO_FLAGS);
+        assert!(matches!(ended, Err(Failure::Ended(_))), "{ended:?}");
+        assert_eq!(returned(), before + 1, "{function:?}");
+        assert!(SESSION.with_borrow(Option::is_none), "{function:?}");
+    }
+}
+
+/// A thread that holds the pool's last instance and reads another shader gives the first one's back before it
+/// takes one for the other, so it does not wait for itself.
+#[test]
+fn the_last_instance_goes_from_one_shader_to_the_next() {
+    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let others = pool_instances() - 1;
+    let holding = Arc::new(Barrier::new(others + 1));
+    let done = Arc::new(Barrier::new(others + 1));
+    let holders: Vec<_> = (0..others)
+        .map(|_| {
+            let (holding, done) = (holding.clone(), done.clone());
+            std::thread::spawn(move || {
+                let converters = ContainedShaderConverters::new(());
+                let held = converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS);
+                holding.wait();
+                done.wait();
+                held.is_ok()
+            })
+        })
+        .collect();
+    holding.wait();
+    let (sent, received) = mpsc::channel();
+    std::thread::spawn(move || {
+        let converters = ContainedShaderConverters::new(());
+        let first = converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS);
+        // The same shader with a byte past its end is another.
+        let mut longer = TEXELS.to_vec();
+        longer.push(0);
+        let second = converters.call(Function::DxilDeclaredRegisters, &longer, NO_FLAGS);
+        let _ = sent.send((first, second));
+    });
+    let both = received.recv_timeout(PATIENCE);
+    done.wait();
+    assert!(holders.into_iter().all(|h| h.join().unwrap()));
+    let (first, second) =
+        both.expect("a second shader's start while the thread held the last instance");
+    assert!(first.is_ok(), "{first:?}");
+    assert!(!matches!(second, Err(Failure::Ended(_))), "{second:?}");
+}
