@@ -13,7 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use crate::c_types;
-use crate::cheader::{self, CONST_PREFIX, ENUM_PREFIX, RETURN, ROW_NOTHING, STRUCT_PREFIX, UNION_PREFIX};
+use crate::cheader::{self, CONST_PREFIX, ENUM_PREFIX, POINTER, RETURN, ROW_NOTHING, STRUCT_PREFIX, UNION_PREFIX, WORD_SEPARATOR};
+use crate::undo::FAILURE_SEPARATOR;
 
 /// What the names of Mesa's structures start with, and its two of function pointers (p_screen.h, p_context.h).
 pub(crate) const GALLIUM_STRUCTURE_PREFIX: &str = "pipe_";
@@ -99,6 +100,13 @@ pub struct Entry {
     pub roles: &'static [Role],
     /// The first place in Mesa that calls it (file:line under src/).
     pub caller: &'static str,
+}
+
+impl Entry {
+    /// Returns the pointer's place: its structure and its name.
+    pub(crate) fn place(&self) -> String {
+        format!("{}.{}", self.structure, self.pointer)
+    }
 }
 
 /// Every function pointer in scope, with its roles and its caller.
@@ -254,20 +262,20 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
     }
     for entry in plan {
         if !listed.contains(&(entry.structure, entry.pointer)) {
-            problems.push(format!("planned, not in scope: {}.{}", entry.structure, entry.pointer));
+            problems.push(format!("planned, not in scope: {}", entry.place()));
         }
         match header.callbacks.get(entry.structure) {
             Some(callbacks) if callbacks.iter().any(|function| function.name == entry.pointer) => {}
-            Some(_) => problems.push(format!("not in the header: {}.{}", entry.structure, entry.pointer)),
+            Some(_) => problems.push(format!("not in the header: {}", entry.place())),
             None => problems.push(format!("no structure {} read", entry.structure)),
         }
     }
     for entry in plan {
         for role in entry.roles {
             if let Role::SameAs(other) = role
-                && !planned.iter().any(|(structure, pointer)| format!("{structure}.{pointer}") == *other)
+                && !plan.iter().any(|planned| planned.place() == *other)
             {
-                problems.push(format!("{}.{} is the same as {other}, which is not planned", entry.structure, entry.pointer));
+                problems.push(format!("{} is the same as {other}, which is not planned", entry.place()));
             }
         }
     }
@@ -289,7 +297,7 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
             };
             for kind in makes.iter().chain(&ends).chain(&uses) {
                 if !kinds.contains(kind) {
-                    problems.push(format!("{}.{} names no kind {kind}", entry.structure, entry.pointer));
+                    problems.push(format!("{} names no kind {kind}", entry.place()));
                 }
             }
             for kind in makes {
@@ -304,9 +312,9 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
         }
     }
     for (kind, what) in KINDS {
-        let makers = made.get(kind).map_or_else(String::new, |pointers| pointers.join(" "));
-        let enders = ended.get(kind).map_or_else(String::new, |pointers| pointers.join(" "));
-        let users = used.get(kind).map_or(0, Vec::len);
+        let named = |by: &BTreeMap<&str, Vec<&str>>| by.get(kind).map(|pointers| pointers.join(WORD_SEPARATOR)).unwrap_or_default();
+        let (makers, enders) = (named(&made), named(&ended));
+        let users = used.get(kind).map(Vec::len).unwrap_or_default();
         // The screen is made by the loader (the driver's own entry point), not by a pointer of the interface.
         if makers.is_empty() && *kind != SCREEN {
             problems.push(format!("kind {kind} is made by no pointer"));
@@ -316,23 +324,23 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
         }
         let _ = writeln!(report, "KIND {kind} ({what}): made by [{makers}] given back by [{enders}] used by {users}");
     }
-    let total: usize = header.callbacks.get(PIPE_SCREEN).map_or(0, Vec::len) + header.callbacks.get(PIPE_CONTEXT).map_or(0, Vec::len);
+    let total: usize = [PIPE_SCREEN, PIPE_CONTEXT].iter().filter_map(|structure| header.callbacks.get(*structure)).map(Vec::len).sum();
     let in_headers = plan.iter().filter(|entry| entry.structure != TRANSFER_TABLE).count();
     let _ = writeln!(report, "GALLIUM PLAN: {} pointers planned ({in_headers} of the {total} of pipe_screen and pipe_context, {} of u_transfer_vtbl), {} kinds", plan.len(), plan.len() - in_headers, KINDS.len());
     for entry in plan {
-        let _ = writeln!(report, "  {}.{} {:?} called at {}", entry.structure, entry.pointer, entry.roles, entry.caller);
+        let _ = writeln!(report, "  {} {:?} called at {}", entry.place(), entry.roles, entry.caller);
     }
     for entry in plan {
         for role in entry.roles {
             if let Role::MesaFills(function) = role {
-                let _ = writeln!(report, "  FILLED BY THE DIRECT CRATE {}.{} with Mesa's {function}", entry.structure, entry.pointer);
+                let _ = writeln!(report, "  FILLED BY THE DIRECT CRATE {} with Mesa's {function}", entry.place());
             }
         }
     }
     let _ = writeln!(report, "GALLIUM PLAIN DATA: each structure a planned pointer reads, its fields as read, the objects it names");
     for (name, (fields, bits, handles)) in plain_structures(plan, header) {
         let union = if header.unions.contains(&name) { " (a union)" } else { "" };
-        let _ = writeln!(report, "  {name}{union}: {fields} fields ({bits} bit-fields), names objects at [{}]", handles.join(" "));
+        let _ = writeln!(report, "  {name}{union}: {fields} fields ({bits} bit-fields), names objects at [{}]", handles.join(WORD_SEPARATOR));
     }
     let (rows, unmapped) = mapping(plan, header);
     let _ = writeln!(report, "GALLIUM MAPPING: parameters and returns by row");
@@ -344,7 +352,7 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
         let _ = writeln!(report, "  {item}");
         problems.push(format!("unmapped: {item}"));
     }
-    if problems.is_empty() { Ok(report) } else { Err(format!("{report}PROBLEMS {}\n  {}", problems.len(), problems.join("\n  "))) }
+    if problems.is_empty() { Ok(report) } else { Err(format!("{report}PROBLEMS {}\n  {}", problems.len(), problems.join(FAILURE_SEPARATOR))) }
 }
 
 
@@ -433,7 +441,7 @@ pub(crate) fn is_mesa_data(base: &str) -> bool {
 fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, header: &cheader::Header) -> Option<&'static str> {
     // The same function as another pointer: that pointer's rows.
     if let Some(other) = entry.roles.iter().find_map(|role| if let Role::SameAs(other) = role { Some(*other) } else { None })
-        && let Some(same) = plan.iter().find(|planned| format!("{}.{}", planned.structure, planned.pointer) == other)
+        && let Some(same) = plan.iter().find(|planned| planned.place() == other)
     {
         return row(plan, same, param, first, header);
     }
@@ -463,7 +471,7 @@ fn row(plan: &[Entry], entry: &Entry, param: &cheader::CParam, first: bool, head
         // A handle's own structure passed as const is a template (resource_create's, create_sampler_view's).
         (RESOURCE_HANDLE | SAMPLER_VIEW_HANDLE, 1) if is_const => ROW_TEMPLATE,
         (handle, 1) if HANDLES.contains(&handle) && !returned => ROW_OBJECT,
-        (c_types::UNSIGNED | "bool" | c_types::U64 | c_types::U32 | c_types::U8 | c_types::F64 | c_types::UINT | c_types::USIZE, 0) => ROW_NUMBER,
+        (c_types::UNSIGNED | c_types::BOOL | c_types::U64 | c_types::U32 | c_types::U8 | c_types::F64 | c_types::UINT | c_types::USIZE, 0) => ROW_NUMBER,
         (c_types::UNSIGNED, 1) if is_const => ROW_NUMBERS_READ,
         (declared, 0) if declared.starts_with(ENUM_PREFIX) || declared == SHADER_STAGE => ROW_DECLARED_VALUE,
         (SHADER_STATE | COMPUTE_STATE, 1) if is_const => ROW_PROGRAM,
@@ -487,7 +495,7 @@ fn mapping(plan: &[Entry], header: &cheader::Header) -> (BTreeMap<&'static str, 
         for (at, param) in std::iter::once(&function.ret).chain(&function.params).enumerate() {
             match row(plan, entry, param, at == 1, header) {
                 Some(row) => *rows.entry(row).or_default() += 1,
-                None => unmapped.push(format!("{}.{} {}: {}{}", entry.structure, entry.pointer, param.name, param.base, "*".repeat(param.pointers))),
+                None => unmapped.push(format!("{} {}: {}{}", entry.place(), param.name, param.base, POINTER.to_string().repeat(param.pointers))),
             }
         }
     }
@@ -511,8 +519,8 @@ fn plain_structures(plan: &[Entry], header: &cheader::Header) -> BTreeMap<String
             }
             let mut handles = Vec::new();
             collect_handles(header, name, "", &[], &mut handles);
-            let fields = header.structures.get(name).map_or(0, Vec::len);
-            let bits = header.structures.get(name).map_or(0, |fields| fields.iter().filter(|field| field.bits.is_some()).count());
+            let declared = header.structures.get(name).map(Vec::as_slice).unwrap_or_default();
+            let (fields, bits) = (declared.len(), declared.iter().filter(|field| field.bits.is_some()).count());
             out.insert(name.to_string(), (fields, bits, handles));
         }
     }

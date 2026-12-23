@@ -20,6 +20,7 @@ use crate::gallium::{
 };
 use crate::rust_types;
 use crate::tree::{CRATES_FOLDER, MANIFEST_FILE};
+use crate::undo::FAILURE_SEPARATOR;
 
 /// The first line of every file written.
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers (p_defines.h, p_state.h, p_screen.h, p_context.h, u_transfer_helper.h; blend.h, shader_enums.h, u_formats.h and the build's u_format_gen.h for the values) and the plan in src/gallium.rs. Do not edit.\n";
@@ -58,6 +59,9 @@ const COMPILER: &str = "Compiler";
 /// The parameter naming a shader's stage, and what a method taking it says of itself.
 const STAGE_PARAMETER: &str = "stage: values::MesaShaderStage";
 const STAGE_NOTE: &str = ", one by shader stage (MESA_SHADER_*, up to MESA_SHADER_MESH_STAGES)";
+/// The path of a kind in the screen's own trait, and in the context's.
+const OWN_KIND: &str = "Self::";
+const SCREENS_KIND: &str = "<Self::Screen as Gallium>::";
 /// The bound tying a context to its screen.
 const CONTEXT_BOUND: &str = ": GalliumContext<Screen = Self>";
 /// The crate's folder and files.
@@ -438,7 +442,7 @@ fn method_name(entry: &Entry, kind: Option<&str>, first: bool) -> String {
 ///
 /// In the context's trait it is `<Self::Screen as Gallium>::Resource`.
 fn kind_type(kind: &str, screen: bool) -> String {
-    if screen { format!("Self::{kind}") } else { format!("<Self::Screen as Gallium>::{kind}") }
+    if screen { format!("{OWN_KIND}{kind}") } else { format!("{SCREENS_KIND}{kind}") }
 }
 
 /// Returns a kind's handle in a method: `Arc<..>` for a counted kind.
@@ -580,7 +584,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
             }
             (c_types::UNSIGNED, 1) if is_const => format!("{name}: &[u32]"),
             (QUERY_RESULT, 1) => format!("{name}: &mut [u8]"),
-            (COLOR_HANDLE, 1) => format!("{name}: &[u32; 4]"),
+            (COLOR_HANDLE, 1) => format!("{name}: &{COLOR_WORDS}"),
             (BOX_HANDLE, 1) if !is_const => {
                 structures.write(BOX_STRUCTURE);
                 format!("{name}: Option<&PipeBox>")
@@ -728,7 +732,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     }
     failures.extend(structures.unmapped.iter().cloned());
     if !failures.is_empty() {
-        return Err(format!("GALLIUM INTERFACE FAILED {}:\n  {}", failures.len(), failures.join("\n  ")));
+        return Err(format!("GALLIUM INTERFACE FAILED {}:\n  {}", failures.len(), failures.join(FAILURE_SEPARATOR)));
     }
     let mut interface = String::from(HEADER);
     interface.push_str(INTERFACE_HEAD);
