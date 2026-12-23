@@ -303,3 +303,119 @@ fn the_values_a_pass_through_gives_follow_one_another() {
     let offsets: Vec<u32> = members.iter().map(|m| m.offset).collect();
     assert_eq!((offsets, *span), ([0, 16, 32, 48, 80, 96].to_vec(), 112));
 }
+
+/// A back end capturing as many components a vertex as `components`.
+fn capturing(components: u32) -> Recorder {
+    let mut caps = recorder().caps().clone();
+    caps.limits.capture_components = components;
+    let config = RecorderConfig { caps: Some(caps) };
+    <Recorder as StandaloneGpu>::new(config).expect("a recording back end")
+}
+
+/// Stream output of a vertex shader alone is of its one stream and of the locations its program writes: an element of
+/// another stream, and a program whose reflection names a location it does not write, are refused.
+#[test]
+fn streamed_vertices_are_of_one_stream_and_of_what_is_written() {
+    use crate::stage::helper::StreamOutputEntry;
+    let vs = keyed("vs_clip.dxbc", &Default::default());
+    let of = |stream| StreamOutput {
+        entries: alloc::vec![StreamOutputEntry {
+            stream,
+            semantic: Some("SV_Position".into()),
+            semantic_index: 0,
+            start_component: 0,
+            component_count: 4,
+            slot: 0,
+        }],
+        strides: [16, 0, 0, 0],
+    };
+    let made = |vs: &Converted, stream| {
+        GeometryReplay::streamed(&mut recorder(), vs, &of(stream)).map(|_| ())
+    };
+    assert_eq!(made(&vs, 0), Ok(()));
+    assert_eq!(made(&vs, 1), Err(StageError::Declaration));
+    let mut other = vs.clone();
+    let outputs = &mut other.reflection.outputs;
+    let value = outputs.iter().find(|v| v.system.is_none());
+    let mut value = value.expect("a value").clone();
+    value.location = 30;
+    outputs.push(value);
+    let refused = StageError::Unsupported(STREAMED_LOCATIONS);
+    assert_eq!(made(&other, 0), Err(refused));
+}
+
+/// A replayed geometry shader is made where the capture holds the wider of the records it reads and those it writes, a
+/// word more: here the four slots it reads of three values and a position, sixteen components.
+#[test]
+fn a_replay_is_made_where_the_capture_holds_the_records_it_reads() {
+    use crate::staged::{BuiltIn, GeometryInput, GeometryOutput, GeometryProgram, Place};
+    use wcontainers_gpu::reflect::{
+        Reflection, SourceStage, StageExtras, VariantFlags, VariantKey,
+    };
+    let vs = keyed("vs_geometry.dxbc", &Default::default());
+    let m = naga::front::wgsl::parse_str(
+        "var<private> a: array<vec4<f32>, 1>;
+         var<private> b: array<vec4<f32>, 1>;
+         var<private> c: array<vec4<f32>, 1>;
+         var<private> place: vec4<f32>;
+         fn emit() {}
+         fn cut() {}
+         fn main() { place = a[0] + b[0] + c[0]; emit(); }",
+    )
+    .expect("parses");
+    let functions: Vec<_> = m.functions.iter().map(|(h, _)| h).collect();
+    let [emit, cut, main] = functions[..] else {
+        panic!("{functions:?}")
+    };
+    let values = m
+        .global_variables
+        .iter()
+        .zip(0..)
+        .map(|((variable, _), at)| {
+            let place = match at {
+                3 => Place::BuiltIn(BuiltIn::Position),
+                _ => Place::Location {
+                    location: at,
+                    component: 0,
+                },
+            };
+            crate::staged::StageVariable {
+                variable,
+                output: at == 3,
+                place,
+                stream: 0,
+                patch: false,
+            }
+        });
+    let values = values.collect();
+    let program = GeometryProgram {
+        main,
+        emit: alloc::vec![emit],
+        cut,
+        input: GeometryInput::Points,
+        output: GeometryOutput::Points,
+        max_vertices: 1,
+        instances: 1,
+        values,
+    };
+    let reflection = Reflection {
+        stage: SourceStage::Geometry,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        bindings: Vec::new(),
+        helpers: Vec::new(),
+        extras: StageExtras::None,
+        ..vs.reflection.clone()
+    };
+    let key = VariantKey {
+        flags: VariantFlags::GEOMETRY_REPLAY,
+        ..Default::default()
+    };
+    let gs = crate::staged::geometry(m, &program, reflection, &key, &[3; 32]).expect("made");
+    for (components, made) in [(15, false), (16, true)] {
+        let mut b = capturing(components);
+        let got = GeometryReplay::new(&mut b, &vs, &gs, None).map(|_| ());
+        let refused = Err(StageError::Unsupported(RECORD_COMPONENTS));
+        assert_eq!(got, if made { Ok(()) } else { refused }, "{components}");
+    }
+}

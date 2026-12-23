@@ -246,3 +246,6 @@ fn atomic_function(op: TypedAtomic) -> AtomicFunction {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -233,6 +233,59 @@ fn both_forms_write_each_output_into_its_slot() {
     ]
     .map(|(b, words)| (b, words.to_vec()));
     assert_eq!(got, want);
+
+    // The programs of streamed vertices and of numbered ones pass on the same; the second the number too.
+    let mut slots: Vec<Value> = record(7, 9).chunks(4).map(|slot| parts(u, slot)).collect();
+    let of = |module: &Module, slots: Vec<Value>| -> Vec<_> {
+        let got = outputs(module, slots, None).into_iter();
+        got.map(|(b, v)| (b, v.words())).collect()
+    };
+    let streamed = streamed_programs(&vs).expect("made");
+    assert_eq!(of(&streamed.passthrough.module, slots.clone()), want);
+    let number = VariantKey {
+        flags: VariantFlags::PRIMITIVE_ID_FROM_STAGE,
+        linked: LinkedValues {
+            location: 7,
+            clip_distances: 5,
+        },
+        ..Default::default()
+    };
+    let at_number = primitive_id_location(&number);
+    let numbered = primitive_programs(&vs, &number).expect("made");
+    slots.push(parts(u, &[1234, 0, 0, 0]));
+    let mut want = want.to_vec();
+    want.push((at(at_number, I::Flat, None), alloc::vec![1234, 0, 0, 0]));
+    assert_eq!(of(&numbered.passthrough.module, slots.clone()), want);
+    let numbered = primitive_capture_programs(&vs, &number).expect("made");
+    assert_eq!(of(&numbered.passthrough.module, slots), want);
+}
+
+/// The line route interpolates the slots of its float values and of the clip distances after them, in the plane of the
+/// target those the program gives so, and none a whole number's or a flat one's.
+#[test]
+fn a_lines_slots_are_interpolated_as_their_values_are() {
+    let vs = given_as(
+        "enable clip_distances;
+         struct Out {
+             @builtin(position) p: vec4<f32>,
+             @location(0) @interpolate(flat) a: u32,
+             @location(2) @interpolate(linear) b: vec2<f32>,
+             @location(3) @interpolate(flat) c: vec2<f32>,
+             @location(5) d: vec3<f32>,
+             @builtin(clip_distances) e: array<f32, 5>,
+         }
+         @vertex fn main() -> Out { var o: Out; return o; }",
+    );
+    let pixel = VariantKey {
+        flags: VariantFlags::LINE_COVERAGE,
+        linked: LinkedValues {
+            location: 6,
+            clip_distances: 5,
+        },
+        ..Default::default()
+    };
+    let made = line_programs(&vs, &pixel).expect("made");
+    assert_eq!((made.interpolated, made.linear), (0b11_1010, 0b00_0010));
 }
 
 /// The helper's programs are cached by their keys: two that differ in the vertex program they are made of, in what they

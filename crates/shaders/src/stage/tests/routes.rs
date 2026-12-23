@@ -772,3 +772,162 @@ fn every_draw_of_a_route_draws_what_direct3d_assembles() {
         }
     }
 }
+
+/// A geometry shader with one cull distance drops each point where it is below zero and lists the others, whatever a run of
+/// it makes, one run or more than a workgroup's: its records hold the point's position and number.
+#[test]
+fn one_cull_distance_drops_the_points_below_zero() {
+    use crate::ir::{Basic, Ty, builtin, primitive, scalar};
+    use crate::lower::geometry::{Geometry, GeometryPass, GeometryValue, Side};
+    use wcontainers_gpu::reflect::{Reflection, SourceStage};
+    let vs = given_as(
+        "@vertex fn main(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> @builtin(position) vec4<f32> {
+             return vec4<f32>(f32(i), f32(n), 0.5, 1.0);
+         }",
+    );
+    let text = "
+        var<private> place: array<vec4<f32>, 1>;
+        var<private> number: u32;
+        var<private> placed: vec4<f32>;
+        var<private> numbered: vec2<u32>;
+        var<private> culls: array<f32, 1>;
+        fn emit() {}
+        fn cut() {}
+        fn main() {
+            for (var k = 0u; k < 2u; k++) {
+                placed = place[0];
+                numbered = vec2<u32>(number, k);
+                culls[0] = select(0.0, -0.5, (number + k) % 3u == 0u);
+                emit();
+            }
+        }";
+    let m = naga::front::wgsl::parse_str(text).expect("parses");
+    let variable = |name: &str| {
+        let mut all = m.global_variables.iter();
+        let found = all.find(|(_, g)| g.name.as_deref() == Some(name));
+        found.expect("a variable").0
+    };
+    let function = |name: &str| {
+        let mut all = m.functions.iter();
+        let found = all.find(|(_, f)| f.name.as_deref() == Some(name));
+        found.expect("a function").0
+    };
+    let basic = |scalar, size, dims: &[u32]| Ty {
+        dims: dims.to_vec(),
+        members: alloc::vec![Basic { scalar, size }],
+    };
+    let value = |name, side, location: Option<u32>, builtin, ty| GeometryValue {
+        var: variable(name),
+        side,
+        location: location.map(|l| (l, 0)),
+        builtin,
+        stream: 0,
+        ty,
+    };
+    let (four, one) = (basic(scalar::F32, 4, &[]), basic(scalar::U32, 1, &[]));
+    let position = Some(builtin::POSITION);
+    let values = [
+        value(
+            "place",
+            Side::Input,
+            None,
+            position,
+            basic(scalar::F32, 4, &[1]),
+        ),
+        value(
+            "number",
+            Side::Input,
+            None,
+            Some(builtin::PRIMITIVE_ID),
+            one,
+        ),
+        value("placed", Side::Output, None, position, four),
+        value(
+            "culls",
+            Side::Output,
+            None,
+            Some(builtin::CULL_DISTANCE),
+            basic(scalar::F32, 1, &[1]),
+        ),
+        value(
+            "numbered",
+            Side::Output,
+            Some(0),
+            None,
+            basic(scalar::U32, 2, &[]),
+        ),
+    ];
+    let (main, emit, cut) = (function("main"), function("emit"), function("cut"));
+    let points = primitive::POINTS;
+    let mut geometry = Geometry::declared(points, points, 2, 1, 1).expect("declared");
+    geometry.emit = alloc::vec![emit];
+    geometry.cut = Some(cut);
+    let plain = VariantKey::default();
+    let mut m = m.clone();
+    let mut pass = GeometryPass {
+        module: &mut m,
+        variant: &plain,
+        geometry: &mut geometry,
+        values: &values,
+        reflected: Vec::new(),
+    };
+    pass.functions().expect("made");
+    let extras = pass.entry_point(main).expect("made");
+    let placed = crate::dxil::staged::place(pass.reflected, |_| 0, [&[], &[]]);
+    let [inputs, outputs] = placed;
+    let reflection = Reflection {
+        stage: SourceStage::Geometry,
+        inputs,
+        outputs,
+        bindings: Vec::new(),
+        extras,
+        ..vs.reflection.clone()
+    };
+    let compute = ShaderStage::Compute;
+    let gs = crate::finished(m, reflection, compute, &plain, [3; 32]).expect("made");
+    for (count, instances) in [(5, 1), (70, 1), (40, 3)] {
+        let mut b = Route::Compute.device();
+        let mut stages = Stages::new(&mut b, &vs, Some(&gs), None).expect("made");
+        let call = StageDraw {
+            vertex_sets: [None; 4],
+            geometry_sets: [None; 4],
+            index: None,
+            topology: InputTopology::PointList,
+            range: DrawRange::Vertices {
+                first: 0,
+                count,
+                first_instance: 0,
+                instances,
+            },
+            stream_output: None,
+        };
+        let last = stages.run(&mut b, &call);
+        assert_eq!(b.inner().violations(), [""; 0]);
+        let last = last.expect("run").expect("a draw");
+        // The vertices, the runs, and the runs' primitives: 64 a workgroup, an instance a row, the last pass one row.
+        let of = |units: u32| u64::from(units.div_ceil(64));
+        let rows = 2 * of(count) * u64::from(instances);
+        assert_eq!(b.workgroups(), rows + of(count * instances));
+        let paths = b.slow_paths().counts;
+        assert_eq!(paths[SlowPath::CullDistanceAsGeometry as usize], 1);
+        let layout = stages.vertex_layout().expect("a layout");
+        let got = read(&mut b, &last, &layout);
+        let mut want = Vec::new();
+        for n in 0..instances {
+            for i in 0..count {
+                for k in (0..2).filter(|k| (i + k) % 3 != 0) {
+                    let place = [i as f32, n as f32, 0.5, 1.0].map(f32::to_bits);
+                    want.push([place, [i, k, 0, 0]]);
+                }
+            }
+        }
+        let got: Vec<_> = got
+            .iter()
+            .filter(|r| r[0] != OUTSIDE)
+            .map(|r| [r[0], r[1]])
+            .collect();
+        assert_eq!(got, want, "{count} points, {instances} instances");
+        stages.destroy(&mut b);
+        assert_eq!(b.inner().violations(), [""; 0]);
+    }
+}

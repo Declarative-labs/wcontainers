@@ -94,16 +94,16 @@ fn checked_device() -> (Device, std::path::PathBuf) {
 const REPLAYED_GROUPS: u32 = 512;
 
 /// The calls `b` made, replayed from `stream` on the recording back end, break no rule of the
-/// interface: that back end checks each, among them that every buffer is used only as the usage it
-/// was made with allows (`BufferUsage`), which WebGPU's back end does not check. It declares the
-/// WebGPU device's abilities. What it cannot carry out
-/// itself is no broken rule: a program whose workgroup shares memory (its bindings checked first), `arrayLength`, a load past
-/// a binding's range (the interface lets a back end answer such a load as its API does, and the
-/// dispatches it did not run leave the words such loads follow unwritten), drawing points and lines,
-/// and indirect draws (their arguments' usage checked first); nor a dispatch of more than [`REPLAYED_GROUPS`] groups, which it is made to refuse, its
-/// binding sets checked when made. Nor are this file's own read backs of the helper's buffers, which
-/// the helper makes without `COPY_SRC` as nothing of a front's reads them back. The calls it then
-/// refuses for the device being lost are left out with them.
+/// interface: that back end runs each program and checks each call, among them that every buffer is
+/// used only as the usage it was made with allows (`BufferUsage`), which WebGPU's back end does not
+/// check. It declares the WebGPU device's abilities. What it cannot carry out itself is no broken
+/// rule: a program whose workgroup shares memory (its bindings checked first), drawing points and
+/// lines, and indirect draws (their arguments' usage checked first); nor a dispatch of more than
+/// [`REPLAYED_GROUPS`] groups, which it is made to refuse, its bindings checked first; nor a
+/// vertex fetched past the vertex buffer's end, which the interface lets a back end answer as its API
+/// does and the program takes as zero. Nor are this file's own read backs of the helper's buffers,
+/// which the helper makes without `COPY_SRC` as nothing of a front's reads them back. The calls it
+/// then refuses for the device being lost are left out with them.
 fn rules_kept(b: Device, stream: std::path::PathBuf) {
     let mut caps = b.caps().clone();
     drop(b);
@@ -134,14 +134,20 @@ fn rules_kept(b: Device, stream: std::path::PathBuf) {
                 || v.as_str()
                     == "a program whose workgroup shares memory is not run by the recording back end"
                 || v.as_str() == "indirect draws, which this back end reports absent"
-                || v.starts_with("expression ArrayLength(")
-                || (v.starts_with("read at ") && v.ends_with(" past the bound range"))
+                || past_vertices(v)
                 || v.ends_with(" is not drawn by the recording back end yet")
                 || (v.starts_with("a read back of buffer ")
                     && v.ends_with(" made without BufferUsage(COPY_SRC)")))
         })
         .collect();
     assert_eq!(broken, Vec::<&String>::new());
+}
+
+/// Whether a broken rule is a read from the vertex buffer's end on, which only a vertex's fetch makes.
+fn past_vertices(broken: &str) -> bool {
+    let at = broken.strip_prefix("read at ");
+    let at = at.and_then(|v| v.strip_suffix(" past the bound range"));
+    at.is_some_and(|at| at.parse::<u32>().expect("a place") >= VERTICES * VERTEX_BYTES)
 }
 
 /// The objects a helper's own calls leave held on a traced device.
@@ -666,6 +672,8 @@ fn aliased_viewport() -> Viewport {
 /// What a run gave: each stream output buffer's words and the filled words, where declared, and the
 /// primitives the final draw draws and its topology, where there is one.
 struct Ran {
+    /// The workgroups the helper ran.
+    workgroups: u64,
     streamed: Option<(Vec<Vec<u32>>, Vec<u32>)>,
     drawn: Option<Vec<Vec<Out>>>,
     topology: Option<Topology>,
@@ -984,11 +992,13 @@ fn run_each(
                 },
             }),
         };
+        let before = b.workgroups();
         let last = own.of(&mut b, |b| match made {
             Made::Lines => stages.run_antialiased_lines(b, draw_call, LINE_VIEWPORT),
             Made::Aliased => stages.run_lines(b, draw_call, &aliased_viewport()),
             _ => stages.run(b, draw_call),
         })?;
+        let workgroups = b.workgroups() - before;
         let streamed = so.map(|_| {
             let words: Vec<Vec<u32>> = targets
                 .iter()
@@ -1018,6 +1028,7 @@ fn run_each(
         });
         assert_eq!(b.status(), DeviceStatus::Ok);
         each.push(Ran {
+            workgroups,
             streamed,
             drawn,
             topology,
@@ -1341,6 +1352,7 @@ fn replay_each(
         });
         assert_eq!(b.inner().violations(), Vec::<String>::new());
         each.push(Ran {
+            workgroups: 0,
             streamed,
             drawn,
             topology,
@@ -2562,6 +2574,11 @@ fn geometry_shaders_writing_cull_distances_draw_what_direct3d_keeps() {
             "gs_cull_points",
             listed_draw(InputTopology::TriangleList, 0, 15, 1),
         ),
+        // More runs of the shader than a workgroup's.
+        (
+            "gs_cull_lines",
+            listed_draw(InputTopology::TriangleStrip, 1, 31, 3),
+        ),
         (
             "gs_cull",
             Draw {
@@ -2580,6 +2597,14 @@ fn geometry_shaders_writing_cull_distances_draw_what_direct3d_keeps() {
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
         let ran = ran.remove(0);
+        if draw.indexed.is_none() {
+            // A workgroup is 64 vertices, runs of the shader, or runs' primitives; each instance has its own but the last.
+            let runs = assemble(&draw, 0).len() as u32;
+            let of = |units: u32| u64::from(units.div_ceil(64));
+            let rows = (of(draw.count) + of(runs)) * u64::from(draw.instances);
+            let want = rows + of(runs * draw.instances);
+            assert_eq!(ran.workgroups, want, "{name}: workgroups");
+        }
         compare_drawn(
             &name,
             &made_culled(&draw, gs),
@@ -2826,6 +2851,10 @@ impl<'a> Tessellate<'a> {
 /// header and the draw's indirect arguments; the final draw's topology and index count; and the
 /// helper's slow paths.
 struct Tessellated {
+    /// The workgroups the helper ran.
+    workgroups: u64,
+    /// The second buffer stream output is written to, where the shader has two streams.
+    other: Vec<u32>,
     streamed: Option<(Vec<u32>, Vec<u32>)>,
     drawn: Option<Vec<Vec<Out>>>,
     indices: Option<(Vec<u32>, Vec<u32>)>,
@@ -2840,7 +2869,10 @@ fn tessellate(t: &Tessellate) -> Tessellated {
     let vs = program("vs_patch.dxbc", &plain);
     let hull = program(&format!("{}.dxbc", t.hs), &plain);
     let domain = program(&format!("{}.dxbc", t.ds), &plain);
-    let geometry = t.gs.map(|gs| program(&format!("{gs}.dxbc"), &plain));
+    let geometry = t.gs.map(|gs| match gs {
+        TWO_STREAMS => two_streams(&domain),
+        _ => program(&format!("{gs}.dxbc"), &plain),
+    });
     let entry = |semantic: &str, count| StreamOutputEntry {
         stream: 0,
         semantic: Some(semantic.into()),
@@ -2849,9 +2881,23 @@ fn tessellate(t: &Tessellate) -> Tessellated {
         component_count: count,
         slot: 0,
     };
-    let so = StreamOutput {
-        entries: vec![entry("DOMAIN", 3), entry("PRIMITIVE", 1)],
-        strides: [16, 0, 0, 0],
+    let so = match t.gs {
+        // The program of another route names no semantic.
+        Some(TWO_STREAMS) => StreamOutput {
+            entries: vec![
+                entry("", 1),
+                StreamOutputEntry {
+                    stream: 1,
+                    slot: 1,
+                    ..entry("", 2)
+                },
+            ],
+            strides: [4, 8, 0, 0],
+        },
+        _ => StreamOutput {
+            entries: vec![entry("DOMAIN", 3), entry("PRIMITIVE", 1)],
+            strides: [16, 0, 0, 0],
+        },
     };
     let so = t.streamed.then_some(so);
     let mut own = Own::default();
@@ -2881,6 +2927,7 @@ fn tessellate(t: &Tessellate) -> Tessellated {
     let hull_sets = by_set.map(|e| (!e.is_empty()).then(|| b.create_binding_set(&e).unwrap()));
     let room = 16 * 1024;
     let target = buffer(&mut b, &vec![0xcd; room], BufferUsage::STORAGE);
+    let other = buffer(&mut b, &vec![0xcd; room], BufferUsage::STORAGE);
     let filled = buffer(
         &mut b,
         &[0u8; 4 * STREAM_FILLED_WORDS],
@@ -2904,7 +2951,11 @@ fn tessellate(t: &Tessellate) -> Tessellated {
                     offset: 0,
                     size: room as u64,
                 }),
-                None,
+                (t.gs == Some(TWO_STREAMS)).then_some(BufferRange {
+                    buffer: &other,
+                    offset: 0,
+                    size: room as u64,
+                }),
                 None,
                 None,
             ],
@@ -2921,6 +2972,7 @@ fn tessellate(t: &Tessellate) -> Tessellated {
         (t.gs, t.streamed, stages.passthrough()),
         (None, false, None)
     );
+    let before = b.workgroups();
     let last = own.of(&mut b, |b| match alone {
         true => stages.run(b, &draw),
         false => stages.run_after_domain(
@@ -2933,10 +2985,12 @@ fn tessellate(t: &Tessellate) -> Tessellated {
         ),
     });
     let last = last.expect("the run");
+    let workgroups = b.workgroups() - before;
     let streamed = so.map(|_| {
         let words = read(&mut b, &target, room as u64);
         (words, read(&mut b, &filled, 4 * STREAM_FILLED_WORDS as u64))
     });
+    let other = read(&mut b, &other, room as u64);
     let last_stage = geometry.as_ref().unwrap_or(&domain);
     let indices = last.as_ref().and_then(|l| l.tessellated.as_ref()).map(|d| {
         let arguments = read(&mut b, &d.arguments, 20);
@@ -2980,6 +3034,8 @@ fn tessellate(t: &Tessellate) -> Tessellated {
     let paths = helper_paths(&mut b);
     rules_kept(b, stream);
     Tessellated {
+        workgroups,
+        other,
         streamed,
         drawn,
         indices,
@@ -3080,6 +3136,15 @@ fn domain_cull_distances_drop_the_tessellated_primitives_direct3d_drops() {
             streamed: false,
             ..Tessellate::of_lines(hs, "ds_line_cull", None, &factors)
         });
+        // Beside the tessellated draw alone: a workgroup for each 64 points, and for each 64 primitives, there can be.
+        let alone = tessellate(&Tessellate {
+            streamed: false,
+            ..Tessellate::of_lines(hs, "ds_line", None, &factors)
+        });
+        let (points, indices) = tess::patch_bounds(64.0);
+        let of = |each: u32| u64::from((factors.len() as u32 * each).div_ceil(64));
+        let more = of(points) + of(indices / if lines { 2 } else { 1 });
+        assert_eq!(ran.workgroups - alone.workgroups, more, "{hs}");
         let (streamed, drawn) = (ran.streamed, ran.drawn);
         assert!(streamed.is_none());
         // The kept primitives are listed in a list with a place for every primitive the patches
@@ -4602,7 +4667,7 @@ fn each_instance_tessellates_its_patches_from_number_zero() {
         .collect();
     for gs in [None, Some("gs_tess_line")] {
         let ran = tessellate(&Tessellate {
-            instances: 3,
+            instances: 5,
             ..Tessellate::of_lines("hs_line_integer_line", "ds_line", gs, &factors)
         });
         let (words, filled) = ran.streamed.expect("stream output");
@@ -4610,8 +4675,8 @@ fn each_instance_tessellates_its_patches_from_number_zero() {
             None => once.clone(),
             Some(_) => once.iter().flat_map(|line| gs_tess_line(line)).collect(),
         };
-        let want: Vec<Vec<Streamed>> = std::iter::repeat_n(made, 3).flatten().collect();
-        compare_streamed(&format!("three instances, {gs:?}"), &want, &words, &filled);
+        let want: Vec<Vec<Streamed>> = std::iter::repeat_n(made, 5).flatten().collect();
+        compare_streamed(&format!("five instances, {gs:?}"), &want, &words, &filled);
     }
 }
 
@@ -4655,4 +4720,110 @@ fn a_patch_smaller_than_the_hull_shaders_is_refused() {
         },
     );
     assert_eq!(ran.map(|_| ()), Err(StageError::TopologyMismatch));
+}
+
+/// The geometry shader [`two_streams`] makes, as [`Tessellate::gs`] names it.
+const TWO_STREAMS: &str = "two streams";
+
+/// A geometry shader of points with two streams after `domain`, for the points of a tessellated patch: to the first its
+/// patch's number, and to the second two vertices of that number and their own, from 100 on.
+fn two_streams(domain: &Converted) -> Converted {
+    use wcontainers_shaders::staged::{
+        self, GeometryInput, GeometryOutput, GeometryProgram, Place, StageVariable,
+    };
+    let text = "
+        var<private> patch_number: array<u32, 1>;
+        var<private> a: u32;
+        var<private> b: vec2<u32>;
+        fn emit_a() {}
+        fn emit_b() {}
+        fn cut() {}
+        fn main() {
+            a = patch_number[0] * 10u;
+            emit_a();
+            for (var k = 100u; k < 102u; k++) {
+                b = vec2<u32>(patch_number[0], k);
+                emit_b();
+            }
+        }";
+    let m = naga::front::wgsl::parse_str(text).expect("parses");
+    let outputs = domain.reflection.outputs.iter();
+    let mut number = outputs.filter(|v| v.semantic == "PRIMITIVE");
+    let number = number.next().expect("the patch's number").location;
+    let values = m
+        .global_variables
+        .iter()
+        .zip([(false, number, 0), (true, 0, 0), (true, 1, 1)]);
+    let values = values.map(
+        |((variable, _), (output, location, stream))| StageVariable {
+            variable,
+            output,
+            place: Place::Location {
+                location,
+                component: 0,
+            },
+            stream,
+            patch: false,
+        },
+    );
+    let functions: Vec<_> = m.functions.iter().map(|(h, _)| h).collect();
+    let [emit_a, emit_b, cut, main] = functions[..] else {
+        panic!("{functions:?}")
+    };
+    let values = values.collect();
+    let program = GeometryProgram {
+        main,
+        emit: vec![emit_a, emit_b],
+        cut,
+        input: GeometryInput::Points,
+        output: GeometryOutput::Points,
+        max_vertices: 2,
+        instances: 1,
+        values,
+    };
+    let reflection = Reflection {
+        bindings: Vec::new(),
+        helpers: Vec::new(),
+        ..domain.reflection.clone()
+    };
+    staged::geometry(m, &program, reflection, &VariantKey::default(), &[5; 32]).expect("made")
+}
+
+/// Each stream of a geometry shader after tessellation has the vertices written to it, whatever the patches and points.
+#[test]
+fn two_streams_after_tessellation_are_each_their_own() {
+    let factors = [[1, 1], [2, 4], [1, 3]];
+    let ran = tessellate(&Tessellate::of_lines(
+        "hs_line_integer_point",
+        "ds_line",
+        Some(TWO_STREAMS),
+        &factors,
+    ));
+    let (mut first, mut second) = (Vec::new(), Vec::new());
+    for (patch, f) in factors.iter().enumerate() {
+        for _ in isolines(patch as u32, *f, false) {
+            let patch = patch as u32;
+            first.push(patch * 10);
+            second.extend([patch, 100, patch, 101]);
+        }
+    }
+    let (words, filled) = ran.streamed.expect("stream output");
+    assert_eq!(words[..first.len()], first);
+    assert_eq!(ran.other[..second.len()], second);
+    let mut want = vec![0; STREAM_FILLED_WORDS];
+    let points = first.len() as u32;
+    want[..2].copy_from_slice(&[4 * points, 16 * points]);
+    want[STREAM_BUFFERS..STREAM_BUFFERS + 4].copy_from_slice(&[
+        points,
+        points,
+        2 * points,
+        2 * points,
+    ]);
+    assert_eq!(filled, want);
+    assert!(
+        words[first.len()..]
+            .iter()
+            .chain(&ran.other[second.len()..])
+            .all(|&w| w == UNWRITTEN)
+    );
 }
