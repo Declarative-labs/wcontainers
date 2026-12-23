@@ -7903,8 +7903,8 @@ fn words(values: &[u32]) -> Vec<u8> {
 /// Draws and dispatches read their arguments from a buffer when they run, written by the CPU or by a
 /// copy recorded before them: an indirect draw of one instance, an indexed one of two whose arguments
 /// a copy wrote, an indexed one whose indices reach past its index buffer, which draws nothing, and,
-/// with `INDIRECT_FIRST_INSTANCE`, a draw from the fourth instance. With `COMPUTE`, an indirect
-/// dispatch of three groups adds one to three of four words.
+/// with `INDIRECT_FIRST_INSTANCE`, a draw from the fourth instance. Arguments written after the
+/// draws change none of them. With `COMPUTE`, an indirect dispatch of three groups adds one to three of four words.
 pub fn indirect_draws_and_dispatches_read_their_arguments_when_they_run<B: Gpu>(mut b: B) {
     let has = b.caps().features;
     if !has.contains(Features::INDIRECT) {
@@ -7946,6 +7946,7 @@ pub fn indirect_draws_and_dispatches_read_their_arguments_when_they_run<B: Gpu>(
         format: IndexFormat::U32,
     };
     b.copy_buffer(&two, 0, &copied, 0, 20);
+    b.submit();
     b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
     let draw = |range| {
         call(
@@ -7978,6 +7979,9 @@ pub fn indirect_draws_and_dispatches_read_their_arguments_when_they_run<B: Gpu>(
         }));
     }
     b.end_pass();
+    for args in [&one, &copied, &fourth] {
+        b.write_buffer(args, 0, &[0; 16], WriteMode::Ordered);
+    }
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
     let reds = [64, 128, 0, if first_instance { 255 } else { 0 }];
     let expected: Vec<u8> = (0..N * N)
@@ -17055,7 +17059,7 @@ pub fn each_draw_reads_its_own_streams_and_indices<B: Gpu>(mut b: B) {
 pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
     // A pass without attachments writes into no target of an earlier pass: an empty 4 by 4 pass draws white
     // over itself, then a pass clears a 4 by 4 target to red 0.4 and draws red 0.8 over its left half, then
-    // another empty pass of the same size draws white over itself.
+    // another empty pass of the same size draws white over itself, and one of four samples where a target has them.
 
     // The target holds the second pass's picture before the last pass and after it.
     let n: u32 = 4;
@@ -17109,10 +17113,20 @@ pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
     });
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
     assert_close(&got, &want, 1, 4, n as usize);
-    pass_of(&mut b, &empty, &[over(&white, 0)]);
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
-    assert_close(&got, &want, 1, 4, n as usize);
-    ok(&mut b);
+    let several = PassDesc {
+        colors: Default::default(),
+        empty: empty.empty.map(|e| EmptyPass { samples: 4, ..e }),
+        depth: None,
+        occlusion: None,
+    };
+    let formats = &b.caps().formats;
+    let several = formats.takes_samples(Format::R8Unorm, 4).then_some(several);
+    for empty in core::iter::once(&empty).chain(&several) {
+        pass_of(&mut b, empty, &[over(&white, 0)]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(n, n, 1), 4);
+        assert_close(&got, &want, 1, 4, n as usize);
+        ok(&mut b);
+    }
 }
 
 /// Samples the stencil and the compared depth of one texture in draws of one pass, in two orders, and states both.
@@ -18062,6 +18076,33 @@ pub fn a_write_after_each_operation_lands_after_it<B: Gpu>(mut b: B) {
     write(&mut b, &t);
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 4);
     assert_eq!(got, bytes, "a pass's target");
+    let depth = Format::Depth32Float;
+    if b.caps().formats.uses[depth as usize].contains(FormatUse::COPY_OUT) {
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+        let t = texture(&mut b, depth, (4, 4), 1, 1, usage);
+        let v = view(&mut b, &t, depth);
+        b.submit();
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: Some(DepthAttachment {
+                view: &v,
+                depth: Some(AspectOps {
+                    load: LoadOp::Clear(1.0f32.to_bits()),
+                    store: StoreOp::Store,
+                    read_only: false,
+                }),
+                stencil: None,
+            }),
+            empty: None,
+            occlusion: None,
+        });
+        b.end_pass();
+        let bytes = eighths(4);
+        let at = region(&t, 0, 0, 0, 0);
+        b.write_texture(&at, extent(4, 4, 1), &bytes, 16, 4, WriteMode::Ordered);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 4);
+        assert_eq!(got, bytes, "a pass's depth target");
+    }
     if let Some((ms, samples)) = four_sample_target(&mut b, 4) {
         let (t, _) = target(&mut b);
         b.begin_pass(&color_pass::<B>(
