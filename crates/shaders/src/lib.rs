@@ -16,6 +16,8 @@ mod evaluator;
 pub mod front;
 mod ir;
 mod lower;
+#[cfg(test)]
+mod pairs;
 pub mod refusal;
 pub mod stage;
 pub mod staged;

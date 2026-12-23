@@ -204,6 +204,9 @@ pub(crate) struct Machine<'m> {
     pub(crate) textures: Vec<Texture>,
     depth: usize,
     steps: usize,
+    /// Whether a load past a runtime array's end gives zero and a store there does nothing, as Direct3D has them; for
+    /// any other machine a load gives what no test expects, and a store there fails.
+    pub(crate) kept_inside: bool,
     /// Its place among the invocations of a workgroup it runs with.
     turn: Option<(&'m Turns, u32)>,
 }
@@ -379,6 +382,7 @@ impl<'m> Machine<'m> {
             textures: Vec::new(),
             depth: 0,
             steps: 0,
+            kept_inside: false,
             turn: None,
         };
         packed(module);
@@ -578,8 +582,19 @@ impl<'m> Machine<'m> {
 
     /// What a load from a place gives: past the end of a runtime array, which a device may answer with
     /// any value, one no test expects.
-    fn read(&mut self, (root, path): &(Root, Vec<usize>)) -> Value {
+    fn read(&mut self, place: &(Root, Vec<usize>)) -> Value {
         const ANY: u32 = 0xa5a5_a5a5;
+        let (inside, past) = self.inside(place);
+        let v = self.at(&inside).clone();
+        match past {
+            true if self.kept_inside => v.each(&|k, _| Value::Scalar(k, [0; LANES])),
+            true => v.each(&|k, _| Value::Scalar(k, [ANY; LANES])),
+            false => v,
+        }
+    }
+
+    /// A place, at the first element of a runtime array it is past the end of, and whether it is.
+    fn inside(&mut self, (root, path): &(Root, Vec<usize>)) -> ((Root, Vec<usize>), bool) {
         let mut inside = path.clone();
         let mut past = false;
         if let Root::Global(g) = *root {
@@ -599,11 +614,14 @@ impl<'m> Machine<'m> {
                 };
             }
         }
-        let v = self.at(&(*root, inside)).clone();
-        match past {
-            true => v.each(&|k, _| Value::Scalar(k, [ANY; LANES])),
-            false => v,
-        }
+        ((*root, inside), past)
+    }
+
+    /// Where a store or an atomic operation is done: nowhere past a runtime array's end, for a machine that keeps
+    /// them inside.
+    fn written(&mut self, place: (Root, Vec<usize>)) -> Option<(Root, Vec<usize>)> {
+        let past = self.kept_inside && self.inside(&place).1;
+        (!past).then_some(place)
     }
 
     fn at(&mut self, (root, path): &(Root, Vec<usize>)) -> &mut Value {
@@ -788,6 +806,17 @@ impl<'m> Machine<'m> {
             }
             Expression::Relational { fun, argument } => {
                 let v = self.value(frame, argument);
+                let class = |of: fn(f32) -> bool| {
+                    v.each(&|_, lanes| {
+                        let lanes = lanes.map(|bits| of(f32::from_bits(bits)).into());
+                        Value::Scalar(ScalarKind::Bool, lanes)
+                    })
+                };
+                match fun {
+                    RelationalFunction::IsNan => return class(f32::is_nan),
+                    RelationalFunction::IsInf => return class(f32::is_infinite),
+                    _ => {}
+                }
                 let lane = |n: usize| {
                     let mut each = v.list().iter().map(|c| match *c {
                         Value::Scalar(ScalarKind::Bool, lanes) => lanes[n] != 0,
@@ -920,9 +949,11 @@ impl<'m> Machine<'m> {
             Statement::Store { pointer, value } => {
                 let value = self.value(frame, value);
                 let place = self.place(frame, pointer);
-                let to = self.at(&place);
-                assert_eq!(shape(to), shape(&value), "a store of another type");
-                *to = value;
+                if let Some(place) = self.written(place) {
+                    let to = self.at(&place);
+                    assert_eq!(shape(to), shape(&value), "a store of another type");
+                    *to = value;
+                }
             }
             Statement::ImageStore {
                 image,
@@ -950,9 +981,9 @@ impl<'m> Machine<'m> {
                     _ => None,
                 };
                 let place = self.place(frame, pointer);
-                let old = self.at(&place).clone();
+                let old = self.read(&place);
                 let exchanged = compared.as_ref().is_none_or(|c| *c == old);
-                if exchanged {
+                if exchanged && let Some(place) = self.written(place) {
                     let new = atomic(fun, &old, &value);
                     *self.at(&place) = new;
                 }
@@ -1179,8 +1210,59 @@ fn math(fun: MathFunction, args: &[Value]) -> Value {
                 .reduce(|x, y| binary(BinaryOperator::Add, &x, &y))
                 .expect("components")
         }
+        MathFunction::Unpack2x16float => {
+            let half = |at: u32| {
+                let whole = |bits: u32| of_half((bits >> at) as u16).to_bits();
+                args[0].each(&|_, lanes| Value::Scalar(ScalarKind::Float, lanes.map(whole)))
+            };
+            Value::Parts(alloc::vec![half(0), half(16)])
+        }
+        MathFunction::Pack2x16float => {
+            let halves = |v: &Value| match *v {
+                Value::Scalar(ScalarKind::Float, lanes) => {
+                    lanes.map(|v| to_half(f32::from_bits(v)))
+                }
+                ref other => panic!("{other:?} packed"),
+            };
+            let (low, high) = (halves(&args[0].list()[0]), halves(&args[0].list()[1]));
+            let packed = |n: usize| u32::from(low[n]) | u32::from(high[n]) << 16;
+            Value::Scalar(ScalarKind::Uint, core::array::from_fn(packed))
+        }
         _ => component(fun, args),
     }
+}
+
+/// The float a half is, a number of 5 bits of exponent and 10 of fraction.
+fn of_half(half: u16) -> f32 {
+    let (exponent, fraction) = (half >> 10 & 31, f32::from(half & 0x3ff));
+    let size = match exponent {
+        0 => fraction * 2f32.powi(-24),
+        31 if fraction == 0.0 => f32::INFINITY,
+        31 => f32::NAN,
+        e => (1024.0 + fraction) * 2f32.powi(i32::from(e) - 25),
+    };
+    if half >> 15 == 1 { -size } else { size }
+}
+
+/// The half nearest `v`, of two as near the one of an even fraction.
+fn to_half(v: f32) -> u16 {
+    let sign = ((v.to_bits() >> 31) as u16) << 15;
+    let size = v.abs();
+    if size.is_nan() {
+        return sign | 0x7e00;
+    }
+    if size >= 65520.0 {
+        return sign | 0x7c00;
+    }
+    // Steps of the fraction in the exponent's range, the least for what is below the least exponent.
+    let exponent = if size < 2f32.powi(-14) {
+        -14
+    } else {
+        size.to_bits() as i32 >> 23
+    };
+    let exponent = if exponent == -14 { -14 } else { exponent - 127 };
+    let steps = (size * 2f32.powi(10 - exponent)).round_ties_even() as i32;
+    sign | (steps + ((exponent + 14) << 10)) as u16
 }
 
 /// `fun` of `args`, component by component.
@@ -1243,6 +1325,8 @@ fn floats(fun: MathFunction, x: &[f32]) -> f32 {
         (M::Trunc, &[x]) => x.trunc(),
         (M::Round, &[x]) => x.round_ties_even(),
         (M::Fract, &[x]) => x - x.floor(),
+        (M::Sin, &[x]) => x.sin(),
+        (M::Cos, &[x]) => x.cos(),
         (M::Exp2, &[x]) => x.exp2(),
         (M::Log2, &[x]) => x.log2(),
         (M::Sqrt, &[x]) => x.sqrt(),
