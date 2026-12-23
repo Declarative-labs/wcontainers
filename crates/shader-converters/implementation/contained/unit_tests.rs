@@ -249,7 +249,11 @@ fn a_shaders_calls_share_an_instance_of_their_own_pool() {
         assert!(registers(value).is_ok());
         assert_eq!([a.returned(), b.returned()], back);
     }
-    drop(values);
+    // The thread's last value gives its instance back, no other.
+    for (left, value) in values.into_iter().enumerate().rev() {
+        assert_eq!([a.returned(), b.returned()], [1, 0], "{left} beside it");
+        drop(value);
+    }
     assert_eq!([a.returned(), b.returned()], [1, 1]);
 }
 

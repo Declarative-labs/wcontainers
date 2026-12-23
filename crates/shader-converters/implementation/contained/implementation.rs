@@ -169,7 +169,7 @@ impl Pool {
         let count = self.returned.lock().unwrap_or_else(|e| e.into_inner());
         drop(
             self.went_back
-                .wait_while(count, |count| *count == seen)
+                .wait_while(count, |count| *count <= seen)
                 .unwrap_or_else(|e| e.into_inner()),
         );
     }
