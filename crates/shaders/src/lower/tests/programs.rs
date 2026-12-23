@@ -3071,3 +3071,339 @@ fn a_clamped_samples_gradients_give_the_clamp_or_its_own_level() {
     let got = taken(2.0, 0.0, 2, [[0.0; 3]; 2], &sampling);
     assert_eq!(got, [vec![4.0 / 64.0, 0.0], vec![0.0, 4.0 / 32.0]]);
 }
+
+/// A pixel program's reflection says it has side effects where it writes storage of any kind, that it discards
+/// where it does, that its tests run early where it asks, and each of them alone; group-shared memory is none.
+#[test]
+fn a_pixel_programs_effects_are_reflected() {
+    let uav = |k: u64, held: Ty| resource("view", code::DCL_UAV, held, &[0, 0, 1, k, 0]);
+    let raw = || uav(kind::BUFFER_RAW, array(U32, 1, &[0]));
+    let typed = || uav(kind::BUFFER_TYPED, ty(U32, 1));
+    let image = || uav(kind::IMAGE_2D, ty(U32, 1));
+    let counter = || {
+        op(
+            "counter",
+            code::DCL_UAV_COUNTER,
+            ty(U32, 1),
+            &["main", "view"],
+            &[],
+        )
+    };
+    let add = |code: u16, refs: &[&str]| op("x", code, ty(U32, 1), refs, &[atomic_op::ADD]);
+    let of = |declared: &[Row], code: &[Row], through: u64| {
+        let mut body: Vec<Row> = declared
+            .first()
+            .map(|_| descriptor("t", "view"))
+            .into_iter()
+            .collect();
+        body.extend_from_slice(code);
+        body.push(returns());
+        let (_, reflection) = pixel(declared, &body).lowered(&VariantKey {
+            texel_buffers: TexelBufferRoute::Storage,
+            texel_formats: vec![(0, Format::R32Uint)],
+            storage_formats: vec![(0, Format::R32Uint)],
+            texels_through_buffer: through,
+            ..Default::default()
+        });
+        match reflection.extras {
+            StageExtras::Pixel {
+                early_tests,
+                side_effects,
+                discards,
+                per_sample,
+            } => [early_tests, side_effects, discards, per_sample],
+            other => panic!("{other:?}"),
+        }
+    };
+    let store = || op("", code::BUFFER_STORE, VOID, &["t", "1", "7"], &[0]);
+    let image_store = || {
+        op(
+            "",
+            code::IMAGE_STORE,
+            VOID,
+            &["t", "", "1,2", "7,7,7,7"],
+            &[],
+        )
+    };
+    let effect = [false, true, false, false];
+    assert_eq!(of(&[], &[], 0), [false; 4]);
+    assert_eq!(of(&[raw()], &[store()], 0), effect, "a raw store");
+    assert_eq!(of(&[typed()], &[store()], 0), effect, "a typed store");
+    assert_eq!(
+        of(&[image()], &[image_store()], 0),
+        effect,
+        "a texture store"
+    );
+    assert_eq!(
+        of(&[image()], &[image_store()], 1),
+        effect,
+        "one through a buffer"
+    );
+    let atomic = add(code::BUFFER_ATOMIC, &["t", "1", "7"]);
+    assert_eq!(
+        of(&[raw()], core::slice::from_ref(&atomic), 0),
+        effect,
+        "a raw atomic"
+    );
+    assert_eq!(of(&[typed()], &[atomic], 0), effect, "a typed atomic");
+    let counted = [
+        descriptor("c", "counter"),
+        op(
+            "x",
+            code::COUNTER_ATOMIC,
+            ty(U32, 1),
+            &["c"],
+            &[atomic_op::INC],
+        ),
+    ];
+    assert_eq!(of(&[raw(), counter()], &counted, 0), effect, "a counter");
+    let gone = [op("", code::DEMOTE, VOID, &[], &[])];
+    assert_eq!(of(&[], &gone, 0), [false, false, true, false], "a discard");
+    let early = op("", code::SET_PS_EARLY_FRAGMENT_TEST, VOID, &["main"], &[]);
+    let p = pixel(&[early], &[returns()]);
+    let (_, reflection) = p.lowered(&VariantKey::default());
+    let early = StageExtras::Pixel {
+        early_tests: true,
+        side_effects: false,
+        discards: false,
+        per_sample: false,
+    };
+    assert_eq!(reflection.extras, early);
+}
+
+/// A discarded pixel ends there, and one kept goes on.
+#[test]
+fn a_discard_ends_the_pixel() {
+    let p = pixel(
+        &[input("v", ty(F32, 1), 0, 0), output("o", ty(F32, 1), 0)],
+        &[
+            selection("start", "end"),
+            read("x", ty(F32, 1), "v"),
+            op("c", code::F_LT, ty(BOOL, 1), &["x", "0.0f"], &[]),
+            either("c", "gone", "end"),
+            label("gone"),
+            op("", code::DEMOTE, VOID, &[], &[]),
+            branch("end"),
+            label("end"),
+            write("o", "x"),
+            returns(),
+        ],
+    );
+    let (m, _) = p.lowered(&VariantKey::default());
+    for (x, end) in [(-1.0, true), (1.0, false)] {
+        let mut machine = Machine::new(&m);
+        let got = machine.enter(arguments(&m, |_| Value::Parts(vec![f(x); 4])));
+        assert_eq!(got == End::Killed, end, "{x}");
+    }
+}
+
+/// A switch in a loop whose cases leave the loop, go to its next turn or run on: each value leaves by its own way,
+/// in every turn, and what comes after the switch runs only where the case comes to it.
+#[test]
+fn a_switchs_case_may_leave_the_loop_around_it() {
+    let p = compute(
+        &[lds("s", array(I32, 1, &[4])), lds("o", ty(U32, 1))],
+        &[
+            label("start"),
+            branch("loop"),
+            loops("loop", "after", "again"),
+            op(
+                "n",
+                code::PHI,
+                ty(U32, 1),
+                &["start", "0", "again", "next"],
+                &[],
+            ),
+            op(
+                "sum",
+                code::PHI,
+                ty(U32, 1),
+                &["start", "0", "again", "total"],
+                &[],
+            ),
+            op("inside", code::U_LT, ty(BOOL, 1), &["n", "4"], &[]),
+            either("inside", "body", "after"),
+            selection("body", "joined"),
+            load("v", ty(I32, 1), "s", "n"),
+            op(
+                "",
+                code::SWITCH,
+                VOID,
+                &["v", "other", "1i", "leave", "2i", "skip"],
+                &[],
+            ),
+            label("leave"),
+            branch("after"),
+            label("skip"),
+            branch("again"),
+            label("other"),
+            branch("joined"),
+            label("joined"),
+            op("more", code::I_ADD, ty(U32, 1), &["sum", "10"], &[]),
+            branch("again"),
+            label("again"),
+            op(
+                "total",
+                code::PHI,
+                ty(U32, 1),
+                &["skip", "sum", "joined", "more"],
+                &[],
+            ),
+            op("next", code::I_ADD, ty(U32, 1), &["n", "1"], &[]),
+            branch("loop"),
+            label("after"),
+            op(
+                "last",
+                code::PHI,
+                ty(U32, 1),
+                &["loop", "sum", "leave", "sum"],
+                &[],
+            ),
+            op("x", code::I_ADD, ty(U32, 1), &["last", "n"], &[]),
+            store("o", "", "x"),
+            returns(),
+        ],
+    );
+    // Ten for each turn that runs on, and the turn the loop ended in.
+    for (cases, want) in [
+        ([0, 0, 0, 0], 44),
+        ([0, 1, 0, 0], 11),
+        ([2, 0, 1, 0], 12),
+        ([1, 0, 0, 0], 0),
+        ([2, 2, 2, 2], 4),
+        ([0, 2, 0, 1], 23),
+    ] {
+        let got = p.leaves(&[("s", parts(i, &cases))], "o");
+        assert_eq!(got, u(want), "{cases:?}");
+    }
+}
+
+/// Each way a declaration says its view may be used is the access the program declares: read alone, written alone or
+/// both, of storage textures, typed views and textures read through buffers; both of a texture whose format the
+/// device cannot read and write is refused by name.
+#[test]
+fn a_view_is_declared_with_the_access_it_has() {
+    use naga::StorageAccess as A;
+    let both = A::LOAD | A::STORE;
+    let declared = |k: u64, access: u64, format: Format, through: u64| {
+        let held = if k == kind::BUFFER_RAW {
+            array(U32, 1, &[0])
+        } else {
+            ty(U32, 1)
+        };
+        let p = compute(
+            &[resource("view", code::DCL_UAV, held, &[0, 0, 1, k, access])],
+            &[returns()],
+        );
+        let key = VariantKey {
+            texel_buffers: TexelBufferRoute::Storage,
+            texel_formats: vec![(0, format)],
+            storage_formats: vec![(0, format)],
+            texels_through_buffer: through,
+            ..Default::default()
+        };
+        lower(&p.ir, &key).map(|(m, ..)| {
+            let var = &m.global_variables[bound(&m, SlotKind::Storage, 0)];
+            match (var.space, &m.types[var.ty].inner) {
+                (AddressSpace::Storage { access }, _) => access,
+                (
+                    _,
+                    TypeInner::Image {
+                        class: naga::ImageClass::Storage { access, .. },
+                        ..
+                    },
+                ) => *access,
+                other => panic!("{other:?}"),
+            }
+        })
+    };
+    let read = ir::uav::READ_ONLY;
+    for k in [kind::BUFFER_RAW, kind::BUFFER_TYPED, kind::IMAGE_2D] {
+        assert_eq!(declared(k, read, Format::R32Uint, 0), Ok(A::LOAD), "{k}");
+        assert_eq!(declared(k, 0, Format::R32Uint, 0), Ok(both), "{k}");
+    }
+    let image = kind::IMAGE_2D;
+    assert_eq!(
+        declared(image, ir::uav::WRITE_ONLY, Format::Rgba8Uint, 0),
+        Ok(A::STORE)
+    );
+    assert_eq!(declared(image, read, Format::Rgba8Uint, 1), Ok(A::LOAD));
+    assert_eq!(declared(image, 0, Format::Rgba8Uint, 1), Ok(both));
+    let refused = declared(image, 0, Format::Rgba8Uint, 0).err();
+    assert_eq!(refused, refusal(crate::refusal::READ_WRITE_STORAGE_FORMAT));
+}
+
+/// A comparison names no bias and no gradients, and a load no texel offset known only as the program runs: each is
+/// refused by its own name.
+#[test]
+fn operands_without_a_form_are_refused_by_name() {
+    let mut declared = sampled(kind::IMAGE_2D).to_vec();
+    declared.push(input("v", ty(F32, 2), 0, 0));
+    let refused = |row: Row| {
+        let code = [
+            descriptor("t", "texture"),
+            descriptor("s", "sampler"),
+            read("uv", ty(F32, 2), "v"),
+            op("moved", code::CONVERT_FTO_I, ty(I32, 2), &["uv"], &[]),
+            row,
+            returns(),
+        ];
+        pixel(&declared, &code).refused(&VariantKey::default())
+    };
+    let compared = "0.5f";
+    let [dx, dy] = ["0.1f,0.2f", "0.3f,0.4f"];
+    assert_eq!(
+        refused(sample("", "", "1.0f", "", "", "", compared)),
+        refusal(crate::refusal::SAMPLE_COMPARE_BIAS)
+    );
+    assert_eq!(
+        refused(sample("", "", "", "", dx, dy, compared)),
+        refusal(crate::refusal::SAMPLE_COMPARE_GRADIENT)
+    );
+    let load = op(
+        "x",
+        code::IMAGE_LOAD,
+        ty(F32, 4),
+        &["t", "0", "", "3,4", "", "moved"],
+        &[],
+    );
+    assert_eq!(refused(load), refusal(crate::refusal::DYNAMIC_OFFSET));
+}
+
+/// A sample's two gradients reach the device in their order, x then y, and a load's constant texel offset is added
+/// to its coordinate, in one axis and in two.
+#[test]
+fn gradients_and_load_offsets_reach_the_device_in_order() {
+    let answer = |_: &Texture| floats(&[0.0; 4]);
+    let gradients = [
+        sample("", "", "", "", "0.1f,0.2f", "0.3f,0.4f", ""),
+        write("o", "x"),
+    ];
+    let at = parts(f, &[0.5, 0.25]);
+    let (done, _) = drawn(&sampled(kind::IMAGE_2D), &gradients, 4, &at, answer);
+    let [Texture::Sample { level, .. }] = &done[..] else {
+        panic!("{done:?}")
+    };
+    let want = Level::Gradient(parts(f, &[0.1, 0.2]), parts(f, &[0.3, 0.4]));
+    assert_eq!(level, &want);
+    for (k, coordinate, offset, want) in [
+        (kind::IMAGE_2D, "3,4", "2i,-1i", vec![5, 3]),
+        (kind::IMAGE_1D, "3", "2i", vec![5, 0]),
+    ] {
+        let load = [
+            op(
+                "x",
+                code::IMAGE_LOAD,
+                ty(F32, 4),
+                &["t", "0", "", coordinate, "", offset],
+                &[],
+            ),
+            write("o", "x"),
+        ];
+        let (done, _) = drawn(&sampled(k)[..1], &load, 4, &at, answer);
+        let [Texture::Load { coordinate, .. }] = &done[..] else {
+            panic!("{done:?}")
+        };
+        assert_eq!(coordinate.words(), want, "{k}");
+    }
+}
