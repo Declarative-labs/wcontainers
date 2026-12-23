@@ -87,6 +87,7 @@ pub(crate) fn apply(
             .iter()
             .map(|(slot, _)| *slot)
             .chain(viewed.iter().map(|v| v.slot))
+            .chain(variant.texture_layers.iter().map(|&(slot, _)| slot))
             .collect();
         texture_info(module, stage, &retyped, reflection, &mut outlined)?;
     }
@@ -2697,8 +2698,12 @@ fn loads(
         };
         let mut body = Block::new();
         let n = operands.len() - 1;
-        // A decoded or viewed slot's variable is read directly, as its type changes after.
-        let retyped = decoded.is_some() || view;
+        // The variable of a slot decoded, viewed or split by its layers is read directly, as its type changes after.
+        let split = variant
+            .texture_layers
+            .iter()
+            .any(|&(slot, _)| slot == texture);
+        let retyped = decoded.is_some() || view || split;
         let first = usize::from(retyped);
         let mut args = Vec::new();
         if retyped {
