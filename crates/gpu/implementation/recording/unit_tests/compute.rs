@@ -367,6 +367,14 @@ fn dispatches_keep_to_their_rules() {
             assert!(dispatch(r, p, &set, [1; 3]).is_err());
         },
     );
+    // What a dispatch binds is checked before how many groups it has.
+    refused(
+        "a binding the compute stage reads whose entry leaves that stage out",
+        &|r, p, _, out| {
+            let set = storage(r, out, StageSet::FRAGMENT);
+            assert!(dispatch(r, p, &set, [65536, 1, 1]).is_err());
+        },
+    );
     refused(
         "a dispatch binding a buffer as writable storage and another way",
         &|r, p, _, out| {
@@ -1399,5 +1407,55 @@ fn a_capture_may_write_capture_buffers_targets() {
     ];
     for (k, (t, w)) in targets.iter().zip(want).enumerate() {
         assert_eq!(read(&mut s.r, t, 48), w, "target {k}");
+    }
+}
+
+/// `arrayLength` is the whole elements between the array's start in its block and the end of the bound range.
+#[test]
+fn an_arrays_length_is_what_its_binding_holds() {
+    let text = "
+        struct Block { head: vec4<u32>, items: array<vec2<u32>> }
+        @group(0) @binding(0) var<storage, read_write> out: array<u32>;
+        @group(0) @binding(1) var<storage, read> block: Block;
+        @compute @workgroup_size(1) fn lengths() {
+            out[0] = arrayLength(&out);
+            out[1] = arrayLength(&block.items);
+        }";
+    for (size, items) in [(32, 2), (36, 2), (40, 3), (72, 7)] {
+        let mut r = full();
+        let out = buffer(&mut r, 48, BufferUsage::STORAGE | BufferUsage::COPY_SRC);
+        let block = buffer(&mut r, 512, BufferUsage::STORAGE);
+        let module = ShaderModule::from_wgsl(text, "lengths", ShaderStage::Compute).unwrap();
+        let s = r.create_shader(&module).unwrap();
+        let p = r.create_program(&Program::Compute(&s)).unwrap();
+        let bound = |binding, buffer, offset, size, writable| BindingEntry {
+            binding,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageBuffer {
+                range: BufferRange {
+                    buffer,
+                    offset,
+                    size,
+                },
+                writable,
+            },
+        };
+        let set = r
+            .create_binding_set(&[
+                bound(0, &out, 0, 44, true),
+                bound(1, &block, 256, size, false),
+            ])
+            .unwrap();
+        let ran = dispatch(&mut r, &p, &set, [1; 3]);
+        assert_eq!((ran, &r.violations[..]), (Ok(()), &[][..]));
+        let mut bytes = [0; 8];
+        let source = ReadSource::Buffer {
+            buffer: &out,
+            offset: 0,
+            size: 8,
+        };
+        r.read_back_now(&source, &mut bytes).unwrap();
+        assert_eq!(words(&bytes), [11, items], "of {size} bytes");
+        assert_eq!(r.violations, [""; 0]);
     }
 }

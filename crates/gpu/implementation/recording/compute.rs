@@ -63,9 +63,7 @@ pub(crate) fn dispatch_call(
             ));
         }
     };
-    if groups.iter().any(|&n| n > rec.caps().limits.max_dispatch) {
-        return Err(Ok("a dispatch of more groups than max_dispatch".into()));
-    }
+
     binding_limits(rec, &call.bindings, call.immediates).map_err(Ok)?;
     let sets = sets_of(rec, &call.bindings).map_err(Ok)?;
     program_bindings(rec, &[&shader], &sets).map_err(Ok)?;
@@ -93,6 +91,9 @@ pub(crate) fn dispatch_call(
                 ));
             }
         }
+    }
+    if groups.iter().any(|&n| n > rec.caps().limits.max_dispatch) {
+        return Err(Ok("a dispatch of more groups than max_dispatch".into()));
     }
     touch_bound(rec, &sets).map_err(Ok)?;
     let m = &shader.module;

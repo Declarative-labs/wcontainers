@@ -1743,3 +1743,45 @@ fn a_stream_no_attribute_names_is_not_read() {
     s.healthy();
     assert_eq!(s.texel(0, 0), [1.0; 4]);
 }
+
+/// A vertex whose w is zero lies at no place on the screen but in a direction: a triangle of two vertices on one edge of
+/// the target and a third so far across it covers the target whole, whichever edge, and one of no place at all none of it.
+#[test]
+fn a_triangle_reaching_without_end_covers_what_it_crosses() {
+    let corner = |x: f32, y: f32, w: f32| [x, y, 0.0, w, 0.0, 0.0, 0.0, 0.0];
+    for (across, along) in [
+        ([1.0, 0.0], 1),
+        ([-1.0, 0.0], 1),
+        ([0.0, 1.0], 0),
+        ([0.0, -1.0], 0),
+    ] {
+        let edge = |side: f32| match along {
+            1 => corner(-across[0], side, 1.0),
+            _ => corner(side, -across[1], 1.0),
+        };
+        let vertices = [edge(-1.0), edge(1.0), corner(across[0], across[1], 0.0)];
+        let mut s = Scene::new((4, 4), Format::Rgba32Float, 1, None, &vertices);
+        let p = s.program("direct", "white");
+        s.draw(&p, None);
+        s.healthy();
+        for (x, y, _, _) in centres(4, 4) {
+            assert_eq!(s.texel(x, y)[0], 1.0, "({x}, {y}) across {across:?}");
+        }
+    }
+    for vertices in [
+        [corner(0.0, 0.0, 0.0); 3],
+        [
+            corner(-1.0, -1.0, 1.0),
+            corner(3.0, -1.0, 1.0),
+            corner(0.0, 0.0, 0.0),
+        ],
+    ] {
+        let mut s = Scene::new((4, 4), Format::Rgba32Float, 1, None, &vertices);
+        let p = s.program("direct", "white");
+        s.draw(&p, None);
+        s.healthy();
+        for (x, y, _, _) in centres(4, 4) {
+            assert_eq!(s.texel(x, y)[0], 0.0, "({x}, {y}) of {vertices:?}");
+        }
+    }
+}

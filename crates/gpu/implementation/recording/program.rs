@@ -833,6 +833,21 @@ impl Invocation<'_> {
                 let image = self.binding_of(image)?;
                 Value::U32(self.resources.size(image, 0)?[2])
             }
+            Expression::ArrayLength(pointer) => {
+                let Value::Pointer(p) = self.eval(pointer)? else {
+                    return Err("the length of a non-pointer".into());
+                };
+                let (Root::Global(g), Place::Typed(ty, at)) = (p.root, self.place(&p)?) else {
+                    return Err("the length of what is no buffer's array".into());
+                };
+                let TypeInner::Array { stride, .. } = module.types[ty].inner else {
+                    return Err("the length of what is no array".into());
+                };
+                let var = &module.global_variables[g];
+                let b = var.binding.as_ref().ok_or("a buffer without a binding")?;
+                let bytes = self.resources.buffer(b.group, b.binding)?.len() as u32;
+                Value::U32(bytes.saturating_sub(at) / stride)
+            }
             ref other => return Err(format!("expression {other:?}")),
         })
     }

@@ -619,6 +619,9 @@ pub(crate) fn stencil_op(op: StencilOp, old: u8, reference: u8) -> u8 {
 }
 
 /// Clips a polygon to the side of a plane where `distance` is not negative.
+/// How far outside the viewport a triangle is drawn whole, in halves of the viewport.
+const GUARD_BAND: f64 = 4096.0;
+
 pub(crate) fn clip(
     polygon: Vec<ClipVertex>,
     distance: impl Fn(&[f64; 4]) -> f64,
@@ -1760,7 +1763,13 @@ fn rasterise(
                 .collect();
             let polygon = clip(polygon, |p| p[2]);
             let polygon = clip(polygon, |p| p[3] - p[2]);
-            if polygon.len() < 3 {
+            // Far outside the viewport, short of where a position has no place on the screen.
+            let polygon = [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)]
+                .into_iter()
+                .fold(polygon, |polygon, (axis, side)| {
+                    clip(polygon, |p| GUARD_BAND * p[3] - side * p[axis])
+                });
+            if polygon.len() < 3 || polygon.iter().any(|v| v.position[3] <= 0.0) {
                 continue;
             }
             let [vx, vy, vw, vh, vmin, vmax] = state.viewport;
