@@ -258,7 +258,7 @@ impl Writer<'_, '_> {
         }
         let bare = ty.trim_start_matches('&');
         let path = bare.split_once('<').map_or(bare, |(path, _)| path);
-        if bare != path && path.ends_with(REFERENCE_SUFFIX) {
+        if path.ends_with(REFERENCE_SUFFIX) {
             return self.noted_reference(place, part, value, path, choices);
         }
         // The caller's bytes: how many there are (what they hold is the implementation's to write).
