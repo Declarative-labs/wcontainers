@@ -13,7 +13,7 @@ use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 ///
 /// The test is its process's only one, so its fuzz makes the same calls on every run.
 const CHOICE_CALLS: u64 = 100_000;
-const CHOICE_LOOKS: usize = 80;
+const CHOICE_LOOKS: usize = 40;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.

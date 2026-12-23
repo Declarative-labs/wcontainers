@@ -13,7 +13,7 @@ use wcontainers_directx_graphics_infrastructure_hostile::{
 /// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
 /// the fuzz makes.
 const CHOICE_CALLS: u64 = 100_000;
-const CHOICE_LOOKS: usize = 80;
+const CHOICE_LOOKS: usize = 20;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.

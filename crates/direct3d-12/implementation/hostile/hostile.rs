@@ -865,6 +865,57 @@ pub fn choices_listed() -> Vec<Choice> {
     listed
 }
 
+#[cfg(test)]
+mod choices_tests {
+    use super::{Choice, addressed, choices_reached, length, number, unlike};
+
+    /// A list's elements are unlike the first only where one is: not in an empty list, nor in one of one element or of the
+    /// same element again.
+    #[test]
+    fn elements_are_unlike_the_first_only_where_one_is() {
+        let lists: [&[&str]; 5] = [&[], &["a"], &["a", "a"], &["a", "b"], &["a", "a", "b"]];
+        assert_eq!(
+            lists.map(|list| unlike(list.iter().map(|one| one.to_string()))),
+            [false, false, false, true, true]
+        );
+    }
+
+    /// A resource is noted only where the last one named at the same part of the same method was another.
+    #[test]
+    fn a_resource_is_noted_only_where_the_last_one_was_another() {
+        let noted = |place: &'static str, resources: &[(&'static str, u64)]| -> Vec<Choice> {
+            resources
+                .iter()
+                .for_each(|&(part, identity)| addressed(place, part, identity));
+            choices_reached()
+                .into_iter()
+                .filter(|(at, ..)| *at == place)
+                .collect()
+        };
+        assert_eq!(
+            noted(
+                "the same resource",
+                &[("a", 1), ("a", 1), ("b", 2), ("b", 2)]
+            ),
+            []
+        );
+        assert_eq!(
+            noted("another resource", &[("a", 1), ("b", 1), ("a", 2)]),
+            [("another resource", "a", "unlike the last")]
+        );
+    }
+
+    /// A number is told from zero alone, a length up to one.
+    #[test]
+    fn numbers_and_lengths_are_told_apart_as_documented() {
+        assert_eq!(
+            ["0", "1", "-1", "0.5", "NaN"].map(number),
+            ["0", "other", "other", "other", "other"]
+        );
+        assert_eq!([0, 1, 2, 3].map(length), ["0", "1", "more", "more"]);
+    }
+}
+
 std::thread_local! {
     /// How many calls of the API's methods reached the implementation on this thread.
     static ASKED_HERE: Cell<u64> = const { Cell::new(0) };
