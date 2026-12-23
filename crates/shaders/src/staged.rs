@@ -452,3 +452,6 @@ fn domain_code(d: TessellationDomain) -> u8 {
         TessellationDomain::Isoline => hull::DOMAIN_ISOLINE,
     }
 }
+
+#[cfg(test)]
+mod tests;

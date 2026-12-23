@@ -1618,7 +1618,6 @@ pub(crate) fn vertex_as_compute(
             next += 1;
         }
     }
-    b.ret(None);
     module.entry_points.push(naga::EntryPoint {
         name: crate::ENTRY_POINT.into(),
         stage: naga::ShaderStage::Compute,
@@ -2136,7 +2135,10 @@ fn passthrough_of(
     let ty = module.types.insert(
         Type {
             name: Some(OUTPUTS_TYPE.into()),
-            inner: TypeInner::Struct { members, span },
+            inner: TypeInner::Struct {
+                members,
+                span: span.next_multiple_of(RECORD_SLOT_BYTES),
+            },
         },
         Span::UNDEFINED,
     );

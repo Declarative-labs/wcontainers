@@ -678,7 +678,6 @@ impl HullPass<'_> {
                 b.store(p, value);
             }
         });
-        b.ret(None);
 
         self.module.entry_points.push(naga::EntryPoint {
             name: crate::ENTRY_POINT.into(),
@@ -925,7 +924,6 @@ impl DomainPass<'_> {
                 _ => return Err(unsupported(crate::refusal::DOMAIN_INPUT)),
             }
         }
-        b.ret(None);
         let extras = StageExtras::Domain {
             domain: t.domain,
             input_control_points: t.points_in as u8,

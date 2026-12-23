@@ -330,16 +330,10 @@ impl Lowering<'_> {
     pub(super) fn geometry_functions(&mut self) -> Result<()> {
         let (values, _) = self.geometry_values()?;
         let mut g = self.geometry.take().unwrap();
-        let placeholders = |m: &mut Module, n: u32| -> Vec<Handle<naga::Function>> {
-            (0..n)
-                .map(|_| {
-                    m.functions
-                        .append(naga::Function::default(), Span::UNDEFINED)
-                })
-                .collect()
-        };
-        g.emit = placeholders(&mut self.module, g.streams());
-        g.cut = placeholders(&mut self.module, 1).first().copied();
+        let functions = &mut self.module.functions;
+        let mut placeholder = || functions.append(naga::Function::default(), Span::UNDEFINED);
+        g.emit = (0..g.streams()).map(|_| placeholder()).collect();
+        g.cut = Some(placeholder());
         let mut pass = GeometryPass {
             module: &mut self.module,
             variant: self.variant,
@@ -521,7 +515,6 @@ impl GeometryPass<'_> {
         if g.max_vertices == 0 {
             return Err(malformed(NO_VERTEX_COUNT.into()));
         }
-        input_vertices(g.input)?;
         let (max, streams, gsi) = (g.max_vertices, g.streams.max(1), g.instances.max(1));
         let replay = self.variant.flags.contains(VariantFlags::GEOMETRY_REPLAY);
         let outputs = self.geometry_locations(false)?;
@@ -980,7 +973,7 @@ impl GeometryPass<'_> {
                 [stage::WORKGROUP, 1, 1],
             ),
             Form::Replay(r) => (
-                self.geometry_replay_entry(state, r, &counters, shape, &inputs, main)?,
+                self.geometry_replay_entry(state, r, shape, &inputs, main)?,
                 naga::ShaderStage::Vertex,
                 Default::default(),
             ),
@@ -1095,13 +1088,13 @@ impl GeometryPass<'_> {
     /// primitive's vertices and `u` the slots of an invocation (`max - c + 1`), in the API instance
     /// its instance numbers. It writes the record slots of the vertex it keeps as flat values from
     /// location 0, with the position outside every clip volume where the slot's primitive is not
-    /// whole, then whether it is whole as one flat word (for stream output). Primitive `p`'s input vertices are records `(instance * primitives + p) * n + k`: the
-    /// vertex stage is captured in list order.
+    /// whole, then whether it is whole as one flat word (for stream output). Primitive `p`'s input
+    /// vertices are records `(instance * primitives + p) * n + k`: the vertex stage is captured in list
+    /// order.
     fn geometry_replay_entry(
         &mut self,
         state: State,
         r: Replay,
-        counters: &[Counters],
         shape: Shape,
         inputs: &[u32],
         main: Handle<naga::Function>,
@@ -1147,39 +1140,17 @@ impl GeometryPass<'_> {
         let gsi = b.u32(gs_instances);
         let prim = b.binary(BinaryOperator::Divide, x, gsi);
         let gi = b.binary(BinaryOperator::Modulo, x, gsi);
-        let zero = b.u32(0);
-        for c in counters {
-            for var in [c.emitted, c.written, c.strip] {
-                let p = b.global(var);
-                b.store(p, zero);
-            }
-        }
-        let never = b.u32(u32::MAX);
-        let f = b.expr(naga::Expression::Literal(naga::Literal::Bool(false)));
-        for (var, value) in [
-            (r.slot, slot),
-            (r.corner, corner),
-            (r.wanted, never),
-            (r.strip_start, zero),
-            (r.slot_start, zero),
-            (r.whole, f),
-            (state.invocation, x),
-        ] {
+        // The other private variables start at zero.
+        for (var, value) in [(r.slot, slot), (r.corner, corner)] {
             let p = b.global(var);
             b.store(p, value);
         }
-        let empty = b.expr(naga::Expression::ZeroValue(kept_ty));
-        let p = b.global(r.kept);
-        b.store(p, empty);
         let lit =
             |b: &mut Builder, x: f32| b.expr(naga::Expression::Literal(naga::Literal::F32(x)));
         let origin = lit(&mut b, 0.0);
         let below = lit(&mut b, stage::OUTSIDE_W);
         let outside = b.compose(vec4, alloc::vec![origin, origin, origin, below]);
         let outside = b.bitcast(outside, ScalarKind::Uint);
-        let kept = b.global(r.kept);
-        let position = b.field(kept, POSITION_SLOT);
-        b.store(position, outside);
 
         let values = b.global(state.values);
         let primitives = stage::value(&mut b, values, stage::word::PRIMITIVES);
@@ -1239,7 +1210,7 @@ impl GeometryPass<'_> {
             }),
             offset: stage::RECORD_SLOT_BYTES * slots,
         });
-        let one = b.u32(1);
+        let (one, zero) = (b.u32(1), b.u32(0));
         components.push(b.select(whole, one, zero));
         members.push(naga::StructMember {
             name: Some(stage::POSITION_MEMBER.into()),
@@ -1339,13 +1310,6 @@ impl GeometryPass<'_> {
         let invocation = b.add(before, x);
         let p = b.global(state.invocation);
         b.store(p, invocation);
-        for c in counters {
-            for var in [c.emitted, c.written, c.strip] {
-                let p = b.global(var);
-                let zero = b.u32(0);
-                b.store(p, zero);
-            }
-        }
 
         // The input vertices' record numbers: lists take n vertices per primitive; strips step by
         // one, odd triangles taking their last two vertices swapped (i, i + 2, i + 1), which keeps the
@@ -1451,7 +1415,6 @@ impl GeometryPass<'_> {
                 }
             });
         }
-        b.ret(None);
         Ok(b.finish())
     }
 

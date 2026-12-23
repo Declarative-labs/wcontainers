@@ -18,6 +18,9 @@ use naga::{
 /// The pixel, the one to its right and the one below it.
 pub(crate) const LANES: usize = 3;
 
+/// The bytes of four words.
+const SLOT: u32 = 16;
+
 /// The statements a program may run, past which it is taken not to end.
 const STEPS: usize = 2_000_000;
 
@@ -339,6 +342,32 @@ fn together(
     kept.iter().map(|name| left.global(name).clone()).collect()
 }
 
+/// An array of `module` steps by its element and a struct's members lie apart, no slot of four words between two or
+/// after the last left out: what a back end writing the module as WGSL takes for granted.
+fn packed(module: &Module) {
+    let mut layouter = naga::proc::Layouter::default();
+    layouter.update(module.to_ctx()).expect("a layout");
+    for (h, ty) in module.types.iter() {
+        match &ty.inner {
+            &TypeInner::Array { base, stride, .. } => {
+                assert_eq!(stride, layouter[base].to_stride(), "{ty:?}");
+            }
+            TypeInner::Struct { members, span } => {
+                let mut end = 0;
+                for m in members {
+                    let of = layouter[m.ty];
+                    assert!((end..end + SLOT).contains(&m.offset), "{m:?} after {end}");
+                    assert!(of.alignment.is_aligned(m.offset), "{m:?}");
+                    end = m.offset + of.size;
+                }
+                assert!((end..end + SLOT).contains(span), "{ty:?}");
+                assert!(layouter[h].alignment.is_aligned(*span), "{ty:?}");
+            }
+            _ => {}
+        }
+    }
+}
+
 impl<'m> Machine<'m> {
     /// `module` with every variable at its initial value, or zero, and no elements in runtime arrays.
     pub(crate) fn new(module: &'m Module) -> Machine<'m> {
@@ -352,6 +381,7 @@ impl<'m> Machine<'m> {
             steps: 0,
             turn: None,
         };
+        packed(module);
         for (h, g) in module.global_variables.iter() {
             if g.space == naga::AddressSpace::Handle {
                 m.globals.insert(h, Value::Resource(h));

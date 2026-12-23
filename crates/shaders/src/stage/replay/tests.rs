@@ -301,5 +301,5 @@ fn the_values_a_pass_through_gives_follow_one_another() {
         panic!("no structure");
     };
     let offsets: Vec<u32> = members.iter().map(|m| m.offset).collect();
-    assert_eq!((offsets, *span), ([0, 16, 32, 48, 80, 96].to_vec(), 100));
+    assert_eq!((offsets, *span), ([0, 16, 32, 48, 80, 96].to_vec(), 112));
 }

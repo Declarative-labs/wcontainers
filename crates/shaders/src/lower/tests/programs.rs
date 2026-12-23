@@ -10,6 +10,7 @@ use alloc::string::ToString;
 use wcontainers_gpu::format::Format;
 
 mod geometry;
+mod hull;
 
 const VOID: Ty = Ty {
     dims: Vec::new(),

@@ -376,3 +376,40 @@ fn a_value_beside_an_added_position_keeps_its_place() {
     ];
     assert_eq!(got, want);
 }
+
+/// A vertex program whose whole result is its position: as compute each record is that position, a slot, an instance's
+/// after another's.
+#[test]
+fn a_position_alone_is_a_record() {
+    let module = naga::front::wgsl::parse_str(
+        "@vertex fn main(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> @builtin(position) vec4<f32> {
+             return vec4<f32>(f32(v), f32(i), 0.25, 2.0);
+         }",
+    )
+    .expect("parses");
+    let made = vertex_as_compute(&module, &[], None).expect("made");
+    crate::validate(&made).expect("validates");
+    let mut values = [77; word::COUNT_OF as usize];
+    values[word::COUNT as usize] = 2;
+    values[word::FIRST as usize] = 5;
+    values[word::FIRST_INSTANCE as usize] = 7;
+    values[word::INDEX_BYTES as usize] = 0;
+    values[word::LISTED_TOTAL as usize] = 0;
+    let mut machine = Machine::new(&made);
+    machine.set(VALUES_VARIABLE, parts(u, &values));
+    machine.set(INDICES_VARIABLE, parts(u, &[0]));
+    let slots = Value::Parts(alloc::vec![parts(u, &[9; 4]); 5]);
+    machine.set(VERTICES_VARIABLE, slots);
+    for n in 0..2 {
+        for x in 0..3 {
+            machine.enter(alloc::vec![parts(u, &[x, n, 0])]);
+        }
+    }
+    let places = [[5.0f32, 7.0], [6.0, 7.0], [5.0, 8.0], [6.0, 8.0]];
+    let mut want: Vec<u32> = places
+        .iter()
+        .flat_map(|&[v, i]| [v, i, 0.25, 2.0].map(f32::to_bits))
+        .collect();
+    want.extend([9; 4]);
+    assert_eq!(machine.global(VERTICES_VARIABLE).words(), want);
+}

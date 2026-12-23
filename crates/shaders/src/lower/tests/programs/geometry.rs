@@ -669,14 +669,12 @@ fn emitted_vertices_fill_the_invocations_own_slots() {
                     }
                     want.extend(indices);
                     let got = held.words();
-                    // What an earlier pass wrote stays where this one writes nothing.
+                    assert_eq!(got.len(), want.len());
                     for (at, (&got, want)) in got.iter().zip(want).enumerate() {
-                        if want != UNTOUCHED {
-                            assert_eq!(
-                                got, want,
-                                "word {at}, {output}, {steps:?}, listed {listed_total}"
-                            );
-                        }
+                        assert_eq!(
+                            got, want,
+                            "word {at}, {output}, {steps:?}, listed {listed_total}"
+                        );
                     }
                     held = parts(u, &vec![UNTOUCHED; got.len()]);
                 }
@@ -818,7 +816,7 @@ fn each_stream_has_slots_of_its_own() {
         machine.set(
             "stage_values",
             block(&[
-                (word::COUNT, 2),
+                (word::COUNT, 9),
                 (word::PRIMITIVES, primitives),
                 (word::INSTANCES, api_instances),
                 (word::STRIP, 0),
@@ -830,7 +828,7 @@ fn each_stream_has_slots_of_its_own() {
         machine.set(stage::LIST_VARIABLE, parts(u, &[0; 6]));
         machine.set(
             stage::VERTICES_VARIABLE,
-            Value::Parts(vec![parts(u, &[0; 4]); 4]),
+            Value::Parts(vec![parts(u, &[0; 4]); 11]),
         );
         machine.set("stage_geometry", held);
         machine.enter(vec![parts(u, &[x, api, 0])]);
@@ -1010,5 +1008,142 @@ fn streams_past_the_first_are_of_points() {
         let mut globals = m.global_variables.iter();
         let found = globals.any(|(_, g)| g.name.as_deref() == Some("stage_points"));
         assert_eq!(found, bound, "{which}");
+    }
+}
+
+/// The second of two streams is replayed alone, as the first is: its vertices, none of the other's.
+#[test]
+fn either_of_two_streams_is_replayed() {
+    let located = |name, at, stream| declared(name, code::DCL_OUTPUT, ty(U32, 1), &[at, 0, stream]);
+    // Vertex e of the program goes to stream STREAMS[e].
+    const STREAMS: [u32; 5] = [1, 0, 1, 1, 0];
+    let mut code = Vec::new();
+    for (e, stream) in (0..).zip(STREAMS) {
+        code.extend([
+            put("a", "", format!("{}", emitted_u(e, 2))),
+            put("b", "", format!("{}", emitted_u(e, 3))),
+            op("", code::EMIT_VERTEX, VOID, &[], &[stream.into()]),
+        ]);
+    }
+    code.push(returns());
+    let points = (primitive::POINTS, primitive::POINTS);
+    let p = geometry(
+        points,
+        (3, 1),
+        0b11,
+        &[located("a", 0, 0), located("b", 1, 1)],
+        &code,
+    );
+    let (m, _) = p.lowered(&replayed());
+    for (stream, own) in [(0, vec![1, 4]), (1, vec![0, 2, 3])] {
+        for v in 0..3 {
+            let mut machine = Machine::new(&m).textured(captured);
+            let values = block(&[(word::PRIMITIVES, 1), (word::STREAM, stream)]);
+            machine.set("stage_values", values);
+            let End::Returned(Some(out)) = machine.enter(vec![u(v), u(0)]) else {
+                panic!("a vertex program gives its outputs")
+            };
+            let vertex = own.get(v as usize).copied();
+            assert_eq!(out.list()[3], u(vertex.is_some().into()), "{stream} {v}");
+            if let Some(e) = vertex {
+                let mut want = [[0, 0, 0, (-1.0f32).to_bits()], [0; 4], [0; 4]];
+                want[1 + stream as usize][0] = emitted_u(e, 2 + stream);
+                let got: Vec<_> = out.list()[..3].iter().map(Value::words).collect();
+                assert_eq!(got, want, "{stream} {v}");
+            }
+        }
+    }
+}
+
+/// A stage's outputs are reflected each as the scalars it holds, a register's interpolated as the key asks for its location
+/// and every other plainly; its compute form runs 64 invocations a workgroup.
+#[test]
+fn a_geometry_programs_outputs_are_interpolated_as_asked() {
+    use wcontainers_gpu::reflect::Interpolation as I;
+    use wcontainers_gpu::reflect::ScalarKind as K;
+    let o = code::DCL_OUTPUT_BUILT_IN;
+    let p = geometry(
+        (primitive::POINTS, primitive::POINTS),
+        (1, 1),
+        1,
+        &[
+            declared(
+                "position_in",
+                code::DCL_INPUT_BUILT_IN,
+                array(F32, 4, &[1]),
+                &[builtin::POSITION],
+            ),
+            declared("a", code::DCL_OUTPUT, array(F32, 2, &[3]), &[4, 1]),
+            declared("b", code::DCL_OUTPUT, ty(I32, 1), &[2, 3]),
+            declared("position", o, ty(F32, 4), &[builtin::POSITION]),
+            declared("clip", o, array(F32, 1, &[5]), &[builtin::CLIP_DISTANCE]),
+            declared("layer", o, ty(U32, 1), &[builtin::LAYER_INDEX]),
+            declared("viewport", o, ty(U32, 1), &[builtin::VIEWPORT_INDEX]),
+            declared("number", o, ty(U32, 1), &[builtin::PRIMITIVE_ID]),
+        ],
+        &[returns()],
+    );
+    let (m, reflection) = p.lowered(&VariantKey {
+        output_interpolation: vec![(4, I::LinearSample), (6, I::PerspectiveCentroid)],
+        ..Default::default()
+    });
+    assert_eq!(m.entry_points[0].workgroup_size, [64, 1, 1]);
+    let of = |v: &StageValue| (v.system, v.location, v.component, v.scalar, v.interpolation);
+    let values: Vec<_> = reflection
+        .inputs
+        .iter()
+        .chain(&reflection.outputs)
+        .map(of)
+        .collect();
+    use SystemValue as S;
+    assert_eq!(
+        values,
+        [
+            (Some(S::Position), 0, 0, K::Float, I::Perspective),
+            (None, 4, 1, K::Float, I::LinearSample),
+            (None, 5, 1, K::Float, I::Perspective),
+            (None, 6, 1, K::Float, I::PerspectiveCentroid),
+            (None, 2, 3, K::Sint, I::Flat),
+            (Some(S::Position), 0, 0, K::Float, I::Perspective),
+            (Some(S::ClipDistance), 0, 0, K::Float, I::Perspective),
+            (Some(S::ClipDistance), 0, 0, K::Float, I::Perspective),
+            (Some(S::RenderTargetArrayIndex), 0, 0, K::Uint, I::Flat),
+            (Some(S::ViewportArrayIndex), 0, 0, K::Uint, I::Flat),
+            (Some(S::PrimitiveId), 0, 0, K::Uint, I::Flat),
+        ]
+    );
+}
+
+/// A program declaring no vertices to emit is malformed, and one naming no stream has its first; a built-in is one value, no
+/// array but of distances.
+#[test]
+fn a_geometry_programs_declarations_are_whole() {
+    let points = (primitive::POINTS, primitive::POINTS);
+    let none = geometry(points, (0, 1), 1, &[], &[returns()]);
+    let plain = VariantKey::default();
+    let refused = broken("a geometry shader without its vertex count");
+    assert_eq!(none.refused(&plain), refused);
+    let mut p = geometry(points, (1, 1), 1, &[], &[returns()]);
+    let mut ops = p.ir.ops.iter_mut();
+    let output = ops.find(|o| o.code == code::SET_GS_OUTPUT_PRIMITIVE);
+    output.expect("declared").lits.truncate(1);
+    let (_, reflection) = p.lowered(&plain);
+    let StageExtras::Geometry { streams, .. } = reflection.extras else {
+        panic!("a geometry program")
+    };
+    assert_eq!(streams, 1);
+    for which in [
+        builtin::LAYER_INDEX,
+        builtin::VIEWPORT_INDEX,
+        builtin::PRIMITIVE_ID,
+    ] {
+        let rows = [declared(
+            "a",
+            code::DCL_OUTPUT_BUILT_IN,
+            array(U32, 1, &[1]),
+            &[which],
+        )];
+        let refused = geometry(points, (1, 1), 1, &rows, &[returns()]).refused(&plain);
+        assert_eq!(refused, refusal(crate::refusal::BUILT_IN_ARRAY), "{which}");
     }
 }
