@@ -6,7 +6,7 @@ extern crate std;
 
 use crate::evaluator::{End, LANES, Level, Machine, Texture, Value};
 use crate::stage::tess;
-use crate::{Converted, Source, convert};
+use crate::{ConvertError, Converted, Source, convert};
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -16,8 +16,8 @@ use naga::{
 };
 use wcontainers_gpu::format::Format;
 use wcontainers_gpu::reflect::{
-    HelperValue, LinkedValues, ReflectedBinding, Reflection, StageExtras, StageValue,
-    TexelBufferRoute, VariantFlags, VariantKey,
+    DrawBaseSource, HelperValue, LinkedValues, ReflectedBinding, Reflection, StageExtras,
+    StageValue, TexelBufferRoute, VariantFlags, VariantKey,
 };
 
 /// The bytes a buffer of no fixed size holds, and one the stage helper binds.
@@ -516,6 +516,8 @@ fn helper(r: &Reflection, value: HelperValue, at: u32) -> u32 {
     };
     match value {
         HelperValue::TexelBufferView { .. } => [0, 19][at as usize],
+        // The first vertex and instance a draw names, past which a program's own tables end.
+        HelperValue::DrawBase => 0,
         // Rows of 8 texels, 5 to a layer, of a view 7 wide, 5 high and 4 deep.
         HelperValue::TexelLayout { .. } => [8, 5, 0, 0, 7, 5, 4, 0][at as usize],
         HelperValue::StorageOffset { set, binding } => mixed(of(set, binding), at) % 7,
@@ -689,40 +691,88 @@ fn built_by_both(folder: &std::path::Path) -> Vec<String> {
     both
 }
 
-/// Each program gives the same words from both builds in eight runs, four on floats and four on whole numbers, and one that
-/// a route refuses the other refuses by the same name.
-#[test]
-fn both_compilers_builds_of_a_program_give_the_same() {
+/// Compares both builds of every program converted with its own key as `change` leaves it, in `runs` runs, half on floats and
+/// half on whole numbers: they give the same words and reflect the same. A program one route refuses the other refuses too;
+/// `ran` programs are not refused, and the names of the others come back with why.
+fn alike_under(
+    change: impl Fn(&mut VariantKey),
+    runs: u32,
+    ran: usize,
+) -> Vec<(String, [ConvertError; 2])> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
-    let (mut refused, mut ran) = (Vec::new(), 0);
+    let (mut refused, mut alike) = (Vec::new(), 0);
     for folder in ["own", "linux"].map(|folder| root.join(folder)) {
         for name in built_by_both(&folder) {
             let read = |kind: &str| {
                 let path = folder.join(format!("{name}.{kind}"));
                 std::fs::read(path).expect("a program")
             };
-            let (dxbc, dxil) = (read("dxbc"), read("dxil"));
-            let old = convert(Source::Dxbc(&dxbc), &key(&name), None);
-            let new = convert(Source::Dxil(&dxil), &key(&name), None);
+            let mut key = key(&name);
+            change(&mut key);
+            let old = convert(Source::Dxbc(&read("dxbc")), &key, None);
+            let new = convert(Source::Dxil(&read("dxil")), &key, None);
             let (old, new) = match (old, new) {
                 (Ok(old), Ok(new)) => (old, new),
-                (old, new) => {
-                    assert_eq!(old.err(), new.err(), "{name}");
-                    refused.push(name);
+                (Err(old), Err(new)) => {
+                    refused.push((name, [old, new]));
                     continue;
                 }
+                (old, new) => panic!("{name}: {:?} and {:?}", old.err(), new.err()),
             };
             reflected_alike(&name, &old, &new);
             let alone = ["ds_", "ps_", "vs_"].iter().any(|s| name.starts_with(s));
             let count = if alone { 1 } else { 3 };
-            for seed in 0..8 {
+            for seed in 0..runs {
                 let apart = apart(&run(&old, seed, count), &run(&new, seed, count));
                 assert_eq!(apart, [], "{name}, run {seed}");
             }
-            ran += 1;
+            alike += 1;
         }
     }
-    refused.sort();
-    assert_eq!(refused, REFUSED);
-    assert_eq!(ran, 170);
+    assert_eq!(alike, ran, "{refused:?}");
+    refused
+}
+
+/// Each program gives the same from both builds, and one a route refuses the other refuses by the same name.
+#[test]
+fn both_compilers_builds_of_a_program_give_the_same() {
+    let mut names = Vec::new();
+    for (name, [old, new]) in alike_under(|_| {}, 8, 170) {
+        assert_eq!(old, new, "{name}");
+        names.push(name);
+    }
+    names.sort();
+    assert_eq!(names, REFUSED);
+}
+
+/// As they do where their typed buffers and constants reach them in the other ways there are.
+#[test]
+fn both_builds_give_the_same_from_buffers_in_other_forms() {
+    alike_under(|k| k.texel_buffers = TexelBufferRoute::Texture, 2, 168);
+    alike_under(|k| k.constants_as_storage = u16::MAX, 2, 170);
+    alike_under(|k| k.constants_as_texture = u16::MAX, 2, 170);
+    alike_under(|k| k.flags |= VariantFlags::STORAGE_OFFSET, 2, 170);
+    alike_under(|k| k.draw_base = DrawBaseSource::Helpers, 2, 143);
+}
+
+/// As they do where the shader filters its textures, clamps or biases their levels, or is told of them by the draw.
+#[test]
+fn both_builds_give_the_same_from_textures_read_in_other_ways() {
+    let every = u128::from(u16::MAX);
+    alike_under(|k| k.filter_in_shader = every, 2, 170);
+    alike_under(|k| k.min_lod_clamped = every, 2, 164);
+    alike_under(|k| k.lod_bias = u16::MAX, 2, 165);
+    alike_under(|k| k.border_in_shader = u16::MAX, 2, 164);
+    alike_under(|k| k.mirror_once_in_shader = u16::MAX, 2, 158);
+    alike_under(|k| k.flags |= VariantFlags::TEXTURE_INFO, 2, 170);
+}
+
+/// As they do where the last vertex stage moves its depth and the pixel stage follows it.
+#[test]
+fn both_builds_give_the_same_under_another_depth() {
+    alike_under(|k| k.flags |= VariantFlags::DEPTH_CLAMP, 2, 115);
+    alike_under(|k| k.flags |= VariantFlags::VIEWPORT_ADJUST, 2, 143);
+    alike_under(|k| k.flags |= VariantFlags::CLIP_DEPTH_REWRITE, 2, 143);
+    alike_under(|k| k.flags |= VariantFlags::VIEWPORT_DEPTH_FLIP, 2, 143);
+    alike_under(|k| k.flags |= VariantFlags::DEPTH_BIAS, 2, 170);
 }
