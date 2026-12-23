@@ -1661,3 +1661,56 @@ fn each_topology_draws_its_whole_primitives_in_order() {
         );
     }
 }
+
+/// A stream no attribute names is read by no draw: one from a later vertex, with that stream bound and as long as
+/// one vertex alone, breaks no rule.
+#[test]
+fn a_stream_no_attribute_names_is_not_read() {
+    let corner = |x: f32, y: f32| [x, y, 0.5, 1.0, 0.25, 0.5, 0.75, 1.0];
+    let away = [corner(2.0, 2.0); 3];
+    let whole = [corner(-1.0, -1.0), corner(3.0, -1.0), corner(-1.0, 3.0)];
+    let mut s = Scene::new(
+        (2, 2),
+        Format::Rgba32Float,
+        1,
+        None,
+        &[away, whole].concat(),
+    );
+    let program = s.program("direct", "white");
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    for (stream, step) in [(0, StepMode::Vertex), (1, StepMode::Vertex)] {
+        desc.streams[stream] = Some(VertexStream { stride: 32, step });
+    }
+    for (location, attribute) in desc.attributes[..2].iter_mut().enumerate() {
+        *attribute = Some(VertexAttribute {
+            location: location as u32,
+            stream: 0,
+            offset: 16 * location as u32,
+            format: VertexFormat::Float32x4,
+        });
+    }
+    let layout = s.r.create_vertex_layout(&desc).unwrap();
+    let short = buffer(&mut s.r, 32, BufferUsage::VERTEX);
+    let vertices = s.vertices;
+    let streams = [&vertices, &short].map(|buffer| Some(VertexBinding { buffer, offset: 0 }));
+    s.draw_with(
+        &program,
+        None,
+        With {
+            layout: Some(&layout),
+            streams: Some(&streams),
+            range: Some(DrawRange::Vertices {
+                first: 3,
+                count: 3,
+                first_instance: 0,
+                instances: 1,
+            }),
+            ..With::default()
+        },
+    );
+    s.healthy();
+    assert_eq!(s.texel(0, 0), [1.0; 4]);
+}
