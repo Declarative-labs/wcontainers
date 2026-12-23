@@ -9,11 +9,14 @@ use std::fmt::Write as _;
 
 use super::classify::{Classified, Method, Part, Return, Scalar};
 use super::registry::{Param, Registry};
-use super::sets::Set;
+use super::sets::{EGL_API, Set};
 use crate::c_types;
-use crate::names::{self, NAME_LIST_SEPARATOR};
-use crate::rust_types::{self, NONE_TEXT, OWN_KIND, RECEIVER, UNIT};
+use crate::names::{self, LINE_BREAK, LINE_END, NAME_LIST_SEPARATOR, WORD_SEPARATOR};
+use crate::rust_types::{self, ANY_POINTER, BLOCK_CLOSE, BLOCK_OPEN, GROUP_CLOSE, NONE_TEXT, NULL_POINTER, OWN_KIND, READ_BYTES, RECEIVER, UNIT};
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, INTERFACE_FILE, MANIFEST_FILE, SOURCE_FILE, TESTS_FOLDER};
+
+/// The error of a value no call may pass, in either API.
+const INVALID_VALUE: &str = "INVALID_VALUE";
 
 /// Where the pinned inputs live, named in every generated file's first line and in each value's link.
 pub struct Sources {
@@ -29,13 +32,13 @@ pub const SOURCES: Sources = Sources {
 };
 
 fn source_of(set: &Set) -> &'static str {
-    if set.api == "egl" { SOURCES.egl } else { SOURCES.gl }
+    if set.api == EGL_API { SOURCES.egl } else { SOURCES.gl }
 }
 
 fn header(set: &Set) -> String {
     format!(
         "// Written by tools/api-crate-generator from Khronos's {} (and ANGLE's gl_angle_ext.xml for ANGLE's extensions), pinned in src/khronos/write.rs. Do not edit.\n",
-        if set.api == "egl" { "egl.xml" } else { "gl.xml" }
+        if set.api == EGL_API { "egl.xml" } else { "gl.xml" }
     )
 }
 
@@ -49,7 +52,7 @@ pub fn method_name(set: &Set, command: &str) -> String {
     };
     let mut name = names::snake_case(body);
     if let Some(vendor) = vendor {
-        name = format!("{}_{vendor}", name.trim_end_matches('_'));
+        name = format!("{}_{vendor}", name.trim_end_matches(WORD_SEPARATOR));
     }
     names::escaped(name)
 }
@@ -87,10 +90,10 @@ fn values(registry: &Registry, set: &Set) -> BTreeSet<String> {
 fn value_text(set: &Set, value: &str, suffix: Option<&str>) -> Option<(&'static str, String)> {
     let ty: &'static str = match (set.api, suffix) {
         (_, Some("ull")) => rust_types::U64,
-        ("egl", _) => rust_types::I32,
+        (EGL_API, _) => rust_types::I32,
         _ => rust_types::U32,
     };
-    if let Some(inner) = value.strip_prefix("EGL_CAST(EGLint,").and_then(|v| v.strip_suffix(')')) {
+    if let Some(inner) = value.strip_prefix("EGL_CAST(EGLint,").and_then(|v| v.strip_suffix(GROUP_CLOSE)) {
         return Some((rust_types::I32, inner.to_string()));
     }
     // (Any other cast, and a parenthesized value, is no number: none.)
@@ -261,7 +264,7 @@ fn write_interface(set: &Set, classified: &Classified) -> String {
     let _ = writeln!(text, "pub mod constants;\n");
     if set.api == "gles2" {
         text.push_str(PIXEL_TYPES);
-        text.push('\n');
+        text.push(LINE_END);
     }
     let kinds: BTreeSet<&str> = classified
         .methods
@@ -279,7 +282,7 @@ fn write_interface(set: &Set, classified: &Classified) -> String {
                 })
         })
         .collect();
-    if set.api == "egl" {
+    if set.api == EGL_API {
         let _ = writeln!(text, "/// EGL's library: each entry point this set carries as a safe method, each handle a value of the implementation's own type.");
     } else {
         let _ = writeln!(text, "/// An OpenGL ES context: each command this set carries as a safe method on the context.");
@@ -290,7 +293,7 @@ fn write_interface(set: &Set, classified: &Classified) -> String {
     for kind in &kinds {
         let _ = writeln!(text, "    /// A handle of the implementation's own, made only by its methods.\n    type {kind}: Clone + PartialEq + core::fmt::Debug;\n");
     }
-    if set.api == "egl" {
+    if set.api == EGL_API {
         let _ = writeln!(
             text,
             "    /// Loads the EGL library named libEGL in the folder, or the system's when none is named; None when it cannot be loaded or cannot give every client API's entry point by name.\n    fn load(folder: Option<&std::path::Path>) -> Option<Self>;\n"
@@ -330,18 +333,18 @@ fn c_param_type(part: &Part) -> String {
     let pointee = |is_const: bool, ty: &str| format!("*{} {ty}", if is_const { "const" } else { "mut" });
     match part {
         Part::Value(s) => c_type(s).to_string(),
-        Part::Handle { .. } | Part::NullOnly => "*mut c_void".to_string(),
+        Part::Handle { .. } | Part::NullOnly => ANY_POINTER.to_string(),
         Part::CountOf { scalar, .. } | Part::SizeOf { scalar, .. } => scalar.c.to_string(),
         Part::SliceIn { elem, .. } | Part::BoundedIn { elem, .. } => pointee(true, elem.c),
         Part::SliceOut { elem, .. } | Part::GuardedOut { elem, .. } | Part::SingleOut(elem) => pointee(false, elem.c),
         Part::WrittenOf => "*mut i32".to_string(),
-        Part::TextIn => "*const u8".to_string(),
+        Part::TextIn => READ_BYTES.to_string(),
         Part::TextsIn { .. } => "*const *const u8".to_string(),
         Part::LengthsOf { .. } => "*const i32".to_string(),
         Part::BytesIn | Part::PixelUnpack { .. } | Part::CompressedUnpack | Part::ArrayBufferOffset | Part::ElementBufferOffset | Part::OptionalBytes { .. } => {
             "*const c_void".to_string()
         }
-        Part::PixelPack { .. } => "*mut c_void".to_string(),
+        Part::PixelPack { .. } => ANY_POINTER.to_string(),
         Part::AttributeList => "*const i32".to_string(),
         Part::HandlesOut { .. } => "*mut *mut c_void".to_string(),
     }
@@ -352,8 +355,8 @@ fn c_return_type(ret: &Return) -> Option<String> {
         Return::Unit => None,
         Return::Value(s) => Some(s.c.to_string()),
         Return::Success => Some(rust_types::U32.to_string()),
-        Return::Handle(_) => Some("*mut c_void".to_string()),
-        Return::Text => Some("*const u8".to_string()),
+        Return::Handle(_) => Some(ANY_POINTER.to_string()),
+        Return::Text => Some(READ_BYTES.to_string()),
     }
 }
 
@@ -388,13 +391,13 @@ fn gl_body(set: &Set, method: &Method) -> Body {
             Part::Value(s) => match (s.rust, s.c) {
                 (rust_types::BOOL, c) => format!("{c}::from({name})"),
                 (rust_types::I64, rust_types::ISIZE) => {
-                    body.before.push(format!("let Ok({name}) = isize::try_from({name}) else {};", refuse("INVALID_VALUE")));
+                    body.before.push(format!("let Ok({name}) = isize::try_from({name}) else {};", refuse(INVALID_VALUE)));
                     name.clone()
                 }
                 _ => name.clone(),
             },
             Part::Handle { optional: false, .. } => {
-                body.before.push(format!("let Some({name}_address) = self.fence_address({name}) else {};", refuse("INVALID_VALUE")));
+                body.before.push(format!("let Some({name}_address) = self.fence_address({name}) else {};", refuse(INVALID_VALUE)));
                 body.facts.push(format!("{name} is a fence this context made and has not deleted"));
                 if command.name == "glDeleteSync" {
                     body.after.push(format!("self.forget_fence({name});"));
@@ -406,7 +409,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
                 let ty = scalar.c;
                 body.before.push(format!(
                     "let Some({name}) = runtime::counted::<{ty}>({slice_name}.len(), {multiplier}) else {};",
-                    refuse("INVALID_VALUE")
+                    refuse(INVALID_VALUE)
                 ));
                 body.facts.push(format!("{name} is {slice_name}'s length{}", if *multiplier > 1 { format!(" over {multiplier}") } else { String::new() }));
                 name.clone()
@@ -427,7 +430,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
                 body.before.push(format!("let {name}_pointers: Vec<*const u8> = {name}.iter().map(|text| text.as_ptr()).collect();"));
                 body.before.push(format!(
                     "let Some({name}_lengths) = {name}.iter().map(|text| i32::try_from(text.len()).ok()).collect::<Option<Vec<i32>>>() else {};",
-                    refuse("INVALID_VALUE")
+                    refuse(INVALID_VALUE)
                 ));
                 body.facts.push(format!("each of {name}_pointers points at as many bytes as {name}_lengths says"));
                 format!("{name}_pointers.as_ptr()")
@@ -497,7 +500,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
                 let size_name = param_name(&command.params[*size]);
                 body.before.push(format!(
                     "if {name}.is_some_and(|bytes| usize::try_from({size_name}).is_ok_and(|size| bytes.len() < size)) {}",
-                    refuse("INVALID_VALUE")
+                    refuse(INVALID_VALUE)
                 ));
                 body.facts.push(format!("{name}, when there, holds at least {size_name} bytes"));
                 format!("{name}.map_or(core::ptr::null(), |bytes| bytes.as_ptr().cast())")
@@ -593,7 +596,7 @@ fn egl_body(method: &Method) -> Body {
             }
             Part::NullOnly => {
                 body.facts.push(format!("{name} is EGL_DEFAULT_DISPLAY"));
-                "core::ptr::null_mut()".to_string()
+                NULL_POINTER.to_string()
             }
             _ => unreachable_form(index),
         };
@@ -628,11 +631,11 @@ fn result_text(method: &Method, body: &Body, egl: bool) -> String {
 
 fn reason(set: &Set, method: &Method, body: &Body) -> String {
     let what = if body.facts.is_empty() { "plain values only".to_string() } else { body.facts.join("; ") };
-    format!("{}: {} takes the C types the field declares; {what}", if set.api == "egl" { "egl.xml" } else { "gl.xml" }, method.command.name)
+    format!("{}: {} takes the C types the field declares; {what}", if set.api == EGL_API { "egl.xml" } else { "gl.xml" }, method.command.name)
 }
 
 fn method_text(set: &Set, method: &Method) -> String {
-    let egl = set.api == "egl";
+    let egl = set.api == EGL_API;
     let body = if egl { egl_body(method) } else { gl_body(set, method) };
     let field = method_name(set, &method.command.name);
     let mut text = String::new();
@@ -699,7 +702,7 @@ fn entries_text(set: &Set, classified: &Classified, registry: &Registry) -> Resu
         let _ = writeln!(
             loads,
             "            {field}: {{\n                let address = load(c\"{c_name}\");\n                #[expect(unsafe_code, reason = \"{}: the address the library gives for {c_name} is of the C signature the registry declares, or null\")]\n                // SAFETY: a function pointer and a data pointer have the same size on the targets EGL runs on, and null is None.\n                unsafe {{ core::mem::transmute::<*const c_void, Option<{ty}>>(address) }}\n            }},",
-            if set.api == "egl" { "egl.xml" } else { "gl.xml" }
+            if set.api == EGL_API { "egl.xml" } else { "gl.xml" }
         );
     }
     let mut text = String::new();
@@ -715,9 +718,9 @@ fn entries_text(set: &Set, classified: &Classified, registry: &Registry) -> Resu
 fn inside_type(command: &super::registry::Command) -> Result<String, String> {
     let param = |p: &Param| -> Result<String, String> {
         if p.pointers == 0 {
-            return super::classify_scalar(&p.ptype).map(|s| s.c.to_string()).or_else(|| (p.ptype == "EGLDisplay").then(|| "*mut c_void".to_string())).ok_or_else(|| format!("{}: {}", command.name, p.ptype));
+            return super::classify_scalar(&p.ptype).map(|s| s.c.to_string()).or_else(|| (p.ptype == "EGLDisplay").then(|| ANY_POINTER.to_string())).ok_or_else(|| format!("{}: {}", command.name, p.ptype));
         }
-        Ok(if p.is_const { "*const u8".to_string() } else { "*mut c_void".to_string() })
+        Ok(if p.is_const { READ_BYTES.to_string() } else { ANY_POINTER.to_string() })
     };
     let params: Result<Vec<String>, String> = command.params.iter().map(param).collect();
     let ret = match (command.ret.pointers, command.ret.ptype.as_str()) {
@@ -752,19 +755,19 @@ fn forced_text(set: &Set) -> String {
 fn write_calls(set: &Set, classified: &Classified, registry: &Registry) -> Result<String, String> {
     let mut text = header(set);
     let _ = writeln!(text, "//! Every command of the set as a safe method: the checks of its parameters' kinds, then one call of its entry point.\n");
-    let interface = format!("wcontainers_{}", set.folder.replace('-', "_"));
+    let interface = format!("wcontainers_{}", names::crate_name(set.folder));
     let _ = writeln!(text, "use core::ffi::c_void;\n");
     let _ = writeln!(text, "use {interface}::constants;");
-    if set.api == "egl" {
+    if set.api == EGL_API {
         let _ = writeln!(text, "\nuse crate::{{Config, Context, Display, Library, Surface, runtime}};\n");
         text.push_str(&forced_text(set));
-        text.push('\n');
+        text.push(LINE_END);
     } else {
         let _ = writeln!(text, "use {interface}::{{CompressedPixelUnpack, PixelPack, PixelUnpack}};\n\nuse crate::{{Fence, OpenGlEsContext, runtime}};\n");
     }
     text.push_str(&entries_text(set, classified, registry)?);
-    text.push('\n');
-    let (implementor, kinds) = if set.api == "egl" {
+    text.push(LINE_END);
+    let (implementor, kinds) = if set.api == EGL_API {
         ("Library", "    type Config = Config;\n    type Context = Context;\n    type Display = Display;\n    type Surface = Surface;\n\n    fn load(folder: Option<&std::path::Path>) -> Option<Self> {\n        Library::open(folder)\n    }\n")
     } else {
         ("OpenGlEsContext", "    type Fence = Fence;\n")
@@ -772,7 +775,7 @@ fn write_calls(set: &Set, classified: &Classified, registry: &Registry) -> Resul
     let _ = writeln!(text, "impl {interface}::{} for {implementor} {{\n{kinds}", set.top);
     for method in &classified.methods {
         text.push_str(&method_text(set, method));
-        text.push('\n');
+        text.push(LINE_END);
     }
     for composed in set.composed {
         let _ = writeln!(text, "    fn {}(&self, target: u32, offset: i64, data: &mut [u8]) -> bool {{\n        self.{}_inside(target, offset, data)\n    }}\n", composed.name, composed.name);
@@ -881,7 +884,7 @@ fn write_suite(set: &Set, classified: &Classified, template: &str) -> String {
         let names: Vec<String> = method.extensions.iter().map(|e| format!("\"{e}\"")).collect();
         let call = suite_call(set, method).replace("let _ = gl.", "let answered = gl.").replace(");\n", ").is_some();\n");
         let call = call.trim_end().trim_start_matches(' ').to_string();
-        let call = call.strip_prefix('{').and_then(|c| c.strip_suffix('}')).map_or(call.clone(), |inner| inner.trim().to_string());
+        let call = call.strip_prefix(BLOCK_OPEN).and_then(|c| c.strip_suffix(BLOCK_CLOSE)).map_or(call.clone(), |inner| inner.trim().to_string());
         let _ = writeln!(
             gated,
             "    {{\n        {}\n        assert!(named(&[{}]) || !answered, \"{} answered with none of its extensions named\");\n    }}",
@@ -924,7 +927,7 @@ pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], out:
         manifest.push_str("\n[lints]\nworkspace = true\n");
         write(folder.join(MANIFEST_FILE), &manifest)?;
         // The direct crate.
-        let (runtime, direct_manifest) = if set.api == "egl" { (templates.egl_direct, templates.egl_manifest) } else { (templates.gl_direct, templates.gl_manifest) };
+        let (runtime, direct_manifest) = if set.api == EGL_API { (templates.egl_direct, templates.egl_manifest) } else { (templates.gl_direct, templates.gl_manifest) };
         write(direct.join(SOURCE_FILE), &format!("{}{runtime}", header(set)))?;
         write(direct.join("calls.rs"), &write_calls(set, classified, registry)?)?;
         write(direct.join(MANIFEST_FILE), direct_manifest)?;
@@ -990,7 +993,7 @@ const FAKE_BY_HAND: &[&str] = &[
 fn c_of(rust: &str) -> String {
     let scalar = |t: &str| c_types::of_rust(t).unwrap_or(c_types::VOID);
     match rust {
-        "*mut c_void" => "void *".to_string(),
+        ANY_POINTER => "void *".to_string(),
         "*const c_void" => "const void *".to_string(),
         "*const *const u8" => "const uint8_t *const *".to_string(),
         "*mut *mut c_void" => "void **".to_string(),
@@ -1075,7 +1078,7 @@ fn write_fake(set: &Set, classified: &Classified, template: &str) -> String {
         let name = &method.command.name;
         if !FAKE_BY_HAND.contains(&name.as_str()) {
             text.push_str(&fake_method(method));
-            text.push('\n');
+            text.push(LINE_END);
         }
         table.push(name.clone());
     }
@@ -1088,7 +1091,7 @@ fn write_fake(set: &Set, classified: &Classified, template: &str) -> String {
     let _ = writeln!(
         text,
         "void *fake_gl_lookup(const char *name) {{\n    static const struct {{\n        const char *name;\n        void *address;\n    }} table[] = {{\n{}\n    }};\n    for (size_t at = 0; at < sizeof table / sizeof table[0]; at++)\n        if (strcmp(table[at].name, name) == 0) return table[at].address;\n    return NULL;\n}}",
-        entries.join("\n")
+        entries.join(LINE_BREAK)
     );
     text
 }

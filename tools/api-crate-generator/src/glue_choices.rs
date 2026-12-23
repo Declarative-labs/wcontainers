@@ -38,10 +38,8 @@ const DESCRIPTOR: &str = "::Descriptor";
 const INDEX_FIELD: &str = "index";
 /// The starts of the type of an object of one kind: an argument's, and a structure's field's.
 const OBJECT_STARTS: [&str; 2] = ["&<", "&'a <"];
-/// The end of the name of a reference of several kinds, and the one of every kind of an API.
 /// The type parameter of a structure generic over its GPU addresses.
 const ADDRESS_PARAMETER: &str = "Address";
-/// The start of a borrowed list's type.
 /// The kind of an object that is neither side's own.
 const FOREIGN: &str = "foreign";
 /// The texts told apart: an empty one and any other.

@@ -19,7 +19,7 @@ use crate::cheader::{CParam, ENUM_PREFIX, Header, NESTED_NAME_SEPARATOR, STRUCT_
 use crate::gallium::{COUNTED, SHADER_STAGE};
 use crate::gallium_interface::{COLOR_UNION, COLOR_WORDS, GL_SHADER_STAGE, HANDLE_KINDS, client_memory, declared_type, field_name, kinds_named, left_out, number, type_name};
 use crate::names::NAME_LIST_SEPARATOR;
-use crate::rust_types::{self, GROUP_CLOSE, GROUP_OPEN, INDENT};
+use crate::rust_types::{self, DEREFERENCE, GROUP_CLOSE, GROUP_OPEN, INDENT};
 use crate::tree::TESTS_FOLDER;
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
@@ -84,15 +84,13 @@ const BORROWED: (&str, &str) = ("'a, ", "&'a ");
 const NOT_BORROWED: (&str, &str) = ("", "&");
 /// The path of a kind of the implementation `G`.
 const KIND_START: &str = "G::";
-/// What reads through a reference, and what ends an expression that may give none.
-const DEREFERENCE: char = '*';
+/// What ends an expression that may give none.
 const FALLIBLE: char = '?';
 /// The structure a flattening function reads from, and the copy it writes.
 const COPIED_FROM: &str = "in->";
 const COPIED_TO: &str = "out->";
 /// The depth outside every loop.
 const OUTERMOST: usize = 0;
-/// One level of indentation in the text written.
 /// Rust's signed integers a bit-field may be read into, which no width checks (C extends the sign).
 const SIGNED: [&str; 4] = [rust_types::I8, rust_types::I16, rust_types::I32, rust_types::I64];
 /// The answers flat.c's `wc_flat_layout` gives of each field.

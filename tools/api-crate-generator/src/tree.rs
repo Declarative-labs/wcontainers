@@ -16,3 +16,6 @@ pub(crate) const TESTS_FOLDER: &str = "tests";
 pub(crate) const INTERFACE_FILE: &str = "interface.rs";
 /// The extension of a Rust file.
 pub(crate) const RUST_EXTENSION: &str = "rs";
+/// The folder of the implementation that logs its calls, and of the one that answers them wrongly on purpose.
+pub(crate) const RECORDER_FOLDER: &str = "recorder";
+pub(crate) const HOSTILE_FOLDER: &str = "hostile";

@@ -43,11 +43,27 @@ pub(crate) const GENERIC_OPEN: char = '<';
 pub(crate) const GENERIC_CLOSE: char = '>';
 pub(crate) const GROUP_OPEN: char = '(';
 pub(crate) const GROUP_CLOSE: char = ')';
-const LIST_OPEN: char = '[';
+pub(crate) const LIST_OPEN: char = '[';
 pub(crate) const LIST_CLOSE: char = ']';
-const TYPE_SEPARATOR: char = ',';
-const LENGTH_SEPARATOR: char = ';';
+pub(crate) const TYPE_SEPARATOR: char = ',';
+pub(crate) const LENGTH_SEPARATOR: char = STATEMENT_END;
 pub(crate) const REFERENCE: char = '&';
+/// The marks around a block, at the end of a statement, and before what a pointer or a reference is read through.
+pub(crate) const BLOCK_OPEN: char = '{';
+pub(crate) const BLOCK_CLOSE: char = '}';
+pub(crate) const STATEMENT_END: char = ';';
+pub(crate) const DEREFERENCE: char = '*';
+/// The pointers the glues pass to and from C: to anything, to bytes read, to bytes written, and null.
+pub(crate) const ANY_POINTER: &str = "*mut c_void";
+pub(crate) const READ_BYTES: &str = "*const u8";
+pub(crate) const WRITTEN_BYTES: &str = "*mut u8";
+pub(crate) const NULL_POINTER: &str = "core::ptr::null_mut()";
+/// The name of the traits of bytes another party may change, whichever may be written.
+pub(crate) const VOLATILE_BYTES: &str = "VolatileBytes";
+/// The start of a public structure's declaration.
+pub(crate) const PUBLIC_STRUCT: &str = "pub struct ";
+/// The API value inside data generic over it.
+pub(crate) const API_PARAMETER: &str = "A";
 /// The type, and the value, of nothing.
 pub(crate) const UNIT: &str = "()";
 /// A list of no element, and the value a type's `Default` gives.

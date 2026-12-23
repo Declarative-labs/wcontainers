@@ -22,10 +22,14 @@ use std::path::Path;
 use super::{Glued, Part, Writer, direct_alias, snake};
 use crate::c_types;
 use crate::emit::{HEADER, Key, package};
-use crate::metadata::Method;
-use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR};
-use crate::rust_types::{self, UNIT};
+use crate::metadata::{ARRAY, COUNT_PARAMETER, MEMORY_SIZE, Method, STATUS_TYPE};
+use crate::names::{self, LINE_BREAK, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+use crate::rust_types::{self, READ_BYTES, UNIT, WRITTEN_BYTES};
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, TESTS_FOLDER};
+
+/// The number zero in C, also what an empty table holds, and the place of what a table does not hold.
+const C_ZERO: &str = "0";
+const NOT_THERE: &str = "-1";
 
 /// The glue's limit on array elements, as a number for C (src/glue.rs `MOST_ELEMENTS`).
 const MOST: u64 = super::MOST_ELEMENTS_NUMBER;
@@ -68,9 +72,10 @@ const CHECKED_BIT: u32 = 32;
 /// The bit of a word of `answered` set when a case or export reached its answer with its interface id passed null.
 const NULL_RIID_BIT: u32 = 33;
 
-/// Returns the size in C of a single out a failed call of the serving glue writes zeros to (src/glue_write.rs: every
-/// out is written on every path, zeros on failure), as C names it; none for an array out (zeros only within the glue's
-/// limit), a fixed array out (no entry that can fail has one) and a mapping (the lent memory's own rule).
+/// Returns the size in C of a single out the serving glue writes zeros to when the call fails.
+///
+/// Every out is written on every path, zeros on failure (src/glue_write.rs). None for an array out (zeros only within
+/// the glue's limit), a fixed array out (no entry that can fail has one) and a mapping (the lent memory's own rule).
 fn failure_zeroed_size(part: &Part) -> Option<String> {
     match part {
         Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => Some("sizeof(void *)".to_string()),
@@ -100,8 +105,8 @@ struct Reach {
 fn c_type(rust: &str) -> &'static str {
     match rust {
         "Raw" => "void *",
-        "*const u8" => "const uint8_t *",
-        "*mut u8" => "uint8_t *",
+        READ_BYTES => "const uint8_t *",
+        WRITTEN_BYTES => "uint8_t *",
         "*const Raw" => "void *const *",
         "*mut Raw" => "void **",
         UNIT => c_types::VOID,
@@ -110,8 +115,10 @@ fn c_type(rust: &str) -> &'static str {
     }
 }
 
-/// The C caller written: its source, the exports in C's order (API, field), the entries and exports it calls, each
-/// case's name (`Interface::Method`) and what it can reach.
+/// The C caller written: its source, what it calls and what it can reach.
+///
+/// It holds the exports in C's order (API, field), the entries and exports it calls, and each case's name
+/// (`Interface::Method`).
 struct Caller {
     c: String,
     exports: Vec<(usize, String)>,
@@ -286,7 +293,7 @@ impl Writer<'_, '_> {
                     }
                 }
                 Part::ValuesIn { count, size, element, .. } => {
-                    let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
+                    let n = counts.get(count).cloned().unwrap_or_else(|| C_ZERO.to_string());
                     let most = most_of_count.get(count).copied().unwrap_or("MOST");
                     let _ = writeln!(text, "        uint8_t *{a} = elements_most(s, {n}, {size}, {most});");
                     // A structure's texts: each a text of ours or null, never the random bytes' address.
@@ -320,7 +327,7 @@ impl Writer<'_, '_> {
                 }
                 Part::ObjectsIn { count, kinds, .. } => {
                     let kind = &kinds[0];
-                    let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
+                    let n = counts.get(count).cloned().unwrap_or_else(|| C_ZERO.to_string());
                     let _ = writeln!(text, "        void **{a} = (void **)elements(s, {n}, sizeof(void *));");
                     // In the limit sweep, objects of the array's kind (or null), so that the call goes on.
                     let interface = self.kind_interface(plan, *kind);
@@ -328,7 +335,7 @@ impl Writer<'_, '_> {
                     frees.push(a.clone());
                 }
                 Part::BytesOut { count, .. } => {
-                    let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
+                    let n = counts.get(count).cloned().unwrap_or_else(|| C_ZERO.to_string());
                     let _ = writeln!(text, "        uint8_t *{a} = out_bytes(s, {n});");
                     frees.push(a.clone());
                 }
@@ -345,14 +352,14 @@ impl Writer<'_, '_> {
                     frees.push(a.clone());
                 }
                 Part::ValuesOut { count, size, .. } => {
-                    let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
+                    let n = counts.get(count).cloned().unwrap_or_else(|| C_ZERO.to_string());
                     let _ = writeln!(text, "        uint8_t *{a} = out_elements(s, {n}, {size});");
                     frees.push(a.clone());
                 }
                 Part::ObjectsOut { count, .. } => {
-                    let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
+                    let n = counts.get(count).cloned().unwrap_or_else(|| C_ZERO.to_string());
                     let _ = writeln!(text, "        void **{a} = (void **)out_elements(s, {n}, sizeof(void *));");
-                    let interface = self.out_interface(&method.params[position]).and_then(|key| plan.index.get(&key).copied()).map_or("-1".to_string(), |index| index.to_string());
+                    let interface = self.out_interface(&method.params[position]).and_then(|key| plan.index.get(&key).copied()).map_or(NOT_THERE.to_string(), |index| index.to_string());
                     // Within the glue's limit the glue writes every element (a reference or null); past it, none.
                     let _ = writeln!(after, "        if ({a} && {n} <= MOST) for (uint64_t i = 0; i < {n}; i++) adopt(s, ok ? {a}[i] : NULL, {interface});");
                     frees.push(a.clone());
@@ -370,7 +377,7 @@ impl Writer<'_, '_> {
                 }
                 Part::Descriptors { count, range, .. } => {
                     // That many descriptor handles (one for a range), each of C's choosing; the count as C chose it.
-                    let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
+                    let n = counts.get(count).cloned().unwrap_or_else(|| C_ZERO.to_string());
                     let _ = writeln!(text, "        uint64_t {a}_n = a{range} ? 1 : {n};\n        uint8_t *{a} = elements(s, {a}_n, 8);");
                     let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {a}_n, MOST); i++) {{ uint64_t value = pick_descriptor(s); memcpy({a} + i * 8, &value, 8); }}");
                     frees.push(a.clone());
@@ -393,7 +400,7 @@ impl Writer<'_, '_> {
                     // while the caller is polite, that or (for an optional one) null, never an object of another kind. The
                     // metadata types an interface in as the interface itself (its pointer is implied).
                     let param = &method.params[position];
-                    let interface = crate::emit::named(&param.ty).or_else(|| self.out_interface(param)).and_then(|key| plan.index.get(&key).copied()).map_or("-1".to_string(), |index| index.to_string());
+                    let interface = crate::emit::named(&param.ty).or_else(|| self.out_interface(param)).and_then(|key| plan.index.get(&key).copied()).map_or(NOT_THERE.to_string(), |index| index.to_string());
                     let _ = writeln!(text, "        void *{a} = s->polite ? held_kind_polite(s, {interface}, {}) : s->null_out >= 0 || s->keep_mode ? held_kind(s, {interface}) : pick_object(s, 1);", i32::from(*optional));
                 }
                 Part::UnknownIn { .. } => {
@@ -407,11 +414,11 @@ impl Writer<'_, '_> {
                     let interface = match part {
                         Part::ObjectOut { .. } => {
                             let param = &method.params[position];
-                            self.out_interface(param).and_then(|key| plan.index.get(&key).copied()).map_or("-1".to_string(), |index| index.to_string())
+                            self.out_interface(param).and_then(|key| plan.index.get(&key).copied()).map_or(NOT_THERE.to_string(), |index| index.to_string())
                         }
-                        Part::BoundOut { .. } => glued.parts.iter().position(|(_, p)| matches!(p, Part::Riid)).map_or("-1".to_string(), |riid| format!("a{riid}_interface")),
+                        Part::BoundOut { .. } => glued.parts.iter().position(|(_, p)| matches!(p, Part::Riid)).map_or(NOT_THERE.to_string(), |riid| format!("a{riid}_interface")),
                         Part::InterfaceOut { riid } => format!("a{riid}_interface"),
-                        _ => "-1".to_string(),
+                        _ => NOT_THERE.to_string(),
                     };
                     let _ = writeln!(after, "        if ({a}) adopt(s, ok ? *{a} : NULL, {interface});");
                     frees.push(a.clone());
@@ -553,9 +560,9 @@ impl Writer<'_, '_> {
                 // Reached: the entry called with `this` the object whose table it is in.
                 let _ = writeln!(cases, "        void *this = pick_this(s, right);\n        if (this == right) s->reached[{case}]++;");
                 case_interface.push(interface_index);
-                case_names.push(format!("{}::{}", key.1, slot.method.name));
+                case_names.push(names::path(&key.1, &slot.method.name));
                 case_apis.push(g.interface_api[key]);
-                let case_place = format!("{}::{}", key.1, slot.method.name);
+                let case_place = names::path(&key.1, &slot.method.name);
                 // The Mapped line's Map and Unmap: the serving glue refuses both (src/api.rs `Exception::Mapped`).
                 let serving_glued = slot.glued.as_ref().filter(|_| g.mapped_line_of(&case_place).is_none());
                 case_asks.push(!g.exceptions().any(|exception| matches!(exception, crate::api::Exception::Kept { getter, .. } if *getter == case_place)));
@@ -569,11 +576,11 @@ impl Writer<'_, '_> {
                 case_optional_outs.push(optional_outs(slot.method));
                 case_glued.push(serving_glued.is_some());
                 case_compared.push(serving_glued.map_or(0, |glued| compared_outs(glued, *case_null_answered.last().unwrap_or(&0))));
-                case_checked.push(serving_glued.is_some_and(|glued| self.has_checked(glued, slot.method, &format!("{}::{}", key.1, slot.method.name))));
+                case_checked.push(serving_glued.is_some_and(|glued| self.has_checked(glued, slot.method, &names::path(&key.1, &slot.method.name))));
                 case_outs.push(serving_glued.map_or(0, out_bits));
                 match serving_glued {
                     Some(glued) => {
-                        let (call, picks) = self.c_call(plan, glued, slot.method, &format!("{}::{}", key.1, slot.method.name), &format!("(*(void ***)right)[{place}]"), Some("this"))?;
+                        let (call, picks) = self.c_call(plan, glued, slot.method, &names::path(&key.1, &slot.method.name), &format!("(*(void ***)right)[{place}]"), Some("this"))?;
                         cases.push_str(&call);
                         limits.extend(limits_of(case, &case_place, picks));
                         called += 1;
@@ -585,7 +592,7 @@ impl Writer<'_, '_> {
                     }
                     None => {
                         let refusal = self.refusal(slot.method).map_err(|why| format!("{}::{}: {why}", key.1, slot.method.name))?;
-                        cases.push_str(&refused_call(&refusal, crate::emit::named(&slot.method.return_type).is_some_and(|k| k.1 == "HRESULT"), &format!("(*(void ***)right)[{place}]"))?);
+                        cases.push_str(&refused_call(&refusal, crate::emit::named(&slot.method.return_type).is_some_and(|k| k.1 == STATUS_TYPE), &format!("(*(void ***)right)[{place}]"))?);
                         called += 1;
                     }
                 }
@@ -626,8 +633,8 @@ impl Writer<'_, '_> {
         let reach = self.reach(plan, &case_interface, &case_makes, &export_makes);
         let _ = writeln!(c, "#define CASES {case}\n#define EXPORTS {}\n", exports.len());
         let interfaces_of_cases: Vec<String> = case_interface.iter().map(ToString::to_string).collect();
-        let _ = writeln!(c, "/* The interface each case's entry is in. */\nstatic const uint16_t CASE_INTERFACE[CASES ? CASES : 1] = {{{}}};\n", if interfaces_of_cases.is_empty() { "0".to_string() } else { interfaces_of_cases.join(NAME_LIST_SEPARATOR) });
-        let flags = |takes: &[bool]| if takes.is_empty() { "0".to_string() } else { takes.iter().map(|takes| if *takes { "1" } else { "0" }).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR) };
+        let _ = writeln!(c, "/* The interface each case's entry is in. */\nstatic const uint16_t CASE_INTERFACE[CASES ? CASES : 1] = {{{}}};\n", if interfaces_of_cases.is_empty() { C_ZERO.to_string() } else { interfaces_of_cases.join(NAME_LIST_SEPARATOR) });
+        let flags = |takes: &[bool]| if takes.is_empty() { C_ZERO.to_string() } else { takes.iter().map(|takes| if *takes { "1" } else { C_ZERO }).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR) };
         let _ = writeln!(c, "/* Whether each case, and each export, takes the id of the interface it hands out. */\nstatic const uint8_t CASE_RIID[CASES ? CASES : 1] = {{{}}};\nstatic const uint8_t EXPORT_RIID[EXPORTS ? EXPORTS : 1] = {{{}}};\n/* Whether each case hands out an object of a kind its parameters do not name by id. */\nstatic const uint8_t CASE_MAKES[CASES ? CASES : 1] = {{{}}};\n", flags(&case_riid), flags(&export_riid), flags(&case_object_out));
         let _ = writeln!(c, "/* Whether each case's call asks the implementation once (else never: a getter answered from what the glue recorded,\n   an exception line); every export's asks it once. */\nstatic const uint8_t CASE_ASKS[CASES ? CASES : 1] = {{{}}};\n", flags(&case_asks));
         let _ = writeln!(c, "/* Whether each case, and each export, takes a description the header's ranges judge (an exception line). */\nstatic const uint8_t CASE_CHECKED[CASES ? CASES : 1] = {{{}}};\nstatic const uint8_t EXPORT_CHECKED[EXPORTS ? EXPORTS : 1] = {{{}}};\n", flags(&case_checked), flags(&export_checked));
@@ -650,9 +657,9 @@ impl Writer<'_, '_> {
         let counts: Vec<String> = (0..plan.interfaces.len()).map(|at| format!("COUNT_OF_{at}")).collect();
         let _ = writeln!(c, "static const uint16_t *const CASES_OF[INTERFACES] = {{{}}};\nstatic const uint32_t CASE_COUNT[INTERFACES] = {{{}}};\n", of.join(NAME_LIST_SEPARATOR), counts.join(NAME_LIST_SEPARATOR));
         let outs: Vec<String> = case_outs.iter().map(|mask| format!("{mask:#x}u")).collect();
-        let _ = writeln!(c, "/* Each case's out-pointers, by parameter position (bit n: parameter n). */\nstatic const uint32_t CASE_OUTS[CASES ? CASES : 1] = {{{}}};\n", if outs.is_empty() { "0".to_string() } else { outs.join(NAME_LIST_SEPARATOR) });
+        let _ = writeln!(c, "/* Each case's out-pointers, by parameter position (bit n: parameter n). */\nstatic const uint32_t CASE_OUTS[CASES ? CASES : 1] = {{{}}};\n", if outs.is_empty() { C_ZERO.to_string() } else { outs.join(NAME_LIST_SEPARATOR) });
         let export_masks: Vec<String> = export_outs.iter().map(|mask| format!("{mask:#x}u")).collect();
-        let _ = writeln!(c, "/* Each export's out-pointers, by parameter position. */\nstatic const uint32_t EXPORT_OUTS[EXPORTS ? EXPORTS : 1] = {{{}}};\n", if export_masks.is_empty() { "0".to_string() } else { export_masks.join(NAME_LIST_SEPARATOR) });
+        let _ = writeln!(c, "/* Each export's out-pointers, by parameter position. */\nstatic const uint32_t EXPORT_OUTS[EXPORTS ? EXPORTS : 1] = {{{}}};\n", if export_masks.is_empty() { C_ZERO.to_string() } else { export_masks.join(NAME_LIST_SEPARATOR) });
         c.push_str(C_RUN);
         let _ = writeln!(c, "static void call_slot(State *s, uint64_t which, void *right) {{\n    switch (which) {{\n{cases}{SELF_CASES}    default: break;\n    }}\n}}\n");
         let _ = writeln!(c, "static void call_export(State *s, const uintptr_t *exports, uint64_t which) {{\n    if (which < EXPORTS) s->reached[CASES + which]++;\n    switch (which) {{\n{export_cases}    default: (void)exports; break;\n    }}\n}}\n");
@@ -677,7 +684,7 @@ impl Writer<'_, '_> {
 
     /// Returns the C caller's number of the interface a kind's objects are first obtained as (its oldest version's), or -1.
     fn kind_interface(&self, plan: &Plan, kind: usize) -> String {
-        plan.index.get(&self.g.kinds[kind].root).map_or("-1".to_string(), ToString::to_string)
+        plan.index.get(&self.g.kinds[kind].root).map_or(NOT_THERE.to_string(), ToString::to_string)
     }
 
     /// Returns whether `param` of the method at `place` is a description an exception line has the glues judge.
@@ -844,9 +851,9 @@ impl OutKind {
         if param.is_in {
             return Some(OutKind::InOut);
         }
-        let array = crate::metadata::attribute_named(&param.attributes, "NativeArrayInfo");
+        let array = crate::metadata::attribute_named(&param.attributes, ARRAY);
         let counted_by = |name: &str| array.is_some_and(|array| array.arguments.iter().any(|(argument, _)| argument == name));
-        if counted_by("CountParamIndex") || crate::metadata::attribute_named(&param.attributes, "MemorySize").is_some() {
+        if counted_by(COUNT_PARAMETER) || crate::metadata::attribute_named(&param.attributes, MEMORY_SIZE).is_some() {
             return Some(OutKind::Counted);
         }
         if array.is_some() {
@@ -867,9 +874,10 @@ fn out_bits(glued: &Glued) -> u32 {
     glued.parts.iter().zip(bits).filter(|((_, part), _)| is_out_pointer(part)).map(|(_, bit)| bit).sum()
 }
 
-/// Returns the out-pointers of an entry through which, passed null, the call goes on, reaches the implementation
-/// exactly as a call with it given does and hands nothing out through it: every parameter the header annotates as
-/// optional and written (`OutKind::of`, of whatever kind), the header's promise.
+/// Returns the out-pointers of an entry that may be null, by the header's promise.
+///
+/// Passed null, the call goes on, reaches the implementation exactly as with it given and hands nothing out through it:
+/// every parameter the header annotates as optional and written (`OutKind::of`, of whatever kind).
 ///
 /// A required one passed null is outside the header's contract: the sweep still passes it null (a status answers
 /// E_POINTER, and nothing may leak), but promises no more. One bit per parameter: an out-pointer past the mask's width
@@ -916,10 +924,11 @@ fn fixed_out_size(part: &Part) -> Option<u64> {
     }
 }
 
-/// Returns the optional out-pointers of an entry the glues serve that the comparing sweep passes null while another out
-/// of a fixed size is written (bit n: parameter n), of the entry's optional out-pointers `optional` (`null_answered`'s,
-/// each below 32): a call with it null must write every other out as a call with it given does, the header's promise
-/// that a null optional out drops only its own answer.
+/// Returns the optional out-pointers the comparing sweep passes null while another out is written.
+///
+/// The other out is of a fixed size, bit n stands for parameter n, and `optional` holds the entry's optional ones
+/// (`null_answered`'s, each below 32). A call with it null must write every other out as a call with it given does: the
+/// header's promise that a null optional out drops only its own answer.
 fn compared_outs(glued: &Glued, optional: u32) -> u32 {
     let fixed: Vec<u32> = glued.parts.iter().enumerate().filter(|(_, (_, part))| fixed_out_size(part).is_some()).filter_map(|(position, _)| u32::try_from(position).ok()).collect();
     (0..u32::BITS).filter(|position| optional >> position & 1 == 1 && fixed.iter().any(|other| other != position)).map(|position| 1 << position).fold(0, core::ops::BitOr::bitor)
@@ -1017,7 +1026,7 @@ impl Writer<'_, '_> {
 /// Writes the C caller crate beside Direct3D 11's direct crate: caller.c, build.rs, lib.rs, the manifest and the test.
 pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) -> Result<String, String> {
     let g = writer.g;
-    let Some(d3d11) = g.apis.iter().position(|api| api.folder == "direct3d-11") else { return Ok(String::new()) };
+    let Some(d3d11) = g.apis.iter().position(|api| api.folder == crate::api::DIRECT3D_11.folder) else { return Ok(String::new()) };
     let interfaces: Vec<Key> = g.interface_api.keys().filter(|key| g.read.interfaces.contains_key(*key)).cloned().collect();
     let index: BTreeMap<Key, usize> = interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect();
     let plan = Plan { interfaces, index };
@@ -1062,11 +1071,11 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let mut uses: Vec<String> = Vec::new();
     for (api, spec) in g.apis.iter().enumerate() {
         if exports.iter().any(|(a, _)| *a == api) {
-            uses.push(format!("use {}_direct as {};", package(spec).replace('-', "_"), direct_alias(spec.folder)));
+            uses.push(format!("use {}_direct as {};", names::crate_name(&package(spec)), direct_alias(spec.folder)));
         }
     }
-    uses.push(format!("use {}_hostile::HostileLibrary;", package(g.apis[d3d11]).replace('-', "_")));
-    let _ = writeln!(lib, "{}\n", uses.join("\n"));
+    uses.push(format!("use {}_hostile::HostileLibrary;", names::crate_name(&package(g.apis[d3d11]))));
+    let _ = writeln!(lib, "{}\n", uses.join(LINE_BREAK));
     let names: Vec<String> = COUNTED.iter().map(|name| format!("\"{name}\"")).collect();
     let _ = writeln!(lib, "/// What one run counts, in the order the C writes them.\npub const COUNTED: [&str; {}] = [{}];\n", COUNTED.len(), names.join(NAME_LIST_SEPARATOR));
     let _ = writeln!(lib, "/// How many exports the C takes.\npub const EXPORTS: usize = {};\n", exports.len());
@@ -1074,7 +1083,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     // A method's or an export's text by its constant in its API's `names` module (src/emit.rs `text_path`), any other
     // text as itself.
     let named = |text: &str| g.text_path(text).map_or_else(|| format!("\"{text}\""), |path| format!("wcontainers_{path}"));
-    let quoted = |names: &mut dyn Iterator<Item = String>| names.map(|name| format!("    {},", named(&name))).collect::<Vec<_>>().join("\n");
+    let quoted = |names: &mut dyn Iterator<Item = String>| names.map(|name| format!("    {},", named(&name))).collect::<Vec<_>>().join(LINE_BREAK);
     let _ = writeln!(lib, "/// Each case of the C, by its place: the table entry it calls, as `Interface::Method`.\npub const CASES: [&str; {}] = [\n{}\n];\n", case_names.len(), quoted(&mut case_names.iter().cloned()));
     let _ = writeln!(lib, "/// Each export the C calls, by its place after the cases.\npub const EXPORT_NAMES: [&str; {}] = [\n{}\n];\n", exports.len(), quoted(&mut exports.iter().map(|(_, name)| name.clone())));
     let unreachable_rows: Vec<String> = unreachable.iter().map(|(name, why)| format!("    ({}, \"{why}\"),", named(name))).collect();
@@ -1082,9 +1091,9 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         lib,
         "/// The cases no object the caller can hold answers, by name, each with why (src/api.rs): never reached, whatever the\n/// run. Every other case and export must be reached.\npub const UNREACHABLE: [(&str, &str); {}] = [\n{}\n];\n",
         unreachable.len(),
-        unreachable_rows.join("\n")
+        unreachable_rows.join(LINE_BREAK)
     );
-    let words = |of: Vec<String>| of.chunks(16).map(|chunk| format!("    {},", chunk.join(NAME_LIST_SEPARATOR))).collect::<Vec<_>>().join("\n");
+    let words = |of: Vec<String>| of.chunks(16).map(|chunk| format!("    {},", chunk.join(NAME_LIST_SEPARATOR))).collect::<Vec<_>>().join(LINE_BREAK);
     let _ = writeln!(
         lib,
         "/// Per case, then per export: the out-pointers (bit n: parameter n) through which, passed null, the call goes on and\n/// hands out nothing, having asked the implementation as the call asks it: every out-pointer the header annotates optional,\n/// of an entry the glues serve.\npub const NULL_ANSWERED: [u32; {}] = [\n{}\n];\n",
@@ -1103,7 +1112,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         lib,
         "/// Every out-pointer of every case, then every export, the header annotates as optional and written: the entry, the\n/// parameter's place and its kind (`OUT_KINDS`).\npub const OPTIONAL_OUTS: [(&str, u32, &str); {}] = [\n{}\n];\n",
         rows.len(),
-        rows.join("\n")
+        rows.join(LINE_BREAK)
     );
     let _ = writeln!(
         lib,
@@ -1140,7 +1149,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     // them (Direct3D 12) is served by its own hostile crate's library.
     let own_library = |api: usize| api != d3d11 && !g.supertraits[d3d11].contains(&api);
     for api in &served {
-        let library = if own_library(*api) { format!("{}_hostile::HostileLibrary", package(g.apis[*api]).replace('-', "_")) } else { "HostileLibrary".to_string() };
+        let library = if own_library(*api) { format!("{}_hostile::HostileLibrary", names::crate_name(&package(g.apis[*api]))) } else { "HostileLibrary".to_string() };
         let _ = writeln!(lib, "    let library_{api} = {}::exports({library});", direct_alias(g.apis[*api].folder));
     }
     let fields: Vec<String> = exports.iter().map(|(api, name)| format!("library_{api}.{name} as usize")).collect();
@@ -1148,9 +1157,9 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     // The recorders, whose answers are known values, the same for the same call: the comparing sweep's implementations,
     // whose own logs count the calls they are asked (the sweep runs on one thread).
     // (Each API's objects are its own recorder crate's types, each crate with a log of its own.)
-    let recorders: Vec<String> = g.apis.iter().filter(|spec| spec.top_trait.is_some()).map(|spec| format!("{}_recorder::logged()", package(spec).replace('-', "_"))).collect();
+    let recorders: Vec<String> = g.apis.iter().filter(|spec| spec.top_trait.is_some()).map(|spec| format!("{}_recorder::logged()", names::crate_name(&package(spec)))).collect();
     let _ = writeln!(lib, "/// How many calls the recorders logged so far, which the comparing sweep reads before and after a call of its own.\nextern \"C\" fn recorders_asked() -> u64 {{\n    let logged = [{}];\n    logged.iter().map(|count| u64::try_from(*count).unwrap_or(u64::MAX)).fold(0, u64::wrapping_add)\n}}\n", recorders.join(NAME_LIST_SEPARATOR));
-    let recorder_of = |api: usize| format!("{}_recorder::Recorder", package(g.apis[if own_library(api) { api } else { d3d11 }]).replace('-', "_"));
+    let recorder_of = |api: usize| format!("{}_recorder::Recorder", names::crate_name(&package(g.apis[if own_library(api) { api } else { d3d11 }])));
     let _ = writeln!(lib, "/// The recorders served as the libraries' exports, each as the address C calls, in C's order.\npub fn recorder_exports() -> Vec<usize> {{");
     for api in &served {
         let _ = writeln!(lib, "    let library_{api} = {}::exports({});", direct_alias(g.apis[*api].folder), recorder_of(*api));
@@ -1159,7 +1168,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     // Every hostile crate whose objects answer an entry or export the null sweep calls with an out-pointer null that is
     // answered by handing out nothing: each counts the calls it is asked on each thread.
     let hostiles: Vec<usize> = writer.asked_apis()?.into_iter().collect();
-    let sums: Vec<String> = hostiles.iter().map(|&api| format!("{}_hostile::asked_here()", package(g.apis[api]).replace('-', "_"))).collect();
+    let sums: Vec<String> = hostiles.iter().map(|&api| format!("{}_hostile::asked_here()", names::crate_name(&package(g.apis[api])))).collect();
     let _ = writeln!(lib, "/// How many calls of the APIs' methods reached the hostile implementations on this thread, which C reads before and\n/// after a call of its own.\nextern \"C\" fn asked_here() -> u64 {{\n    {}\n}}\n", sums.join("\n        .wrapping_add(") + &")".repeat(sums.len().saturating_sub(1)));
     let _ = writeln!(lib, "/// Runs `calls` calls on each of `threads` threads of C, from `seed`, over `exports` (C's order); returns what C counted,\n/// or none when C refused the arguments.\npub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Counted> {{");
     let _ = writeln!(lib, "    if exports.len() != EXPORTS {{\n        return None;\n    }}\n    let mut counts = [0_u64; {}];\n    let mut reached = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];\n    let mut answered = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];", COUNTED.len());
@@ -1175,12 +1184,12 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     // its number, its name, the pick's number in its call, the limit and what is drawn.
     let limit_rows: Vec<String> = limits.iter().map(|limit| format!("    ({}, {}, {}, {}, \"{}\"),", limit.which, named(&limit.name), limit.pick, limit.most, limit.what)).collect();
     let not_swept: Vec<String> = crate::api::LIMITS_NOT_SWEPT.iter().map(|(name, why)| format!("    ({}, \"{why}\"),", named(name))).collect();
-    let _ = writeln!(lib, "/// The limits the limit sweep cannot reach at their value, each with why (src/api.rs `LIMITS_NOT_SWEPT`): each is still\n/// refused one past it.\npub const LIMITS_NOT_SWEPT: [(&str, &str); {}] = [\n{}\n];\n", not_swept.len(), not_swept.join("\n"));
+    let _ = writeln!(lib, "/// The limits the limit sweep cannot reach at their value, each with why (src/api.rs `LIMITS_NOT_SWEPT`): each is still\n/// refused one past it.\npub const LIMITS_NOT_SWEPT: [(&str, &str); {}] = [\n{}\n];\n", not_swept.len(), not_swept.join(LINE_BREAK));
     let _ = writeln!(
         lib,
         "\n/// Every limit of the serving glue on a count or a text the C caller passes, an argument's or a field's of a description\n/// (src/glue.rs `count_limit`, `most_of`; component-object-model's `MOST_TEXT_UNITS`): the case (exports numbered after the\n/// cases), its name, the pick's number among the counts and texts its call draws, the most it takes, and what it is.\npub const LIMITS: [(usize, &str, u32, u64, &str); {}] = [\n{}\n];\n",
         limit_rows.len(),
-        limit_rows.join("\n")
+        limit_rows.join(LINE_BREAK)
     );
     let _ = writeln!(lib, "/// Each limit of `LIMITS` judged by the limit sweep from `seed` over `exports` (C's order), after `calls` calls at random:\n/// per limit the tries the call at the limit took to reach the implementation (`LIMIT_TRIES` when none did), the\n/// implementation's calls it made, and those the same call one past the limit made; none when C refused the arguments.\npub fn limits(seed: u64, calls: u64, exports: &[usize]) -> Option<Vec<[u64; 3]>> {{\n    if exports.len() != EXPORTS {{\n        return None;\n    }}\n    let entries: Vec<u64> = LIMITS.iter().flat_map(|(which, _, pick, most, _)| [u64::try_from(*which).unwrap_or(u64::MAX), u64::from(*pick), *most]).collect();\n    let mut results = vec![0_u64; LIMITS.len() * 3];");
     let _ = writeln!(lib, "    #[expect(unsafe_code, reason = \"the hostile C caller's limit sweep, given our own serving glue's exports and room for its results\")]\n    // SAFETY: `hostile_c_limits` reads `count` words at `exports`, each the address of an export of the serving glue in the\n    // order caller.c's EXPORTS names them, reads three words per entry at `entries` and writes three per entry at `results`,\n    // and calls `recorders_asked`, a function of ours.");
@@ -1205,7 +1214,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     }
     dev.push(format!("{} = {{ path = \"../..\" }}", package(g.apis[d3d11])));
     for spec in g.apis.iter() {
-        if spec.folder != "direct3d-11" {
+        if spec.folder != crate::api::DIRECT3D_11.folder {
             dev.push(format!("{} = {{ path = \"../../../{}\" }}", package(spec), spec.folder));
         }
     }
@@ -2204,8 +2213,9 @@ mod tests {
         assert_eq!(in_read_as_out, Err("I::M: parameter 0 (Value) is not written by its annotation but written by the glue's reading".to_string()));
     }
 
-    /// Checks that a refused entry is called with a random number of each parameter's own C type, a floating-point one
-    /// for a floating-point parameter, whatever its width.
+    /// Checks that a refused entry is called with a random number of each parameter's own C type.
+    ///
+    /// A floating-point parameter gets a floating-point one, whatever its width.
     #[test]
     fn a_refused_entry_is_called_with_floats_for_its_floats() {
         let params = [crate::rust_types::F32, crate::rust_types::F64, crate::rust_types::U32].map(|ty| (String::new(), ty.to_string(), super::super::Writes::Nothing)).to_vec();
@@ -2221,9 +2231,10 @@ mod tests {
         assert_eq!(super::MOST_TEXT_UNITS, 65_536);
     }
 
-    /// Checks that each Rust type the glue's C side names is the C type of the same width and signedness (C's
-    /// `<stdint.h>`, with `intptr_t` and `uintptr_t` for the pointer-sized integers), and a type it has no form for is
-    /// none.
+    /// Checks that each Rust type the glue's C side names is the C type of the same width and signedness.
+    ///
+    /// The C types are `<stdint.h>`'s, with `intptr_t` and `uintptr_t` for the pointer-sized integers; a type of no
+    /// form is none.
     #[test]
     fn each_rust_type_of_the_c_side_is_the_c_type_of_its_width() {
         let pairs = [

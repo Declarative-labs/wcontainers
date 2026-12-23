@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 
 use crate::c_types;
 use crate::names::NAME_LIST_SEPARATOR;
+use crate::rust_types::STATEMENT_END;
 
 /// One parameter (or a function's return, named `return`) as C writes it.
 #[derive(Clone, Debug, Default)]
@@ -427,7 +428,7 @@ pub fn read(texts: &[String]) -> Header {
 const SCANNED_KEYWORDS: &[&str] = &[STRUCT, UNION, c_types::UNSIGNED];
 
 /// The character that ends a declaration (C11 6.7).
-const DECLARATION_END: char = ';';
+const DECLARATION_END: char = STATEMENT_END;
 
 /// The one character besides letters and digits that an identifier may hold (C11 6.4.2.1).
 const IDENTIFIER_UNDERSCORE: char = '_';

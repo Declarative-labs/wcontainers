@@ -190,11 +190,14 @@ pub const OPENGL_ES: Set = Set {
     left_out: &[],
 };
 
+/// The name Khronos's registry gives EGL's interface (`api`).
+pub(super) const EGL_API: &str = "egl";
+
 pub const EGL: Set = Set {
     folder: "egl",
     top: "Egl",
     summary: "EGL, the Khronos interface between OpenGL ES and the platform (ANGLE's libEGL, Mesa's), as a safe trait.",
-    api: "egl",
+    api: EGL_API,
     core_up_to: "1.5",
     command_prefix: "egl",
     value_prefix: "EGL_",

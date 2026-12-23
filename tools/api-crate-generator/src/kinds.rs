@@ -1,5 +1,6 @@
-//! Default deny: every parameter and return of every method the set carries, classified by its metadata type into a
-//! closed list of kinds, each with one rule for how the calling glue treats it.
+//! Default deny: every parameter and return the set carries is of a kind with one rule for the calling glue.
+//!
+//! The kinds are a closed list, and a type's place in the metadata decides which it is.
 //!
 //! A type that fits no kind fails the generator. A kind the system trusts and acts on (a module, a function pointer, a
 //! raw pointer, an integer of pointer width, an object of no kind of the set), or memory lent until a later call that
@@ -17,9 +18,9 @@ use windows_metadata::Type;
 
 use super::{GUID, Generator, Key, Typedef, UNKNOWN, enum_integer, integer_argument, key, named, pointee, primitive};
 use crate::api::{Exception, HANDLES, HandleKind, Hold, Special, Values};
-use crate::metadata::{Attribute, Literal, Method, Record, RecordKind, attribute_named};
-use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR};
-use crate::rust_types;
+use crate::metadata::{ARRAY, Attribute, BYTES_PARAMETER, COM_OUT_POINTER, COUNT_PARAMETER, Literal, MEMORY_SIZE, Method, Record, RecordKind, attribute_named};
+use crate::names::{self, LINE_BREAK, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+use crate::rust_types::{self, GROUP_OPEN};
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, RUST_EXTENSION, TESTS_FOLDER};
 
 /// The closed list of kinds a parameter, a return or a field is of.
@@ -277,9 +278,9 @@ impl Classifier<'_, '_> {
     fn of_pointer(&self, pointer: (&Type, usize, bool), attributes: &[Attribute], out: bool, outer: Option<(&Record, &str)>, place: &str, over: &Override, in_field: bool) -> Kind {
         let (inner, depth, is_const) = pointer;
         let written = out || !is_const && !in_field;
-        let sized = attribute_named(attributes, "MemorySize").is_some() || attribute_named(attributes, "NativeArrayInfo").is_some();
+        let sized = attribute_named(attributes, MEMORY_SIZE).is_some() || attribute_named(attributes, ARRAY).is_some();
         if depth >= 2 {
-            if *inner == Type::Void && attribute_named(attributes, "ComOutPtr").is_some() {
+            if *inner == Type::Void && attribute_named(attributes, COM_OUT_POINTER).is_some() {
                 return Kind::Object("the interface its riid names".to_string());
             }
             if out {
@@ -497,7 +498,7 @@ fn carried<'m>(g: &'m Generator<'_>) -> Vec<(String, String, &'m Method, usize)>
     let mut places = Vec::new();
     for (interface_key, &api) in &g.interface_api {
         for method in &g.read.interfaces[interface_key].methods {
-            places.push((format!("{}::{}", interface_key.1, method.name), interface_key.1.clone(), method, api));
+            places.push((names::path(&interface_key.1, &method.name), interface_key.1.clone(), method, api));
         }
     }
     for (position, spec) in g.apis.iter().enumerate() {
@@ -520,7 +521,7 @@ fn carried<'m>(g: &'m Generator<'_>) -> Vec<(String, String, &'m Method, usize)>
 fn counts_of(method: &Method) -> BTreeSet<usize> {
     let mut counts = BTreeSet::new();
     for param in &method.params {
-        for (attribute, argument) in [("NativeArrayInfo", "CountParamIndex"), ("MemorySize", "BytesParamIndex")] {
+        for (attribute, argument) in [(ARRAY, COUNT_PARAMETER), (MEMORY_SIZE, BYTES_PARAMETER)] {
             if let Some(count) = attribute_named(&param.attributes, attribute).and_then(|a| integer_argument(a, argument))
                 && let Ok(count) = usize::try_from(count)
             {
@@ -680,8 +681,8 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
     }
     for judged in g.apis.iter().flat_map(|api| api.judged.iter()) {
         for name in judged.enumerations {
-            if let Some((method, _)) = name.split_once('(') {
-                let known = g.all_methods.iter().any(|(k, methods)| methods.iter().any(|m| format!("{}::{}", k.1, m.name) == method)) || g.read.functions.values().any(|f| f.name == method);
+            if let Some((method, _)) = name.split_once(GROUP_OPEN) {
+                let known = g.all_methods.iter().any(|(k, methods)| methods.iter().any(|m| names::path(&k.1, &m.name) == method)) || g.read.functions.values().any(|f| f.name == method);
                 if !known {
                     classifier.fail(format!("STALE JUDGMENT: {name} names no method of the metadata read"));
                 }
@@ -694,7 +695,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
     }
     // Every row names a method or an export of the metadata read (a set's slice may cut it; a misspelt name is stale).
     for pin in g.apis.iter().flat_map(|api| api.pins.iter()) {
-        let known = g.all_methods.iter().any(|(k, methods)| methods.iter().any(|m| format!("{}::{}", k.1, m.name) == pin.method)) || g.read.functions.values().any(|f| f.name == pin.method);
+        let known = g.all_methods.iter().any(|(k, methods)| methods.iter().any(|m| names::path(&k.1, &m.name) == pin.method)) || g.read.functions.values().any(|f| f.name == pin.method);
         if !known {
             classifier.fail(format!("STALE ROW: {} names no method of the metadata read", pin.method));
         }
@@ -817,7 +818,7 @@ pub(super) fn check_tests(classified: &Classified, out: &Path, glue_written: boo
     if failures.is_empty() {
         Ok(report)
     } else {
-        Err(format!("{report}\n{}", failures.join("\n")))
+        Err(format!("{report}\n{}", failures.join(LINE_BREAK)))
     }
 }
 

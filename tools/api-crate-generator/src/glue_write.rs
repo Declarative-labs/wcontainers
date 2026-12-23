@@ -4,14 +4,19 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{BYTES_HELPERS, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, MEMORY_WRITER_IMPORT, MOST_ELEMENTS, Part, ValueForm, Writer, Writes, direct_alias, snake, upper};
+use super::{BYTES_HELPERS, GLUED, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, MEMORY_WRITER_IMPORT, MOST_ELEMENTS, Part, ValueForm, Writer, Writes, direct_alias, snake, upper};
 use crate::api::Exception;
 use crate::cheader::LINE_COMMENT_START;
-use crate::emit::{HEADER, HELD_BYTES_TYPE, Key, alias, package};
+use crate::emit::{FAILURE, HEADER, HELD_BYTES_TYPE, INVALID_ARGUMENT, Key, NO_INTERFACE, NO_POINTER, OUT_OF_MEMORY, alias, package};
 use crate::metadata::Method;
-use crate::names::{self, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
-use crate::rust_types::{self, DEFAULT_VALUE, NONE_TEXT, UNIT};
+use crate::names::{self, LINE_BREAK, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+use crate::rust_types::{self, API_PARAMETER, BLOCK_OPEN, DEFAULT_VALUE, GENERIC_OPEN, GROUP_OPEN, NONE_TEXT, NULL_POINTER, READ_BYTES, UNIT, VOLATILE_BYTES, WRITTEN_BYTES};
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE, TESTS_FOLDER};
+
+/// Returns what a serving entry answers an argument it refuses with, where its method has a status and where it has none.
+fn refusal(status: bool) -> &'static str {
+    if status { "Err(E_INVALIDARG)" } else { NONE_TEXT }
+}
 
 /// The unit of the C side's failures the glue answers with.
 const STATUS_IMPORTS: &str = "use wcontainers_component_object_model::constants::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER};";
@@ -26,7 +31,7 @@ pub(super) struct Slot<'m> {
 
 impl Writer<'_, '_> {
     pub(super) fn trait_path(&self, interface_key: &Key) -> String {
-        format!("{}::{}", alias(self.g.apis[self.g.interface_api[interface_key]]), self.g.trait_names[interface_key])
+        names::path(&alias(self.g.apis[self.g.interface_api[interface_key]]), &self.g.trait_names[interface_key])
     }
 
     pub(super) fn method_name(method: &Method) -> String {
@@ -53,11 +58,11 @@ impl Writer<'_, '_> {
             for method in self.g.all_methods.get(&member).into_iter().flatten() {
                 let name = format!("{}_{}", snake(trait_name), snake(&method.name));
                 let glued = if kept.contains(method.name.as_str()) {
-                    match self.glue_of(method, &format!("{}::{}", member.1, method.name)) {
+                    match self.glue_of(method, &names::path(&member.1, &method.name)) {
                         Ok(glued) => Some(glued),
                         Err(why) => {
                             self.not_glued.borrow_mut().push(format!("{}::{}: {why}", member.1, method.name));
-                            self.outcomes.borrow_mut().entry(format!("{}::{}", member.1, method.name)).or_default().reason = Some(why);
+                            self.outcomes.borrow_mut().entry(names::path(&member.1, &method.name)).or_default().reason = Some(why);
                             None
                         }
                     }
@@ -76,7 +81,7 @@ impl Writer<'_, '_> {
         for (name, part) in &glued.parts {
             let c = match part {
                 Part::Value { c, .. } | Part::Count { c } => c.clone(),
-                Part::StructIn { .. } | Part::ValuesIn { .. } | Part::InitialData { .. } | Part::Riid | Part::FixedIn { .. } | Part::TextIn { .. } | Part::Upload { .. } | Part::Descriptor { by_pointer: true, .. } | Part::Descriptors { .. } => "*const u8".to_string(),
+                Part::StructIn { .. } | Part::ValuesIn { .. } | Part::InitialData { .. } | Part::Riid | Part::FixedIn { .. } | Part::TextIn { .. } | Part::Upload { .. } | Part::Descriptor { by_pointer: true, .. } | Part::Descriptors { .. } => READ_BYTES.to_string(),
                 // A descriptor by value: its one field, the address (a SIZE_T), as the structure crosses by value.
                 Part::Descriptor { by_pointer: false, .. } => rust_types::U64.to_string(),
                 // A GPU address by value: a UINT64.
@@ -85,7 +90,7 @@ impl Writer<'_, '_> {
                 Part::ObjectIn { .. } | Part::UnknownIn { .. } => "Raw".to_string(),
                 Part::ObjectsIn { .. } => "*const Raw".to_string(),
                 Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ObjectsOut { .. } => "*mut Raw".to_string(),
-                Part::ValueOut { .. } | Part::StructOut { .. } | Part::BytesOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::CountByPointer => "*mut u8".to_string(),
+                Part::ValueOut { .. } | Part::StructOut { .. } | Part::BytesOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::CountByPointer => WRITTEN_BYTES.to_string(),
             };
             parameters.push((name.clone(), c));
         }
@@ -93,7 +98,7 @@ impl Writer<'_, '_> {
             rust_types::I32.to_string()
         } else if glued.returns_pointer {
             // d3d12.h's C form of a structure returned by value: the caller's pointer, filled and returned.
-            "*mut u8".to_string()
+            WRITTEN_BYTES.to_string()
         } else {
             match &glued.returned {
                 Some(Part::Value { c, .. }) => c.clone(),
@@ -232,17 +237,17 @@ impl Writer<'_, '_> {
                 let bytes = super::times("count", &size);
                 let _ = writeln!(pre, "    let {name}_length: Option<usize> = {count_name}_most.map(|count| {bytes});");
             }
-            let _ = writeln!(inner, "            let {name}_length = {};", fail(&format!("{name}_length"), "E_INVALIDARG"));
+            let _ = writeln!(inner, "            let {name}_length = {};", fail(&format!("{name}_length"), INVALID_ARGUMENT));
         }
         let this_lookup = match bound {
-            Some(_) => format!("let found = {};", fail("object::<V>(KEY, this.addr())", "E_POINTER")),
-            None => format!("let found = {};", fail("module::<M>()", "E_FAIL")),
+            Some(_) => format!("let found = {};", fail("object::<V>(KEY, this.addr())", NO_POINTER)),
+            None => format!("let found = {};", fail("module::<M>()", FAILURE)),
         };
         // A getter whose object stays the same (an exception line): answered again below from what the glue recorded.
         let kept = self.g.exceptions().any(|exception| matches!(exception, Exception::Kept { getter, .. } if *getter == place));
         let _ = writeln!(inner, "            {this_lookup}");
         // Counts past the header's range are refused before any array is read; a keep value reads none.
-        let refused = if status { "Err(E_INVALIDARG)" } else { NONE_TEXT };
+        let refused = refusal(status);
         let mut kept_by: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
         for (count, most, start, keep, keeps) in &glued.ranges {
             let count_name = &glued.parts[*count].0;
@@ -272,15 +277,15 @@ impl Writer<'_, '_> {
             let count_name = &glued.parts[count].0;
             let usize_of = Self::to_usize(glued, count, count_name);
             let Some(most) = super::count_limit(glued, count) else {
-                let _ = writeln!(inner, "            let {name}_count = {};", fail(&usize_of, "E_INVALIDARG"));
+                let _ = writeln!(inner, "            let {name}_count = {};", fail(&usize_of, INVALID_ARGUMENT));
                 return;
             };
             // A count that also counts an array out was judged once above (`pre`, the same limit: `count_limit` gives the
             // element limit to a count of any array out); its judgment is taken, not made again.
             if limited_out.contains(&count) && limited_in.insert(count) {
-                let _ = writeln!(inner, "            let {count_name}_most = {};", fail(&format!("{count_name}_most"), "E_INVALIDARG"));
+                let _ = writeln!(inner, "            let {count_name}_most = {};", fail(&format!("{count_name}_most"), INVALID_ARGUMENT));
             } else if limited_in.insert(count) {
-                let _ = writeln!(inner, "            let {count_name}_most = {};", fail(&format!("{usize_of}.filter(|count| *count <= {most})"), "E_INVALIDARG"));
+                let _ = writeln!(inner, "            let {count_name}_most = {};", fail(&format!("{usize_of}.filter(|count| *count <= {most})"), INVALID_ARGUMENT));
             }
             let _ = writeln!(inner, "            let {name}_count = {count_name}_most;");
         };
@@ -308,20 +313,20 @@ impl Writer<'_, '_> {
                         let built = self.addresses_built(coded, "value", "held");
                         if *optional {
                             // (Read is false only for null, which is none: `read_bytes`.)
-                            let _ = writeln!(inner, "            let {name}_held = match &{name} {{ None => None, Some(value) => Some({}) }};", fail(&judged, "E_INVALIDARG"));
+                            let _ = writeln!(inner, "            let {name}_held = match &{name} {{ None => None, Some(value) => Some({}) }};", fail(&judged, INVALID_ARGUMENT));
                             let _ = writeln!(inner, "            let {name} = {name}.as_ref().zip({name}_held.as_ref()).map(|(value, held)| {built});");
                             args.push(format!("{name}.as_ref()"));
                         } else {
                             let (value, held) = (format!("{name}_value"), format!("{name}_held"));
-                            let _ = writeln!(inner, "            let {value} = {};", fail(name, "E_INVALIDARG"));
-                            let _ = writeln!(inner, "            let {held} = {};", fail(&self.addresses_judged(coded, api_type, &value), "E_INVALIDARG"));
+                            let _ = writeln!(inner, "            let {value} = {};", fail(name, INVALID_ARGUMENT));
+                            let _ = writeln!(inner, "            let {held} = {};", fail(&self.addresses_judged(coded, api_type, &value), INVALID_ARGUMENT));
                             let _ = writeln!(inner, "            let {name} = {};", self.addresses_built(coded, &value, &held));
                             args.push(format!("&{name}"));
                         }
                     } else if !coded.indirect.is_empty() {
                         // Its fields that point at memory of its own, or are objects (src/glue.rs `Indirect`; a structure
                         // given, never optional): each followed once.
-                        let _ = writeln!(inner, "            let mut {name} = {};", fail(name, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let mut {name} = {};", fail(name, INVALID_ARGUMENT));
                         self.indirect_read(&mut inner, coded, name, place, metadata, api_type, status);
                         args.push(format!("&{name}"));
                     } else if *optional {
@@ -329,14 +334,14 @@ impl Writer<'_, '_> {
                         // A description the header's ranges judge (an exception line) is judged as soon as it is read, so
                         // that nothing it counts is read past those ranges.
                         if let Some(rule) = self.g.checked_rule(place, metadata) {
-                            let _ = writeln!(inner, "            if {name}.as_ref().is_some_and(|value| !crate::lengths::{rule}(value)) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
+                            let _ = writeln!(inner, "            if {name}.as_ref().is_some_and(|value| !crate::lengths::{rule}(value)) {{ return {}; }}", refusal(status));
                             judged_early.push(name.clone());
                         }
                         args.push(format!("{name}.as_ref()"));
                     } else {
-                        let _ = writeln!(inner, "            let {name} = {};", fail(name, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name} = {};", fail(name, INVALID_ARGUMENT));
                         if let Some(rule) = self.g.checked_rule(place, metadata) {
-                            let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
+                            let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {}; }}", refusal(status));
                             judged_early.push(name.clone());
                         }
                         args.push(format!("&{name}"));
@@ -354,19 +359,19 @@ impl Writer<'_, '_> {
                     let position = glued.parts.iter().position(|(n, _)| n == name).unwrap_or(usize::MAX);
                     let owner = self.argument_owner(kinds, enum_path.is_some(), place, status);
                     if let Some(keep) = kept_by.get(&position) {
-                        let _ = writeln!(inner, "            let {name}_found = if {keep} || {name}.is_null() {{ None }} else {{ Some({}) }};", fail(&lookup, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}_found = if {keep} || {name}.is_null() {{ None }} else {{ Some({}) }};", fail(&lookup, INVALID_ARGUMENT));
                         if let Some((owned, refused)) = &owner {
                             let _ = writeln!(inner, "            if let Some(held) = &{name}_found && !{owned} {{ {refused} }}");
                         }
                         args.push(format!("{name}_found.as_ref().map(|held| held.{get})"));
                     } else if *optional {
-                        let _ = writeln!(inner, "            let {name}_found = if {name}.is_null() {{ None }} else {{ Some({}) }};", fail(&lookup, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}_found = if {name}.is_null() {{ None }} else {{ Some({}) }};", fail(&lookup, INVALID_ARGUMENT));
                         if let Some((owned, refused)) = &owner {
                             let _ = writeln!(inner, "            if let Some(held) = &{name}_found && !{owned} {{ {refused} }}");
                         }
                         args.push(format!("{name}_found.as_ref().map(|held| held.{get})"));
                     } else {
-                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&lookup, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&lookup, INVALID_ARGUMENT));
                         if let Some((owned, refused)) = &owner {
                             let _ = writeln!(inner, "            {{ let held = &{name}_found; if !{owned} {{ {refused} }} }}");
                         }
@@ -401,16 +406,16 @@ impl Writer<'_, '_> {
                         // elements borrow it.
                         let kind_type = self.kind_type(selected.kind, api_type);
                         let ident = &coded.ident;
-                        let _ = writeln!(inner, "            let {name}_read = {};", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}_read = {};", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
                         let _ = writeln!(inner, "            let {name}_elements = {name}_read.as_chunks::<{chunk}>().0;");
                         let _ = writeln!(inner, "            let mut {name}_found = Vec::new();");
-                        let _ = writeln!(inner, "            let mut {name}: Vec<_> = {};", fail(&format!("{name}_elements.iter().map(|element| decode_{ident}(element)).collect::<Option<Vec<_>>>()"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let mut {name}: Vec<_> = {};", fail(&format!("{name}_elements.iter().map(|element| decode_{ident}(element)).collect::<Option<Vec<_>>>()"), INVALID_ARGUMENT));
                         let _ = writeln!(inner, "            for (element, value) in {name}_elements.iter().zip(&{name}) {{");
                         let _ = writeln!(inner, "                for (at, _) in objects_of_{ident}(value) {{");
                         let _ = writeln!(inner, "                    let address = get_usize(element, at);");
-                        let _ = writeln!(inner, "                    let object = if address == usize::MIN {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, address)"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                    let object = if address == usize::MIN {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, address)"), INVALID_ARGUMENT));
                         if self.descriptor_device_kinds(self.current.get()).contains(&selected.kind) {
-                            let refused = if status { "Err(E_INVALIDARG)" } else { NONE_TEXT };
+                            let refused = refusal(status);
                             let _ = writeln!(inner, "                    if object.as_ref().is_some_and(|held| !crate::heaps::owned_by(held, {}.as_ref())) {{ return {refused}; }}", self.call_device_now(place));
                         }
                         let _ = writeln!(inner, "                    {name}_found.push(object);\n                }}\n            }}");
@@ -422,18 +427,18 @@ impl Writer<'_, '_> {
                         // Each element's texts, copied once each up to its first zero unit; an unended text refuses the
                         // call, and so does a null one unless it may be null (`text_kept`).
                         let _ = writeln!(inner, "            let mut {name} = Vec::new();");
-                        let _ = writeln!(inner, "            for element in {}.as_chunks::<{chunk}>().0 {{", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            for element in {}.as_chunks::<{chunk}>().0 {{", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
                         let _ = writeln!(inner, "                let mut texts = Vec::new();");
                         for (index, (field, _, _, or_null)) in coded.texts.iter().enumerate() {
                             let _ = writeln!(inner, "                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(element, TEXTS_{}[{index}]));", coded.ident.to_ascii_uppercase());
                             let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}'s {field}, as the header declares it for the C side\")]");
                             let _ = writeln!(inner, "                // SAFETY: each element's `{field}` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.");
                             let _ = writeln!(inner, "                let text = unsafe {{ read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) }};");
-                            let _ = writeln!(inner, "                {}", Self::text_kept(*or_null, &fail("text", "E_INVALIDARG")));
+                            let _ = writeln!(inner, "                {}", Self::text_kept(*or_null, &fail("text", INVALID_ARGUMENT)));
                         }
                         let _ = writeln!(inner, "                {name}.push(decode_{}_with(element, texts));\n            }}", coded.ident);
                     } else {
-                        let _ = writeln!(inner, "            let {name}: Vec<_> = {}.as_chunks::<{chunk}>().0.iter().map(|element| {read}).collect();", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}: Vec<_> = {}.as_chunks::<{chunk}>().0.iter().map(|element| {read}).collect();", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
                     }
                     if let Part::StructIn { coded, .. } = element.as_ref()
                         && !coded.addresses.is_empty()
@@ -443,7 +448,7 @@ impl Writer<'_, '_> {
                         // whole or holds texts.)
                         self.bind_call_device(&mut inner, place, &mut call_device);
                         let judged = self.addresses_judged(coded, api_type, "value");
-                        let _ = writeln!(inner, "            let {name}_held: Vec<_> = {};", fail(&format!("{name}.iter().map(|value| {judged}).collect::<Option<Vec<_>>>()"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}_held: Vec<_> = {};", fail(&format!("{name}.iter().map(|value| {judged}).collect::<Option<Vec<_>>>()"), INVALID_ARGUMENT));
                         let built = self.addresses_built(coded, "value", "held");
                         let _ = writeln!(inner, "            let {name}: Vec<_> = {name}.iter().zip(&{name}_held).map(|(value, held)| {built}).collect();");
                     }
@@ -483,14 +488,14 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "                // SAFETY: the metadata's `NativeArrayInfo` names `{}` as the count of `{metadata}`: that many pointers, readable for the call.", method.params[*count].name);
                     let _ = writeln!(inner, "                unsafe {{ read_only_at({name}.cast::<u8>(), {name}_count * size_of::<usize>()) }}\n            }};");
                     let _ = writeln!(inner, "            let mut {name}_found = Vec::new();");
-                    let _ = writeln!(inner, "            for element in {}.as_chunks::<{{ size_of::<usize>() }}>().0 {{", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "            for element in {}.as_chunks::<{{ size_of::<usize>() }}>().0 {{", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "                let address = get_usize(element, usize::MIN);");
                     if let Some((owned, refused)) = &owner {
-                        let _ = writeln!(inner, "                let element = if address == usize::MIN {{ None }} else {{ Some({}) }};", fail(&lookup, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                let element = if address == usize::MIN {{ None }} else {{ Some({}) }};", fail(&lookup, INVALID_ARGUMENT));
                         let _ = writeln!(inner, "                if let Some(held) = &element && !{owned} {{ {refused} }}");
                         let _ = writeln!(inner, "                {name}_found.push(element);");
                     } else {
-                        let _ = writeln!(inner, "                {name}_found.push(if address == usize::MIN {{ None }} else {{ Some({}) }});", fail(&lookup, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                {name}_found.push(if address == usize::MIN {{ None }} else {{ Some({}) }});", fail(&lookup, INVALID_ARGUMENT));
                     }
                     let _ = writeln!(inner, "            }}");
                     let _ = writeln!(inner, "            let {name}: Vec<Option<{held_type}>> = {name}_found.iter().map(|held| held.as_ref().map(|held| held.{get})).collect();");
@@ -501,7 +506,7 @@ impl Writer<'_, '_> {
                 }
                 Part::BytesOut { count, optional } => {
                     let count_name = &glued.parts[*count].0;
-                    let _ = writeln!(inner, "            let {name}_length = {};", fail(&Self::to_usize(glued, *count, count_name), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "            let {name}_length = {};", fail(&Self::to_usize(glued, *count, count_name), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `MemorySize` names `{}` as the byte count of `{metadata}`, which is `Out`: that many bytes, writable for the call.", method.params[*count].name);
                     if *optional {
@@ -510,7 +515,7 @@ impl Writer<'_, '_> {
                         args.push(format!("match {name}.as_mut() {{ Some(bytes) => Some({HELD_BYTES_TYPE} {{ bytes, memory_writer: &mut {name}_writer }}), None => None }}"));
                     } else {
                         let _ = writeln!(inner, "            let {name} = unsafe {{ writable_at({name}, {name}_length) }};");
-                        let _ = writeln!(inner, "            let mut {name} = {};", fail(name, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let mut {name} = {};", fail(name, INVALID_ARGUMENT));
                         let _ = writeln!(inner, "            let mut {name}_writer = MemoryWriter::new();");
                         args.push(format!("{HELD_BYTES_TYPE} {{ bytes: &mut {name}, memory_writer: &mut {name}_writer }}"));
                     }
@@ -524,25 +529,25 @@ impl Writer<'_, '_> {
                         // The description was judged by the header's ranges as soon as it was read (an exception line):
                         // its subresources are at most 2048 slices of 15 mips, under the glue's limit, so no limit of the
                         // glue's is reached here.
-                        let _ = writeln!(inner, "                let count = {};", fail(&format!("crate::lengths::subresources_{suffix}(&{desc_name})"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                let count = {};", fail(&format!("crate::lengths::subresources_{suffix}(&{desc_name})"), INVALID_ARGUMENT));
                     } else if *per_subresource {
-                        let _ = writeln!(inner, "                let count = {};", fail(&format!("crate::lengths::subresources_{suffix}(&{desc_name}).filter(|count| *count <= {MOST_ELEMENTS})"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                let count = {};", fail(&format!("crate::lengths::subresources_{suffix}(&{desc_name}).filter(|count| *count <= {MOST_ELEMENTS})"), INVALID_ARGUMENT));
                     } else {
                         let _ = writeln!(inner, "                let count = 1;");
                     }
                     let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "                // SAFETY: `{metadata}`'s exception line (src/api.rs): {}, each of {size} bytes, readable for the call.", if *per_subresource { "one record per subresource of the description" } else { "one record" });
                     let _ = writeln!(inner, "                let records = unsafe {{ read_only_at({name}, count * {size}) }};");
-                    let _ = writeln!(inner, "                let records = {};", fail("records", "E_INVALIDARG"));
+                    let _ = writeln!(inner, "                let records = {};", fail("records", INVALID_ARGUMENT));
                     let _ = writeln!(inner, "                let mut read = Vec::new();");
                     let _ = writeln!(inner, "                for (index, record) in records.as_chunks::<{size}>().0.iter().enumerate() {{");
                     let _ = writeln!(inner, "                    let {pitch_field} = get_u32(record, {pitch_at});\n                    let {slice_field} = get_u32(record, {slice_at});");
-                    let _ = writeln!(inner, "                    let length = {};", fail(&format!("crate::lengths::initial_length_{suffix}(&{desc_name}, index, {pitch_field}, {slice_field})"), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "                    let length = {};", fail(&format!("crate::lengths::initial_length_{suffix}(&{desc_name}, index, {pitch_field}, {slice_field})"), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "                    let address = core::ptr::with_exposed_provenance::<u8>(get_usize(record, {bytes_at}));");
                     let _ = writeln!(inner, "                    #[expect(unsafe_code, reason = \"{place}: {metadata}'s bytes, as the header declares them for the C side\")]");
                     let _ = writeln!(inner, "                    // SAFETY: `{metadata}`'s exception line (src/api.rs): each record's bytes hold the length its shape's rule gives from the description and the pitches, readable for the call.");
                     let _ = writeln!(inner, "                    let {bytes_field} = unsafe {{ read_only_at(address, length) }};");
-                    let _ = writeln!(inner, "                    let {bytes_field} = {};", fail(bytes_field, "E_INVALIDARG"));
+                    let _ = writeln!(inner, "                    let {bytes_field} = {};", fail(bytes_field, INVALID_ARGUMENT));
                     let _ = writeln!(inner, "                    read.push({path} {{ {bytes_field}, {pitch_field}, {slice_field} }});\n                }}\n                read\n            }};");
                     if *per_subresource {
                         args.push(format!("&{name}_records"));
@@ -556,11 +561,11 @@ impl Writer<'_, '_> {
                     let resource_name = &glued.parts[*resource].0;
                     let region_name = &glued.parts[*region].0;
                     let (subresource_name, row_name, depth_name) = (&glued.parts[*subresource].0, &glued.parts[*row_pitch].0, &glued.parts[*depth_pitch].0);
-                    let _ = writeln!(inner, "            let {name}_length = {};", fail(&format!("upload_length_found(&{resource_name}_found, {subresource_name}, {region_name}.as_ref(), {row_name}, {depth_name})"), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "            let {name}_length = {};", fail(&format!("upload_length_found(&{resource_name}_found, {subresource_name}, {region_name}.as_ref(), {row_name}, {depth_name})"), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: `{metadata}`'s exception line (src/api.rs): the bytes of the box (or the whole subresource) at the pitches, of the length the shape's rule gives from the description the resource was made with, readable for the call.");
                     let _ = writeln!(inner, "            let {name} = unsafe {{ read_only_at({name}, {name}_length) }};");
-                    let _ = writeln!(inner, "            let {name} = {};", fail(name, "E_INVALIDARG"));
+                    let _ = writeln!(inner, "            let {name} = {};", fail(name, INVALID_ARGUMENT));
                     args.push(format!("&{name}"));
                 }
                 Part::TextIn { wide, optional } => {
@@ -577,11 +582,11 @@ impl Writer<'_, '_> {
                         "std::ffi::CString::new(text).unwrap_or_default()".to_string()
                     };
                     if *optional {
-                        let _ = writeln!(inner, "            if {name}_text.is_none() && !{name}_null {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
+                        let _ = writeln!(inner, "            if {name}_text.is_none() && !{name}_null {{ return {}; }}", refusal(status));
                         let _ = writeln!(inner, "            let {name} = {name}_text.map(|text| {convert});");
                         args.push(format!("{name}.as_deref()"));
                     } else {
-                        let _ = writeln!(inner, "            let text = {};", fail(&format!("{name}_text"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let text = {};", fail(&format!("{name}_text"), INVALID_ARGUMENT));
                         let _ = writeln!(inner, "            let {name} = {convert};");
                         args.push(format!("&{name}"));
                     }
@@ -596,7 +601,7 @@ impl Writer<'_, '_> {
                         // caller's null, passed as none.
                         args.push(format!("{name}_found.as_ref().map(|held| held.get())"));
                     } else {
-                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("{name}_found"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("{name}_found"), INVALID_ARGUMENT));
                         args.push(format!("{name}_found.get()"));
                     }
                 }
@@ -605,7 +610,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one GUID, readable for the call.");
                     let _ = writeln!(inner, "            let {name}_read = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
-                    let _ = writeln!(inner, "            if !{name}_read {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
+                    let _ = writeln!(inner, "            if !{name}_read {{ return {}; }}", refusal(status));
                     let _ = writeln!(inner, "            let {name} = decode_guid(&{name}_bytes);");
                 }
                 Part::FixedIn { element, length, size, optional } => {
@@ -621,7 +626,7 @@ impl Writer<'_, '_> {
                         // An optional array the caller passes as null reaches the trait as none.
                         args.push(format!("{name}.as_ref()"));
                     } else {
-                        let _ = writeln!(inner, "            let {name} = {};", fail(name, "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name} = {};", fail(name, INVALID_ARGUMENT));
                         args.push(format!("&{name}"));
                     }
                 }
@@ -639,15 +644,15 @@ impl Writer<'_, '_> {
                         let _ = writeln!(inner, "                // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one descriptor handle (a SIZE_T), readable for the call, or null.");
                         // Not null, it is read; were it not, its zero bytes would be no descriptor (address 0), refused.
                         let _ = writeln!(inner, "                let _ = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
-                        let _ = writeln!(inner, "                Some({})\n            }};", fail(&format!("crate::heaps::{served}::<{heap}>(get_usize(&{name}_bytes, usize::MIN), {judged}call_device.as_ref())"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                Some({})\n            }};", fail(&format!("crate::heaps::{served}::<{heap}>(get_usize(&{name}_bytes, usize::MIN), {judged}call_device.as_ref())"), INVALID_ARGUMENT));
                         if *optional {
                             args.push(format!("{name}_found.as_ref().map(|(heap, index)| {descriptor} {{ heap: heap.value(), index: *index }})"));
                         } else {
-                            let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("{name}_found"), "E_INVALIDARG"));
+                            let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("{name}_found"), INVALID_ARGUMENT));
                             args.push(format!("{descriptor} {{ heap: {name}_found.0.value(), index: {name}_found.1 }}"));
                         }
                     } else {
-                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("usize::try_from({name}).ok().and_then(|address| crate::heaps::{served}::<{heap}>(address, {judged}call_device.as_ref()))"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("usize::try_from({name}).ok().and_then(|address| crate::heaps::{served}::<{heap}>(address, {judged}call_device.as_ref()))"), INVALID_ARGUMENT));
                         args.push(format!("{descriptor} {{ heap: {name}_found.0.value(), index: {name}_found.1 }}"));
                     }
                 }
@@ -657,7 +662,7 @@ impl Writer<'_, '_> {
                     self.bind_call_device(&mut inner, place, &mut call_device);
                     let resource = self.address_resource_type(api_type);
                     let need = Self::need_of(*need, "", false);
-                    let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("crate::buffers::served_buffer::<{resource}>({name}, {need}, call_device.as_ref())"), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("crate::buffers::served_buffer::<{resource}>({name}, {need}, call_device.as_ref())"), INVALID_ARGUMENT));
                     args.push(format!("{} {{ resource: {name}_found.0.value(), offset: {name}_found.1 }}", self.address_path()));
                 }
                 Part::Descriptors { count, range, heap_type, most } => {
@@ -665,17 +670,17 @@ impl Writer<'_, '_> {
                     // and that many from it in its heap; each decoded and judged as one descriptor is.
                     let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
                     let heap_type = self.heap_type_value(*heap_type);
-                    let refused = if status { "Err(E_INVALIDARG)" } else { NONE_TEXT };
+                    let refused = refusal(status);
                     let (count_name, range_name) = (&glued.parts[*count].0, &glued.parts[*range].0);
                     let (count_metadata, range_metadata) = (&method.params[*count].name, &method.params[*range].name);
                     let _ = writeln!(inner, "            if {count_name} > {most} {{ return {refused}; }}");
                     let _ = writeln!(inner, "            let {name}_found = if {count_name} == 0 {{ Vec::new() }} else {{");
-                    let _ = writeln!(inner, "                let {name}_length = if {range_name} != 0 {{ 1 }} else {{ {} }};", fail(&format!("usize::try_from({count_name}).ok()"), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "                let {name}_length = if {range_name} != 0 {{ 1 }} else {{ {} }};", fail(&format!("usize::try_from({count_name}).ok()"), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "                // SAFETY: the descriptor line (src/api.rs): `{metadata}` is one descriptor handle (a SIZE_T) when `{range_metadata}` is TRUE, else `{count_metadata}` of them, readable for the call, or null.");
                     let _ = writeln!(inner, "                let {name}_bytes = unsafe {{ read_only_at({name}, {name}_length * size_of::<usize>()) }};");
-                    let _ = writeln!(inner, "                let {name}_addresses: Vec<usize> = {}.as_chunks::<{{ size_of::<usize>() }}>().0.iter().map(|element| get_usize(element, usize::MIN)).collect();", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
-                    let _ = writeln!(inner, "                {}\n            }};", fail(&format!("crate::heaps::served_list::<{heap}>(&{name}_addresses, {range_name} != 0, {count_name}, {heap_type}, call_device.as_ref())"), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "                let {name}_addresses: Vec<usize> = {}.as_chunks::<{{ size_of::<usize>() }}>().0.iter().map(|element| get_usize(element, usize::MIN)).collect();", fail(&format!("{name}_bytes"), INVALID_ARGUMENT));
+                    let _ = writeln!(inner, "                {}\n            }};", fail(&format!("crate::heaps::served_list::<{heap}>(&{name}_addresses, {range_name} != 0, {count_name}, {heap_type}, call_device.as_ref())"), INVALID_ARGUMENT));
                     let _ = writeln!(inner, "            let {name}: Vec<{descriptor}<'_, {api_type}>> = {name}_found.iter().map(|(heap, index)| {descriptor} {{ heap: heap.value(), index: *index }}).collect();");
                     args.push(format!("&{name}"));
                 }
@@ -708,8 +713,8 @@ impl Writer<'_, '_> {
             _ => None,
         });
         if let Some((resource, subresource)) = &lent_out {
-            let _ = writeln!(inner, "            let lendings = {};", fail(&format!("{resource}_found.part::<Lendings>()"), "E_INVALIDARG"));
-            let _ = writeln!(inner, "            let reservation = {};", fail(&format!("lendings.reserve({subresource})"), "E_INVALIDARG"));
+            let _ = writeln!(inner, "            let lendings = {};", fail(&format!("{resource}_found.part::<Lendings>()"), INVALID_ARGUMENT));
+            let _ = writeln!(inner, "            let reservation = {};", fail(&format!("lendings.reserve({subresource})"), INVALID_ARGUMENT));
         }
         let ending = self.g.exceptions().find_map(|exception| match exception {
             Exception::Lent { until, resource, subresource, .. } if *until == place => Some((names::value_name(resource), names::value_name(subresource))),
@@ -745,7 +750,7 @@ impl Writer<'_, '_> {
                 && let Some(record_key) = self.g.read.records.keys().find(|k| k.1 == *record).cloned()
             {
                 let path = self.record_path(&record_key);
-                let _ = writeln!(inner, "            if let Some(Recorded(recorded)) = found.part::<Recorded<{path}>>()\n                && {} >= recorded.{}\n            {{\n                return {};\n            }}", names::value_name(index), names::value_name(field), if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
+                let _ = writeln!(inner, "            if let Some(Recorded(recorded)) = found.part::<Recorded<{path}>>()\n                && {} >= recorded.{}\n            {{\n                return {};\n            }}", names::value_name(index), names::value_name(field), refusal(status));
             }
         }
         // A value derived from what the glue recorded when the object was made.
@@ -816,7 +821,7 @@ impl Writer<'_, '_> {
                 if let (Part::BoundOut { name: bound_name }, Some(index), Some(riid)) = (part, &bound_index, &riid) {
                     let bound_type = format!("<{api_type} as {top_of_api}>::{bound_name}");
                     let _ = writeln!(inner, "            if let Some(recorded) = related_of(&found, \"{bound_name}\", {index}) {{");
-                    let _ = writeln!(inner, "                let answered = {};", fail(&format!("query::<{bound_type}>(KEY, recorded.address(), &{riid})"), "E_NOINTERFACE"));
+                    let _ = writeln!(inner, "                let answered = {};", fail(&format!("query::<{bound_type}>(KEY, recorded.address(), &{riid})"), NO_INTERFACE));
                     let _ = writeln!(inner, "                return Ok((answered.into_address().get().to_ne_bytes(),));\n            }}");
                 }
             }
@@ -825,15 +830,15 @@ impl Writer<'_, '_> {
             if let Some((_, desc_name)) = self.made_heap(place)
                 && let Some((name, _, _)) = outs.iter().find(|(_, part, _)| matches!(part, Part::InterfaceOut { .. }))
             {
-                let _ = writeln!(inner, "            if !crate::heaps::served_heap_fits(&{desc_name}) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
-                let _ = writeln!(inner, "            let {name}_number = {};", fail("crate::heaps::number()", "E_OUTOFMEMORY"));
+                let _ = writeln!(inner, "            if !crate::heaps::served_heap_fits(&{desc_name}) {{ return {}; }}", refusal(status));
+                let _ = writeln!(inner, "            let {name}_number = {};", fail("crate::heaps::number()", OUT_OF_MEMORY));
             }
             // The GPU address line's making method: a buffer's range taken before the implementation is asked (none left
             // refuses the call); a resource that is no buffer gets none.
             if let Some((_, desc_name)) = self.made_buffer(place)
                 && let Some((name, _, _)) = outs.iter().find(|(_, part, _)| matches!(part, Part::InterfaceOut { .. }))
             {
-                let _ = writeln!(inner, "            let {name}_range = {};", fail(&format!("crate::buffers::range(&{desc_name})"), "E_OUTOFMEMORY"));
+                let _ = writeln!(inner, "            let {name}_range = {};", fail(&format!("crate::buffers::range(&{desc_name})"), OUT_OF_MEMORY));
             }
             let _ = writeln!(inner, "            let {pattern} = {call}{};", if status { "?" } else { "" });
             // Every value of the implementation's the call hands over (its objects, and memory it lends) is shielded at
@@ -874,7 +879,7 @@ impl Writer<'_, '_> {
                         Exception::Lent { until, .. } => until.split(PATH_SEPARATOR).nth(1).map(|method| names::escaped(snake(method))),
                         _ => None,
                     }).unwrap_or_default();
-                    let expression = coded.path.replace('<', "::<");
+                    let expression = coded.path.replace(GENERIC_OPEN, "::<");
                     let _ = writeln!(inner, "            let lent_length = mapped_length_found(&{resource}_found, {subresource}, {name}_value.get().{row}, {name}_value.get().{depth});");
                     let _ = writeln!(inner, "            // The memory lent is the glue's own: whole rows and slices at the pitches the C side is told (bounded by the");
                     let _ = writeln!(inner, "            // description, lengths.rs `within_served_bound_*`); the implementation's bytes fill its start, the rest cleared.");
@@ -925,10 +930,10 @@ impl Writer<'_, '_> {
                         let bound_type = format!("<{api_type} as {top_of_api}>::{bound_name}");
                         let index = bound_index.clone().unwrap_or_default();
                         let riid = riid.clone().unwrap_or_default();
-                        let _ = writeln!(inner, "            let {name}_interfaces = {};", fail(&format!("bound_{}::<{bound_type}>()", snake(bound_name)), "E_NOINTERFACE"));
-                        let _ = writeln!(inner, "            let {name}_served = {};", fail(&format!("serve(KEY, {name}_value.take(), record(), {name}_interfaces)"), "E_OUTOFMEMORY"));
+                        let _ = writeln!(inner, "            let {name}_interfaces = {};", fail(&format!("bound_{}::<{bound_type}>()", snake(bound_name)), NO_INTERFACE));
+                        let _ = writeln!(inner, "            let {name}_served = {};", fail(&format!("serve(KEY, {name}_value.take(), record(), {name}_interfaces)"), OUT_OF_MEMORY));
                         let _ = writeln!(inner, "            relate_at::<V>(KEY, this.addr(), \"{bound_name}\", {index}, {name}_served.weak());");
-                        let _ = writeln!(inner, "            let {name}_answer = {};", fail(&format!("query::<{bound_type}>(KEY, {name}_served.address(), &{riid})"), "E_NOINTERFACE"));
+                        let _ = writeln!(inner, "            let {name}_answer = {};", fail(&format!("query::<{bound_type}>(KEY, {name}_served.address(), &{riid})"), NO_INTERFACE));
                         written.push(format!("{name}_answer"));
                     }
                     Part::InterfaceOut { riid } => {
@@ -949,7 +954,7 @@ impl Writer<'_, '_> {
                             // A judged kind is served only with its device recorded: refused where the call has none (an
                             // export, a method of another kind, or a device no longer alive).
                             let device = if device_maker { "this_weak" } else { NONE_TEXT };
-                            let mut made_record = if judged { fail(&format!("crate::heaps::device_record({device})"), "E_NOINTERFACE") } else { "record()".to_string() };
+                            let mut made_record = if judged { fail(&format!("crate::heaps::device_record({device})"), NO_INTERFACE) } else { "record()".to_string() };
                             let mut entered = String::new();
                             // A heap the descriptor line's making method made: its description and number recorded, and the
                             // heap entered in the numbering once served.
@@ -967,8 +972,8 @@ impl Writer<'_, '_> {
                                 made_record = format!("{{ let mut made = {made_record}; if let Some(range) = {name}_range {{ made.push(Box::new(range)); }} made }}");
                                 entered = format!("crate::buffers::enter::<{kind_type}>(&served); ");
                             }
-                            let served = fail(&format!("serve(KEY, object, {made_record}, {interfaces}::<{kind_type}>)"), "E_OUTOFMEMORY");
-                            let answer = fail(&format!("query::<{kind_type}>(KEY, served.address(), &{riid_name})"), "E_NOINTERFACE");
+                            let served = fail(&format!("serve(KEY, object, {made_record}, {interfaces}::<{kind_type}>)"), OUT_OF_MEMORY);
+                            let answer = fail(&format!("query::<{kind_type}>(KEY, served.address(), &{riid_name})"), NO_INTERFACE);
                             arms.push(format!("{}::UnknownObject::{}(object) => {{ let served = {served}; {entered}{answer} }}", alias(self.g.apis[api_of]), self.g.kinds[kind].name));
                         }
                         arms.push(format!("{}::UnknownObject::Unknown(_) => {{ {refused} }}", alias(self.g.apis[api_of])));
@@ -1029,7 +1034,7 @@ impl Writer<'_, '_> {
                                 let made_type = self.kind_type(made_kind, api_type);
                                 let made_interfaces = self.interfaces_fn(made_kind, self.current.get());
                                 let serve_value = if kinds.len() > 1 { "value".to_string() } else { format!("{name}_value.take()") };
-                                let _ = writeln!(arm, "            {}", fail(&format!("serve(KEY, {serve_value}, {name}_record, {made_interfaces}::<{made_type}>)"), "E_OUTOFMEMORY"));
+                                let _ = writeln!(arm, "            {}", fail(&format!("serve(KEY, {serve_value}, {name}_record, {made_interfaces}::<{made_type}>)"), OUT_OF_MEMORY));
                                 arms.push(arm);
                             }
                             if kinds.len() > 1 {
@@ -1050,7 +1055,7 @@ impl Writer<'_, '_> {
                             }
                             written.push(format!("{name}_served"));
                         } else {
-                            let _ = writeln!(inner, "            let {name}_served = match {name}_value.take() {{ Some(value) => Some({}), None => None }};", fail(&format!("serve(KEY, value, record(), {interfaces}::<{kind_type}>)"), "E_OUTOFMEMORY"));
+                            let _ = writeln!(inner, "            let {name}_served = match {name}_value.take() {{ Some(value) => Some({}), None => None }};", fail(&format!("serve(KEY, value, record(), {interfaces}::<{kind_type}>)"), OUT_OF_MEMORY));
                             written.push(format!("{name}_served"));
                         }
                     }
@@ -1214,10 +1219,10 @@ impl Writer<'_, '_> {
         self.address_kinds(self.current.get()).is_some() && matches!(self.g.addresses_line(), Some(Exception::Addresses { address, .. }) if *address == place)
     }
 
-    /// Returns the entry of the descriptor line's start (`ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart`,
-    /// its handle returned through the pointer C passes) or increment
-    /// (`ID3D12Device::GetDescriptorHandleIncrementSize`), which the serving glue answers itself: none for any other
-    /// place.
+    /// Returns the entry the serving glue answers itself, if `place` is the descriptor line's start or increment.
+    ///
+    /// They are `ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart`, its handle returned through the pointer C
+    /// passes, and `ID3D12Device::GetDescriptorHandleIncrementSize`.
     fn answered_entry(&self, slot: &str, place: &str, refusal: &super::Refusal) -> Option<String> {
         if !self.answers(place) {
             return None;
@@ -1297,9 +1302,10 @@ impl Writer<'_, '_> {
         (*made_by == place).then(|| (heap_kind, names::value_name(desc)))
     }
 
-    /// Returns whether an object argument `held` (a `Found`, or the `Found` enum of a reference of several kinds) is of
-    /// the call's device (the device line, heaps.rs `owned_by`), and the statement refusing the call when it is not:
-    /// for an argument of kinds the line judges by their device, every one of them; none otherwise.
+    /// Returns whether an object argument `held` is of the call's device, and the statement refusing the call when not.
+    ///
+    /// `held` is a `Found`, or the `Found` enum of a reference of several kinds. The device line (heaps.rs `owned_by`)
+    /// judges an argument every kind of which it judges by its device; none otherwise.
     ///
     /// The device is held for the comparison alone: the call holds no reference of it while the implementation runs.
     fn argument_owner(&self, kinds: &[usize], several: bool, place: &str, status: bool) -> Option<(String, &'static str)> {
@@ -1312,9 +1318,10 @@ impl Writer<'_, '_> {
         Some((owned, refused))
     }
 
-    /// Returns, for a serving entry's descriptor, the heap kind's type and the trait's `Descriptor` path, and (once per
-    /// entry) the binding of `call_device`, the device the call is of: the object itself for a method of the device,
-    /// else the device that made it (its record's relation).
+    /// Returns the heap kind's type and the trait's `Descriptor` path of a serving entry's descriptor.
+    ///
+    /// Once per entry it also writes the binding of `call_device`, the device the call is of: the object itself for a
+    /// method of the device, else the device that made it (its record's relation).
     fn descriptor_types(&self, api_type: &str, inner: &mut String, place: &str, bound: &mut bool) -> (String, String) {
         let api = self.current.get();
         let (_, heap_kind) = self.descriptor_kinds(api).unwrap_or((usize::MAX, usize::MAX));
@@ -1359,9 +1366,10 @@ impl Writer<'_, '_> {
         format!("{}::GpuAddress", alias(self.g.apis[self.current.get()]))
     }
 
-    /// Returns the bytes the system reads from a GPU address (src/api.rs `Need`), as an expression over the structure
-    /// `value` holds it in (`value.` is prefixed to a field; empty for an address by value); `wide` when that field is
-    /// already a UINT64.
+    /// Returns the bytes the system reads from a GPU address, as an expression over the structure holding it.
+    ///
+    /// `need` says how (src/api.rs `Need`); `value.` is prefixed to a field, and is empty for an address by value;
+    /// `wide` says that the field is already a UINT64.
     pub(super) fn need_of(need: crate::api::Need, value: &str, wide: bool) -> String {
         match need {
             crate::api::Need::Within => "1_u64".to_string(),
@@ -1385,16 +1393,17 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Writes how the serving glue reads each field of the structure `name` (read from C into `{name}_bytes`, decoded into the
-    /// mutable `name`) that points at memory of its own or is an object (src/glue.rs `Indirect`): what each points at is
-    /// copied once, as many elements as its count field says (none past the glue's limit, `most_of`; none read for a count of zero),
-    /// each element's texts copied up to their first zero unit; an object is one of the serving glue's of the field's kind,
-    /// or null, and an object the descriptor line judges by its device only of the call's device (heaps.rs `owned_by`).
-    /// Anything else refuses the call before the implementation is asked.
+    /// Writes how the serving glue reads each field of `name` that points at memory of its own or is an object.
+    ///
+    /// The structure is read from C into `{name}_bytes` and decoded into the mutable `name` (src/glue.rs `Indirect`).
+    /// What each field points at is copied once, as many elements as its count field says (none past the glue's limit,
+    /// `most_of`; none read for a count of zero), each element's texts up to their first zero unit. An object is one of
+    /// the serving glue's of the field's kind, or null, and one the descriptor line judges by its device only of the
+    /// call's device (heaps.rs `owned_by`). Anything else refuses the call before the implementation is asked.
     #[allow(clippy::too_many_arguments, reason = "the structure's own parts")]
     fn indirect_read(&self, inner: &mut String, coded: &super::Coded, name: &str, place: &str, metadata: &str, api_type: &str, status: bool) {
         let fail = |expression: &str| if status { format!("{expression}.ok_or(E_INVALIDARG)?") } else { format!("{expression}?") };
-        let refused = if status { "Err(E_INVALIDARG)" } else { NONE_TEXT };
+        let refused = refusal(status);
         let judged = self.descriptor_device_kinds(self.current.get());
         for (index, item) in coded.indirect.iter().enumerate() {
             let at_name = format!("{name}_{index}");
@@ -1576,13 +1585,13 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         // Serving entries for this interface's own methods.
         for slot in slots.iter().filter(|slot| slot.interface == *interface_key) {
             if let Some(glued) = &slot.glued
-                && writer.g.mapped_line_of(&format!("{}::{}", slot.interface.1, slot.method.name)).is_none()
+                && writer.g.mapped_line_of(&names::path(&slot.interface.1, &slot.method.name)).is_none()
                 && entries_written.insert(slot.name.clone())
             {
                 let bound = writer.trait_path(&slot.interface);
-                let place = format!("{}::{}", slot.interface.1, slot.method.name);
+                let place = names::path(&slot.interface.1, &slot.method.name);
                 serve.push_str(&writer.serving_entry(&slot.name, slot.method, glued, Some(&bound), "", &place));
-                writer.outcomes.borrow_mut().entry(place.clone()).or_default().serving.insert("glued: the entry calls the implementation".to_string());
+                writer.outcomes.borrow_mut().entry(place.clone()).or_default().serving.insert(format!("{GLUED}: the entry calls the implementation"));
                 writer.glued.borrow_mut().push(place);
             }
         }
@@ -1591,7 +1600,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         // The Mapped line's Map and Unmap: refused by the serving glue (src/api.rs `Exception::Mapped`), whose entry keeps the
         // C signature the calling glue calls the system with.
         for slot in slots.iter().filter(|slot| slot.interface == *interface_key) {
-            let place = format!("{}::{}", slot.interface.1, slot.method.name);
+            let place = names::path(&slot.interface.1, &slot.method.name);
             if writer.g.mapped_line_of(&place).is_none() {
                 continue;
             }
@@ -1610,7 +1619,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             if !entries_written.insert(slot.name.clone()) {
                 continue;
             }
-            let place = format!("{}::{}", slot.interface.1, slot.method.name);
+            let place = names::path(&slot.interface.1, &slot.method.name);
             // The descriptor line's start and increment: answered by the serving glue itself, never asking the
             // implementation (neither is a trait method).
             if let Some(answered) = writer.answered_entry(&slot.name, &place, &refusal) {
@@ -1651,11 +1660,11 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(tables, "    /// `{}`'s table for objects of type `V`.", interface_key.1);
         let _ = writeln!(tables, "    pub const {}: &'static {table} = &{table} {{\n        unknown: unknown_table::<V>(),", upper(trait_name));
         for slot in &slots {
-            if slot.glued.is_some() && writer.g.mapped_line_of(&format!("{}::{}", slot.interface.1, slot.method.name)).is_some() {
+            if slot.glued.is_some() && writer.g.mapped_line_of(&names::path(&slot.interface.1, &slot.method.name)).is_some() {
                 let _ = writeln!(tables, "        {}: {}_refused,", slot.name, slot.name);
             } else if slot.glued.is_some() {
                 let _ = writeln!(tables, "        {}: {}::<V>,", slot.name, slot.name);
-            } else if writer.answers(&format!("{}::{}", slot.interface.1, slot.method.name)) {
+            } else if writer.answers(&names::path(&slot.interface.1, &slot.method.name)) {
                 let _ = writeln!(tables, "        {}: {}_answered::<V>,", slot.name, slot.name);
             } else {
                 let _ = writeln!(tables, "        {}: {}_refused,", slot.name, slot.name);
@@ -1721,7 +1730,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
                 system_entries.push((function.name.clone(), name.clone(), writer.c_signature(&glued)));
                 absent.push(glued.parts.iter().map(|(_, part)| may_be_absent(part)).collect::<Vec<bool>>());
                 export_fields.push((name, writer.fn_type(&glued, false), entry, glued));
-                writer.outcomes.borrow_mut().entry(function.name.clone()).or_default().serving.insert("glued: the export calls the implementation".to_string());
+                writer.outcomes.borrow_mut().entry(function.name.clone()).or_default().serving.insert(format!("{GLUED}: the export calls the implementation"));
                 writer.glued.borrow_mut().push(function.name.clone());
             }
             Err(why) => {
@@ -1782,7 +1791,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             let _ = writeln!(exports_fn, "    unsafe {{ crate::System{top_name}::new(library) }}\n}}\n");
             // Each export by its constant in its API's `names` module, as the test's crate names that crate.
             let named = |c_name: &str| g.text_path(c_name).map_or_else(|| format!("\"{c_name}\""), |path| format!("wcontainers_{path}"));
-            modules_tests = Some(modules_test(top_name, &package(spec).replace('-', "_"), &system_entries, &absent, &named));
+            modules_tests = Some(modules_test(top_name, &names::crate_name(&package(spec)), &system_entries, &absent, &named));
             if let Some(dll) = spec.library {
                 exports_fn.push_str(&system_library(top_name, dll, &system_entries));
             }
@@ -1798,12 +1807,12 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(found_enums, "pub enum {held}<A: {top}> {{");
         let kinds = g.kinds_deriving(interface_key);
         for &kind in &kinds {
-            let _ = writeln!(found_enums, "    {}(Found<{}>),", g.kinds[kind].name, writer.kind_type(kind, "A"));
+            let _ = writeln!(found_enums, "    {}(Found<{}>),", g.kinds[kind].name, writer.kind_type(kind, API_PARAMETER));
         }
         let _ = writeln!(found_enums, "}}\n\nimpl<A: {top}> {held}<A> {{");
         let _ = writeln!(found_enums, "    /// Finds the object at this address, of any of the kinds, or none.\n    pub fn find(address: usize) -> Option<{held}<A>> {{");
         for &kind in &kinds {
-            let _ = writeln!(found_enums, "        if let Some(found) = object::<{}>(KEY, address) {{ return Some({held}::{}(found)); }}", writer.kind_type(kind, "A"), g.kinds[kind].name);
+            let _ = writeln!(found_enums, "        if let Some(found) = object::<{}>(KEY, address) {{ return Some({held}::{}(found)); }}", writer.kind_type(kind, API_PARAMETER), g.kinds[kind].name);
         }
         let _ = writeln!(found_enums, "        None\n    }}\n\n    /// The object as the trait takes it.\n    pub fn get(&self) -> {path}<'_, A> {{\n        match self {{");
         for &kind in &kinds {
@@ -1831,13 +1840,13 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(found_enums, "pub enum UnknownFound<A: {top}> {{");
         let own: Vec<usize> = (0..g.kinds.len()).filter(|&k| g.kinds[k].api == api).collect();
         for &kind in &own {
-            let _ = writeln!(found_enums, "    {}(Found<{}>),", g.kinds[kind].name, writer.kind_type(kind, "A"));
+            let _ = writeln!(found_enums, "    {}(Found<{}>),", g.kinds[kind].name, writer.kind_type(kind, API_PARAMETER));
         }
         let _ = writeln!(found_enums, "    Unknown(Foreign),\n}}\n\nimpl<A: {top}> UnknownFound<A> {{");
         let _ = writeln!(found_enums, "    /// Finds the object at this address: one of ours, else the C side's, of which it takes a reference; none for null.\n    ///\n    /// # Safety\n    /// `raw` is null or a live COM object, for the call.");
         let _ = writeln!(found_enums, "    #[expect(unsafe_code, reason = \"an IUnknown* the C side passes in\")]\n    pub unsafe fn find(raw: Raw) -> Option<UnknownFound<A>> {{\n        #[deny(unsafe_code)]\n        let body = move || {{\n            let address = raw.addr();");
         for &kind in &own {
-            let _ = writeln!(found_enums, "            if let Some(found) = object::<{}>(KEY, address) {{ return Some(UnknownFound::{}(found)); }}", writer.kind_type(kind, "A"), g.kinds[kind].name);
+            let _ = writeln!(found_enums, "            if let Some(found) = object::<{}>(KEY, address) {{ return Some(UnknownFound::{}(found)); }}", writer.kind_type(kind, API_PARAMETER), g.kinds[kind].name);
         }
         let _ = writeln!(found_enums, "            #[expect(unsafe_code, reason = \"an IUnknown* the C side passes in\")]\n            // SAFETY: the caller's promise.\n            let foreign = unsafe {{ ForeignUnknown::from_borrowed(raw) }}?;");
         let _ = writeln!(found_enums, "            Some(UnknownFound::Unknown(Foreign::new(address, Arc::new(foreign))))\n        }};\n        body()\n    }}\n");
@@ -1970,7 +1979,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     let _ = writeln!(serving, "use core::marker::PhantomData;\nuse std::any::Any;\nuse std::sync::{{Arc, Mutex, PoisonError}};\n");
     let _ = writeln!(serving, "use wcontainers_component_object_model::structures::Guid;");
     serving.push_str(STATUS_IMPORTS);
-    serving.push('\n');
+    serving.push(LINE_END);
     let _ = writeln!(serving, "use wcontainers_component_object_model::structures::Foreign;");
     let _ = writeln!(serving, "{MEMORY_WRITER_IMPORT}");
     let _ = writeln!(serving, "use wcontainers_component_object_model_direct::{{IID_IUNKNOWN, MOST_TEXT_UNITS, ForeignUnknown, Found, Interfaces, Lendings, Raw, Recorded, Shadow, Shield, Table, counted, guarded, object, query, read_bytes, read_only_at, read_text, record, record_related, related_of, relate, relate_at, related, related_at, serve, status, unknown_table, writable_at, write_bytes}};\n");
@@ -2015,7 +2024,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     for (ident, test) in writer.union_tests.replace(Vec::new()) {
         // (A test reads its value with the record's decode, which a crate reading no such record does not hold.)
         if data.contains(&format!("fn encode_{ident}(")) && data.contains(&format!("fn decode_{ident}(")) {
-            data.push('\n');
+            data.push(LINE_END);
             data.push_str(&test);
         }
     }
@@ -2043,7 +2052,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     }
     // Every interface crate, and every direct crate.
     let mut aliases = interface_aliases(g);
-    aliases.extend(g.apis.iter().map(|other| (direct_alias(other.folder), format!("{}_direct", package(other).replace('-', "_")))));
+    aliases.extend(g.apis.iter().map(|other| (direct_alias(other.folder), format!("{}_direct", names::crate_name(&package(other))))));
     let mut all = String::new();
     for (name, text) in &files {
         let text = with_aliases(text, &aliases);
@@ -2080,7 +2089,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             let _ = writeln!(manifest, "{}-direct = {{ path = \"../../../{}/implementation/direct\" }}", package(other_spec), other_spec.folder);
         }
     }
-    if all.contains("VolatileBytes") {
+    if all.contains(VOLATILE_BYTES) {
         let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     }
     if all.contains(MEMORY_WRITER_IMPORT) {
@@ -2114,12 +2123,12 @@ pub(crate) fn serialized(text: &str) -> String {
     let mut in_test = false;
     for line in text.lines() {
         out.push_str(line);
-        out.push('\n');
+        out.push(LINE_END);
         if line == "#[test]" {
             in_test = true;
-        } else if in_test && line.starts_with("fn ") && line.ends_with('{') {
+        } else if in_test && line.starts_with("fn ") && line.ends_with(BLOCK_OPEN) {
             out.push_str(SERIAL_LINE);
-            out.push('\n');
+            out.push(LINE_END);
             in_test = false;
         } else if !line.starts_with("#[") {
             in_test = false;
@@ -2194,7 +2203,9 @@ impl Writer<'_, '_> {
     }
 }
 
-/// The system's own library on Windows, linked by name (`dll`, e.g. `d3d11.dll`), and the safe constructor of the calling glue over it.
+/// The system's own library on Windows, linked by name, and the calling glue's safe constructor over it.
+///
+/// The name is `dll`, for example `d3d11.dll`.
 ///
 /// Each entry (C name, field name, C parameters and result) is declared with the parameters the metadata gives and
 /// taken as that field of `Library`, so the promise `new` asks for is kept here, not by its caller. Exports a library's
@@ -2274,7 +2285,7 @@ fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], abse
         for (at, (_, c)) in parameters.iter().enumerate() {
             let c = c.trim();
             if c == "Raw" || (c.starts_with("*const ") && absent.get(at).copied().unwrap_or(false)) {
-                arguments.push(if c == "Raw" { "core::ptr::null_mut()" } else { "core::ptr::null()" }.to_string());
+                arguments.push(if c == "Raw" { NULL_POINTER } else { "core::ptr::null()" }.to_string());
             } else if c == "*mut Raw" || c == "*const Raw" {
                 let _ = writeln!(text, "                let mut place_{at}: Raw = core::ptr::null_mut();");
                 arguments.push(format!("&raw mut place_{at}"));
@@ -2351,13 +2362,13 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
 /// A codec is reached when `users`, the rest of `data`, or the body of a reached codec names it.
 fn without_unused_codecs(data: &str, users: &str) -> String {
     fn words(text: &str) -> BTreeSet<String> {
-        text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map(str::to_string).collect()
+        text.split(|c: char| !(names::in_a_word(c))).map(str::to_string).collect()
     }
     let lines: Vec<&str> = data.lines().collect();
     // Each codec: its name and its lines, from its doc comment to its closing brace at the line's start.
     let mut codecs: Vec<(String, usize, usize)> = Vec::new();
     for (at, line) in lines.iter().enumerate() {
-        let Some(name) = line.strip_prefix("pub fn ").and_then(|rest| rest.split(['(', '<']).next()) else { continue };
+        let Some(name) = line.strip_prefix("pub fn ").and_then(|rest| rest.split([GROUP_OPEN, GENERIC_OPEN]).next()) else { continue };
         if !(name.starts_with("encode_") || name.starts_with("decode_")) {
             continue;
         }
@@ -2366,14 +2377,14 @@ fn without_unused_codecs(data: &str, users: &str) -> String {
     }
     let in_codec = |at: usize| codecs.iter().any(|(_, start, end)| (*start..=*end).contains(&at));
     let mut named = words(users);
-    named.extend(words(&lines.iter().enumerate().filter(|(at, _)| !in_codec(*at)).map(|(_, line)| *line).collect::<Vec<_>>().join("\n")));
+    named.extend(words(&lines.iter().enumerate().filter(|(at, _)| !in_codec(*at)).map(|(_, line)| *line).collect::<Vec<_>>().join(LINE_BREAK)));
     let mut reached: BTreeSet<&str> = BTreeSet::new();
     // Each round reaches at least one more codec or ends: at most one round per codec, and one more that finds none.
     for _ in 0..=codecs.len() {
         let before = reached.len();
         for (name, start, end) in &codecs {
             if named.contains(name) && reached.insert(name.as_str()) {
-                named.extend(words(&lines[*start..=*end].join("\n")));
+                named.extend(words(&lines[*start..=*end].join(LINE_BREAK)));
             }
         }
         if reached.len() == before {
@@ -2381,8 +2392,8 @@ fn without_unused_codecs(data: &str, users: &str) -> String {
         }
     }
     let unreached: Vec<(usize, usize)> = codecs.iter().filter(|(name, _, _)| !reached.contains(name.as_str())).map(|(_, start, end)| (*start, *end)).collect();
-    let mut out: String = lines.iter().enumerate().filter(|(at, _)| !unreached.iter().any(|(start, end)| (*start..=*end).contains(at))).map(|(_, line)| *line).collect::<Vec<_>>().join("\n");
-    out.push('\n');
+    let mut out: String = lines.iter().enumerate().filter(|(at, _)| !unreached.iter().any(|(start, end)| (*start..=*end).contains(at))).map(|(_, line)| *line).collect::<Vec<_>>().join(LINE_BREAK);
+    out.push(LINE_END);
     out
 }
 
@@ -2398,11 +2409,12 @@ fn system_test(folder: &str) -> Option<&'static str> {
 
 /// Returns the alias each interface crate of the set is named by in a generated file, with the crate's own name.
 pub(super) fn interface_aliases(g: &crate::emit::Generator<'_>) -> Vec<(String, String)> {
-    g.apis.iter().map(|api| (alias(api), package(api).replace('-', "_"))).collect()
+    g.apis.iter().map(|api| (alias(api), names::crate_name(&package(api)))).collect()
 }
 
-/// Returns the file `text` with a `use` line for each of `crates` (its alias, its own name) the file names by its alias,
-/// after the file's doc comment and inner attributes.
+/// Returns the file `text` with a `use` line for each of `crates` it names by its alias.
+///
+/// A crate is its alias and its own name; the lines stand after the file's doc comment and inner attributes.
 ///
 /// A name in a `use` line or in a comment line is none.
 pub(super) fn with_aliases(text: &str, crates: &[(String, String)]) -> String {
@@ -2423,6 +2435,17 @@ const IMPORT_START: &str = "use ";
 const FILE_COMMENT_START: &str = "//!";
 const FILE_ATTRIBUTE_START: &str = "#![";
 const LINE_END: char = '\n';
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::refusal;
+
+    /// Checks that a method with a status refuses with E_INVALIDARG and one without answers `None`.
+    #[test]
+    fn a_method_refuses_by_its_status_where_it_has_one() {
+        assert_eq!([refusal(true), refusal(false)], ["Err(E_INVALIDARG)", "None"]);
+    }
+}
 
 #[cfg(test)]
 mod alias_tests {
@@ -2451,8 +2474,8 @@ mod alias_tests {
 pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<String> {
     let g = writer.g;
     let spec = g.apis[api];
-    let recorder = format!("{}_recorder::Recorder", package(spec).replace('-', "_"));
-    let direct = format!("{}_direct", package(spec).replace('-', "_"));
+    let recorder = format!("{}_recorder::Recorder", names::crate_name(&package(spec)));
+    let direct = format!("{}_direct", names::crate_name(&package(spec)));
     let every: BTreeSet<String> = g.interface_api.keys().map(|key| writer.iid(key)).collect();
     let mut calls = String::new();
     for (kind_index, kind) in g.kinds.iter().enumerate().filter(|(_, kind)| kind.api == api) {
@@ -2479,10 +2502,10 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
     for other in g.apis.iter() {
         let named = [" ", "[", "<"].iter().any(|before| text.contains(&format!("{before}{}::", alias(other))));
         if named {
-            imports.push(format!("use {} as {};", package(other).replace('-', "_"), alias(other)));
+            imports.push(format!("use {} as {};", names::crate_name(&package(other)), alias(other)));
         }
     }
-    Some(text.replace("@IMPORTS@", &imports.join("\n")))
+    Some(text.replace("@IMPORTS@", &imports.join(LINE_BREAK)))
 }
 
 /// Which exports are looked up by name instead of linked.

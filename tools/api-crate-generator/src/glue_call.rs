@@ -5,10 +5,10 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use super::{Glued, MOST_ELEMENTS, Part, Writer, direct_alias, snake};
+use super::{GLUED, Glued, MOST_ELEMENTS, Part, Writer, direct_alias, snake};
 use crate::api::{Exception, Hold};
 use crate::emit::{At, HEADER, HELD_BYTES_TYPE, Key, alias};
-use crate::metadata::Method;
+use crate::metadata::{COM_OUT_POINTER, Method};
 
 /// Marks, in a call's arguments, an array the system is asked for twice (how many, then that many), until the two calls are written.
 ///
@@ -30,9 +30,11 @@ impl Writer<'_, '_> {
         Some((kind_of(device)?, kind_of(heap)?))
     }
 
-    /// Returns the expression of the system's object for `held`, an object argument (a reference to the calling glue's
-    /// object, or the trait's `<Interface>Ref` of several kinds, `enum_path`): for kinds the device line judges by
-    /// their device, `fail` first unless the device that made it is the call's (heaps.rs `same_owner`).
+    /// Returns the expression of the system's object for `held`, an object argument.
+    ///
+    /// It is a reference to the calling glue's object, or the trait's `<Interface>Ref` of several kinds (`enum_path`).
+    /// For kinds the device line judges by their device, `fail` comes first unless the device that made it is the
+    /// call's (heaps.rs `same_owner`).
     fn owned_raw(&self, kinds: &[usize], enum_path: Option<&str>, place: &str, fail: &str) -> String {
         let owner = |object: &str| {
             if self.judged_argument(kinds) {
@@ -90,9 +92,10 @@ impl Writer<'_, '_> {
         Some((device_kind, resource_kind))
     }
 
-    /// Returns an expression converting the structure `value` (as the trait holds it) to its C form (`<u64>`), each GPU
-    /// address the system's of a buffer the calling glue recorded, of the call's device `device`, the bytes read within
-    /// its width; an address a field leaves unused passed as zero.
+    /// Returns an expression converting the structure `value`, as the trait holds it, to its C form (`<u64>`).
+    ///
+    /// Each GPU address is the system's of a buffer the calling glue recorded, of the call's device `device`, the bytes
+    /// read within its width; an address a field leaves unused is passed as zero.
     ///
     /// None when any is refused.
     fn addresses_converted(&self, coded: &super::Coded, value: &str, device: &str) -> String {
@@ -116,7 +119,7 @@ impl Writer<'_, '_> {
                 None => format!("{field}: {value}.{field}"),
             })
             .collect();
-        let built = format!("{} {{ {} }}", coded.path.replace('<', "::<"), fields.join(NAME_LIST_SEPARATOR));
+        let built = format!("{} {{ {} }}", coded.path.replace(GENERIC_OPEN, "::<"), fields.join(NAME_LIST_SEPARATOR));
         if let [one] = each.as_slice() {
             return format!("({one}).map(|a0| {built})");
         }
@@ -124,10 +127,12 @@ impl Writer<'_, '_> {
         format!("match ({},) {{ ({},) => Some({built}), _ => None }}", each.join(NAME_LIST_SEPARATOR), bound.join(NAME_LIST_SEPARATOR))
     }
 
-    /// Writes how the calling glue writes each field of the structure `name` (encoded into `{name}_bytes`) that points at memory
-    /// of its own or is an object (src/glue.rs `Indirect`): each points at a copy of the glue's own, its count the copy's
-    /// length, none past the glue's limit (`most_of`, the serving glue's own); an object is the system's, of the call's
-    /// device where the descriptor line judges its kind by its device (heaps.rs `same_owner`); else `fail`.
+    /// Writes how the calling glue writes each field of `name` that points at memory of its own or is an object.
+    ///
+    /// The structure is encoded into `{name}_bytes` (src/glue.rs `Indirect`). Each field points at a copy of the glue's
+    /// own, its count the copy's length, none past the glue's limit (`most_of`, the serving glue's own). An object is
+    /// the system's, of the call's device where the descriptor line judges its kind by its device (heaps.rs
+    /// `same_owner`); else `fail`.
     fn indirect_written(&self, body: &mut String, coded: &super::Coded, name: &str, place: &str, fail: &str) {
         let judged = self.descriptor_device_kinds(self.current.get());
         for (index, item) in coded.indirect.iter().enumerate() {
@@ -267,7 +272,7 @@ impl Writer<'_, '_> {
             let coded = self.codec_of(&record_key)?;
             return Some(format!("decode_{}(&[u8::MIN; size_of::<{}>()])", coded.ident, coded.mirror));
         }
-        if ty.contains(" as ") || ty.starts_with('<') || ty.starts_with('&') {
+        if ty.contains(" as ") || ty.starts_with(GENERIC_OPEN) || ty.starts_with(REFERENCE) {
             return None;
         }
         // A primitive, or an enumeration's or handle's newtype, each of which derives `Default` (zero).
@@ -320,8 +325,10 @@ impl Writer<'_, '_> {
         (nothing, words)
     }
 
-    /// Returns one method of the calling glue, called through `object` (an expression of a `ForeignObject` whose table
-    /// holds `slot`), or through a library's export when `slot` is the export's field.
+    /// Returns one method of the calling glue, called through `object` or through a library's export.
+    ///
+    /// `object` is an expression of a `ForeignObject` whose table holds `slot`; for an export, `slot` is the export's
+    /// field.
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
     fn calling_method(&self, method: &Method, glued: Option<&Glued>, rust_name: &str, inputs: &[(String, String)], result: &str, call_target: &str, slot: &str, this: bool, api_type: &str, place: &str, face: Option<(&str, &str)>) -> String {
         let mut text = String::new();
@@ -344,7 +351,7 @@ impl Writer<'_, '_> {
             for (name, _) in inputs {
                 let _ = writeln!(text, "        let _ = {name};");
             }
-            let why = why.join("; ").replace('\n', " ");
+            let why = why.join("; ").replace(LINE_END, " ");
             let _ = writeln!(text, "        // Refused by its kinds (src/kinds.rs), the system never called: {why}.\n        {}", refused.0);
             text.push_str("    }\n");
             self.calling_outcome(place, format!("refused by its kinds: the system is not called; answers {}", refused.1));
@@ -1074,7 +1081,7 @@ impl Writer<'_, '_> {
         }
         text.push_str(&body);
         text.push_str("    }\n");
-        self.calling_outcome(place, "glued: calls the system".to_string());
+        self.calling_outcome(place, format!("{GLUED}: calls the system"));
         text
     }
 
@@ -1226,7 +1233,7 @@ impl Writer<'_, '_> {
                 for param in &method.params {
                     let Some((inner, 1, _)) = crate::emit::pointee(&param.ty) else { continue };
                     let Some(out_key) = crate::emit::named(inner) else { continue };
-                    if g.interface_api.get(&out_key) == Some(&api) && crate::metadata::attribute_named(&param.attributes, "ComOutPtr").is_some() && g.kinds_deriving(&out_key).len() > 1 {
+                    if g.interface_api.get(&out_key) == Some(&api) && crate::metadata::attribute_named(&param.attributes, COM_OUT_POINTER).is_some() && g.kinds_deriving(&out_key).len() > 1 {
                         several.insert(out_key);
                     }
                 }
@@ -1362,9 +1369,9 @@ impl Writer<'_, '_> {
                 }
                 let slots = self.slots(interface_key);
                 for slot in slots.iter().filter(|slot| self.own_method(slot, interface_key)) {
-                    let place = format!("{}::{}", interface_key.1, slot.method.name);
+                    let place = names::path(&interface_key.1, &slot.method.name);
                     let (inputs, result) = self.trait_signature(slot.method, api, API_OF_AN_OBJECT, &place);
-                    text.push_str(&self.calling_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, "self.object", &slot.name, true, "A", &place, None));
+                    text.push_str(&self.calling_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, "self.object", &slot.name, true, API_PARAMETER, &place, None));
                 }
                 let _ = writeln!(text, "}}\n");
             }
@@ -1388,11 +1395,11 @@ impl Writer<'_, '_> {
                     let saved = self.current.replace(face_api);
                     let slots = self.slots(face);
                     for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
-                        let place = format!("{}::{}", interface_key.1, slot.method.name);
+                        let place = names::path(&interface_key.1, &slot.method.name);
                         // The face's trait names its own API's types (its UnknownRef, its Object enums).
                         let (inputs, result) = self.trait_signature(slot.method, face_api, API_OF_AN_OBJECT, &place);
                         self.current.set(saved);
-                        text.push_str(&self.calling_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, "self.object", &slot.name, true, "A", &place, Some((&face_table, &face_iid))));
+                        text.push_str(&self.calling_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, "self.object", &slot.name, true, API_PARAMETER, &place, Some((&face_table, &face_iid))));
                         self.current.set(face_api);
                     }
                     self.current.set(saved);
@@ -1434,7 +1441,7 @@ impl Writer<'_, '_> {
             if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. })) {
                 top_bindings.push("    type Mapped = ForeignLent;".to_string());
             }
-            let _ = writeln!(text, "impl {top} for {name} {{\n{}\n", top_bindings.join("\n"));
+            let _ = writeln!(text, "impl {top} for {name} {{\n{}\n", top_bindings.join(LINE_BREAK));
             for function in functions {
                 let (rust_name, inputs, result) = self.export_signature(function, api);
                 let glued = exports.iter().find(|(n, _)| *n == snake(&function.name)).map(|(_, g)| *g);
@@ -1470,7 +1477,7 @@ impl Writer<'_, '_> {
                 for function in listed {
                     other_functions.push_str(&self.other_export_text(function, other));
                 }
-                let _ = writeln!(text, "impl {other_top} for {name} {{\n{}\n{other_functions}}}\n", lines.join("\n"));
+                let _ = writeln!(text, "impl {other_top} for {name} {{\n{}\n{other_functions}}}\n", lines.join(LINE_BREAK));
                 let _ = writeln!(text, "impl {other_direct}::System for {name} {{}}\n");
             }
         }
@@ -1478,8 +1485,8 @@ impl Writer<'_, '_> {
     }
 }
 
-use crate::names::{self, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_SUFFIX};
-use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, DEFAULT_VALUE, NONE_TEXT, OPTION_START, RESULT_START, STRUCTURES_MODULE, UNIT};
+use crate::names::{self, LINE_BREAK, LINE_END, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_SUFFIX};
+use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, API_PARAMETER, DEFAULT_VALUE, GENERIC_OPEN, NONE_TEXT, OPTION_START, REFERENCE, RESULT_START, STRUCTURES_MODULE, UNIT};
 
 /// The calling glue's record of the system's memory lent by Map, until its Unmap: by context, resource and subresource.
 const LENT_BOOKKEEPING: &str = r#"/// The system's memory each Map lent and no Unmap has ended, by context, resource and subresource; none while a Map of
@@ -1599,8 +1606,9 @@ mod calling_rule_tests {
         });
     }
 
-    /// Checks that an export's method is named with its API's function prefix stripped, and its signature follows the
-    /// exception lines of the export's own name.
+    /// Checks that an export's method is named with its API's function prefix stripped.
+    ///
+    /// Its signature follows the exception lines of the export's own name.
     ///
     /// Made up: DXGI with the function prefix `Create` and a bound object line on CreateDXGIFactory (its interface id then
     /// asked by the glue, not the caller); then DXGI as it is.

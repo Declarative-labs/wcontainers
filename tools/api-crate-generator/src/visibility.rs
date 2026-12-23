@@ -12,13 +12,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::cheader::{LINE_COMMENT_START, STRUCT_PREFIX};
+use crate::names::{self, LINE_BREAK, LINE_END};
+use crate::rust_types::{BLOCK_CLOSE, BLOCK_OPEN, GENERIC_CLOSE, GENERIC_OPEN, PUBLIC_STRUCT, REFERENCE, STATEMENT_END};
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, RUST_EXTENSION};
+
+/// The mark of a public item.
+const PUBLIC: &str = "pub ";
 
 /// Counts every identifier of `text` into `into`, comments included (a doc naming an item keeps it public).
 fn identifiers(text: &str, into: &mut BTreeMap<String, usize>) {
     let mut word = String::new();
     for ch in text.chars().chain(std::iter::once(' ')) {
-        if ch.is_ascii_alphanumeric() || ch == '_' {
+        if names::in_a_word(ch) {
             word.push(ch);
         } else if !word.is_empty() {
             if !word.starts_with(|c: char| c.is_ascii_digit()) {
@@ -47,13 +52,13 @@ const ITEMS: [&str; 10] = ["unsafe extern \"system\" fn ", "extern \"system\" fn
 
 /// Returns the item a line declares `pub`: its name, or a field's.
 fn declared(line: &str) -> Option<String> {
-    let rest = line.trim_start().strip_prefix("pub ")?;
+    let rest = line.trim_start().strip_prefix(PUBLIC)?;
     let after = ITEMS.iter().find_map(|keyword| rest.strip_prefix(keyword)).or_else(|| {
         // A field: `pub name: Type,`.
-        let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let name: String = rest.chars().take_while(|c| names::in_a_word(*c)).collect();
         (!name.is_empty() && rest[name.len()..].starts_with(':')).then_some(rest)
     })?;
-    let name: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let name: String = after.chars().take_while(|c| names::in_a_word(*c)).collect();
     (!name.is_empty()).then_some(name)
 }
 
@@ -64,19 +69,19 @@ fn signature(lines: &[&str], at: usize) -> String {
     let mut depth = 0_i32;
     for (index, line) in lines[at..].iter().enumerate() {
         // Of a structure's body only its public fields' lines: a private field may hold a type of the crate's own.
-        if !whole_body || index == 0 || line.trim_start().starts_with("pub ") || line.trim_start().starts_with('}') {
+        if !whole_body || index == 0 || line.trim_start().starts_with(PUBLIC) || line.trim_start().starts_with(BLOCK_CLOSE) {
             text.push_str(line);
-            text.push('\n');
+            text.push(LINE_END);
         }
         for ch in line.chars() {
             match ch {
-                '{' => depth += 1,
-                '}' => depth -= 1,
+                BLOCK_OPEN => depth += 1,
+                BLOCK_CLOSE => depth -= 1,
                 _ => {}
             }
         }
-        let opened = line.contains('{');
-        if (!whole_body && (opened || line.trim_end().ends_with(';'))) || (whole_body && depth <= 0 && (opened || line.contains('}') || line.trim_end().ends_with(';'))) {
+        let opened = line.contains(BLOCK_OPEN);
+        if (!whole_body && (opened || line.trim_end().ends_with(STATEMENT_END))) || (whole_body && depth <= 0 && (opened || line.contains(BLOCK_CLOSE) || line.trim_end().ends_with(STATEMENT_END))) {
             break;
         }
     }
@@ -92,11 +97,11 @@ fn named_through(text: &str, paths: &[String], into: &mut BTreeSet<String>) {
         for (at, _) in text.match_indices(&prefix) {
             let before = text[..at].chars().next_back();
             let rest = &text[at + prefix.len()..];
-            if before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+            if before.is_some_and(names::in_a_word) {
                 continue;
             }
-            if let Some(list) = rest.strip_prefix('{') {
-                let end = list.find('}').unwrap_or(list.len());
+            if let Some(list) = rest.strip_prefix(BLOCK_OPEN) {
+                let end = list.find(BLOCK_CLOSE).unwrap_or(list.len());
                 let mut names = BTreeMap::new();
                 identifiers(&list[..end], &mut names);
                 into.extend(names.into_keys());
@@ -105,16 +110,16 @@ fn named_through(text: &str, paths: &[String], into: &mut BTreeSet<String>) {
                 let mut depth = 0_usize;
                 let span: String = rest
                     .chars()
-                    .take_while(|c| match c {
-                        '<' => {
+                    .take_while(|c| match *c {
+                        GENERIC_OPEN => {
                             depth += 1;
                             true
                         }
-                        '>' => {
+                        GENERIC_CLOSE => {
                             depth = depth.saturating_sub(1);
                             true
                         }
-                        _ => c.is_ascii_alphanumeric() || *c == '_' || *c == ':' || depth > 0 && matches!(c, ' ' | ',' | '&' | '\''),
+                        _ => names::in_a_word(*c) || *c == ':' || depth > 0 && matches!(*c, ' ' | ',' | REFERENCE | '\''),
                     })
                     .collect();
                 let mut names = BTreeMap::new();
@@ -157,8 +162,8 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
         if own.is_empty() {
             continue;
         }
-        let package = format!("wcontainers_{}_direct", folder.replace('-', "_"));
-        let paths = [package.clone(), format!("{}_direct", folder.replace('-', "_"))];
+        let package = format!("wcontainers_{}_direct", names::crate_name(folder));
+        let paths = [package.clone(), format!("{}_direct", names::crate_name(folder))];
         let mut others: BTreeSet<String> = BTreeSet::new();
         // Any name another crate's text holds: an associated item or method is reached through a value, not a path.
         let mut others_loose: BTreeMap<String, usize> = BTreeMap::new();
@@ -166,7 +171,7 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
         for (path, text) in &texts {
             if own.contains(path) {
                 // In its own crate, a use is code: a comment naming an item uses nothing.
-                let code: String = text.lines().filter(|line| !line.trim_start().starts_with(LINE_COMMENT_START)).collect::<Vec<_>>().join("\n");
+                let code: String = text.lines().filter(|line| !line.trim_start().starts_with(LINE_COMMENT_START)).collect::<Vec<_>>().join(LINE_BREAK);
                 identifiers(&code, &mut inside);
             } else {
                 named_through(text, &paths, &mut others);
@@ -188,7 +193,7 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
                     continue;
                 }
                 // A field follows its structure (below); only items are declarations of their own.
-                let is_item = line.trim_start().strip_prefix("pub ").is_some_and(|rest| ITEMS.iter().any(|keyword| rest.starts_with(keyword)));
+                let is_item = line.trim_start().strip_prefix(PUBLIC).is_some_and(|rest| ITEMS.iter().any(|keyword| rest.starts_with(keyword)));
                 if let Some(name) = declared(line).filter(|_| is_item) {
                     if allows_dead || in_dead_code_impl(&lines, at) {
                         dead_allowed.insert(name.clone());
@@ -239,27 +244,27 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
             let mut structure: Option<bool> = None;
             for line in text.lines() {
                 let trimmed = line.trim_start();
-                if let Some(rest) = trimmed.strip_prefix("pub struct ").or_else(|| trimmed.strip_prefix("pub(crate) struct ")) {
-                    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-                    if rest.trim_end().ends_with('{') {
-                        structure = Some(public.contains(&name) && trimmed.starts_with("pub struct "));
+                if let Some(rest) = trimmed.strip_prefix(PUBLIC_STRUCT).or_else(|| trimmed.strip_prefix("pub(crate) struct ")) {
+                    let name: String = rest.chars().take_while(|c| names::in_a_word(*c)).collect();
+                    if rest.trim_end().ends_with(BLOCK_OPEN) {
+                        structure = Some(public.contains(&name) && trimmed.starts_with(PUBLIC_STRUCT));
                     }
                 }
-                let is_field = structure.is_some() && line.starts_with("    pub ") && !ITEMS.iter().any(|keyword| line.trim_start()["pub ".len()..].starts_with(keyword));
+                let is_field = structure.is_some() && line.starts_with("    pub ") && !ITEMS.iter().any(|keyword| line.trim_start()[PUBLIC.len()..].starts_with(keyword));
                 if is_field && !line.contains('$') {
                     if structure == Some(true) {
                         written.push_str(line);
                         kept += 1;
                     } else {
-                        written.push_str(&line.replacen("pub ", "pub(crate) ", 1));
+                        written.push_str(&line.replacen(PUBLIC, "pub(crate) ", 1));
                         narrowed += 1;
                     }
-                    written.push('\n');
+                    written.push(LINE_END);
                     continue;
                 }
                 match declared(line).filter(|_| !line.contains('$')) {
                     Some(name) if !public.contains(&name) => {
-                        written.push_str(&line.replacen("pub ", "pub(crate) ", 1));
+                        written.push_str(&line.replacen(PUBLIC, "pub(crate) ", 1));
                         narrowed += 1;
                     }
                     Some(_) => {
@@ -268,7 +273,7 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
                     }
                     None => written.push_str(line),
                 }
-                written.push('\n');
+                written.push(LINE_END);
             }
             std::fs::write(path, written).map_err(|error| format!("{}: {error}", path.display()))?;
         }

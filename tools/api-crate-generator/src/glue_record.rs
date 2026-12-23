@@ -12,9 +12,9 @@ use super::{ATOMIC_INVARIANT_DEPENDENCY, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, Pa
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
-use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX};
-use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, DEFAULT_VALUE, LIST_START, NONE_TEXT, OPTION_START, RESULT_START, SLICE_START, STRUCTURES_MODULE, UNIT};
-use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
+use crate::names::{self, LINE_BREAK, LINE_END, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX};
+use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, DEFAULT_VALUE, GENERIC_CLOSE, GENERIC_OPEN, LIST_CLOSE, LIST_START, NONE_TEXT, OPTION_START, REFERENCE, RESULT_START, SLICE_START, STRUCTURES_MODULE, UNIT, VOLATILE_BYTES};
+use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, RECORDER_FOLDER};
 
 /// A method's answer as the recorder's body answers it (recorder.rs).
 ///
@@ -98,23 +98,25 @@ fn bound_object_answer(result: &str, made: String) -> String {
     if result.starts_with(RESULT_START) { format!("{made}.ok_or(E_NOTIMPL)") } else { made }
 }
 
-/// Returns the generator's failure where an element of a recorder's known list at `place` holds a C union (`why`,
-/// src/glue_hostile.rs `Shapes::known_without_union`): its known bytes are folded from a salt, and a list's elements
-/// take none (each element is the same expression).
+/// Returns the generator's failure where an element of a recorder's known list at `place` holds a C union.
+///
+/// A union's known bytes are folded from a salt (`why`, src/glue_hostile.rs `Shapes::known_without_union`), and a
+/// list's elements take none, since each is the same expression.
 fn known_element_failure(place: &str, why: &str) -> String {
     format!("KNOWN LIST {place}: {why}, and a list's elements take no salt")
 }
 
 /// Returns the crate alias of an API's recorder.
 pub(super) fn recorder_alias(folder: &str) -> String {
-    format!("{}_recorder", folder.replace('-', "_"))
+    format!("{}_recorder", names::crate_name(folder))
 }
 
 /// The length of the bytes the recorder lends for each Map, and the pitches it answers: one 64 KiB page, rows of 4 KiB.
 pub(super) const MAPPED: (u32, u32, u32) = (1 << 16, 1 << 12, 1 << 16);
 
-/// The value the hostile implementation answers where an exception line says the answer is one of a list (src/api.rs
-/// `Exception::OneOf`) and two or more are asked: no D3D_FEATURE_LEVEL is 1.
+/// The value the hostile implementation answers where the answer must be one of a list of two or more.
+///
+/// An exception line says so (src/api.rs `Exception::OneOf`), and no D3D_FEATURE_LEVEL is 1.
 const NOT_ASKED: i32 = 1;
 /// How far past the defaults' largest value the hostile implementation's answer to an empty list is.
 ///
@@ -150,7 +152,7 @@ fn presence_of(name: &str, ty: &str) -> Option<String> {
     if !ty.contains(API_ITSELF) {
         return None;
     }
-    let element = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']'))?;
+    let element = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE))?;
     (!element.trim().starts_with(OPTION_START)).then(|| format!("{name}.len()"))
 }
 
@@ -288,10 +290,18 @@ fn shortened(call: String) -> String {
     if call.len() <= LONGEST_LOGGED || call.contains(IDENTITY_MARK) {
         return call;
     }
-    let mut digest = std::hash::DefaultHasher::new();
-    call.hash(&mut digest);
     let start: String = call.chars().take(LOGGED_OF_LONGER).collect();
-    format!("{start}, {} bytes of digest {:016x}", call.len(), digest.finish())
+    format!("{start}, {} bytes of digest {:016x}", call.len(), digest(&call))
+}
+
+/// What the 64-bit FNV-1a digest starts from, and what it is multiplied by after each byte.
+/// (https://www.rfc-editor.org/rfc/rfc9923.html)
+const DIGEST_START: u64 = 0xcbf2_9ce4_8422_2325;
+const DIGEST_FACTOR: u64 = 0x100_0000_01b3;
+
+/// Returns the 64-bit FNV-1a digest of `text`.
+fn digest(text: &str) -> u64 {
+    text.bytes().fold(DIGEST_START, |digest, byte| (digest ^ u64::from(byte)).wrapping_mul(DIGEST_FACTOR))
 }
 
 /// Logs one call's arguments (`shortened`).
@@ -391,20 +401,32 @@ impl Drop for Live {
 
 #[cfg(test)]
 mod shortened_tests {
-    use super::{LONGEST_LOGGED, named, shortened};
+    use super::{LONGEST_LOGGED, arguments_logged, arguments_since, digest, named, record_arguments};
 
-    /// Only longer arguments that name no object are shortened, and two that differ anywhere are told apart.
+    /// Returns what the log holds of the call `call`, whose text starts with two `a`s as no other test's does.
+    fn logged(call: String) -> Vec<String> {
+        let from = arguments_logged();
+        record_arguments(call);
+        arguments_since(from).into_iter().filter(|logged| logged.starts_with("aa")).collect()
+    }
+
+    /// The digest is the one its authors publish for these texts.
     #[test]
-    fn long_arguments_are_told_apart_without_being_held() {
+    fn the_digest_is_the_published_one() {
+        assert_eq!(["", "a", "foobar"].map(digest), [0xcbf2_9ce4_8422_2325, 0xaf63_dc4c_8601_ec8c, 0x8594_4171_f739_67e8]);
+    }
+
+    /// Only longer arguments that name no object are shortened, to their start, their length and their digest.
+    #[test]
+    fn long_arguments_are_logged_by_start_length_and_digest() {
         let whole = "a".repeat(LONGEST_LOGGED);
-        assert_eq!(shortened(whole.clone()), whole);
-        let longer = shortened(format!("{whole}b"));
-        assert!(longer.starts_with(&whole[..1024]) && longer.contains(", 1048577 bytes of digest ") && longer.len() < 1100, "{longer}");
-        assert_eq!(longer, shortened(format!("{whole}b")));
-        assert_ne!(longer, shortened(format!("{whole}c")));
-        assert_ne!(longer, shortened(format!("{whole}ab")));
+        assert_eq!(logged(whole.clone()), [whole.as_str()]);
+        let start = "a".repeat(1024);
+        // (The digests were computed apart from this code.)
+        assert_eq!(logged(format!("{whole}b")), [format!("{start}, 1048577 bytes of digest 68d9aa470ef1f1a5")]);
+        assert_eq!(logged(format!("{whole}c")), [format!("{start}, 1048577 bytes of digest 68d9a9470ef1eff2")]);
         let named = format!("{whole}{}", named("Kind", 7));
-        assert_eq!(shortened(named.clone()), named);
+        assert_eq!(logged(named.clone()), [named]);
     }
 }
 "#;
@@ -552,11 +574,12 @@ fn recorded_bytes(counted: bool) -> String {
     RECORDED_BYTES.replace("@COUNTER@", counter).replace("@COUNTED@", counted_words).replace("@COUNTED_WRITE@", counted_write).replace("@COUNT_READ@", read).replace("@COUNT_WRITE@", write)
 }
 
-/// Returns whether the recorder of the API in `folder` names the objects it answers (`answer_next`, RECORDER_ANSWERS),
-/// as the tests written beside Direct3D 11's recorder (src/emit.rs RECORDER_TESTS) and Direct3D 12's descriptor test
-/// do.
+/// Returns whether the recorder of the API in `folder` names the objects it answers (`answer_next`).
+///
+/// The tests beside Direct3D 11's recorder (src/emit.rs RECORDER_TESTS) and Direct3D 12's descriptor test need it
+/// (RECORDER_ANSWERS).
 fn answers_named(folder: &str) -> bool {
-    folder == "direct3d-11" || folder == "direct3d-12"
+    folder == crate::api::DIRECT3D_11.folder || folder == "direct3d-12"
 }
 
 /// The objects a test names for the recorder's next makings to answer, in the recorder `answers_named` names.
@@ -593,7 +616,7 @@ impl Writer<'_, '_> {
             if let Some(value) = self.struct_values.borrow().get(ty) {
                 return Some(value.clone());
             }
-            if ty.contains(STRUCTURES_MODULE) || ty.contains(" as ") || ty.starts_with('<') {
+            if ty.contains(STRUCTURES_MODULE) || ty.contains(" as ") || ty.starts_with(GENERIC_OPEN) {
                 return None;
             }
             Some(rust_types::DEFAULT_VALUE.to_string())
@@ -652,9 +675,10 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Returns an expression naming the object or objects an argument `name` of Rust type `ty` holds by their
-    /// identities (`#n`, `none` for an object left out, `foreign` for an object of another implementation): one object,
-    /// an optional one, a reference of several kinds, or a list of optional objects; none for any other form.
+    /// Returns an expression naming, by their identities, the objects an argument `name` of type `ty` holds.
+    ///
+    /// An object is `#n`, one left out `none`, one of another implementation `foreign`. The argument is one object, an
+    /// optional one, a reference of several kinds, or a list of optional objects; none for any other form.
     pub(super) fn identity_of(&self, name: &str, ty: &str) -> Option<String> {
         let ty = ty.trim();
         if let Some(addressed) = self.address_identity(name, ty) {
@@ -663,14 +687,14 @@ impl Writer<'_, '_> {
         if let Some(held) = self.held_identity(name, ty) {
             return Some(held);
         }
-        if let Some(inner) = ty.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(inner) = ty.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
             let one = self.identity_of("object", inner)?;
             if inner.trim().starts_with(SLICE_START) {
                 return Some(format!("{name}.map(|object| {one})"));
             }
             return Some(format!("{name}.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})"));
         }
-        if let Some(element) = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(element) = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE)) {
             let element = element.trim();
             // A list of descriptors: each by its heap's identity and its index.
             if let Some(one) = self.descriptor_identity("object", element) {
@@ -680,7 +704,7 @@ impl Writer<'_, '_> {
             if let Some(one) = self.held_identity("object", &format!("&{element}")) {
                 return Some(format!("{name}.iter().map(|object| {one}).collect::<Vec<_>>()"));
             }
-            let inner = element.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>'))?;
+            let inner = element.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE))?;
             let one = self.identity_of("object", inner)?;
             return Some(format!("{name}.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})).collect::<Vec<_>>()"));
         }
@@ -693,7 +717,7 @@ impl Writer<'_, '_> {
             return Some(one);
         }
         // (Every reference enum of the traits is `<Name>Ref<'_, Self::Api>` or `<Name>Ref<'_, Self>`.)
-        let (path, _) = ty.split_once('<')?;
+        let (path, _) = ty.split_once(GENERIC_OPEN)?;
         if !path.ends_with(REFERENCE_SUFFIX) {
             return None;
         }
@@ -743,11 +767,11 @@ impl Writer<'_, '_> {
                 .collect();
             Some(format!("format!(\"{{:?}}\", {path} {{ {} }})", fields.join(NAME_LIST_SEPARATOR)))
         };
-        let path_of = |inner: &str| inner.trim().trim_start_matches('&').split_once('<').map(|(path, _)| path.to_string());
-        if let Some(inner) = ty.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+        let path_of = |inner: &str| inner.trim().trim_start_matches(REFERENCE).split_once(GENERIC_OPEN).map(|(path, _)| path.to_string());
+        if let Some(inner) = ty.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
             return Some(format!("{name}.map(|value| {})", structure("value", &path_of(inner)?)?));
         }
-        if let Some(element) = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(element) = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE)) {
             return Some(format!("{name}.iter().map(|value| {}).collect::<Vec<_>>()", structure("value", &path_of(element)?)?));
         }
         structure(name, &path_of(ty)?)
@@ -767,8 +791,8 @@ impl Writer<'_, '_> {
     /// hostile implementation names each object with the path of its field (`named_at`), and notes that path in
     /// `object_paths`.
     fn held_shown(&self, name: &str, ty: &str, at: &str) -> Option<(String, Vec<String>)> {
-        let bare = ty.strip_prefix('&')?.trim();
-        let (path, generics) = bare.split_once('<')?;
+        let bare = ty.strip_prefix(REFERENCE)?.trim();
+        let (path, generics) = bare.split_once(GENERIC_OPEN)?;
         // (Only a structure is passed by reference over the API: a reference enum, a descriptor or an address by value.)
         if generics != "'_, Self::Api>" {
             return None;
@@ -782,7 +806,7 @@ impl Writer<'_, '_> {
             // (A value by its `Debug`, an object or a member by its own text.)
             let debug = || format!("{field}: {{:?}}");
             // `Option<<A as path::Top>::Kind>`: the object by its identity.
-            let object = field_type.strip_prefix("Option<&'a <A as ").and_then(|rest| rest.strip_suffix('>')).and_then(|rest| rest.split_once(">::"));
+            let object = field_type.strip_prefix("Option<&'a <A as ").and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)).and_then(|rest| rest.split_once(">::"));
             let variants = self.shapes.borrow().variants_of(field_type);
             match object {
                 Some((top, kind)) => {
@@ -800,10 +824,10 @@ impl Writer<'_, '_> {
                 // reference is shown.
                 None if variants.is_some() => {
                     let variants = variants.unwrap_or_default();
-                    let enum_path = field_type.split_once('<').map_or(field_type.as_str(), |(bare, _)| bare);
+                    let enum_path = field_type.split_once(GENERIC_OPEN).map_or(field_type.as_str(), |(bare, _)| bare);
                     let mut arms = Vec::new();
                     for (variant, member) in &variants {
-                        let member = member.split_once('<').map_or(member.as_str(), |(bare, _)| bare);
+                        let member = member.split_once(GENERIC_OPEN).map_or(member.as_str(), |(bare, _)| bare);
                         let (pattern, member_values) = self.held_shown("member", &format!("&{member}<'_, Self::Api>"), &format!("{at}{field}.{variant}."))?;
                         arms.push(format!("{enum_path}::{variant}(member) => format!(\"{variant}({pattern})\", {})", member_values.join(NAME_LIST_SEPARATOR)));
                     }
@@ -825,7 +849,7 @@ impl Writer<'_, '_> {
 
     /// Returns a descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index (`#n@i`); none for any other type.
     fn descriptor_identity(&self, name: &str, ty: &str) -> Option<String> {
-        let (path, _) = ty.trim().split_once('<')?;
+        let (path, _) = ty.trim().split_once(GENERIC_OPEN)?;
         let api = self.g.descriptor_api()?;
         if path != format!("{}::Descriptor", alias(self.g.apis[api])) {
             return None;
@@ -847,7 +871,7 @@ impl Writer<'_, '_> {
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
     fn recorded_method(&self, method: &Method, glued: Option<&Glued>, rust_name: &str, inputs: &[(String, String)], result: &str, place: &str, from: usize) -> String {
         let text = self.recorded_method_text(method, glued, rust_name, inputs, result, place, from);
-        match text.split_once('\n') {
+        match text.split_once(LINE_END) {
             Some((signature, body)) => format!("{signature}\n{}", super::hostile::with_known(body.to_string(), "")),
             None => text,
         }
@@ -946,7 +970,7 @@ impl Writer<'_, '_> {
                     // Objects are not compared by value: which are there is, so that a glue dropping one is seen.
                     shown.push(format!("{name}={{:?}}"));
                     shown_values.push(presence);
-                } else if ty.contains(API_ITSELF) || ty.contains("VolatileBytes") {
+                } else if ty.contains(API_ITSELF) || ty.contains(VOLATILE_BYTES) {
                     shown.push(format!("{name}=an object or the caller's bytes"));
                 } else {
                     shown.push(format!("{name}={{:?}}"));
@@ -962,7 +986,7 @@ impl Writer<'_, '_> {
         }
         // The hostile implementation uses every byte lent to it, as the system writes and reads all it is told of.
         if self.hostile.get() {
-            for (name, ty) in inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")) {
+            for (name, ty) in inputs.iter().filter(|(_, ty)| ty.contains(VOLATILE_BYTES)) {
                 if ty.trim_start().starts_with(OPTION_START) {
                     let _ = writeln!(text, "        if let Some(bytes) = {name} {{ touch(bytes); }}");
                 } else {
@@ -999,9 +1023,9 @@ impl Writer<'_, '_> {
         // The caller's bytes are written only where the recorder answers success (on failure COM promises nothing of
         // them, and the calling glue gives nothing back).
         let mut fills = String::new();
-        if known && inputs.iter().any(|(_, ty)| ty.contains("VolatileBytes")) {
+        if known && inputs.iter().any(|(_, ty)| ty.contains(VOLATILE_BYTES)) {
             let _ = writeln!(fills, "        let mut {FILL_SOURCE} = KnownValues::new();");
-            for (name, ty) in inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")) {
+            for (name, ty) in inputs.iter().filter(|(_, ty)| ty.contains(VOLATILE_BYTES)) {
                 // The bytes' salt is the next value of the method's own source of salts (`FILL_SOURCE`), drawn whether or
                 // not the bytes are given, so that each of the caller's bytes has a salt of its own and the method's
                 // answer draws from its own source as every other method's does.
@@ -1014,7 +1038,7 @@ impl Writer<'_, '_> {
             }
         }
         // The type of the answer at a position of the result's tuple (or the whole result's).
-        let inner = result.strip_prefix(RESULT_START).and_then(|rest| rest.strip_suffix('>')).map_or(result.to_string(), |rest| rust_types::split_types(rest).first().cloned().unwrap_or_default());
+        let inner = result.strip_prefix(RESULT_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)).map_or(result.to_string(), |rest| rust_types::split_types(rest).first().cloned().unwrap_or_default());
         let tuple_types = rust_types::tuple_parts(inner.trim()).unwrap_or_default();
         // (A tuple has two parts or more: the trait writes no tuple of one.)
         let type_at = |at: usize| if tuple_types.is_empty() { inner.clone() } else { tuple_types.get(at).cloned().unwrap_or_default() };
@@ -1120,7 +1144,7 @@ impl Writer<'_, '_> {
                     } else {
                         // A length the caller or a test sets: known values, of no one text.
                         let ty = type_at(answers.len());
-                        let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')).unwrap_or_default().to_string();
+                        let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)).unwrap_or_default().to_string();
                         let made = self.known_list(&element, &number).unwrap_or_else(|why| self.fail_known_list(place, &why));
                         answers.push(made.unwrap_or_else(|| {
                             self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
@@ -1202,7 +1226,7 @@ impl Writer<'_, '_> {
             let part_salt = salt + KNOWN_STEP * (at + 1);
             // Drawn in order, as the answer's parts are: a list's elements each.
             let made = if listed {
-                let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
+                let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)).unwrap_or_default();
                 texts[at] = list_text(LIST_LENGTH, || self.shapes.borrow().known_text(element, &mut drawn));
                 self.known_list(element, &format!("{LIST_LENGTH}_u32")).unwrap_or_else(|why| self.fail_known_list(place, &why))
             } else {
@@ -1336,7 +1360,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(text, "    type Api = A;\n");
                 }
                 for slot in self.slots(interface_key).iter().filter(|slot| self.own_method(slot, interface_key)) {
-                    let place = format!("{}::{}", interface_key.1, slot.method.name);
+                    let place = names::path(&interface_key.1, &slot.method.name);
                     let (inputs, result) = self.trait_signature(slot.method, api, API_OF_AN_OBJECT, &place);
                     text.push_str(&self.recorded_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, &place, api));
                 }
@@ -1359,7 +1383,7 @@ impl Writer<'_, '_> {
                     let saved = self.current.replace(face_api);
                     let slots = self.slots(face);
                     for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
-                        let place = format!("{}::{}", interface_key.1, slot.method.name);
+                        let place = names::path(&interface_key.1, &slot.method.name);
                         let (inputs, result) = self.trait_signature(slot.method, face_api, API_OF_AN_OBJECT, &place);
                         text.push_str(&self.recorded_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, &place, api));
                     }
@@ -1383,7 +1407,7 @@ impl Writer<'_, '_> {
             if spec.exceptions.iter().any(|exception| matches!(exception, Exception::Lent { .. } | Exception::Mapped { .. })) {
                 top_bindings.push("    type Mapped = RecordedBytes;".to_string());
             }
-            let _ = writeln!(text, "impl {top} for Recorder {{\n{}\n", top_bindings.join("\n"));
+            let _ = writeln!(text, "impl {top} for Recorder {{\n{}\n", top_bindings.join(LINE_BREAK));
             for function in self.exported(api) {
                 let (rust_name, inputs, result) = self.export_signature(function, api);
                 let glued = self.glue_of(function, &function.name).ok();
@@ -1421,7 +1445,7 @@ impl Writer<'_, '_> {
                     functions.push_str(&self.recorded_method(function, glued.as_ref(), &rust_name, &inputs, &result, &function.name, api));
                 }
                 self.current.set(saved);
-                let _ = writeln!(text, "impl {other_top} for Recorder {{\n{}\n{functions}}}\n", lines.join("\n"));
+                let _ = writeln!(text, "impl {other_top} for Recorder {{\n{}\n{functions}}}\n", lines.join(LINE_BREAK));
                 let mut makers = String::new();
                 for exception in other_spec.exceptions {
                     let Exception::BoundObject { name, .. } = exception else { continue };
@@ -1474,9 +1498,9 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     writer.recorders_answers.borrow_mut().append(&mut writer.recorded_answers.borrow_mut());
     writer.struct_values.borrow_mut().clear();
     let mut aliases = super::write::interface_aliases(g);
-    aliases.extend(g.apis.iter().map(|other| (recorder_alias(other.folder), format!("{}_recorder", package(other).replace('-', "_")))));
+    aliases.extend(g.apis.iter().map(|other| (recorder_alias(other.folder), format!("{}_recorder", names::crate_name(&package(other))))));
     let mut text = super::write::with_aliases(&text, &aliases);
-    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join("recorder");
+    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(RECORDER_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. } | Exception::Mapped { .. })) {
         text.push_str(super::hostile::write_bytes_tests(&folder, "RecordedBytes", "RecordedBytes(std::sync::Arc::new(std::sync::Mutex::new(bytes.to_vec())))")?);

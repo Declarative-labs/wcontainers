@@ -10,18 +10,20 @@ use windows_metadata::reader::TypeIndex;
 
 use crate::api::{Api, Exception};
 use crate::mapping::Row;
-use crate::metadata::{self, Field, Interface, Literal, Method, Param, Record, RecordKind, attribute_named};
-use crate::names::{self, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_SUFFIX};
-use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, INDENT, RECEIVER, UNIT};
-use crate::tree::{CRATES_FOLDER, IMPLEMENTATIONS_FOLDER, INTERFACE_FILE, MANIFEST_FILE, RUST_EXTENSION, TESTS_FOLDER};
+use crate::metadata::{self, ARRAY, BYTES_PARAMETER, COM_OUT_POINTER, COUNT_CONSTANT, COUNT_FIELD, COUNT_PARAMETER, Field, Interface, Literal, MEMORY_SIZE, Method, Param, Record, RecordKind, STATUS_TYPE, attribute_named};
+use crate::names::{self, LINE_END, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_SUFFIX, WORD_SEPARATOR};
+use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, API_PARAMETER, GROUP_OPEN, INDENT, LIST_OPEN, RECEIVER, REFERENCE, UNIT};
+use crate::tree::{CRATES_FOLDER, HOSTILE_FOLDER, IMPLEMENTATIONS_FOLDER, INTERFACE_FILE, MANIFEST_FILE, RECORDER_FOLDER, RUST_EXTENSION, TESTS_FOLDER};
 
 #[path = "glue.rs"]
 mod glue;
 #[path = "kinds.rs"]
 mod kinds;
 
-/// The hostile tests of the whole APIs' rows and the safe-Rust probes, hand-written beside the generator, copied beside
-/// Direct3D 11's recorder (they reach it through both glues).
+/// The tests hand-written beside the generator and copied beside Direct3D 11's recorder.
+///
+/// They are the hostile tests of the whole APIs' rows and the safe-Rust probes, and reach the recorder through both
+/// glues.
 const RECORDER_TESTS: &[(&str, &str)] = &[("hostile.rs", include_str!("../harness/whole/hostile.rs")), ("system.rs", include_str!("../harness/whole/system.rs")), ("lending.rs", include_str!("../harness/whole/lending.rs")), ("handed_out.rs", include_str!("../harness/whole/handed_out.rs"))];
 
 /// The guard a test file declares when its tests share the program's counts and must each run alone.
@@ -36,9 +38,15 @@ pub(crate) const HELD_BYTES_TYPE: &str = "component_object_model::structures::He
 /// The type of bytes of the caller's that a method writes, passed with the memory writer that writes them.
 pub(crate) const HELD_BYTES: &str = "component_object_model::structures::HeldBytesMut<'_, impl wcontainers_volatile_bytes::VolatileBytesMut>";
 const GUID: (&str, &str) = ("System", "Guid");
-/// COM's status codes the glue itself answers with, from Windows.Win32.Foundation.
-const STATUS_CODES: &[&str] =
-    &["S_OK", "S_FALSE", "E_FAIL", "E_INVALIDARG", "E_OUTOFMEMORY", "E_NOTIMPL", "E_NOINTERFACE", "E_POINTER"];
+/// COM's status codes the glue itself answers with, from the metadata's `Windows.Win32.Foundation`.
+const STATUS_CODES: &[&str] = &["S_OK", "S_FALSE", FAILURE, INVALID_ARGUMENT, OUT_OF_MEMORY, "E_NOTIMPL", NO_INTERFACE, NO_POINTER];
+pub(crate) const FAILURE: &str = "E_FAIL";
+pub(crate) const INVALID_ARGUMENT: &str = "E_INVALIDARG";
+pub(crate) const OUT_OF_MEMORY: &str = "E_OUTOFMEMORY";
+pub(crate) const NO_INTERFACE: &str = "E_NOINTERFACE";
+pub(crate) const NO_POINTER: &str = "E_POINTER";
+/// The head of a manifest's packages that only its tests name.
+pub(crate) const DEV_DEPENDENCIES: &str = "[dev-dependencies]\n";
 const SHARED_ERROR_REASON: &str =
     "every method of a COM interface reports failure as an HRESULT, one to one with the API (MAPPING.md)";
 
@@ -130,7 +138,7 @@ struct Generator<'a> {
 }
 
 fn alias(api: &Api) -> String {
-    api.folder.replace('-', "_")
+    names::crate_name(api.folder)
 }
 
 fn package(api: &Api) -> String {
@@ -317,7 +325,7 @@ mod helper_tests {
 ///
 /// The call's (`'_`) in a signature.
 fn lifetime(at: At<'_>) -> &'static str {
-    if at.api_type == "A" { "'a" } else { "'_" }
+    if at.api_type == API_PARAMETER { "'a" } else { "'_" }
 }
 
 fn named(ty: &Type) -> Option<Key> {
@@ -368,7 +376,7 @@ fn newtype_integer(record: &Record) -> &'static str {
 
 /// Returns the Rust name of a record nested in another: the outer record's Rust name and the member's name.
 fn nested_name(outer: &str, nested: &str) -> String {
-    let cleaned = nested.trim_start_matches('_').trim_end_matches("_e__Union").trim_end_matches("_e__Struct");
+    let cleaned = nested.trim_start_matches(WORD_SEPARATOR).trim_end_matches("_e__Union").trim_end_matches("_e__Struct");
     format!("{outer}{}", names::pascal_case_of_upper_snake(cleaned))
 }
 
@@ -401,7 +409,7 @@ fn slice(apis: &[&Api], read: &mut metadata::Namespaces, interface_api: &mut BTr
         }
         let only = apis[position].only;
         if let Some(interface) = read.interfaces.get_mut(interface_key) {
-            interface.methods.retain(|method| only.contains(&format!("{}::{}", interface_key.1, method.name).as_str()));
+            interface.methods.retain(|method| only.contains(&names::path(&interface_key.1, &method.name).as_str()));
         }
     }
     let mut keep: BTreeSet<Key> = BTreeSet::new();
@@ -652,11 +660,11 @@ impl<'a> Generator<'a> {
             "{}_{}_{}_LENGTH",
             names::snake_case(&trait_name).to_ascii_uppercase(),
             names::snake_case(&method.name).to_ascii_uppercase(),
-            names::value_name(&param.name).trim_end_matches('_').to_ascii_uppercase()
+            names::value_name(&param.name).trim_end_matches(WORD_SEPARATOR).to_ascii_uppercase()
         )
-        .trim_start_matches('_')
+        .trim_start_matches(WORD_SEPARATOR)
         .to_string();
-        let c_name = format!("{}({})", place.split('(').next().unwrap_or(place), param.name);
+        let c_name = format!("{}({})", place.split(GROUP_OPEN).next().unwrap_or(place), param.name);
         self.lengths.borrow_mut().entry(at.api).or_default().insert(name.clone(), (length, c_name, documentation(&method.attributes)));
         format!("crate::constants::{name}")
     }
@@ -719,7 +727,7 @@ impl<'a> Generator<'a> {
 
     /// Returns the path of API `api`'s top-level trait from any other crate: through its interface crate's name.
     fn outside_top_path(&self, api: usize) -> String {
-        format!("{}::{}", alias(self.apis[api]), self.top_name(api))
+        names::path(&alias(self.apis[api]), self.top_name(api))
     }
 
     /// Returns the path of API `api`'s top-level trait written in API `from`'s interface crate.
@@ -827,7 +835,7 @@ impl<'a> Generator<'a> {
         record
             .fields
             .iter()
-            .filter(|f| matches!(pointee(&f.ty), Some((_, 1, _))) && attribute_named(&f.attributes, "NativeArrayInfo").and_then(|a| text_argument(a, "CountFieldName")).is_some_and(|count| count == field))
+            .filter(|f| matches!(pointee(&f.ty), Some((_, 1, _))) && attribute_named(&f.attributes, ARRAY).and_then(|a| text_argument(a, COUNT_FIELD)).is_some_and(|count| count == field))
             .count()
             == 1
     }
@@ -860,8 +868,10 @@ impl<'a> Generator<'a> {
         self.exceptions().find(|e| matches!(e, Exception::Descriptors { .. }))
     }
 
-    /// Returns the heap type a method's descriptor parameter is of, its list (count, range flag, most), and whether it
-    /// is a GPU descriptor, if the parameter is one (src/api.rs `Exception::DescriptorOf`).
+    /// Returns what the descriptor line says of a method's parameter, if it is a descriptor.
+    ///
+    /// It is the heap's type, the list (count, range flag, most), and whether it is a GPU descriptor (src/api.rs
+    /// `Exception::DescriptorOf`).
     #[allow(clippy::type_complexity, reason = "the line's own fields")]
     fn descriptor_of(&self, method: &str, param: &str) -> Option<(i32, Option<(&'static str, &'static str, &'static str)>, bool)> {
         self.exceptions().find_map(|e| match e {
@@ -912,9 +922,10 @@ impl<'a> Generator<'a> {
         Some(self.data_path(self.record_owner(&kind_key), Module::Enumerations, &value.name, usize::MAX))
     }
 
-    /// Returns the path, named from outside the crates, of the constant whose value is `value` in the enumeration that
-    /// export `function`'s parameter `param` points at (D3D11CreateDevice's pFeatureLevel: D3D_FEATURE_LEVEL); none
-    /// when the parameter points at no enumeration or no constant has the value.
+    /// Returns the path of the constant of `value` in the enumeration that `function`'s `param` points at.
+    ///
+    /// It is named from outside the crates (D3D11CreateDevice's pFeatureLevel: D3D_FEATURE_LEVEL); none when the
+    /// parameter points at no enumeration or no constant has the value.
     pub(crate) fn pointed_enum_constant(&self, function: &str, param: &str, value: i32) -> Option<String> {
         let method = self.read.functions.iter().find(|((_, name), _)| name == function)?.1;
         let (inner, _, _) = pointee(&method.params.iter().find(|p| p.name == param)?.ty)?;
@@ -939,8 +950,9 @@ impl<'a> Generator<'a> {
         self.exceptions().find(|e| matches!(e, Exception::Addresses { .. }))
     }
 
-    /// Returns what the system reads from `owner`'s GPU address `field` and the field whose zero leaves it unused, if
-    /// it is one (src/api.rs `Exception::AddressOf`).
+    /// Returns what the system reads from `owner`'s GPU address `field`, if it is one.
+    ///
+    /// With it comes the field whose zero leaves the address unused (src/api.rs `Exception::AddressOf`).
     fn address_of(&self, owner: &str, field: &str) -> Option<(crate::api::Need, Option<&'static str>)> {
         self.exceptions().find_map(|e| match e {
             Exception::AddressOf { owner: o, field: f, need, unused_when } if *o == owner && *f == field => Some((*need, *unused_when)),
@@ -1024,7 +1036,7 @@ impl<'a> Generator<'a> {
         let stripped = names::strip_first(&record_key.1, api.type_prefixes);
         // D3D11_1_...: the prefix less leaves a number first, so the whole name is kept.
         let stripped = if stripped.starts_with(|c: char| c.is_ascii_digit()) { record_key.1.as_str() } else { stripped };
-        let mut name = if stripped.contains('_') || stripped.chars().all(|c| !c.is_ascii_lowercase()) {
+        let mut name = if stripped.contains(WORD_SEPARATOR) || stripped.chars().all(|c| !c.is_ascii_lowercase()) {
             names::pascal_case_of_upper_snake(stripped)
         } else {
             stripped.to_string()
@@ -1056,7 +1068,7 @@ impl<'a> Generator<'a> {
     fn typedef_form(&self, record_key: &Key) -> Typedef {
         match (record_key.0.as_str(), record_key.1.as_str()) {
             (FOUNDATION, "BOOL") => Typedef::Bool,
-            (FOUNDATION, "HRESULT") => Typedef::Status,
+            (FOUNDATION, STATUS_TYPE) => Typedef::Status,
             (FOUNDATION, "PSTR" | "PCSTR") => Typedef::String,
             (FOUNDATION, "PWSTR" | "PCWSTR") => Typedef::WideString,
             _ => Typedef::Newtype,
@@ -1109,11 +1121,11 @@ impl<'a> Generator<'a> {
             Type::ArrayFixed(inner, length) => {
                 self.count(Row::FixedArrayField);
                 let c_name = place.rsplit('.').take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(PATH_SEPARATOR);
-                let mut name: String = c_name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
+                let mut name: String = c_name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { WORD_SEPARATOR }).collect();
                 while name.contains("__") {
                     name = name.replace("__", "_");
                 }
-                let name = format!("{}_LENGTH", name.trim_matches('_'));
+                let name = format!("{}_LENGTH", name.trim_matches(WORD_SEPARATOR));
                 let element = self.value(inner, at, outer, &format!("{place}Element"));
                 let length = i128::try_from(*length).unwrap_or_default();
                 self.lengths.borrow_mut().entry(at.api).or_default().insert(name.clone(), (length, c_name, None));
@@ -1252,7 +1264,7 @@ impl<'a> Generator<'a> {
     fn object_held(&self, interface_key: &Key, at: At<'_>, place: &str) -> String {
         let (borrowed, _) = self.object_borrowed(interface_key, at, place);
         let lifetime = lifetime(at);
-        match borrowed.strip_prefix('&') {
+        match borrowed.strip_prefix(REFERENCE) {
             Some(kind) => format!("&{lifetime} {kind}"),
             None => borrowed.replacen("<'_,", &format!("<{lifetime},"), 1),
         }
@@ -1298,18 +1310,18 @@ impl<'a> Generator<'a> {
         let mut returned_counts: HashSet<usize> = HashSet::new();
         for param in &method.params {
             let is_out = param.is_out && !param.is_in;
-            for (attribute, argument) in [("NativeArrayInfo", "CountParamIndex"), ("MemorySize", "BytesParamIndex")] {
+            for (attribute, argument) in [(ARRAY, COUNT_PARAMETER), (MEMORY_SIZE, BYTES_PARAMETER)] {
                 let Some(count) = attribute_named(&param.attributes, attribute).and_then(|a| integer_argument(a, argument)) else {
                     continue;
                 };
                 let Ok(count) = usize::try_from(count) else { continue };
                 let Some(count_param) = method.params.get(count) else { continue };
                 let count_is_pointer = pointee(&count_param.ty).is_some();
-                let keep = is_out && !count_is_pointer && attribute == "NativeArrayInfo";
+                let keep = is_out && !count_is_pointer && attribute == ARRAY;
                 if !keep {
                     dropped.insert(count);
                 }
-                if is_out && count_is_pointer && attribute == "MemorySize" {
+                if is_out && count_is_pointer && attribute == MEMORY_SIZE {
                     returned_counts.insert(count);
                 }
             }
@@ -1362,7 +1374,7 @@ impl<'a> Generator<'a> {
                 }
             }
         }
-        let status = named(&method.return_type).is_some_and(|k| k == key(FOUNDATION, "HRESULT"));
+        let status = named(&method.return_type).is_some_and(|k| k == key(FOUNDATION, STATUS_TYPE));
         let mut returned: Vec<String> = Vec::new();
         if !status && method.return_type != Type::Void {
             returned.push(self.value(&method.return_type, at, None, &format!("{place} return")));
@@ -1424,7 +1436,7 @@ impl<'a> Generator<'a> {
             return Some(Passed::Out(format!("{path}<<{} as {}>::Mapped>", at.api_type, self.own_top_path(at.api))));
         }
         if let Some(Exception::BoundObject { name, .. }) = self.bound_object(method)
-            && attribute_named(&param.attributes, "ComOutPtr").is_some()
+            && attribute_named(&param.attributes, COM_OUT_POINTER).is_some()
         {
             return Some(Passed::Out(format!("<{} as {}>::{name}", at.api_type, self.own_top_path(at.api))));
         }
@@ -1432,8 +1444,8 @@ impl<'a> Generator<'a> {
     }
 
     fn parameter(&self, method: &Method, param: &Param, at: At<'_>, place: &str, returned_counts: &HashSet<usize>) -> Passed {
-        let array = attribute_named(&param.attributes, "NativeArrayInfo");
-        let bytes = attribute_named(&param.attributes, "MemorySize");
+        let array = attribute_named(&param.attributes, ARRAY);
+        let bytes = attribute_named(&param.attributes, MEMORY_SIZE);
         let is_out = param.is_out && !param.is_in;
         let is_in_out = param.is_out && param.is_in;
         let optional = |rust: String| if param.is_optional { format!("Option<{rust}>") } else { rust };
@@ -1458,7 +1470,7 @@ impl<'a> Generator<'a> {
                 }
             }
             Some((inner, depth, is_const)) => {
-                if depth == 2 && *inner == Type::Void && attribute_named(&param.attributes, "ComOutPtr").is_some() {
+                if depth == 2 && *inner == Type::Void && attribute_named(&param.attributes, COM_OUT_POINTER).is_some() {
                     self.count(Row::InterfaceById);
                     self.needs_unknown.borrow_mut().insert(at.api);
                     return Passed::Out(format!("{}<{}>", self.unknown_object_path(at.api, at.api), at.api_type));
@@ -1477,7 +1489,7 @@ impl<'a> Generator<'a> {
                         self.count(Row::BytesIn);
                         return Passed::In(optional("&[u8]".to_string()));
                     }
-                    if let Some(length) = integer_argument(array, "CountConst") {
+                    if let Some(length) = integer_argument(array, COUNT_CONSTANT) {
                         let length = self.length_constant(at, method, param, length, place);
                         if is_out {
                             self.count(Row::ValueOut);
@@ -1486,14 +1498,14 @@ impl<'a> Generator<'a> {
                         self.count(Row::ArrayFixedIn);
                         return Passed::In(optional(format!("&[{}; {length}]", self.element_in(inner, at, place))));
                     }
-                    if let Some(count) = integer_argument(array, "CountParamIndex") {
+                    if let Some(count) = integer_argument(array, COUNT_PARAMETER) {
                         let count_param = usize::try_from(count).ok().and_then(|c| method.params.get(c));
                         let count_is_pointer = count_param.is_some_and(|c| pointee(&c.ty).is_some());
                         if is_out || (is_in_out && !is_const) {
                             self.count(if count_is_pointer { Row::ArrayOutCounted } else { Row::ArrayOut });
                             return Passed::Out(format!("Vec<{}>", self.element_out(inner, at, place)));
                         }
-                        let method_place = place.split('(').next().unwrap_or(place);
+                        let method_place = place.split(GROUP_OPEN).next().unwrap_or(place);
                         let keeps = count_param.and_then(|c| self.count_range(method_place, &c.name)).is_some_and(|e| matches!(e, Exception::CountRange { keep: Some(_), .. }));
                         if keeps {
                             // The header's keep value: none, and what is bound stays (an exception line).
@@ -1503,13 +1515,13 @@ impl<'a> Generator<'a> {
                         self.count(Row::ArrayIn);
                         return Passed::In(format!("&[{}]", self.element_in(inner, at, place)));
                     }
-                    if text_argument(array, "CountFieldName").is_some() {
+                    if text_argument(array, COUNT_FIELD).is_some() {
                         self.count(Row::ArrayIn);
                         return Passed::In(format!("&[{}]", self.element_in(inner, at, place)));
                     }
                 }
                 if let Some(bytes) = bytes {
-                    let count = integer_argument(bytes, "BytesParamIndex").and_then(|c| usize::try_from(c).ok());
+                    let count = integer_argument(bytes, BYTES_PARAMETER).and_then(|c| usize::try_from(c).ok());
                     if is_out || (is_in_out && !is_const) {
                         if count.is_some_and(|c| returned_counts.contains(&c)) {
                             self.count(Row::BytesOutCounted);
@@ -1522,8 +1534,8 @@ impl<'a> Generator<'a> {
                     return Passed::In(optional("&[u8]".to_string()));
                 }
                 if let Some(interface_key) = named(inner).filter(|k| self.interface_api.contains_key(k) || *k == key(UNKNOWN.0, UNKNOWN.1)) {
-                    if is_out || attribute_named(&param.attributes, "ComOutPtr").is_some() {
-                        let made = attribute_named(&param.attributes, "ComOutPtr").is_some();
+                    if is_out || attribute_named(&param.attributes, COM_OUT_POINTER).is_some() {
+                        let made = attribute_named(&param.attributes, COM_OUT_POINTER).is_some();
                         let (owned, row) = self.object_owned(&interface_key, at, place);
                         self.count(row);
                         return Passed::Out(if made { owned } else { format!("Option<{owned}>") });
@@ -1589,7 +1601,7 @@ impl<'a> Generator<'a> {
     fn shared_error_allow(&self, methods: &[&Method], out: &mut String) {
         let status = methods
             .iter()
-            .filter(|method| named(&method.return_type).is_some_and(|k| k == key(FOUNDATION, "HRESULT")))
+            .filter(|method| named(&method.return_type).is_some_and(|k| k == key(FOUNDATION, STATUS_TYPE)))
             .count();
         if status > 1 {
             let _ = writeln!(out, "#[allow(reviewable::explicit_shared_error::HResult, reason = \"{SHARED_ERROR_REASON}\")]");
@@ -1613,13 +1625,13 @@ impl<'a> Generator<'a> {
             let _ = writeln!(out, "pub trait {name}: Clone + Eq + core::hash::Hash + Send + Sync + 'static {{");
             let _ = writeln!(out, "    type Api: {};", self.top_name(api));
             if !interface.methods.is_empty() {
-                out.push('\n');
+                out.push(LINE_END);
             }
         } else {
             let _ = writeln!(out, "pub trait {name}: {} {{", self.trait_path(&base, api).trim_start_matches("crate::"));
         }
         for method in &interface.methods {
-            self.method_text(method, at, &format!("{}::{}", interface.name, method.name), out);
+            self.method_text(method, at, &names::path(&interface.name, &method.name), out);
         }
         out.push_str("}\n\n");
     }
@@ -1665,7 +1677,7 @@ impl<'a> Generator<'a> {
         let mut first = true;
         for function in &functions {
             if first {
-                out.push('\n');
+                out.push(LINE_END);
                 first = false;
             }
             let mut renamed = (*function).clone();
@@ -1683,7 +1695,7 @@ impl<'a> Generator<'a> {
             && self.descriptor_api() == Some(api)
             && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *heap).and_then(|k| self.kind_of.get(k))
         {
-            let heap_type = self.kind_type(kind, At { api, api_type: "A" });
+            let heap_type = self.kind_type(kind, At { api, api_type: API_PARAMETER });
             let top = self.top_name(api);
             let _ = writeln!(out, "/// The header's `{handle}` or `{gpu_handle}`: the descriptor `heap` holds at `index`, a heap the call holds.");
             let _ = writeln!(out, "///\n/// A glue refuses a heap it did not record, of another device or type, or an index past its count; a GPU descriptor,\n/// a heap not shader visible.");
@@ -1694,7 +1706,7 @@ impl<'a> Generator<'a> {
             && self.address_api() == Some(api)
             && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *resource).and_then(|k| self.kind_of.get(k))
         {
-            let resource_type = self.kind_type(kind, At { api, api_type: "A" });
+            let resource_type = self.kind_type(kind, At { api, api_type: API_PARAMETER });
             let top = self.top_name(api);
             let _ = writeln!(out, "/// The header's `D3D12_GPU_VIRTUAL_ADDRESS`: the byte `offset` into `resource`, a buffer the call holds.");
             let _ = writeln!(out, "///\n/// A glue refuses a resource it did not record, not a buffer, of another device, or an offset from which the system\n/// would read past its width.");
@@ -1712,7 +1724,7 @@ impl<'a> Generator<'a> {
             }
             let name = format!("{}{suffix}", self.trait_names[&interface_key]);
             let top = self.top_name(api);
-            let at = At { api, api_type: "A" };
+            let at = At { api, api_type: API_PARAMETER };
             let borrowed = suffix == REFERENCE_SUFFIX;
             let _ = writeln!(out, "/// An `{}*`: one of the kinds of object that are one.", interface_key.1);
             if borrowed {
@@ -1731,7 +1743,7 @@ impl<'a> Generator<'a> {
             out.push_str("}\n\n");
         }
         if self.needs_unknown.borrow().contains(&api) {
-            let at = At { api, api_type: "A" };
+            let at = At { api, api_type: API_PARAMETER };
             let top = self.top_name(api);
             for (name, borrowed) in [("UnknownRef", true), ("UnknownObject", false)] {
                 let _ = writeln!(out, "/// An `IUnknown*`: an object of one of this API's kinds, or of none.");
@@ -1792,7 +1804,7 @@ impl<'a> Generator<'a> {
     }
 
     fn record_text(&self, record: &Record, name: &str, api: usize, out: &mut String) {
-        let at = At { api, api_type: "A" };
+        let at = At { api, api_type: API_PARAMETER };
         let record_key = key(&record.namespace, &record.name);
         let place = format!("{}.{}", record.namespace, record.name);
         if let Some(link) = documentation(&record.attributes) {
@@ -1857,7 +1869,7 @@ impl<'a> Generator<'a> {
     }
 
     fn record_text_nested(&self, nested: &Record, outer: &Record, name: &str, api: usize, out: &mut String) {
-        let at = At { api, api_type: "A" };
+        let at = At { api, api_type: API_PARAMETER };
         let place = format!("{}.{}::{}", outer.namespace, outer.name, nested.name);
         let generic = self.fields_generic(nested);
         let mut fields: Vec<(String, String)> = Vec::new();
@@ -1925,8 +1937,8 @@ impl<'a> Generator<'a> {
                 value
             }
             Some((inner, 1, _)) => {
-                if let Some(array) = attribute_named(&field.attributes, "NativeArrayInfo")
-                    && text_argument(array, "CountFieldName").is_some()
+                if let Some(array) = attribute_named(&field.attributes, ARRAY)
+                    && text_argument(array, COUNT_FIELD).is_some()
                 {
                     self.count(Row::ArrayField);
                     return format!("Vec<{}>", self.element_out(inner, at, &place));
@@ -1967,7 +1979,7 @@ impl<'a> Generator<'a> {
             out.push_str(&doc_line("", &field.name, link.as_deref()));
             let _ = writeln!(out, "pub const {}: {name} = {name}({});", field.name.to_ascii_uppercase(), literal_text(value, underlying));
         }
-        out.push('\n');
+        out.push(LINE_END);
     }
 
     fn constant_text(&self, field: &Field, api: usize, out: &mut String) {
@@ -1999,7 +2011,7 @@ impl<'a> Generator<'a> {
             return;
         }
         if let Some(named_key) = named(&field.ty) {
-            if named_key == key(FOUNDATION, "HRESULT") {
+            if named_key == key(FOUNDATION, STATUS_TYPE) {
                 let status = self.status_path(api);
                 let Literal::Integer(code) = value else { return };
                 let _ = writeln!(out, "pub const {name}: {status} = {status}({code:#x}_u32 as i32);", code = *code as i64 as u32);
@@ -2087,7 +2099,7 @@ impl Generator<'_> {
         for (interface_key, _) in self.interface_api.iter().filter(|(_, a)| **a == api) {
             // Every method as the metadata has it, before a slice: a C table keeps every entry.
             for method in self.all_methods.get(interface_key).unwrap_or(&self.read.interfaces[interface_key].methods) {
-                texts.push((format!("{}::{}", interface_key.1, method.name), "method"));
+                texts.push((names::path(&interface_key.1, &method.name), "method"));
             }
         }
         for function in self.exports(api) {
@@ -2098,7 +2110,7 @@ impl Generator<'_> {
             named.insert(names::text_name(&text), (text, what));
         }
         for kind in self.kinds.iter().filter(|kind| kind.api == api) {
-            named.insert(names::kind_name(&kind.name), (format!("{}::{}", alias(self.apis[api]), kind.name), "object kind"));
+            named.insert(names::kind_name(&kind.name), (names::path(&alias(self.apis[api]), &kind.name), "object kind"));
         }
         named
     }
@@ -2156,22 +2168,22 @@ fn with_imports(apis: &[&Api], own: usize, header: &str, body: &str) -> String {
     if !header.is_empty() {
         let _ = writeln!(text, "//!\n//! {header}");
     }
-    text.push('\n');
+    text.push(LINE_END);
     let mut imports = Vec::new();
     for (position, api) in apis.iter().enumerate() {
         let needle = format!("{}::", alias(api));
         if position != own && body.lines().any(|line| !line.starts_with("use ") && line.contains(&needle)) {
-            imports.push(format!("use {} as {};", package(api).replace('-', "_"), alias(api)));
+            imports.push(format!("use {} as {};", names::crate_name(&package(api)), alias(api)));
         }
     }
     for import in &imports {
         let _ = writeln!(text, "{import}");
     }
     if !imports.is_empty() {
-        text.push('\n');
+        text.push(LINE_END);
     }
     text.push_str(body.trim_end());
-    text.push('\n');
+    text.push(LINE_END);
     text
 }
 
@@ -2301,7 +2313,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             let _ = writeln!(interface, "pub mod {module};");
         }
         if !modules.is_empty() {
-            interface.push('\n');
+            interface.push(LINE_END);
         }
         interface.push_str(&tops[api]);
         interface.push_str(&traits[api]);
@@ -2375,8 +2387,8 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             // The served form, which an implementation of our own implements by what it serves.
             report.push_str(&glue::write_served(&writer, api, &folder)?);
             // Direct3D 11's recorder carries the hand-written tests of the recorders.
-            if spec.folder == "direct3d-11" {
-                let tests = folder.join(IMPLEMENTATIONS_FOLDER).join("recorder").join(TESTS_FOLDER);
+            if spec.folder == crate::api::DIRECT3D_11.folder {
+                let tests = folder.join(IMPLEMENTATIONS_FOLDER).join(RECORDER_FOLDER).join(TESTS_FOLDER);
                 std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
                 for (name, text) in RECORDER_TESTS {
                     // A file whose tests share the recorders' logs and the counts of objects alive declares the guard
@@ -2398,7 +2410,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         report.push_str(&glue::write_c_caller(&writer, &out.join(CRATES_FOLDER))?);
         // Each recorder, served and hostile crate depends only on the packages its code names.
         for &(_, spec) in &topped {
-            for form in ["recorder", "served", "hostile"] {
+            for form in [RECORDER_FOLDER, "served", HOSTILE_FOLDER] {
                 drop_unused_dependencies(&out.join(CRATES_FOLDER).join(spec.folder).join(IMPLEMENTATIONS_FOLDER).join(form)).map_err(|failure| format!("DEPENDENCIES: {failure}"))?;
             }
         }
@@ -2408,7 +2420,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         // Every method the serving glue does not carry, with what each glue wrote for it, from the record kept as their
         // text was written (src/glue.rs `Outcome`): the report and the glue cannot disagree.
         let outcomes = writer.outcomes.borrow().clone();
-        let not_glued: Vec<(&String, &glue::Outcome)> = outcomes.iter().filter(|(_, outcome)| !outcome.serving.iter().any(|what| what.starts_with("glued"))).collect();
+        let not_glued: Vec<(&String, &glue::Outcome)> = outcomes.iter().filter(|(_, outcome)| !outcome.serving.iter().any(|what| what.starts_with(glue::GLUED))).collect();
         let _ = writeln!(report, "NOT GLUED {} (each refused by its form, as each glue wrote it):", not_glued.len());
         let mut by_answer: BTreeMap<String, usize> = BTreeMap::new();
         let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
@@ -2423,7 +2435,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             }
             *reasons.entry(reason.rsplit(": ").next().unwrap_or("").to_string()).or_default() += 1;
         }
-        let calling_refusals = outcomes.values().filter(|outcome| outcome.calling.iter().any(|what| !what.starts_with("glued"))).count();
+        let calling_refusals = outcomes.values().filter(|outcome| outcome.calling.iter().any(|what| !what.starts_with(glue::GLUED))).count();
         let _ = writeln!(report, "NULL ENTRIES {} (a table entry the generator could not write fails it)", writer.failures.borrow().iter().filter(|f| f.starts_with("NULL ENTRY")).count());
         let _ = writeln!(report, "CALLING GLUE METHODS THAT DO NOT CALL THE SYSTEM {calling_refusals} (refused by kinds, by form, or pinned; each answer above)");
         let _ = writeln!(report, "NOT GLUED BY ENTRY:");
@@ -2511,8 +2523,9 @@ fn format_written(out: &Path) -> Result<(), String> {
     if status.success() { Ok(()) } else { Err(format!("rustfmt: {status}")) }
 }
 
-/// Adds each line of `dev` to a manifest's `[dev-dependencies]` (made before its lint tables when it has none), leaving
-/// out a package the manifest already names in `[dependencies]` or `[dev-dependencies]`.
+/// Adds each line of `dev` to a manifest's `[dev-dependencies]`, but a package the manifest names already.
+///
+/// The table is made before the manifest's lint tables when it has none.
 pub(crate) fn with_dev_dependencies(manifest: &str, dev: &[String]) -> String {
     let named = |line: &str| line.split(' ').next().unwrap_or_default().to_string();
     let present: BTreeSet<String> = manifest.lines().filter(|line| line.contains("= {") || line.contains("= \"")).map(named).collect();
@@ -2523,8 +2536,8 @@ pub(crate) fn with_dev_dependencies(manifest: &str, dev: &[String]) -> String {
     }
     let lines: String = added.iter().map(|line| format!("{line}\n")).collect();
     let mut text = manifest.to_string();
-    if let Some(at) = text.find("[dev-dependencies]\n") {
-        text.insert_str(at + "[dev-dependencies]\n".len(), &lines);
+    if let Some(at) = text.find(DEV_DEPENDENCIES) {
+        text.insert_str(at + DEV_DEPENDENCIES.len(), &lines);
     } else {
         let at = text.find("\n# A C boundary").unwrap_or(text.len());
         text.insert_str(at, &format!("\n[dev-dependencies]\n{lines}"));
@@ -2532,9 +2545,10 @@ pub(crate) fn with_dev_dependencies(manifest: &str, dev: &[String]) -> String {
     text
 }
 
-/// Rewrites the manifest of the package in `folder` so that each of its `[dependencies]` is one its library names, one
-/// only its tests name moves to `[dev-dependencies]`, and one nothing names goes. A test is a file under `tests/` or the
-/// path of a `[[test]]`; the library is every other Rust file under the folder; each takes in the files its
+/// Rewrites the manifest of the package in `folder` so that its library names each of its `[dependencies]`.
+///
+/// One only its tests name moves to `[dev-dependencies]`, and one nothing names goes. A test is a file under `tests/`
+/// or the path of a `[[test]]`; the library is every other Rust file under the folder; each takes in the files its
 /// `#[path = "..."]` lines name.
 fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
     let manifest_path = folder.join(MANIFEST_FILE);
@@ -2596,25 +2610,26 @@ fn path_attributes(code: &str) -> impl Iterator<Item = &str> {
 fn test_paths(manifest: &str) -> impl Iterator<Item = &str> {
     let mut section = "";
     manifest.lines().filter_map(move |line| {
-        if line.starts_with('[') {
+        if line.starts_with(LIST_OPEN) {
             section = line;
         }
         line.strip_prefix("path = \"").and_then(|rest| rest.strip_suffix('"')).filter(|_| section == "[[test]]")
     })
 }
 
-/// Returns `manifest` with each of its `[dependencies]` kept where `library` names it by its crate name (the
-/// dependency's name with `_` for `-`) as a whole word, moved to the end of `[dev-dependencies]` (made before `[lints]`
-/// where there is none) where only `tests` names it, and dropped where neither does.
+/// Returns `manifest` with each of its `[dependencies]` kept only where `library` names its crate as a whole word.
+///
+/// One only `tests` names moves to the end of `[dev-dependencies]` (made before `[lints]` where there is none), and one
+/// neither names is dropped.
 fn with_dependencies_named(manifest: &str, library: &str, tests: &str) -> String {
     let mut section = "";
     let mut kept = String::new();
     let mut moved = String::new();
-    for line in manifest.split_inclusive('\n') {
-        if line.starts_with('[') {
+    for line in manifest.split_inclusive(LINE_END) {
+        if line.starts_with(LIST_OPEN) {
             section = line.trim_end();
         }
-        let dependency = line.split(" = ").next().unwrap_or_default().replace('-', "_");
+        let dependency = names::crate_name(line.split(" = ").next().unwrap_or_default());
         if section != "[dependencies]" || !line.contains(" = ") || names_word(library, &dependency) {
             kept.push_str(line);
         } else if names_word(tests, &dependency) {
@@ -2624,7 +2639,7 @@ fn with_dependencies_named(manifest: &str, library: &str, tests: &str) -> String
     if moved.is_empty() {
         return kept;
     }
-    match kept.find("[dev-dependencies]\n") {
+    match kept.find(DEV_DEPENDENCIES) {
         Some(at) => {
             let end = kept[at..].find("\n\n").map_or(kept.len(), |blank| at + blank + 1);
             kept.insert_str(end, &moved);
@@ -2639,7 +2654,7 @@ fn with_dependencies_named(manifest: &str, library: &str, tests: &str) -> String
 
 /// Returns whether `code` holds `word` with no letter, digit or `_` on either side.
 fn names_word(code: &str, word: &str) -> bool {
-    let part_of_a_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let part_of_a_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == WORD_SEPARATOR);
     code.match_indices(word).any(|(at, _)| !part_of_a_word(code[..at].chars().next_back()) && !part_of_a_word(code[at + word.len()..].chars().next()))
 }
 
@@ -2791,11 +2806,12 @@ mod dependency_tests {
     }
 }
 
-/// Writes a structure a COM method returns by value as, in the method's C form (d3d12.h's `RetVal`), written through a pointer
-/// the caller passes after `this`, which the method also returns. Each such method is read as taking that pointer first
-/// (`RetVal`, a structure out; every parameter index of its attributes moved by one) and returning nothing, marked
-/// `ReturnsPointer`, so that the trait returns the structure as it returns any structure out and both glues return the
-/// pointer.
+/// Reads each method returning a structure by value as one that writes it through a pointer.
+///
+/// In C (d3d12.h's `RetVal`), the caller passes the pointer after `this`, and the method also returns it. The method is
+/// read as taking that pointer first (`RetVal`, a structure out; every parameter index of its attributes moved by one)
+/// and returning nothing, marked `ReturnsPointer`, so that the trait returns the structure as it returns any structure
+/// out and both glues return the pointer.
 fn returned_structures_through_pointers(read: &mut metadata::Namespaces) {
     let structures: BTreeSet<Key> = read
         .records
@@ -2811,7 +2827,7 @@ fn returned_structures_through_pointers(read: &mut metadata::Namespaces) {
             for param in &mut method.params {
                 for attribute in &mut param.attributes {
                     for (argument, value) in &mut attribute.arguments {
-                        if let (true, metadata::Literal::Integer(index)) = (matches!(argument.as_str(), "CountParamIndex" | "BytesParamIndex"), value) {
+                        if let (true, metadata::Literal::Integer(index)) = (matches!(argument.as_str(), COUNT_PARAMETER | BYTES_PARAMETER), value) {
                             *index += 1;
                         }
                     }
@@ -2838,7 +2854,9 @@ mod returned_structure_tests {
         })
     }
 
-    /// Checks that ID3D12Device::GetResourceAllocationInfo returns D3D12_RESOURCE_ALLOCATION_INFO by value and counts
+    /// Checks that the count of a method returning a structure moves by one for the structure's pointer.
+    ///
+    /// ID3D12Device::GetResourceAllocationInfo returns D3D12_RESOURCE_ALLOCATION_INFO by value and counts
     /// pResourceDescs by its parameter 1 (numResourceDescs): once the returned structure's pointer is the first
     /// parameter, the count is parameter 2.
     #[test]
@@ -3142,8 +3160,9 @@ mod version_tests {
         assert_eq!(device, "typeDevice:Device5<Api=Self>+directx_graphics_infrastructure::Device2<Api=Self>+Multithread+direct3d_common::DestructionNotifier");
     }
 
-    /// Checks that the enumeration of the objects deriving an interface is named through `crate` in its own API's
-    /// interface crate, and through that crate's name in any other.
+    /// Checks that an enumeration of the objects deriving an interface is named through the crate it is in.
+    ///
+    /// It is `crate` in its own API's interface crate, and that crate's name in any other.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_enumeration_is_named_through_crate_only_in_its_own_crate() {
@@ -3157,8 +3176,9 @@ mod version_tests {
         assert_eq!(g.outside_enum_path(&resource, "Object"), "direct3d_11::ResourceObject");
     }
 
-    /// Checks that generation fails where a crate it writes holds a Rust file it cannot read while finding the packages
-    /// the crate names, naming the file and the system's reason.
+    /// Checks that generation fails where a crate it writes holds a Rust file it cannot read.
+    ///
+    /// It reads each file to find the packages the crate names, and names the file and the system's reason.
     ///
     /// Made up: before generation, Direct3D 12's hostile crate holds `stray.rs`, a link to a file that does not exist.
     #[test]

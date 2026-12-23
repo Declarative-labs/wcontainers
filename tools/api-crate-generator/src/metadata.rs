@@ -5,6 +5,21 @@ use std::collections::BTreeMap;
 use windows_metadata::reader::{HasAttributes, TypeCategory, TypeDef, TypeIndex};
 use windows_metadata::{FieldAttributes, ParamAttributes, Type, TypeAttributes, Value};
 
+/// The attributes of a parameter or a field, without their `Attribute` suffix.
+///
+/// It is a list, it is bytes of a stated size, or it is written one reference to an object.
+/// (https://github.com/microsoft/win32metadata/blob/main/docs/projections.md)
+pub(crate) const ARRAY: &str = "NativeArrayInfo";
+pub(crate) const MEMORY_SIZE: &str = "MemorySize";
+pub(crate) const COM_OUT_POINTER: &str = "ComOutPtr";
+/// The arguments of `ARRAY` and `MEMORY_SIZE`: the parameter, the field or the number that says how long the memory is.
+pub(crate) const COUNT_PARAMETER: &str = "CountParamIndex";
+pub(crate) const COUNT_FIELD: &str = "CountFieldName";
+pub(crate) const COUNT_CONSTANT: &str = "CountConst";
+pub(crate) const BYTES_PARAMETER: &str = "BytesParamIndex";
+/// The type of a COM method's status.
+pub(crate) const STATUS_TYPE: &str = "HRESULT";
+
 /// A value written in the metadata: a constant, or an argument of an attribute.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Literal {

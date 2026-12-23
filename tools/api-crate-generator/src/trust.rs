@@ -19,7 +19,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, RUST_EXTENSION, TESTS_FOLDER};
+use crate::names::{self, LINE_BREAK, LINE_END};
+use crate::rust_types::{BLOCK_CLOSE, BLOCK_OPEN, GENERIC_CLOSE, GENERIC_OPEN, GROUP_CLOSE, GROUP_OPEN, LIST_CLOSE, LIST_OPEN, REFERENCE, STATEMENT_END, TYPE_SEPARATOR, VOLATILE_BYTES};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, RECORDER_FOLDER, RUST_EXTENSION, TESTS_FOLDER};
 
 /// Who writes a trait's implementation that the glue meets.
 #[derive(Clone, Copy, Debug)]
@@ -271,9 +273,9 @@ fn parameters(list: &str) -> Vec<(String, String)> {
     let (mut depth, mut start) = (0_i32, 0);
     for (at, ch) in list.char_indices() {
         match ch {
-            '(' | '<' | '[' | '{' => depth += 1,
-            ')' | '>' | ']' | '}' => depth -= 1,
-            ',' if depth == 0 => {
+            GROUP_OPEN | GENERIC_OPEN | LIST_OPEN | BLOCK_OPEN => depth += 1,
+            GROUP_CLOSE | GENERIC_CLOSE | LIST_CLOSE | BLOCK_CLOSE => depth -= 1,
+            TYPE_SEPARATOR if depth == 0 => {
                 parts.push(&list[start..at]);
                 start = at + 1;
             }
@@ -293,16 +295,16 @@ fn functions(text: &str) -> Vec<Function> {
     let bytes = flat.as_bytes();
     let mut found = Vec::new();
     for (at, keyword) in flat.match_indices("fn ") {
-        if flat[..at].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+        if flat[..at].chars().next_back().is_some_and(names::in_a_word) {
             continue;
         }
         let after = &flat[at + keyword.len()..];
-        let name: String = after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-        let Some(open) = flat[at..].find('(').map(|o| o + at) else { break };
+        let name: String = after.chars().take_while(|c| names::in_a_word(*c)).collect();
+        let Some(open) = flat[at..].find(GROUP_OPEN).map(|o| o + at) else { break };
         let Some(close) = closing(bytes, open) else { continue };
         // The body opens at the first `{` after the parameters; a `;` first, or neither, means no body (`closing` closes
         // only a bracket).
-        let Some((brace, end)) = flat[close..].find(['{', ';']).map(|b| b + close).and_then(|brace| closing(bytes, brace).map(|end| (brace, end))) else { continue };
+        let Some((brace, end)) = flat[close..].find([BLOCK_OPEN, STATEMENT_END]).map(|b| b + close).and_then(|brace| closing(bytes, brace).map(|end| (brace, end))) else { continue };
         found.push(Function { name, parameters: parameters(&flat[open + 1..close - 1]), body: flat[brace..end].to_string() });
     }
     found
@@ -312,14 +314,14 @@ fn functions(text: &str) -> Vec<Function> {
 fn alone(text: &str, at: usize, word: &str) -> bool {
     let before = text[..at].chars().next_back();
     let after = text[at + word.len()..].chars().next();
-    !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+    !before.is_some_and(|c| names::in_a_word(c) || c == '.') && !after.is_some_and(names::in_a_word)
 }
 
 /// The brackets an argument may hold commas inside, opening and closing.
-const OPENING_BRACKETS: [char; 3] = ['(', '[', '{'];
-const CLOSING_BRACKETS: [char; 3] = [')', ']', '}'];
+const OPENING_BRACKETS: [char; 3] = [GROUP_OPEN, LIST_OPEN, BLOCK_OPEN];
+const CLOSING_BRACKETS: [char; 3] = [GROUP_CLOSE, LIST_CLOSE, BLOCK_CLOSE];
 /// What separates two arguments of a call.
-const ARGUMENT_SEPARATOR: char = ',';
+const ARGUMENT_SEPARATOR: char = TYPE_SEPARATOR;
 
 /// Returns the first of the comma-separated arguments `text` holds, a comma inside brackets of its own not counting.
 fn first_argument(text: &str) -> &str {
@@ -350,9 +352,9 @@ fn on_value(body: &str, at: usize, name: &str) -> Vec<&'static str> {
         if rest.starts_with("as_ref()") {
             return on_value(body, at, &format!("{name}.as_ref()"));
         }
-        let method: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let method: String = rest.chars().take_while(|c| names::in_a_word(*c)).collect();
         if let Some(hit) = METHODS.iter().find(|m| **m == method) {
-            if rest[method.len()..].starts_with('(') {
+            if rest[method.len()..].starts_with(GROUP_OPEN) {
                 found.push(*hit);
             }
             return found;
@@ -371,12 +373,12 @@ fn on_value(body: &str, at: usize, name: &str) -> Vec<&'static str> {
     }
     // A binding of `if let Some(binding) = name { .. }`.
     let before = body[..at].trim_end();
-    if let Some(head) = before.strip_suffix('=').map(str::trim_end).and_then(|head| head.strip_suffix(')'))
+    if let Some(head) = before.strip_suffix('=').map(str::trim_end).and_then(|head| head.strip_suffix(GROUP_CLOSE))
         && let Some(open) = head.rfind("Some(")
     {
         let binding = head[open + "Some(".len()..].trim();
-        let brace = at + name.len() + after.find('{').unwrap_or(after.len());
-        if after.trim_start().starts_with('{')
+        let brace = at + name.len() + after.find(BLOCK_OPEN).unwrap_or(after.len());
+        if after.trim_start().starts_with(BLOCK_OPEN)
             && let Some(close) = closing(bytes, brace)
         {
             found.extend(calls_on(&body[brace..close], binding));
@@ -435,7 +437,7 @@ fn without_comments(text: &str) -> String {
         }
         let kept: String = line[..cut].char_indices().map(|(at, ch)| if blank.contains(&at) { ' ' } else { ch }).collect();
         out.push_str(&kept);
-        out.push('\n');
+        out.push(LINE_END);
     }
     out
 }
@@ -448,7 +450,7 @@ fn calls(function: &Function) -> BTreeMap<(String, &'static str), usize> {
     let mut counted: BTreeMap<(String, &'static str), usize> = BTreeMap::new();
     let body = function.body.as_str();
     for (name, ty) in &function.parameters {
-        if !ty.contains("VolatileBytes") {
+        if !ty.contains(VOLATILE_BYTES) {
             continue;
         }
         for (at, _) in body.match_indices(name.as_str()) {
@@ -467,7 +469,7 @@ fn calls(function: &Function) -> BTreeMap<(String, &'static str), usize> {
         for (at, found) in body.match_indices(form.as_str()) {
             let open = at + found.len() - 1;
             let Some(close) = closing(bytes, open) else { continue };
-            let receiver = first_argument(&body[open + 1..close - 1]).trim().trim_start_matches('&').trim().to_string();
+            let receiver = first_argument(&body[open + 1..close - 1]).trim().trim_start_matches(REFERENCE).trim().to_string();
             *counted.entry((receiver, *method)).or_default() += 1;
         }
     }
@@ -496,7 +498,7 @@ fn direct_files(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
     for path in paths {
         if path.is_dir() {
             // The harness's tests and stand-ins are no glue.
-            if !path.ends_with("harness") && !path.ends_with(TESTS_FOLDER) && !path.ends_with("recorder") {
+            if !path.ends_with("harness") && !path.ends_with(TESTS_FOLDER) && !path.ends_with(RECORDER_FOLDER) {
                 direct_files(&path, files);
             }
         } else if path.extension().is_some_and(|extension| extension == RUST_EXTENSION) && path.components().any(|part| part.as_os_str() == DIRECT_FOLDER) {
@@ -553,7 +555,7 @@ pub fn check(out: &Path, ledger: Option<&Ledger>) -> Result<String, String> {
             failures.push(format!("NOT MODELED: the generated files hold {found} calls of VolatileBytes by name and the models recorded {modeled}: {why}"));
         }
     }
-    if failures.is_empty() { Ok(report) } else { Err(format!("{report}{}", failures.join("\n"))) }
+    if failures.is_empty() { Ok(report) } else { Err(format!("{report}{}", failures.join(LINE_BREAK))) }
 }
 
 #[cfg(test)]

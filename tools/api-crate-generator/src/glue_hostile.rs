@@ -14,12 +14,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{ATOMIC_INVARIANT_DEPENDENCY, MEMORY_WRITE_LOGS_DEPENDENCY, Part, Writer, direct_alias, snake};
+use super::{ATOMIC_INVARIANT_DEPENDENCY, GLUED, MEMORY_WRITE_LOGS_DEPENDENCY, Part, Writer, direct_alias, snake};
 use crate::api::Exception;
-use crate::emit::{HELD_BYTES_TYPE, alias, package};
-use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX};
-use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, DEFAULT_VALUE, INDENT, LIST_START, NONE_TEXT, OPTION_START, RESULT_START, SLICE_START, STRUCTURES_MODULE, UNIT};
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, TESTS_FOLDER};
+use crate::emit::{DEV_DEPENDENCIES, HELD_BYTES_TYPE, alias, package};
+use crate::names::{self, LINE_BREAK, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX, WORD_SEPARATOR};
+use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, BLOCK_CLOSE, BLOCK_OPEN, DEFAULT_VALUE, GENERIC_CLOSE, GENERIC_OPEN, GROUP_CLOSE, GROUP_OPEN, INDENT, LENGTH_SEPARATOR, LIST_CLOSE, LIST_OPEN, LIST_START, NONE_TEXT, OPTION_START, PUBLIC_STRUCT, REFERENCE, RESULT_START, SLICE_START, STATEMENT_END, STRUCTURES_MODULE, TYPE_SEPARATOR, UNIT, VOLATILE_BYTES};
+use crate::tree::{DIRECT_FOLDER, HOSTILE_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, RECORDER_FOLDER, TESTS_FOLDER};
 
 /// A call of the conformance suite's limit drive.
 ///
@@ -33,7 +33,7 @@ type ListBeingRead = (String, Vec<(String, String)>, bool);
 
 /// Returns the crate alias of an API's hostile implementation.
 fn hostile_alias(folder: &str) -> String {
-    format!("{}_hostile", folder.replace('-', "_"))
+    format!("{}_hostile", names::crate_name(folder))
 }
 
 /// The lies, their counters and the gate a blocked call waits at, the same in every hostile crate.
@@ -649,7 +649,7 @@ fn count_asked() {}
 /// Only that crate's objects lie in their `PartialEq` and `Hash` (HOSTILE_IDENTITY), whose every branch those tests
 /// reach; every other hostile crate's objects answer the truth.
 pub(super) fn lies_tested(folder: &str) -> bool {
-    folder == "direct3d-11"
+    folder == crate::api::DIRECT3D_11.folder
 }
 
 /// The lies of the objects' `PartialEq` and `Hash`, in the crate whose tests tell them (`lies_tested`).
@@ -911,8 +911,9 @@ impl Writer<'_, '_> {
         })
     }
 
-    /// Returns the fields of an `Objects` holding a heap of each type the descriptor line's methods of API `api` take,
-    /// of the type `heap_type` names for the heap kind.
+    /// Returns the fields of an `Objects` that hold a heap of each type the methods of API `api` take.
+    ///
+    /// They are the descriptor line's methods, and `heap_type` names the heap kind's type.
     fn descriptor_heap_fields(&self, api: usize, heap_type: &dyn Fn(usize) -> String) -> (String, String) {
         let Some((_, heap_kind)) = self.descriptor_kinds(api) else { return (String::new(), String::new()) };
         let mut fields = String::new();
@@ -946,10 +947,10 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// Returns the lines of a `make_all` that make again, by a method of the device held, an object of each kind (but
-    /// the device's) whose methods take descriptors (the descriptor line): only the device that made such an object is
-    /// the one its descriptors' heaps must be of, and an object another way made (an export asked for its interface)
-    /// has none.
+    /// Returns the lines of a `make_all` that make again an object of each kind whose methods take descriptors.
+    ///
+    /// A method of the device held makes each (but the device): only the device that made such an object is the one its
+    /// descriptors' heaps must be of, and an object another way made (an export asked for its interface) has none.
     ///
     /// The first of the device's makers of the kind that answers one; the object held is kept when none does.
     fn descriptor_users_made(&self, api: usize, makers: &[Maker]) -> String {
@@ -974,8 +975,10 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// Returns the fields `buffers` of an `Objects`, each holding a buffer whose GPU addresses the calls pass (the GPU address
-    /// line), of the type `resource_type` names for the resource kind, and their empty values.
+    /// Returns the fields `buffers` of an `Objects`, which hold the buffers whose GPU addresses the calls pass.
+    ///
+    /// Each is of the type `resource_type` names for the resource kind (the GPU address line); their empty values come
+    /// with them.
     fn address_buffer_fields(&self, api: usize, buffers: &[&str], resource_type: &dyn Fn(usize) -> String) -> (String, String) {
         let Some((_, resource_kind)) = self.address_kinds(api) else { return (String::new(), String::new()) };
         let ty = resource_type(resource_kind);
@@ -1026,16 +1029,16 @@ impl Writer<'_, '_> {
         if t.starts_with(&format!("{address}<")) {
             return Some(format!("{address} {{ resource: {buffer}, offset: {} }}", offset(0)));
         }
-        let (inner, wrap): (&str, &dyn Fn(String) -> String) = if let Some(inner) = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+        let (inner, wrap): (&str, &dyn Fn(String) -> String) = if let Some(inner) = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
             (inner, &|value| format!("Some(&{value})"))
-        } else if let Some(element) = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']')) {
+        } else if let Some(element) = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE)) {
             (element, &|value| format!("&[{value}]"))
-        } else if t.starts_with('&') {
+        } else if t.starts_with(REFERENCE) {
             (t, &|value| format!("&{value}"))
         } else {
             (t, &|value| value)
         };
-        let path = inner.trim().trim_start_matches('&').split_once('<')?.0.to_string();
+        let path = inner.trim().trim_start_matches(REFERENCE).split_once(GENERIC_OPEN)?.0.to_string();
         let coded = self.address_coded(&path)?;
         let sized: Vec<String> = coded.addresses.iter().filter_map(|(_, need, ..)| match need {
             crate::api::Need::Field(field) => Some(crate::names::value_name(field)),
@@ -1117,14 +1120,14 @@ impl Writer<'_, '_> {
 
     /// Returns what a type of a trait signature is.
     fn shape(&self, ty: &str, scope: &[usize]) -> Shape {
-        let by_ref = ty.starts_with('&');
-        let bare = ty.trim_start_matches('&').trim();
+        let by_ref = ty.starts_with(REFERENCE);
+        let bare = ty.trim_start_matches(REFERENCE).trim();
         if let Some(rest) = bare.strip_prefix("<Self::Api as ").or_else(|| bare.strip_prefix("<Self as "))
             && let Some((top, name)) = rest.split_once(">::")
         {
             return self.kind_named(top, name, scope).map_or(Shape::Unmakeable, |kind| Shape::Object { kind, by_ref });
         }
-        let Some((path, generics)) = bare.split_once('<') else { return Shape::Other };
+        let Some((path, generics)) = bare.split_once(GENERIC_OPEN) else { return Shape::Other };
         if !(generics.starts_with("'_, Self") || generics.starts_with(API_ITSELF)) {
             return Shape::Other;
         }
@@ -1201,15 +1204,15 @@ impl Writer<'_, '_> {
     fn slice_argument(&self, place: &str, name: &str, t: &str, scope: &[usize], codecs: &Codecs) -> Option<Option<String>> {
         // Plain data is a known value (src/glue_hostile.rs `Shapes`): never its type's default where it has another, and
         // of an enumeration a value the glue passes, so that a glue dropping or mixing up an argument is seen.
-        if let Some(array) = t.strip_prefix('&').filter(|rest| rest.contains(';')) {
+        if let Some(array) = t.strip_prefix(REFERENCE).filter(|rest| rest.contains(LENGTH_SEPARATOR)) {
             let known = codecs.shapes.known_argument_without_union(array.trim()).unwrap_or_else(|why| self.fail_argument(place, name, &why));
             // (Every fixed array the suite passes has a known value: none is the driver's not making it.)
             return Some(known.map(|value| format!("&{value}")));
         }
-        let element = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']'))?;
+        let element = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE))?;
         // One element, as every array the suite passes (arrays of one count must have one length): an object the
         // suite holds (or none), or a known value.
-        if let Some(object) = element.trim().strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(object) = element.trim().strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
             // The null-element drive: the element none, which C passes as a null pointer ("unbind this slot").
             if self.suite_none.get() {
                 return Some(Some("&[None]".to_string()));
@@ -1254,10 +1257,10 @@ impl Writer<'_, '_> {
         if let Some(how) = limited {
             let (before, after) = if value.starts_with("Some(") { ("Some(", ")") } else { ("", "") };
             if let super::Limited::Field(path) = how {
-                let structure = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix('&')?;
+                let structure = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix(REFERENCE)?;
                 return Some(format!("{before}&{{ let mut limited = {structure}; limited.{path} = limited.{path}.iter().cycle().take(at).cloned().collect(); limited }}{after}"));
             }
-            let element = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix(SLICE_START)?.strip_suffix(']')?;
+            let element = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix(SLICE_START)?.strip_suffix(LIST_CLOSE)?;
             if !one_element(element) {
                 return None;
             }
@@ -1274,7 +1277,7 @@ impl Writer<'_, '_> {
         if let Some((_, _, value)) = crate::api::SUITE_ARGUMENTS.iter().find(|(at, argument, _)| *at == place && *argument == name) {
             // `@KNOWN@` stands for the type's known value (a structure whose other fields the value sets).
             if value.contains("@KNOWN@") {
-                let bare = ty.trim().trim_start_matches('&').trim();
+                let bare = ty.trim().trim_start_matches(REFERENCE).trim();
                 let known = codecs.shapes.known_argument_without_union(bare).unwrap_or_else(|why| self.fail_argument(place, name, &why))?;
                 return Some(value.replace("@KNOWN@", &known));
             }
@@ -1295,7 +1298,7 @@ impl Writer<'_, '_> {
             bind_held(prelude, &var, "o.b0.as_ref()");
             return Some(value);
         }
-        if t.contains("VolatileBytes") {
+        if t.contains(VOLATILE_BYTES) {
             // The first of a call's caller's bytes is the one compared; any other is its own, written and not compared.
             let var = if prelude.contains("let mut lying = bytes();") {
                 *counter += 1;
@@ -1310,7 +1313,7 @@ impl Writer<'_, '_> {
             let held = format!("{HELD_BYTES_TYPE} {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
             return Some(if t.starts_with(OPTION_START) { format!("Some({held})") } else { held });
         }
-        if let Some(inner) = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(inner) = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
             // An object the suite holds, or a known value of plain data, so that dropping it on the way is seen.
             let inner = inner.trim();
             match self.shape(inner, scope) {
@@ -1325,7 +1328,7 @@ impl Writer<'_, '_> {
                 }
                 _ => {}
             }
-            if let Some(data) = inner.strip_prefix('&')
+            if let Some(data) = inner.strip_prefix(REFERENCE)
                 && let Some(value) = codecs.shapes.known_argument(data, super::record::salt_of(name))
             {
                 return Some(format!("Some(&{value})"));
@@ -1342,7 +1345,7 @@ impl Writer<'_, '_> {
         if t == "&str" {
             return Some("\"known\"".to_string());
         }
-        if t == "&CStr" || t.ends_with("::CStr") && t.starts_with('&') {
+        if t == "&CStr" || t.ends_with("::CStr") && t.starts_with(REFERENCE) {
             return Some("c\"known\"".to_string());
         }
         match self.shape(t, scope) {
@@ -1363,8 +1366,8 @@ impl Writer<'_, '_> {
             Shape::Unknown { .. } | Shape::Unmakeable => return None,
             Shape::Other => {}
         }
-        let bare = t.trim_start_matches('&').trim();
-        let reference = &t[..t.len() - t.trim_start_matches('&').len()];
+        let bare = t.trim_start_matches(REFERENCE).trim();
+        let reference = &t[..t.len() - t.trim_start_matches(REFERENCE).len()];
         // (A foreign object has no known value: `Shapes` holds no structure of its private fields.)
         if let Some(value) = codecs.shapes.known_argument(bare, super::record::salt_of(name)) {
             return Some(format!("{reference}{value}"));
@@ -1391,7 +1394,7 @@ impl Writer<'_, '_> {
     /// (`held_union_failure`).
     fn held_value(&self, ty: &str, scope: &[usize], codecs: &Codecs) -> Option<String> {
         let ty = ty.trim();
-        let path = ty.split_once('<').map_or(ty, |(path, _)| path).trim();
+        let path = ty.split_once(GENERIC_OPEN).map_or(ty, |(path, _)| path).trim();
         if let Some(variants) = codecs.shapes.variants_of(ty) {
             let (variant, member) = variants.first()?;
             return Some(format!("{path}::{variant}({})", self.held_value(member, scope, codecs)?));
@@ -1419,7 +1422,7 @@ impl Writer<'_, '_> {
 
     /// Returns the kind of an object field of a structure over the API (`Option<&'a <A as path::Top>::Name>`), among `scope`.
     fn field_kind(&self, field_type: &str, scope: &[usize]) -> Option<usize> {
-        let object = field_type.trim().strip_prefix(OPTION_START)?.strip_suffix('>')?;
+        let object = field_type.trim().strip_prefix(OPTION_START)?.strip_suffix(GENERIC_CLOSE)?;
         let (top, name) = object.strip_prefix("&'a <A as ")?.split_once(">::")?;
         self.kind_named(top, name, scope)
     }
@@ -1442,8 +1445,8 @@ impl Writer<'_, '_> {
             let var = format!("v{counter}");
             let _ = writeln!(prelude, "        let {var} = {};", chosen_held(&DRIVER_BUFFERS.map(|buffer| format!("o.{buffer}.as_ref()")))?);
             let beyond = crate::api::SUITE_BUFFER_WIDTH + 64;
-            let optional = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>'));
-            let element = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']'));
+            let optional = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE));
+            let element = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE));
             let one = optional.or(element).unwrap_or(t);
             let mut fields_prelude = String::new();
             let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| self.argument_random(&ty, scope, codecs, &mut fields_prelude, counter));
@@ -1460,14 +1463,14 @@ impl Writer<'_, '_> {
             }
             return Some(value);
         }
-        if t.contains("VolatileBytes") {
+        if t.contains(VOLATILE_BYTES) {
             *counter += 1;
             let var = format!("b{counter}");
             let _ = writeln!(prelude, "        let mut {var} = random_bytes(r);\n        let mut {var}_writer = MemoryWriter::new();");
             let held = format!("{HELD_BYTES_TYPE} {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
             return Some(if t.starts_with(OPTION_START) { format!("if r.coin() {{ Some({held}) }} else {{ None }}") } else { held });
         }
-        if let Some(inner) = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(inner) = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
             if let Shape::Object { kind, by_ref: true } = self.shape(inner, scope) {
                 return Some(format!("o.k{kind}.as_ref().filter(|_| r.coin())"));
             }
@@ -1481,11 +1484,11 @@ impl Writer<'_, '_> {
             return Some(var);
         }
         // A fixed array: C passes one only through a pointer, so it is only ever by reference here.
-        if let Some(element) = t.strip_prefix('&').and_then(rust_types::array_element) {
+        if let Some(element) = t.strip_prefix(REFERENCE).and_then(rust_types::array_element) {
             return self.argument_random(element, scope, codecs, prelude, counter).map(|value| format!("&core::array::from_fn(|_| {value})"));
         }
-        if let Some(element) = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']')) {
-            let value = if let Some(object) = element.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(element) = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE)) {
+            let value = if let Some(object) = element.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
                 match self.shape(object, scope) {
                     Shape::Object { kind, by_ref: true } => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
                     // A reference of several kinds: an object held of one of them at random, or none.
@@ -1495,7 +1498,7 @@ impl Writer<'_, '_> {
             } else {
                 let mut element_prelude = String::new();
                 let expr = self.argument_random(element, scope, codecs, &mut element_prelude, counter)?;
-                if !element_prelude.is_empty() || expr.starts_with('&') {
+                if !element_prelude.is_empty() || expr.starts_with(REFERENCE) {
                     return None;
                 }
                 expr
@@ -1525,13 +1528,13 @@ impl Writer<'_, '_> {
             Shape::Unknown { .. } | Shape::Unmakeable => return None,
             Shape::Other => {}
         }
-        let bare = t.trim_start_matches('&');
-        let reference = &t[..t.len() - t.trim_start_matches('&').len()];
+        let bare = t.trim_start_matches(REFERENCE);
+        let reference = &t[..t.len() - t.trim_start_matches(REFERENCE).len()];
         // A structure pointing at memory of its own or holding an object (src/glue.rs `Indirect`): field by field, each list a
         // few random elements, each text one of two, each object the one held or none.
         // The enum of a union whose member a field picks (src/api.rs `Selected`): one variant at random, its member random.
         if let Some(variants) = codecs.shapes.variants_of(bare) {
-            let path = bare.split_once('<').map_or(bare, |(path, _)| path);
+            let path = bare.split_once(GENERIC_OPEN).map_or(bare, |(path, _)| path);
             let mut arms = Vec::new();
             for (at, (variant, member)) in variants.iter().enumerate() {
                 let member = self.argument_random(member, scope, codecs, prelude, counter)?;
@@ -1567,7 +1570,7 @@ impl Writer<'_, '_> {
         };
         let mut parts = Vec::new();
         for (field, field_type) in fields {
-            let value = if let Some(element) = field_type.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')) {
+            let value = if let Some(element) = field_type.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
                 format!("(0..r.below(SLICE_LENGTHS)).map(|_| {}).collect()", in_place(element)?)
             } else if let Some(element) = rust_types::array_element(field_type) {
                 format!("core::array::from_fn(|_| {})", in_place(element)?)
@@ -1583,7 +1586,7 @@ impl Writer<'_, '_> {
             };
             parts.push(format!("{field}: {value}"));
         }
-        let path = bare.split_once('<').map_or(bare, |(path, _)| path);
+        let path = bare.split_once(GENERIC_OPEN).map_or(bare, |(path, _)| path);
         Some(format!("{path} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
     }
 
@@ -1695,8 +1698,10 @@ impl Writer<'_, '_> {
         Some((with_known(prelude, &call), call))
     }
 
-    /// Returns, for a method that hands out an interface by id (`riid`), the id's parameter and the id of the first
-    /// kind the result can hold, so that the suite's compared call asks for an interface the implementation has.
+    /// Returns the interface the suite's compared call of a method handing one out by id (`riid`) asks for.
+    ///
+    /// It is the id's parameter and the id of the first kind the result can hold, so that the call asks for an
+    /// interface the implementation has.
     ///
     /// A call of no device (an export, or a method of another kind) asks for a kind the device line does not judge by its
     /// device where the result can hold one: an object of a judged kind is refused there, having no device to record.
@@ -1705,7 +1710,7 @@ impl Writer<'_, '_> {
             Part::InterfaceOut { riid } => Some(glued.parts[*riid].0.clone()),
             _ => None,
         })?;
-        let inner = match result.strip_prefix(RESULT_START) { Some(rest) => rest.rsplit_once(',').map_or(result, |(value, _)| value).trim(), None => result.trim() };
+        let inner = match result.strip_prefix(RESULT_START) { Some(rest) => rest.rsplit_once(TYPE_SEPARATOR).map_or(result, |(value, _)| value).trim(), None => result.trim() };
         let Shape::Unknown { kinds, .. } = self.shape(inner, scope) else { return None };
         let api = self.g.kinds[*kinds.first()?].api;
         let of_device = super::same_present(receiver, self.descriptor_kinds(api).map(|(device, _)| device));
@@ -1835,7 +1840,7 @@ impl Writer<'_, '_> {
         let mut driving = Driving::default();
         for &k in &scope {
             for (interface_key, trait_path, sig_api, method, glued) in self.kind_methods(k) {
-                let place = format!("{}::{}", interface_key.1, method.name);
+                let place = names::path(&interface_key.1, &method.name);
                 let Some(glued) = glued else { continue };
                 if matches!(g.treatment(&place), Some(crate::emit::kinds::Treatment::Refused(_))) {
                     continue;
@@ -1902,9 +1907,9 @@ impl Writer<'_, '_> {
                 groups.push(format!("    (&[{}], \"{}\"),", listed.join(NAME_LIST_SEPARATOR), effects.why.replace('"', "'")));
             }
         }
-        let _ = writeln!(text, "/// Each effects judgment of the APIs in reach (src/api.rs `effects`): the interfaces (or exports) judged together, and\n/// the judgment.\npub const EFFECTS: &[(&[&str], &str)] = &[\n{}\n];\n", groups.join("\n"));
+        let _ = writeln!(text, "/// Each effects judgment of the APIs in reach (src/api.rs `effects`): the interfaces (or exports) judged together, and\n/// the judgment.\npub const EFFECTS: &[(&[&str], &str)] = &[\n{}\n];\n", groups.join(LINE_BREAK));
         let never_listed: Vec<String> = self.never_reached(&in_reach).iter().map(|place| format!("    {},", self.text_constant(place))).collect();
-        let _ = writeln!(text, "/// The methods the rows keep from the system (never called): none reaches an implementation.\npub const NEVER_REACHED: &[&str] = &[\n{}\n];\n", never_listed.join("\n"));
+        let _ = writeln!(text, "/// The methods the rows keep from the system (never called): none reaches an implementation.\npub const NEVER_REACHED: &[&str] = &[\n{}\n];\n", never_listed.join(LINE_BREAK));
         // The fuzzer: each method a function of random arguments, picked at random; objects dropped and made again.
         for (index, (_, label, prelude, call)) in fuzzed.iter().enumerate() {
             let _ = writeln!(text, "/// {label}, of random arguments.\nfn fuzz_{index}(o: &Objects, r: &mut Rng) -> bool {{\n{prelude}        let _ = {call};\n        true\n}}\n");
@@ -1944,8 +1949,10 @@ struct Driving {
     makers: Vec<Maker>,
 }
 
-/// One maker: the method, the lines binding its arguments, the call, whether it answers a `Result`, the pattern its
-/// answer is matched with, and where each object goes.
+/// One maker of an object: the method and how it is called.
+///
+/// It holds the lines binding the arguments, the call, whether it answers a `Result`, the pattern its answer is matched
+/// with, and where each object goes.
 struct Maker {
     place: String,
     prelude: String,
@@ -1974,7 +1981,7 @@ fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, counter: 
 
 /// Returns whether a method of the result type `result` answers a `Result`, and the types of the values it answers: a tuple's parts, or the one value.
 fn answer_parts(result: &str) -> (bool, Vec<String>) {
-    let value = result.strip_prefix(RESULT_START).map(|rest| rest.rsplit_once(',').map_or(result, |(value, _)| value));
+    let value = result.strip_prefix(RESULT_START).map(|rest| rest.rsplit_once(TYPE_SEPARATOR).map_or(result, |(value, _)| value));
     let inner = value.unwrap_or(result).trim();
     let parts = rust_types::tuple_parts(inner).unwrap_or_else(|| vec![inner.to_string()]);
     (value.is_some(), parts)
@@ -1985,9 +1992,9 @@ fn one_element(list: &str) -> bool {
     let mut depth = 0_i32;
     for ch in list.chars() {
         match ch {
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth -= 1,
-            ',' if depth == 0 => return false,
+            GROUP_OPEN | LIST_OPEN | BLOCK_OPEN => depth += 1,
+            GROUP_CLOSE | LIST_CLOSE | BLOCK_CLOSE => depth -= 1,
+            TYPE_SEPARATOR if depth == 0 => return false,
             _ => {}
         }
     }
@@ -2035,8 +2042,9 @@ pub(super) struct Codecs {
 pub(super) struct Shapes {
     /// Each structure's fields (name, type), by path; and whether it is a C union.
     structs: BTreeMap<String, (Vec<(String, String)>, bool)>,
-    /// Each enumeration's values that pass the glue (declared, none a special value src/api.rs refuses or clears),
-    /// as (constant path, value), by the enumeration's path.
+    /// Each enumeration's values that pass the glue, as (constant path, value), by the enumeration's path.
+    ///
+    /// They are declared, and none is a special value src/api.rs refuses or clears.
     values: BTreeMap<String, Vec<(String, i64)>>,
     /// The structures and enumerations of one public integer field.
     pub(super) newtypes: BTreeSet<String>,
@@ -2048,9 +2056,10 @@ pub(super) struct Shapes {
     enums: BTreeMap<String, Vec<(String, String)>>,
 }
 
-/// Returns the generator's failure where a suite's argument `name` of `place` holds a C union in a form that takes no
-/// salt (`why`, `Shapes::known_argument_without_union`: an element of a list or array, a value a line of src/api.rs
-/// completes, a field beside a GPU address).
+/// Returns the generator's failure where a suite's argument `name` of `place` holds a C union that takes no salt.
+///
+/// `why` (`Shapes::known_argument_without_union`) is its form: an element of a list or array, a value a line of
+/// src/api.rs completes, a field beside a GPU address.
 fn argument_union_failure(place: &str, name: &str, why: &str) -> String {
     format!("SUITE ARGUMENT {place}({name}): {why}, and this form of argument takes no salt")
 }
@@ -2151,7 +2160,7 @@ impl Shapes {
         shapes
     }
 
-    /// These shapes and the enum of a union whose member a field picks, `path`, of its `variants` (name, the member's type).
+    /// Returns these shapes with the enum `path` of a union whose member a field picks, by its `variants` (name, type).
     pub(super) fn with_variants(mut self, path: &str, variants: &[(&str, &str)]) -> Shapes {
         self.enums.insert(path.to_string(), variants.iter().map(|(name, ty)| (name.to_string(), ty.to_string())).collect());
         self
@@ -2166,7 +2175,7 @@ impl Shapes {
 
     /// Returns the variants (name, the member's type) of the enum of a union whose member a field picks, `path` (its generic parameters left out).
     pub(super) fn variants_of(&self, path: &str) -> Option<Vec<(String, String)>> {
-        let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
+        let path = path.split_once(GENERIC_OPEN).map_or(path, |(bare, _)| bare).trim();
         self.enums.get(path).cloned()
     }
 
@@ -2174,13 +2183,13 @@ impl Shapes {
     ///
     /// A union's Rust form is a structure of every member.
     pub(super) fn members_of(&self, path: &str) -> Option<Vec<(String, String)>> {
-        let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
+        let path = path.split_once(GENERIC_OPEN).map_or(path, |(bare, _)| bare).trim();
         self.structs.get(path).map(|(fields, _)| fields.clone())
     }
 
     /// Returns the fields (name, type) of the structure `path` (its generic parameters left out), when it is no C union.
     pub(super) fn fields_of(&self, path: &str) -> Option<Vec<(String, String)>> {
-        let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
+        let path = path.split_once(GENERIC_OPEN).map_or(path, |(bare, _)| bare).trim();
         let (fields, union) = self.structs.get(path)?;
         (!union).then(|| fields.clone())
     }
@@ -2237,7 +2246,7 @@ impl Shapes {
         if ty.ends_with("CString") {
             return Ok(Some(format!("std::ffi::CString::from(c{KNOWN_TEXT:?})")));
         }
-        if let Some(element) = ty.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(element) = ty.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
             return Ok(self.known_in(element, salt, valid)?.map(|value| format!("vec![{value}]")));
         }
         if ty == "Option<std::ffi::CString>" {
@@ -2246,7 +2255,7 @@ impl Shapes {
         if ty.starts_with(OPTION_START) {
             return Ok(Some(NONE_TEXT.to_string()));
         }
-        if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
+        if let Some((element, _)) = ty.strip_prefix(LIST_OPEN).and_then(|rest| rest.strip_suffix(LIST_CLOSE)).and_then(|inner| inner.rsplit_once(LENGTH_SEPARATOR)) {
             return Ok(self.known_in(element, salt, valid)?.map(|value| format!("core::array::from_fn(|_| {value})")));
         }
         if let Some(choices) = self.values.get(ty) {
@@ -2263,7 +2272,7 @@ impl Shapes {
             return Ok(Some(format!("{ty}({KNOWN_SOURCE}.draw())")));
         }
         // A structure generic over the API (it holds an object) by its bare path: each object none.
-        let ty = match ty.split_once('<') {
+        let ty = match ty.split_once(GENERIC_OPEN) {
             Some((bare, "'_, Self::Api>" | "'_, Self>" | "'a, A>")) => bare,
             _ => ty,
         };
@@ -2342,7 +2351,7 @@ impl Shapes {
 
     /// Returns the element type and length of an array type `[T; N]` (N a literal or a constant of the set).
     pub(super) fn array_of<'t>(&self, ty: &'t str) -> Option<(&'t str, usize)> {
-        let (element, length) = ty.strip_prefix('[')?.strip_suffix(']')?.rsplit_once(';')?;
+        let (element, length) = ty.strip_prefix(LIST_OPEN)?.strip_suffix(LIST_CLOSE)?.rsplit_once(LENGTH_SEPARATOR)?;
         let length = length.trim();
         let length = length.parse().ok().or_else(|| self.lengths.get(length).copied())?;
         Some((element.trim(), length))
@@ -2392,8 +2401,9 @@ impl Shapes {
         Some(format!("{ty} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
     }
 
-    /// Returns a Rust expression of type `ty` that is all zero bytes, made only of literals (a structure's fields each
-    /// zero; a union's none: its Rust form is no structure).
+    /// Returns a Rust expression of type `ty` that is all zero bytes, made only of literals.
+    ///
+    /// A structure's fields are each zero; a union has none, since its Rust form is no structure.
     pub(super) fn zero(&self, ty: &str) -> Option<String> {
         let ty = ty.trim();
         if rust_types::INTEGERS.contains(&ty) {
@@ -2405,7 +2415,7 @@ impl Shapes {
         if ty == rust_types::BOOL {
             return Some("false".to_string());
         }
-        if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
+        if let Some((element, _)) = ty.strip_prefix(LIST_OPEN).and_then(|rest| rest.strip_suffix(LIST_CLOSE)).and_then(|inner| inner.rsplit_once(LENGTH_SEPARATOR)) {
             return self.zero(element).map(|value| format!("core::array::from_fn(|_| {value})"));
         }
         // (An enumeration is a newtype of its integer too.)
@@ -2438,7 +2448,7 @@ impl Shapes {
         if ty.ends_with("CString") {
             return Some(format!("{KNOWN_TEXT:?}"));
         }
-        if let Some(element) = ty.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(element) = ty.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
             return self.known_text(element, drawn).map(|value| format!("[{value}]"));
         }
         if ty == "Option<std::ffi::CString>" {
@@ -2454,7 +2464,7 @@ impl Shapes {
         if self.values.contains_key(ty) || self.newtypes.contains(ty) {
             return Some(format!("{}({})", debug_name(ty), next_drawn(drawn)));
         }
-        let bare = match ty.split_once('<') {
+        let bare = match ty.split_once(GENERIC_OPEN) {
             Some((bare, "'_, Self::Api>" | "'_, Self>" | "'a, A>")) => bare,
             _ => ty,
         };
@@ -2574,8 +2584,8 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
     for spec in g.apis.iter() {
         for (file, module) in [("structures.rs", "structures"), ("enumerations.rs", "enumerations")] {
             let Ok(text) = std::fs::read_to_string(crates.join(spec.folder).join(file)) else { continue };
-            for rest in text.lines().filter_map(|line| line.strip_prefix("pub struct ")) {
-                let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            for rest in text.lines().filter_map(|line| line.strip_prefix(PUBLIC_STRUCT)) {
+                let name: String = rest.chars().take_while(|c| names::in_a_word(*c)).collect();
                 let field = rest[name.len()..].trim_start_matches("(pub ").trim_end_matches(");");
                 // (Only a tuple structure's one field, `(pub u32);`, trims to an integer's name.)
                 if rust_types::INTEGERS.contains(&field) {
@@ -2588,8 +2598,8 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
             for line in text.lines() {
                 if line.starts_with("#[derive(") {
                     derives_default = line.contains("Default");
-                } else if let Some(rest) = line.strip_prefix("pub struct ") {
-                    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                } else if let Some(rest) = line.strip_prefix(PUBLIC_STRUCT) {
+                    let name: String = rest.chars().take_while(|c| names::in_a_word(*c)).collect();
                     if derives_default {
                         defaults.insert(format!("{}::structures::{name}", alias(spec)));
                     }
@@ -2599,7 +2609,7 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
         }
         let data = crates.join(spec.folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("data.rs");
         let Ok(text) = std::fs::read_to_string(&data) else { continue };
-        let module = format!("data_{}", spec.folder.replace('-', "_"));
+        let module = format!("data_{}", names::crate_name(spec.folder));
         let mut size = 0;
         let mut used = false;
         for line in text.lines() {
@@ -2610,8 +2620,8 @@ fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
             } else if let Some(rest) = line.strip_prefix("pub fn decode_")
                 && let Some((ident, after)) = rest.split_once("(bytes: &[u8]) -> ")
             {
-                let path = after.trim_end_matches('{').trim().to_string();
-                if size > 0 && !path.contains('<') {
+                let path = after.trim_end_matches(BLOCK_OPEN).trim().to_string();
+                if size > 0 && !path.contains(GENERIC_OPEN) {
                     decoders.entry(path).or_insert_with(|| (module.clone(), ident.to_string(), size));
                     used = true;
                 }
@@ -2668,7 +2678,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
             }
         }
     }
-    let answered = format!("/// The methods a row answers for the system, and the argument it answers with (src/api.rs).\npub const ANSWERED: &[(&str, &str)] = &[\n{}\n];\n", answered.join("\n"));
+    let answered = format!("/// The methods a row answers for the system, and the argument it answers with (src/api.rs).\npub const ANSWERED: &[(&str, &str)] = &[\n{}\n];\n", answered.join(LINE_BREAK));
     let mut text = format!("{recorder}\n{answered}\n{driver}");
     // The recorder's names become the hostile implementation's.
     text = text.replace("Recorder", "HostileLibrary").replace("Recorded", "Hostile").replace("_recorder", "_hostile").replace("recorder", "hostile implementation");
@@ -2682,22 +2692,22 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     for other in g.apis.iter() {
         let named = |needle: &str| text.lines().any(|line| !line.starts_with("use ") && !line.starts_with("//") && line.contains(needle));
         if named(&format!("{}::", alias(other))) {
-            imports.push(format!("use {} as {};", package(other).replace('-', "_"), alias(other)));
+            imports.push(format!("use {} as {};", names::crate_name(&package(other)), alias(other)));
         }
         if named(&format!("{}::", hostile_alias(other.folder))) {
-            imports.push(format!("use {}_hostile as {};", package(other).replace('-', "_"), hostile_alias(other.folder)));
+            imports.push(format!("use {}_hostile as {};", names::crate_name(&package(other)), hostile_alias(other.folder)));
         }
         if named(&format!("{}::", direct_alias(other.folder))) {
-            imports.push(format!("use {}_direct as {};", package(other).replace('-', "_"), direct_alias(other.folder)));
+            imports.push(format!("use {}_direct as {};", names::crate_name(&package(other)), direct_alias(other.folder)));
         }
     }
     let lines: Vec<&str> = text.lines().collect();
     let at = lines.iter().position(|line| !(line.starts_with("//!") || line.starts_with("#![") || line.is_empty())).unwrap_or(lines.len());
-    let mut out = lines[..at].join("\n");
+    let mut out = lines[..at].join(LINE_BREAK);
     out = out.replace("#![allow(unused_variables, unused_imports, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, reason = \"generated: every method has the same shape\")]", "#![allow(unused_variables, unused_imports, dead_code, unreachable_code, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, clippy::redundant_closure_call, clippy::too_many_lines, clippy::unnecessary_lazy_evaluations, clippy::option_map_unit_fn, reason = \"generated: every method and call has the same shape\")]");
-    let _ = write!(out, "\n{modules}\n{}\n\n{}\n", imports.join("\n"), lines[at..].join("\n"));
+    let _ = write!(out, "\n{modules}\n{}\n\n{}\n", imports.join(LINE_BREAK), lines[at..].join(LINE_BREAK));
     out.push_str(HOSTILE_WHEN_TESTS);
-    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join("hostile");
+    let folder = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(HOSTILE_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     std::fs::write(folder.join("hostile.rs"), &out).map_err(|error| error.to_string())?;
     let mut manifest = format!(
@@ -2729,7 +2739,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     // What the crate lists and notes, each in a test binary of its own: the notes are the whole program's. (Direct3D 12's
     // choices are in its fuzz, below.)
     let of_this = |tests: &[(&'static str, &'static str)]| tests.iter().find(|(folder, _)| *folder == spec.folder).map(|(_, text)| (*text).to_string());
-    let listed = LISTED_TEST.replace("HOSTILE_CRATE", &format!("{}_hostile", package(spec).replace('-', "_"))).replace("API_ALIAS", &alias(spec));
+    let listed = LISTED_TEST.replace("HOSTILE_CRATE", &format!("{}_hostile", names::crate_name(&package(spec)))).replace("API_ALIAS", &alias(spec));
     for (file, text) in [("listed.rs", Some(listed)), ("choices.rs", of_this(&CHOICE_TESTS)), ("noted.rs", of_this(&NOTED_TESTS))] {
         let Some(text) = text else { continue };
         let tests = folder.join(TESTS_FOLDER);
@@ -3342,7 +3352,7 @@ impl Writer<'_, '_> {
             tally.borrow_mut().entry(what).or_default().insert(place.to_string());
         };
         let compared = |place: &str, glued: bool, result: &str, prelude: &str, call: &str| -> String {
-            let carried = self.outcomes.borrow().get(place).is_some_and(|outcome| outcome.serving.iter().any(|what| what.starts_with("glued")) && outcome.calling.iter().any(|what| what.starts_with("glued")));
+            let carried = self.outcomes.borrow().get(place).is_some_and(|outcome| outcome.serving.iter().any(|what| what.starts_with(GLUED)) && outcome.calling.iter().any(|what| what.starts_with(GLUED)));
             let rowed = self.g.exceptions().any(|exception| matches!(exception, Exception::Recorded { getter, .. } | Exception::Derived { getter, .. } if *getter == place));
             if !glued {
                 count("not glued: refused by both glues, nothing asked of the implementation", place);
@@ -3378,7 +3388,7 @@ impl Writer<'_, '_> {
         for &k in &scope {
             self.suite_kind.set(Some(k));
             for (interface_key, trait_path, sig_api, method, glued) in self.kind_methods(k) {
-                let place = format!("{}::{}", interface_key.1, method.name);
+                let place = names::path(&interface_key.1, &method.name);
                 let saved = self.current.replace(sig_api);
                 let (inputs, result) = self.trait_signature(method, sig_api, API_OF_AN_OBJECT, &place);
                 self.current.set(saved);
@@ -3392,7 +3402,7 @@ impl Writer<'_, '_> {
                 if let Some((prelude, call)) = driven {
                     // The kind by its API's alias and its name (two APIs may name a kind alike: DXGI's `Device` and Direct3D
                     // 11's), each part by its constant in its API's `names` module.
-                    let kind_text = format!("{}::{}", alias(g.apis[g.kinds[k].api]), g.kinds[k].name);
+                    let kind_text = names::path(&alias(g.apis[g.kinds[k].api]), &g.kinds[k].name);
                     let label = format!("{place} on {kind_text}");
                     let (named_place, named_kind) = (self.text_constant(&place), g.kind_path(k));
                     let label_value = format!("format!(\"{{}} on {{}}\", {named_place}, {named_kind})");
@@ -3570,7 +3580,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "        if o.kinds_held() == before {{\n            break;\n        }}\n    }}\n    }}");
         // A second object of each kind a creation both glues carry to the implementation makes, by the same creation (one a
         // glue refuses would make a second object directly and none through both glues).
-        let carried = |place: &str| self.outcomes.borrow().get(place).is_some_and(|outcome| outcome.serving.iter().any(|what| what.starts_with("glued")) && outcome.calling.iter().any(|what| what.starts_with("glued")));
+        let carried = |place: &str| self.outcomes.borrow().get(place).is_some_and(|outcome| outcome.serving.iter().any(|what| what.starts_with(GLUED)) && outcome.calling.iter().any(|what| what.starts_with(GLUED)));
         // (A creation that hands out its object by an interface id, `... for ID`, makes a second one the same way.) A
         // creation is a method named Create or Enum (an adapter, an output: asked again, a second object of the same one,
         // which the glue must hand out as the implementation does) or an export named Create (a factory).
@@ -3625,13 +3635,13 @@ impl Writer<'_, '_> {
             let what = label.strip_prefix(&format!("{place} ")).unwrap_or(label);
             format!("    ({}, \"{what}\", {}, {asked_first}),", self.text_constant(place), refused.map_or(NONE_TEXT.to_string(), |text| format!("Some(\"{text}\")")))
         }).collect();
-        let _ = writeln!(text, "/// The limit drive's calls, in its order: the method and what is limited (its label is the two, `limit_label`), and\n/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation\n/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).\nconst LIMITS: [checks::Limit<'static>; {}] = [\n{}\n];\n", rows.len(), rows.join("\n"));
+        let _ = writeln!(text, "/// The limit drive's calls, in its order: the method and what is limited (its label is the two, `limit_label`), and\n/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation\n/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).\nconst LIMITS: [checks::Limit<'static>; {}] = [\n{}\n];\n", rows.len(), rows.join(LINE_BREAK));
         // Each by its method's constant, then what is limited and why (a line `{place} {what}: {why}`).
         let skipped: Vec<String> = limits_skipped.iter().map(|line| {
             let (place, rest) = line.split_once(' ').unwrap_or((line, ""));
             format!("    ({}, \"{rest}\"),", self.text_constant(place))
         }).collect();
-        let _ = writeln!(text, "/// The counts a glue limits that the limit drive does not reach: each by its method, then what is limited and why (the C\n/// caller's limit sweep reaches the serving glue's).\npub const LIMITS_NOT_DRIVEN: [(&str, &str); {}] = [\n{}\n];\n", skipped.len(), skipped.join("\n"));
+        let _ = writeln!(text, "/// The counts a glue limits that the limit drive does not reach: each by its method, then what is limited and why (the C\n/// caller's limit sweep reaches the serving glue's).\npub const LIMITS_NOT_DRIVEN: [(&str, &str); {}] = [\n{}\n];\n", skipped.len(), skipped.join(LINE_BREAK));
         let _ = writeln!(text, "/// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call\n/// answered and what the implementation received, in the order called.\npub fn limits_received_of<A: {top}>(api: A, past: bool, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) -> Vec<String> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received((logged, since, None));\n    let driven = drive_limits(&o, &answers, past, lists);\n    assert_eq!(driven.panicked, 0, \"a call of the limit drive panicked\");\n    answers.lines()\n}}\n");
         let _ = writeln!(text, "/// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):\n/// at the limit each call reaches the implementation, and every answer and every element the implementation received is\n/// what the same call made directly gives (no method src/api.rs `SUITE_DIFFERENT` names has a count a glue limits); one\n/// past the limit the implementation receives nothing and the call answers as a glue's refusal does.\npub fn every_limit_holds_through_both_glues<A: {top}, R: {top}>(api: impl Fn() -> A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, lists: fn(Option<u32>)) {{\n    let (wanted, got, past) = limit_lines(&api, reference(), logged, since, lists);\n    let report = compare_limits(&wanted, &got, &past, &LIMITS);");
         let _ = writeln!(text, "{}", LIMIT_ASSERTIONS.replace("@FOLDER@", spec.folder));
@@ -3649,11 +3659,11 @@ impl Writer<'_, '_> {
         for other in g.apis.iter() {
             let named = text.lines().any(|line| !line.starts_with("//") && line.contains(&format!("{}::", alias(other))));
             if named || other.folder == "component-object-model" {
-                imports.push(format!("use {} as {};", package(other).replace('-', "_"), alias(other)));
+                imports.push(format!("use {} as {};", names::crate_name(&package(other)), alias(other)));
             }
         }
         let summary: Vec<String> = tally.borrow().iter().map(|(what, places)| format!("{} {what}", places.len())).collect();
-        Some((text.replace("@IMPORTS@", &imports.join("\n")), format!("ANSWERS {}: {}\n", spec.folder, summary.join("; "))))
+        Some((text.replace("@IMPORTS@", &imports.join(LINE_BREAK)), format!("ANSWERS {}: {}\n", spec.folder, summary.join("; "))))
     }
 }
 
@@ -3718,7 +3728,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     let runs_suite = text.contains("made(||");
     let mut runs = Vec::new();
     if !runs_suite {
-        for implementation in ["hostile", "recorder"] {
+        for implementation in [HOSTILE_FOLDER, RECORDER_FOLDER] {
             write_runs(writer, api, crate_folder, implementation, None, &mut runs)?;
         }
         return Ok(format!("SUITE {}: makes no object, not written\n{answers}", spec.folder));
@@ -3729,7 +3739,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     std::fs::write(folder.join("suite.rs"), format!("{text}{tests}")).map_err(|error| error.to_string())?;
     let mut manifest = format!("[package]\nname = \"{}-conformance\"\ndescription = \"The conformance suite of {}'s traits.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"suite.rs\"\n\n[dependencies]\n", package(spec), spec.folder);
     for other in g.apis.iter() {
-        if text.contains(&format!("use {} as", package(other).replace('-', "_"))) {
+        if text.contains(&format!("use {} as", names::crate_name(&package(other)))) {
             let path = if other.folder == spec.folder { "..".to_string() } else { format!("../../{}", other.folder) };
             let _ = writeln!(manifest, "{} = {{ path = \"{path}\" }}", package(other));
         }
@@ -3737,7 +3747,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     let _ = writeln!(manifest, "{SUITE_CHECKS_PACKAGE} = {{ path = \"../../{SUITE_CHECKS_FOLDER}\" }}\nwcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n{SUITE_MEMORY_WRITE_LOGS_DEPENDENCY}\n{SUITE_ATOMIC_INVARIANT_DEPENDENCY}\n\n[lints]\nworkspace = true");
     std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     // Each implementation of this set runs the suite once.
-    for implementation in ["hostile", "recorder"] {
+    for implementation in [HOSTILE_FOLDER, RECORDER_FOLDER] {
         write_runs(writer, api, crate_folder, implementation, Some(&text), &mut runs)?;
     }
     Ok(format!("SUITE {}: written; run by {}\n{answers}", spec.folder, if runs.is_empty() { "none".to_string() } else { runs.join(NAME_LIST_SEPARATOR) }))
@@ -3800,10 +3810,10 @@ impl HeldPlaces {
 /// recorder's tests of its answers, and the recorder's answers to QueryInterface.
 fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implementation: &'static str, suite: Option<&str>, runs: &mut Vec<&'static str>) -> Result<(), String> {
     let spec = writer.g.apis[api];
-    let suite_crate = format!("{}_conformance", package(spec).replace('-', "_"));
+    let suite_crate = format!("{}_conformance", names::crate_name(&package(spec)));
     let value = match implementation {
-        "hostile" => format!("{}_hostile::HostileLibrary", package(spec).replace('-', "_")),
-        _ => format!("{}_recorder::Recorder", package(spec).replace('-', "_")),
+        HOSTILE_FOLDER => format!("{}_hostile::HostileLibrary", names::crate_name(&package(spec))),
+        _ => format!("{}_recorder::Recorder", names::crate_name(&package(spec))),
     };
     let place = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(implementation);
     let manifest_path = place.join(MANIFEST_FILE);
@@ -3814,23 +3824,23 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
     let mut test = String::new();
     let mut known = String::new();
     // Every kind's answers to QueryInterface, on the recorder's types (src/glue_write.rs `interface_answers`).
-    if implementation == "recorder"
+    if implementation == RECORDER_FOLDER
         && let Some(answers) = super::write::interface_answers(writer, api)
     {
         std::fs::write(place.join("interface_answers.rs"), answers).map_err(|error| error.to_string())?;
         test.push_str("\n[[test]]\nname = \"interface_answers\"\npath = \"interface_answers.rs\"\n");
     }
     if let Some(text) = suite {
-        let checks_crate = SUITE_CHECKS_PACKAGE.replace('-', "_");
+        let checks_crate = names::crate_name(SUITE_CHECKS_PACKAGE);
         let filled = |template: &str| template.replace("@SUITE@", &suite_crate).replace("@VALUE@", &value).replace("@CHECKS@", &checks_crate);
         // The recorder's answers hold its known values (src/glue_record.rs `KnownValues`), checked over every answer the
         // suite compares (a suite that compares none, `answers.push` in none of its calls, has none to hold), and over
         // every answer of each method it compares no answer of.
-        if implementation == "recorder" && text.contains("answers.push(") {
+        if implementation == RECORDER_FOLDER && text.contains("answers.push(") {
             known = filled(RECORDER_KNOWN_ANSWERS);
         }
         let split = NotCompared::of(&writer.not_compared.borrow(), &writer.suite_made.borrow());
-        if implementation == "recorder" {
+        if implementation == RECORDER_FOLDER {
             let (held, logged, failures) = HeldPlaces::of(&split.reached, &writer.recorders_answers.borrow(), |place| package_path(&writer.text_constant(place)));
             writer.failures.borrow_mut().extend(failures);
             // A check of each list that holds a place: a list of none would check nothing.
@@ -3839,7 +3849,7 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
                 checks.push_str(&filled(RECORDER_HELD_LIST).replace("@PLACES@", &held));
             }
             if !logged.is_empty() {
-                let recorder_crate = format!("{}_recorder", package(spec).replace('-', "_"));
+                let recorder_crate = format!("{}_recorder", names::crate_name(&package(spec)));
                 checks.push_str(&filled(RECORDER_LOGGED_LIST).replace("@LOGGED@", &logged).replace("@RECORDER@", &recorder_crate));
             }
             if !split.none_makes.is_empty() {
@@ -3854,20 +3864,20 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
         test.push_str("\n[[test]]\nname = \"conformance_run\"\npath = \"conformance_run.rs\"\n");
         // The same suite through both glues: the calling glue over the serving glue's own exports of this implementation,
         // as if it were the system's library (every method's C form crossed twice).
-        let direct_crate = format!("{}_direct", package(spec).replace('-', "_"));
+        let direct_crate = format!("{}_direct", names::crate_name(&package(spec)));
         let serve_text = std::fs::read_to_string(crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("serve.rs")).unwrap_or_default();
         if serve_text.contains("pub fn served") {
             // The recorder's every answer through both glues is compared with the recorder's own (its answers are known
             // values, never a type's default); the hostile implementation's answers are its lies, so only checked.
-            let run = if implementation == "recorder" {
-                let recorder_crate = format!("{}_recorder", package(spec).replace('-', "_"));
+            let run = if implementation == RECORDER_FOLDER {
+                let recorder_crate = format!("{}_recorder", names::crate_name(&package(spec)));
                 format!("//! The conformance suite of {}, run on this implementation through both glues (`served`), every answer and every\n//! argument the implementation received compared with the same call made on the implementation directly.\n\n{suite_crate}::tests!(\n    {direct_crate}::served({value}),\n    {value},\n    {recorder_crate}::arguments_logged,\n    {recorder_crate}::arguments_since,\n    {recorder_crate}::calls,\n    &[{refused}],\n    &[{extra}],\n    {recorder_crate}::answer_lists_of\n);\n", spec.folder, refused = crate::api::SUITE_DIFFERENT.iter().map(|(place, _)| package_path(&writer.text_constant(place))).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR), extra = crate::api::SUITE_EXTRA_CALLS.iter().map(|(place, line, _)| format!("({}, \"{line}\")", package_path(&writer.text_constant(place)))).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR))
             } else {
                 format!("//! The conformance suite of {}, run on this implementation through both glues (`served`).\n\n{suite_crate}::tests!({direct_crate}::served({value}));\n", spec.folder)
             };
             std::fs::write(place.join("conformance_through_glues.rs"), format!("//! {}\n//!\n{run}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
             test.push_str("\n[[test]]\nname = \"conformance_through_glues\"\npath = \"conformance_through_glues.rs\"\n");
-            if implementation == "recorder" && serve_text.contains("pub fn refusals_reached") {
+            if implementation == RECORDER_FOLDER && serve_text.contains("pub fn refusals_reached") {
                 // Its own process: the count is the whole program's.
                 let refusals = format!("//! {}\n//!\n//! Every method the serving glue of {} refuses by its form is refused by the calling glue first, on its own: the\n//! conformance suite's whole drive through both glues reaches no refusal entry of the serving glue.\n\n#[test]\nfn no_call_reaches_a_refusal_of_the_serving_glue() {{\n    let answers = {suite_crate}::answers_of({direct_crate}::served({value}));\n    assert!(!answers.is_empty());\n    assert_eq!({direct_crate}::refusals_reached(), 0);\n}}\n", crate::emit::HEADER, spec.folder);
                 std::fs::write(place.join("refusals_through_glues.rs"), refusals).map_err(|error| error.to_string())?;
@@ -3877,7 +3887,7 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
                 runs.push("(no direct dependency)");
             }
             runs.push(match implementation {
-                "hostile" => "hostile through both glues",
+                HOSTILE_FOLDER => "hostile through both glues",
                 _ => "recorder through both glues",
             });
         }
@@ -3890,8 +3900,8 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
         if !known.is_empty() {
             let _ = writeln!(dev, "{SUITE_CHECKS_PACKAGE} = {{ path = \"../../../{SUITE_CHECKS_FOLDER}\" }}");
         }
-        if let Some(at) = manifest.find("[dev-dependencies]\n") {
-            manifest.insert_str(at + "[dev-dependencies]\n".len(), &dev);
+        if let Some(at) = manifest.find(DEV_DEPENDENCIES) {
+            manifest.insert_str(at + DEV_DEPENDENCIES.len(), &dev);
         } else {
             let at = manifest.find("\n[lints]").unwrap_or(manifest.len());
             manifest.insert_str(at, &format!("\n[dev-dependencies]\n{dev}"));
@@ -3956,8 +3966,9 @@ fn refused_debug(ty: &str) -> Option<String> {
     }
 }
 
-/// Returns a path from a crate's alias (`direct3d_11::names::X`) to the same from its package
-/// (`wcontainers_direct3d_11::names::X`), for a file that names its crates by package.
+/// Returns the path from its package of a path from a crate's alias, for a file that names its crates by package.
+///
+/// `direct3d_11::names::X` becomes `wcontainers_direct3d_11::names::X`.
 fn package_path(path: &str) -> String {
     format!("{}{path}", PACKAGE_PREFIX)
 }
@@ -3991,22 +4002,22 @@ fn answer_summary(ty: &str, expr: &str, name: &str) -> (String, &'static str) {
     // Each level its own variable, named after the one it is inside of.
     let v = format!("{name}0");
     let holding = "holds objects: compared, every value but an object's identity";
-    if let Some(inner) = ty.strip_prefix(RESULT_START).and_then(|rest| rest.strip_suffix('>')) {
+    if let Some(inner) = ty.strip_prefix(RESULT_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
         let parts = rust_types::split_types(inner);
         let (ok, what) = answer_summary(parts.first().map_or("", String::as_str), &v, &v);
         let what = if what.starts_with("an object only") { "an object, or a failure: compared, its success and the failure's code" } else { what };
         return (format!("match {expr} {{ Ok({v}) => ok({ok}), Err({v}) => err({v}.0) }}"), what);
     }
-    if let Some(inner) = ty.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+    if let Some(inner) = ty.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
         let (some, what) = answer_summary(inner, &v, &v);
         let what = if what.starts_with("an object only") { "an object or none: compared, whether there is one" } else { what };
         return (format!("match {expr} {{ Some({v}) => some({some}), None => NONE.to_string() }}"), what);
     }
-    if let Some(inner) = ty.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')) {
+    if let Some(inner) = ty.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)) {
         let (each, what) = answer_summary(inner, &v, &v);
         let what = if what.starts_with("an object") { "a list of objects: compared, its length and which are none" } else { holding };
         // (A borrowed answer's method and field are reached through the answer itself, which auto-borrows.)
-        let owner = expr.strip_prefix('&').unwrap_or(expr);
+        let owner = expr.strip_prefix(REFERENCE).unwrap_or(expr);
         return (format!("list({owner}.iter().map(|{v}| {each}).collect())"), what);
     }
     if let Some(parts) = rust_types::tuple_parts(ty) {
@@ -4016,7 +4027,7 @@ fn answer_summary(ty: &str, expr: &str, name: &str) -> (String, &'static str) {
     }
     // A mapping: its pitches are values; its memory is the lent bytes, compared by what the caller reads and writes.
     if ty.contains("::MappedSubresource<") {
-        let owner = expr.strip_prefix('&').unwrap_or(expr);
+        let owner = expr.strip_prefix(REFERENCE).unwrap_or(expr);
         return (format!("mapped({owner}.row_pitch, {owner}.depth_pitch)"), holding);
     }
     ("AN_OBJECT.to_string()".to_string(), "an object only: its identity is no value to compare")
@@ -4030,8 +4041,8 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
         let own = alias(spec);
         for (file, module) in [("structures.rs", "structures"), ("enumerations.rs", "enumerations")] {
             let Ok(text) = std::fs::read_to_string(crates.join(spec.folder).join(file)) else { continue };
-            for rest in text.lines().filter_map(|line| line.strip_prefix("pub struct ")) {
-                let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            for rest in text.lines().filter_map(|line| line.strip_prefix(PUBLIC_STRUCT)) {
+                let name: String = rest.chars().take_while(|c| names::in_a_word(*c)).collect();
                 if let Some(inner) = rest[name.len()..].strip_prefix("(pub ").and_then(|inner| inner.strip_suffix(");")) {
                     shapes.inner.insert(format!("{own}::{module}::{name}"), inner.to_string());
                 }
@@ -4040,7 +4051,7 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
         if let Ok(text) = std::fs::read_to_string(crates.join(spec.folder).join("constants.rs")) {
             for rest in text.lines().filter_map(|line| line.strip_prefix("pub const ")) {
                 if let Some((name, value)) = rest.split_once(": usize = ")
-                    && let Ok(length) = value.trim_end_matches(';').replace('_', "").parse()
+                    && let Ok(length) = value.trim_end_matches(STATEMENT_END).replace(WORD_SEPARATOR, "").parse()
                 {
                     shapes.lengths.insert(format!("{own}::constants::{name}"), length);
                 }
@@ -4053,12 +4064,12 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
             for line in text.lines() {
                 // A union whose member a field picks: an enum, one variant per member (`    Name(type),`).
                 if let Some(rest) = line.strip_prefix("pub enum ") {
-                    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                    let name: String = rest.chars().take_while(|c| names::in_a_word(*c)).collect();
                     variants = Some((format!("{own}::structures::{name}"), Vec::new()));
                     continue;
                 }
                 if let Some((path, list)) = variants.as_mut() {
-                    if let Some((name, ty)) = line.strip_prefix(INDENT).and_then(|rest| rest.strip_suffix("),")).and_then(|rest| rest.split_once('(')) {
+                    if let Some((name, ty)) = line.strip_prefix(INDENT).and_then(|rest| rest.strip_suffix("),")).and_then(|rest| rest.split_once(GROUP_OPEN)) {
                         list.push((name.to_string(), ty.replace("crate::", &format!("{own}::"))));
                     } else if line == "}" {
                         shapes.enums.insert(path.clone(), list.clone());
@@ -4068,8 +4079,8 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
                 }
                 if line.starts_with("/// A C union of") {
                     union = true;
-                } else if let Some(rest) = line.strip_prefix("pub struct ") {
-                    let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                } else if let Some(rest) = line.strip_prefix(PUBLIC_STRUCT) {
+                    let name: String = rest.chars().take_while(|c| names::in_a_word(*c)).collect();
                     // (A structure holding GPU addresses is generic over them: `<Address>`; one holding an object, over the
                     // API: `<A: ...>`.)
                     if rest[name.len()..].starts_with(" {") || rest[name.len()..].starts_with("<Address> {") || rest[name.len()..].starts_with("<'a, A: ") {
@@ -4095,7 +4106,7 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
             for rest in text.lines().filter_map(|line| line.strip_prefix("pub const ")) {
                 let Some((name, rest)) = rest.split_once(": ") else { continue };
                 let Some((ty, value)) = rest.split_once(" = ") else { continue };
-                let inner = value.trim_end_matches(';').trim_start_matches(ty).trim_start_matches('(').trim_end_matches(')').replace('_', "");
+                let inner = value.trim_end_matches(STATEMENT_END).trim_start_matches(ty).trim_start_matches(GROUP_OPEN).trim_end_matches(GROUP_CLOSE).replace(WORD_SEPARATOR, "");
                 let parsed = match inner.strip_prefix("0x") {
                     Some(hex) => i64::from_str_radix(hex, 16),
                     None => inner.parse::<i64>(),
@@ -4112,14 +4123,17 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
     shapes
 }
 
-/// Returns the expression naming the first object held of `arms` (each `if let Some(x) = .. { Some(..) }`, one per kind
-/// of a reference of several kinds), or none; none when there is no arm (a reference to no kind the driver makes).
+/// Returns the expression naming the first object held of `arms`, or none; none when there is no arm.
+///
+/// Each arm is `if let Some(x) = .. { Some(..) }`, one per kind of a reference of several kinds; a reference to no kind
+/// the driver makes has none.
 fn first_held(arms: &[String]) -> Option<String> {
     (!arms.is_empty()).then(|| format!("{} else {{ None }}", arms.join(" else ")))
 }
 
-/// Returns the expression naming one of `held` (each an `Option` of one kind's object, as a reference of several kinds)
-/// at random, or none, each as likely; none when there is no kind.
+/// Returns the expression naming one of `held` at random, or none, each as likely; none when there is no kind.
+///
+/// Each is an `Option` of one kind's object, as a reference of several kinds.
 fn random_held(held: &[String]) -> Option<String> {
     let arms: Vec<String> = held.iter().enumerate().map(|(at, one)| format!("{at} => {one}")).collect();
     (!arms.is_empty()).then(|| format!("match r.below({}) {{ {}, _ => None }}", held.len() + 1, arms.join(NAME_LIST_SEPARATOR)))

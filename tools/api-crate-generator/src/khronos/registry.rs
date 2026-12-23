@@ -364,8 +364,9 @@ mod made_up_registries {
         assert_eq!(params, [("a", crate::c_types::CHAR, false, 1), ("b", crate::c_types::VOID, true, 2), ("c", "wl_display", false, 1)]);
     }
 
-    /// Checks that with a `<ptype>`, the stars after the type count the pointer levels and a `const` among them is an
-    /// inner const, while the pointee is const only by a `const` before the type.
+    /// Checks that with a `<ptype>`, the stars after the type count the pointer levels.
+    ///
+    /// A `const` among them is an inner const, while the pointee is const only by a `const` before the type.
     #[test]
     fn a_typed_parameters_stars_and_inner_const_are_read_after_its_type() {
         let text = "<registry><commands><command><proto>void <name>glMade</name></proto><param><ptype>GLuint</ptype> *const *<name>a</name></param><param>const <ptype>GLuint</ptype> **<name>b</name></param></command></commands></registry>";

@@ -14,7 +14,7 @@ use super::Writer;
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
-use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+use crate::names::{self, LINE_BREAK, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
 use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT};
 use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
@@ -25,7 +25,6 @@ const SERVED_FOLDER: &str = "served";
 const SERVED_PREFIX: &str = "Served";
 /// The name each top-level trait gives the type of the memory a Map lends.
 const MAPPED: &str = "Mapped";
-/// The API value where a trait of an object, or a top-level trait itself, names it.
 /// The implementation, or its object, that a wrapper holds.
 const WRAPPED: &str = "&self.0";
 /// What a function left out answers where the method has a status.
@@ -186,7 +185,7 @@ impl Writer<'_, '_> {
         'scan: while !rest.is_empty() {
             for (path, written) in &named {
                 if let Some(after) = rest.strip_prefix(path.as_str())
-                    && !after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                    && !after.starts_with(names::in_a_word)
                 {
                     out.push_str(written);
                     rest = after;
@@ -278,7 +277,7 @@ impl Writer<'_, '_> {
             if lends(self, of) {
                 bindings.push(format!("    type {MAPPED} = S::{};", mapped_name(self, of, api)));
             }
-            let _ = writeln!(tops, "impl<S: Serve> {top} for Served<S> {{\n{}\n", bindings.join("\n"));
+            let _ = writeln!(tops, "impl<S: Serve> {top} for Served<S> {{\n{}\n", bindings.join(LINE_BREAK));
             let of_spec = g.apis[of];
             for function in self.exported(of) {
                 let stripped = crate::names::strip_first(&function.name, of_spec.function_prefixes);

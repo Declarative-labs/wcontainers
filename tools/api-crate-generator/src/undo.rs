@@ -164,7 +164,6 @@ fn reliances_of(reason: &str) -> Option<&'static [Reliance]> {
     })
 }
 
-/// The extension of a Rust file.
 /// The lint a mark names before its reason (`#[expect(unsafe_code, reason = "...")]`).
 const MARK_LINT: &str = "unsafe_code,";
 /// The text that opens a mark's reason.

@@ -14,8 +14,8 @@ use std::fmt::Write as _;
 
 use crate::c_types;
 use crate::cheader::{BLOCK_COMMENT_END, BLOCK_COMMENT_START, CFunction, COMPILER_OPTIONS, CONST_PREFIX, CParam, ENUM_PREFIX, FREE_SUFFIX, HANDLE_PREFIX, Header, STRUCT_PREFIX, TAKEN};
-use crate::names::NAME_LIST_SEPARATOR;
-use crate::rust_types::{self, INDENT, OWN_KIND, RECEIVER};
+use crate::names::{LINE_END, NAME_LIST_SEPARATOR, WORD_SEPARATOR};
+use crate::rust_types::{self, ANY_POINTER, BLOCK_OPEN, GROUP_OPEN, INDENT, NULL_POINTER, OWN_KIND, RECEIVER, STATEMENT_END, WRITTEN_BYTES};
 use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, INTERFACE_FILE, MANIFEST_FILE, SOURCE_FILE};
 
 /// The first line of every file written.
@@ -311,9 +311,9 @@ fn mirror_type(kind: &FieldKind) -> String {
         FieldKind::Number { mirror, .. } => (*mirror).to_string(),
         FieldKind::Bool => rust_types::U8.to_string(),
         FieldKind::Structure(name) => format!("{}Mirror", type_name(name)),
-        FieldKind::Text => "*mut u8".to_string(),
+        FieldKind::Text => WRITTEN_BYTES.to_string(),
         FieldKind::Array { element, .. } => format!("*mut {}", mirror_type(element)),
-        FieldKind::Handle(_) => "*mut c_void".to_string(),
+        FieldKind::Handle(_) => ANY_POINTER.to_string(),
         FieldKind::Fixed { element, length } => format!("[{}; {length}]", mirror_type(element)),
         FieldKind::ByStage { length, .. } => format!("[*mut c_void; {length}]"),
     }
@@ -376,7 +376,7 @@ fn comments(texts: &[String]) -> BTreeMap<String, String> {
                 continue;
             }
             if !pending.is_empty() {
-                let key = trimmed.trim_end_matches(['{', ';']).trim().to_string();
+                let key = trimmed.trim_end_matches([BLOCK_OPEN, STATEMENT_END]).trim().to_string();
                 out.insert(key, std::mem::take(&mut pending).trim().to_string());
             }
         }
@@ -550,7 +550,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             });
             if let FieldKind::ByStage { handle, .. } = kind {
                 for stage in stages(header) {
-                    let _ = writeln!(interface, "    /// The bridge's `{field}[{}]`: the {} stage, if any.", stage.enumerator, stage.snake.replace('_', " "));
+                    let _ = writeln!(interface, "    /// The bridge's `{field}[{}]`: the {} stage, if any.", stage.enumerator, stage.snake.replace(WORD_SEPARATOR, " "));
                     let _ = writeln!(interface, "    pub {}: Option<{}{}>,", stage.snake, type_name(handle), stage.pascal);
                 }
                 continue;
@@ -570,7 +570,7 @@ fn zero(kind: &FieldKind) -> String {
         FieldKind::Number { mirror: rust_types::F32, .. } => "0.0".to_string(),
         FieldKind::Number { .. } | FieldKind::Bool => "0".to_string(),
         FieldKind::Structure(name) => format!("{}Mirror::default()", type_name(name)),
-        FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) => "core::ptr::null_mut()".to_string(),
+        FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) => NULL_POINTER.to_string(),
         FieldKind::Fixed { element, length } => format!("[{}; {length}]", zero(element)),
         FieldKind::ByStage { length, .. } => format!("[core::ptr::null_mut(); {length}]"),
     }
@@ -628,7 +628,7 @@ fn back(kind: &FieldKind, place: &str) -> String {
             FieldKind::Structure(name) => format!("{place}.each_ref().map({}Mirror::from)", type_name(name)),
             element => format!("{place}.each_ref().map(|element| {})", back_element(element)),
         },
-        FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) => "core::ptr::null_mut()".to_string(),
+        FieldKind::Text | FieldKind::Array { .. } | FieldKind::Handle(_) => NULL_POINTER.to_string(),
         FieldKind::ByStage { length, .. } => format!("[core::ptr::null_mut(); {length}]"),
     }
 }
@@ -717,7 +717,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                     signature: Some(format!("{name}: Self::{handle}")),
                     before: vec![],
                     argument: format!("{name}.into_raw()"),
-                    c: "*mut c_void".to_string(),
+                    c: ANY_POINTER.to_string(),
                     fact: Some(format!("{name} is a {handle} of ours, of the type the function names{staged}, which the bridge takes and gives back itself")),
                 }
             }
@@ -861,7 +861,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 c: format!("*mut {}Mirror", type_name(base.trim_start_matches(STRUCT_PREFIX))),
                 fact: None,
             },
-            "shader given back" => Param { signature: None, before: vec![], argument: String::new(), c: "*mut c_void".to_string(), fact: None },
+            "shader given back" => Param { signature: None, before: vec![], argument: String::new(), c: ANY_POINTER.to_string(), fact: None },
             other => return Err(format!("{}({}): the row {other} has no glue", function.name, param.name)),
         };
         let _ = is_const;
@@ -915,7 +915,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     }
     for (enumeration, values) in &header.enumerations {
         for (at, value) in values.iter().enumerate() {
-            if value.contains('(') || value.contains(' ') {
+            if value.contains(GROUP_OPEN) || value.contains(' ') {
                 continue;
             }
             let _ = writeln!(constants, "/// `{value}` of `enum {enumeration}`.\npub const {}: u32 = {at};", value.trim_start_matches("WC_"));
@@ -945,7 +945,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             stages(&header)
                 .iter()
                 .map(|stage| {
-                    let words = stage.snake.replace('_', " ");
+                    let words = stage.snake.replace(WORD_SEPARATOR, " ");
                     (format!("{}{}", type_name(handle), stage.pascal), format!("{said} Of the {words} stage."), format!(" of the {words} stage"))
                 })
                 .collect()
@@ -995,7 +995,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     }
     stage_module.push_str("}\n");
     glue_types.insert_str(0, &stage_module);
-    glue_types.insert(stage_module.len(), '\n');
+    glue_types.insert(stage_module.len(), LINE_END);
     let mut generic_glue = String::new();
     for function in &header.functions {
         let (c_ret, ret) = return_of(function, &header)?;
@@ -1100,7 +1100,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         let instances: Vec<(String, String, String)> = if staged {
             offered_stages(&function.name, &header)?
                 .into_iter()
-                .map(|(stage, method)| (method, stage.pascal, format!(" on a shader of the {} stage", stage.snake.replace('_', " "))))
+                .map(|(stage, method)| (method, stage.pascal, format!(" on a shader of the {} stage", stage.snake.replace(WORD_SEPARATOR, " "))))
                 .collect()
         } else {
             if STAGES_TAKEN.iter().any(|(name, _)| *name == function.name) {

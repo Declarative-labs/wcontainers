@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cheader::LINE_COMMENT_START;
 use crate::rust_types::NONE_TEXT;
-use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, TESTS_FOLDER};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, RECORDER_FOLDER, TESTS_FOLDER};
 
 /// What a generated implementation's body may not hold: each panics when reached.
 const PANICS: [&str; 4] = ["unimplemented!(", "todo!(", "panic!(", "unreachable!("];
@@ -37,7 +37,7 @@ const VALUE_END: &str = "};";
 /// The implementations whose bodies are checked: the glue and the recorder.
 ///
 /// The hostile implementation panics on purpose (its lies), and tests assert.
-const CHECKED: [&str; 2] = [DIRECT_FOLDER, "recorder"];
+const CHECKED: [&str; 2] = [DIRECT_FOLDER, RECORDER_FOLDER];
 
 /// Returns the value of a line that is one written field, or of its last field; none for any other line.
 fn field_value(line: &str) -> Option<&str> {

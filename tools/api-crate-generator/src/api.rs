@@ -227,8 +227,10 @@ pub enum Exception {
         field: &'static str,
         row_pitch: &'static str,
         depth_pitch: &'static str,
-        /// The parameter that says how the memory is lent, its value that lends it for reading only (nothing is written
-        /// back at the end) and its value whose contents are undefined (the shadow is cleared, not filled).
+        /// The parameter that says how the memory is lent.
+        ///
+        /// Its value `read_only` lends it for reading alone, so nothing is written back at the end; its value `discard`
+        /// leaves the contents undefined, so the shadow is cleared, not filled.
         how: &'static str,
         read_only: i32,
         discard: i32,
@@ -246,20 +248,24 @@ pub enum Exception {
     /// null through `data`, and Unmap does nothing; neither asks the implementation (and neither counts as a refusal by
     /// form).
     Mapped { method: &'static str, until: &'static str, subresource: &'static str, data: &'static str },
-    /// `method`'s `riid` and `void**` return an object of the top trait's associated type `name`, which an API built on
-    /// this one binds to a kind of its own (the swap chain's buffer, which is a Direct3D texture): the glue asks that
-    /// object for `riid` itself.
+    /// `method`'s `riid` and `void**` return an object of the top trait's associated type `name`.
+    ///
+    /// An API built on this one binds that type to a kind of its own (the swap chain's buffer, a Direct3D texture): the
+    /// glue asks that object for `riid` itself.
     BoundObject { method: &'static str, name: &'static str, kind: &'static str },
     /// `api`'s top trait's associated type `name` is bound by this API to its own kind `kind`.
     Binds { api: &'static str, name: &'static str, kind: &'static str },
-    /// `getter` (a description) is answered from what the caller passed to the method that made the object (`made_by`:
-    /// the method and its parameter), recorded when the object crossed, never asked of the implementation; the length
-    /// of memory Map lends is computed from the same record. `resolve` names the rule in lengths.rs that fills in what
-    /// the documentation says the description reads back as (a texture's mip levels, 0 for the full chain).
+    /// `getter` (a description) is answered from what the caller passed to the method that made the object.
+    ///
+    /// `made_by` is that method and its parameter; the glue records it when the object crosses and never asks the
+    /// implementation. The length of memory Map lends is computed from the same record. `resolve` names the rule in
+    /// lengths.rs that fills in what the documentation says the description reads back as (a texture's mip levels, 0
+    /// for the full chain).
     Recorded { getter: &'static str, made_by: &'static [(&'static str, &'static str)], resolve: Option<&'static str> },
-    /// `getter` is answered by `rule` (lengths.rs) from the first record of these C types the object holds (a
-    /// resource's kind from its description, a query's data size from its kind), never asked of the implementation;
-    /// an object with no such record asks the implementation.
+    /// `getter` is answered by `rule` (lengths.rs) from the first record of these C types the object holds.
+    ///
+    /// A resource's kind comes from its description, a query's data size from its kind. The implementation is asked
+    /// only for an object with no such record.
     Derived { getter: &'static str, sources: &'static [(&'static str, &'static str)] },
     /// `method`'s index `index` is below the `field` of the record of C type `record` the object holds (a swap chain's buffer count).
     ///
@@ -273,10 +279,12 @@ pub enum Exception {
     ///
     /// Both glues refuse it with E_INVALIDARG before either side sees it.
     Checked { method: &'static str, param: &'static str, rule: &'static str },
-    /// `method`'s count `count` is at most `most` (with `start`, `start + count` is), as the header's `_In_range_`
-    /// states, or is the header's `keep` value, which keeps what is bound: the arrays it counts then reach the trait as
-    /// `None` and are not read, nor are the parameters in `keeps`. Out of range, the glue refuses the call (E_INVALIDARG,
-    /// or nothing for a method returning nothing), so that no count past the header's reads an array.
+    /// `method`'s count `count` is at most `most`, or is the header's `keep` value, which keeps what is bound.
+    ///
+    /// With `start`, `start + count` is at most `most`, as the header's `_In_range_` states. At `keep`, the arrays it
+    /// counts reach the trait as `None` and are not read, nor are the parameters in `keeps`. Out of range, the glue
+    /// refuses the call (E_INVALIDARG, or nothing for a method returning nothing), so that no count past the header's
+    /// reads an array.
     CountRange { method: &'static str, count: &'static str, most: u32, start: Option<&'static str>, keep: Option<u32>, keeps: &'static [&'static str] },
     /// The system's objects of `kind` and the context made with them are free threaded only under the system's multithread protection.
     ///
@@ -289,17 +297,19 @@ pub enum Exception {
     /// for `false`; the calling glue answers `false` for it and writes nothing to the caller's bytes. Only on a method
     /// with a status and no out-parameter but bytes.
     NotYet { method: &'static str, not_yet: i32 },
-    /// `method`'s `bytes` (`const void*`, read for the call) are uploaded into subresource `subresource` of `resource`,
-    /// within the box `region` (the whole subresource when null), rows `row_pitch` and slices `depth_pitch` apart: their
-    /// length is the resource's shape's rule (lengths.rs `upload_length_*`) from its description, the box and the
-    /// pitches. The trait takes `&[u8]`; the calling glue refuses fewer bytes than that, the serving glue copies that
-    /// many once, and only for a resource whose description it recorded when the resource crossed.
+    /// `method`'s `bytes` (`const void*`, read for the call) are uploaded into `subresource` of `resource`.
+    ///
+    /// They go within the box `region` (the whole subresource when null), rows `row_pitch` and slices `depth_pitch`
+    /// apart. Their length is the rule of the resource's shape (lengths.rs `upload_length_*`), from its description,
+    /// the box and the pitches. The trait takes `&[u8]`: the calling glue refuses fewer bytes than that; the serving
+    /// glue copies that many once, and only for a resource whose description it recorded when the resource crossed.
     Upload { method: &'static str, resource: &'static str, subresource: &'static str, region: &'static str, bytes: &'static str, row_pitch: &'static str, depth_pitch: &'static str },
-    /// `getter` hands out an object that stays the same for the life of the object it is asked of (the device that made
-    /// it, a device's immediate context, the class linkage that made a class instance): the serving glue answers the
-    /// one it recorded or served first while that one lives, asking the implementation only when it holds none. Every
-    /// other method that hands out an object asks the implementation at each call, because what it hands out may
-    /// change (a context's bound state, the state a swap hands back).
+    /// `getter` hands out an object that stays the same for the life of the object it is asked of.
+    ///
+    /// It is the device that made it, a device's immediate context, or the class linkage that made a class instance.
+    /// The serving glue answers the one it recorded or served first while that one lives, and asks the implementation
+    /// only when it holds none. Every other method that hands out an object asks at each call, because what it hands
+    /// out may change (a context's bound state, the state a swap hands back).
     ///
     /// `held_from_the_start`: the glue holds the object from the call that made the receiver, so it never asks the
     /// implementation; of any other, it asks once for a receiver no creation made.
@@ -327,14 +337,16 @@ pub enum Exception {
     ///   itself, its CPU start plus `SERVED_GPU_OFFSET` (between two of its CPU descriptors, so that neither kind of handle
     ///   passes as the other), and zero for a heap not shader-visible.
     Descriptors { handle: &'static str, gpu_handle: &'static str, heap: &'static str, device: &'static str, made_by: &'static str, desc: &'static str, start: &'static str, gpu_start: &'static str, increment: &'static str },
-    /// `method`'s `param` is a descriptor (or, with `list`, the first of a list of them) of a heap of type `heap_type`
-    /// (D3D12_DESCRIPTOR_HEAP_TYPE), as the method's documentation states. With `list` = (count, range, most): the list's
-    /// length is the parameter `count`, at most the API's constant named `most`; the BOOL `range` says the list is that
-    /// many descriptors from the one given (else an array of that many). The trait takes `&[Descriptor]`; the calling glue
-    /// always passes an array. With `gpu`, the parameter is a GPU descriptor handle: the glues take a descriptor of a
-    /// shader-visible heap of either type that may be (the system only reads it; the implementation, which holds the heap,
-    /// judges its type against the root signature), and `heap_type` is the type the conformance suite and the hostile
-    /// driver pass.
+    /// `method`'s `param` is a descriptor of a heap of type `heap_type`, or the first of a `list` of them.
+    ///
+    /// The type is a D3D12_DESCRIPTOR_HEAP_TYPE, as the method's documentation states. With `list` = (count, range,
+    /// most), the list's length is the parameter `count`, at most the API's constant named `most`; the BOOL `range`
+    /// says the list is that many descriptors from the one given, else an array of that many. The trait takes
+    /// `&[Descriptor]`, and the calling glue always passes an array.
+    ///
+    /// With `gpu`, the parameter is a GPU descriptor handle: the glues take a descriptor of a shader-visible heap of
+    /// either type that may be. The system only reads it, and the implementation, which holds the heap, judges its type
+    /// against the root signature; `heap_type` is the type the conformance suite and the hostile driver pass.
     DescriptorOf { method: &'static str, param: &'static str, heap_type: i32, list: Option<(&'static str, &'static str, &'static str)>, gpu: bool },
     /// Direct3D 12's (resource, offset) GPU address line.
     ///
@@ -361,9 +373,11 @@ pub enum Exception {
     /// the same structure whose zero says the address is unused (any value): the trait's field is then an `Option`,
     /// none for an unused one.
     AddressOf { owner: &'static str, field: &'static str, need: Need, unused_when: Option<&'static str> },
-    /// The structure `record`'s `void*` field `field` points at as many bytes as its field `length` says, which the system
-    /// only reads, as the structure's documentation states. The trait's `Vec<u8>`, the length dropped (its len): the serving
-    /// glue copies that many once, the calling glue passes a copy of its own and its length.
+    /// The structure `record`'s `void*` field `field` points at as many bytes as its field `length` says.
+    ///
+    /// The system only reads them, as the structure's documentation states. The trait holds a `Vec<u8>`, whose length
+    /// stands for the field dropped: the serving glue copies that many once, the calling glue passes a copy of its own
+    /// and its length.
     BytesField { record: &'static str, field: &'static str, length: &'static str },
     /// The structure `record`'s text field `field` (a `PSTR`) may be null, as the structure's documentation states, and null says something of its own.
     ///
@@ -612,7 +626,7 @@ use Reliance::{FreeThreaded, LentUntilEnd, LiveObject, ReturnsNormally};
 
 const BREAK: &str = "a break raises a breakpoint exception inside the call, through our frames";
 
-/// d3dcommon's rows: none.
+/// The rows of d3dcommon.h: none.
 ///
 /// Its one callback (RegisterDestructionCallback's function pointer) is a kind the system trusts, refused by default.
 const DIRECT3D_COMMON_PINS: &[Pin] = &[];
@@ -785,7 +799,7 @@ const DIRECT3D_11_SPECIALS: &[SpecialValue] = &[
 /// What objects of these interfaces do: describe, name and hold themselves.
 const OBJECTS_ONLY: &str = "each method describes, names, compares or holds its own object, or stores private data the system copies (an interface stored is held by the system's own reference): none ends memory lent, changes how threads may call, raises an exception or runs code of ours";
 
-/// d3dcommon's effects.
+/// The effects of d3dcommon.h's interfaces.
 const DIRECT3D_COMMON_EFFECTS: &[Effects] = &[
     Effects { interfaces: &["ID3DBlob"], why: "a block of bytes: its address (a kind lent until Release, refused) and its size" },
     Effects { interfaces: &["ID3DDestructionNotifier"], why: "registers callbacks, whose function pointer is a kind the system trusts (refused by default), and unregisters them by a number" },
@@ -979,8 +993,10 @@ const DIRECT3D_12_EFFECTS: &[Effects] = &[
     Effects { interfaces: &["ID3D12Resource"], why: "describes itself and answers its GPU address; Map lends memory until Unmap, the Mapped line's (the calling glue a buffer's own memory, the serving glue refusing both)" },
 ];
 
-/// What the shader tests call of Direct3D 12 (NEEDED-FROM-API-CRATES.md D3, its 30 methods), and what makes and runs the
-/// objects they call it on (graphics-test's d3d12 helpers, which move with them).
+/// What the shader tests call of Direct3D 12, and what makes and runs the objects they call it on.
+///
+/// The tests call 30 methods (NEEDED-FROM-API-CRATES.md D3); graphics-test's d3d12 helpers, which move with them, call
+/// the rest.
 const DIRECT3D_12_SUBSET: &[&str] = &[
     // D3's methods.
     "ID3D12GraphicsCommandList::BeginQuery",
@@ -1110,8 +1126,9 @@ pub enum Uint64 {
     DescriptorAddress,
 }
 
-/// Each UINT64 and SIZE_T of the Direct3D 12 subset's methods and structures, as (method or structure, parameter, field
-/// or `return`), judged by d3d12.h's declaration.
+/// Each UINT64 and SIZE_T of the Direct3D 12 subset's methods and structures, as d3d12.h declares it.
+///
+/// A row is the method or structure, the parameter, field or `return`, and what the number is.
 pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("D3D12_CPU_DESCRIPTOR_HANDLE", "ptr", Uint64::DescriptorAddress),
     ("D3D12_CACHED_PIPELINE_STATE", "CachedBlobSizeInBytes", Uint64::Number),
@@ -1156,9 +1173,10 @@ pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("ID3D12Device::GetCopyableFootprints", "pTotalBytes", Uint64::Number),
 ];
 
-/// The methods whose call in the conformance suite differs through both glues from the same call made on the recorder
-/// directly, by design, each with the reason (src/glue_hostile.rs `every_answer_and_argument_equals_the_reference`): any
-/// other difference fails the comparison.
+/// The methods whose call in the conformance suite differs through both glues by design, each with the reason.
+///
+/// Every other one equals the same call made on the recorder directly (src/glue_hostile.rs
+/// `every_answer_and_argument_equals_the_reference`): any other difference fails the comparison.
 pub const SUITE_DIFFERENT: &[(&str, &str)] = &[
     ("ID3D11Device::GetImmediateContext", "the serving glue answers the immediate context it holds, never asking the implementation again"),
     ("ID3D11Device1::GetImmediateContext1", "the serving glue answers the immediate context it holds, never asking the implementation again"),
@@ -1316,16 +1334,19 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D12Device::CreateComputePipelineState", "desc", "&{ let mut desc = @KNOWN@; desc.root_signature = o.k60.as_ref(); desc }"),
 ];
 
-/// The description of the heap the conformance suite and the hostile driver make of each type the descriptor line's methods
-/// take (`{}` is the type, as its enumeration's constant): two descriptors, so that the suite's index 1 is the second, not the first; not shader visible;
-/// node mask 1, a value other than zero, so that a glue zeroing it is seen.
+/// The description of the heap the conformance suite and the hostile driver make of each descriptor heap type.
+///
+/// `{}` is the type, as its enumeration's constant. It holds two descriptors, so that the suite's index 1 is the
+/// second, not the first; is not shader visible; and has node mask 1, a value other than zero, so that a glue zeroing
+/// it is seen.
 pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
 
-/// The arguments between the device and the clear value of the GPU address line's making method
-/// (CreateCommittedResource) with which the conformance suite and the hostile driver make the buffer whose addresses
-/// they pass: an upload heap (D3D12_HEAP_TYPE_UPLOAD, 2) of node 1, no heap flags, a buffer
-/// (D3D12_RESOURCE_DIMENSION_BUFFER) of `SUITE_BUFFER_WIDTH` bytes laid out by rows (D3D12_TEXTURE_LAYOUT_ROW_MAJOR, as
-/// d3d12.h requires of a buffer), one sample, readable (D3D12_RESOURCE_STATE_GENERIC_READ, an upload heap's state).
+/// The arguments with which the conformance suite and the hostile driver make the buffer whose addresses they pass.
+///
+/// They stand between the device and the clear value of the GPU address line's making method (CreateCommittedResource):
+/// an upload heap (D3D12_HEAP_TYPE_UPLOAD, 2) of node 1, no heap flags, a buffer (D3D12_RESOURCE_DIMENSION_BUFFER) of
+/// `SUITE_BUFFER_WIDTH` bytes laid out by rows (D3D12_TEXTURE_LAYOUT_ROW_MAJOR, as d3d12.h requires of a buffer), one
+/// sample, readable (D3D12_RESOURCE_STATE_GENERIC_READ, an upload heap's state).
 pub const SUITE_BUFFER: &str = "&direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_UPLOAD, cpu_page_property: direct3d_12::enumerations::CpuPageProperty(0), memory_pool_preference: direct3d_12::enumerations::MemoryPool(0), creation_node_mask: 1_u32, visible_node_mask: 1_u32 }, direct3d_12::enumerations::HeapFlags(0), &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 0_u64, width: 256_u64, height: 1_u32, depth_or_array_size: 1_u16, mip_levels: 1_u16, format: directx_graphics_infrastructure::enumerations::Format(0), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::ResourceFlags(0) }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_GENERIC_READ";
 
 /// The width of the buffer `SUITE_BUFFER` makes.
@@ -1334,9 +1355,10 @@ pub const SUITE_BUFFER_WIDTH: u64 = 256;
 /// The same, shader visible, for the GPU descriptors the line's methods take (`DescriptorOf`'s `gpu`).
 pub const SUITE_VISIBLE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: 1_u32 }";
 
-/// Calls the calling glue makes of its own during a method, which the implementation receives through both glues and not
-/// directly (method, the line the recorder logs, the reason): taken out before the conformance suite compares what the
-/// implementation received, and nothing else of the method's is.
+/// The calls the calling glue makes of its own during a method, which the implementation receives only through it.
+///
+/// A row is the method, the line the recorder logs and the reason. The line is taken out before the conformance suite
+/// compares what the implementation received, and nothing else of the method's is.
 pub const SUITE_EXTRA_CALLS: &[(&str, &str, &str)] = &[
     ("D3D11CreateDevice", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),
     ("D3D11CreateDeviceAndSwapChain", "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)", "the calling glue turns on the device's multithread protection before handing the device out"),

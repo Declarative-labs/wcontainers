@@ -4,6 +4,9 @@
 pub(crate) const PATH_SEPARATOR: &str = "::";
 /// The character between two words, and after a name that is a Rust keyword.
 pub(crate) const WORD_SEPARATOR: char = '_';
+/// The end of a line of the text written, and what joins its lines.
+pub(crate) const LINE_END: char = '\n';
+pub(crate) const LINE_BREAK: &str = "\n";
 /// The mark between two items of a list.
 pub(crate) const NAME_LIST_SEPARATOR: &str = ", ";
 /// The end of the name of a reference of several kinds.
@@ -135,9 +138,39 @@ pub fn strip_first<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
     prefixes.iter().find_map(|prefix| name.strip_prefix(prefix)).unwrap_or(name)
 }
 
+/// Returns the name Rust code gives the crate of the package or folder `package`.
+pub(crate) fn crate_name(package: &str) -> String {
+    package.replace('-', "_")
+}
+
+/// Returns whether `character` may stand in a name.
+pub(crate) fn in_a_word(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == WORD_SEPARATOR
+}
+
+/// Returns the path of `name` in `owner`: a method's place, a kind of an API.
+pub(crate) fn path(owner: &str, name: &str) -> String {
+    [owner, name].join(PATH_SEPARATOR)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crate_is_named_as_its_package_with_underscores() {
+        assert_eq!([crate_name("direct3d-11"), crate_name("wcontainers-component-object-model"), crate_name("egl")], ["direct3d_11", "wcontainers_component_object_model", "egl"]);
+    }
+
+    #[test]
+    fn a_name_is_of_letters_digits_and_underscores() {
+        assert_eq!(['a', 'Z', '0', '_', '-', ':', '.', ' ', 'é'].map(in_a_word), [true, true, true, true, false, false, false, false, false]);
+    }
+
+    #[test]
+    fn a_path_joins_its_owner_and_its_name() {
+        assert_eq!(path("ID3D11Device", "GetDesc"), "ID3D11Device::GetDesc");
+    }
 
     #[test]
     fn names_as_the_spike_wrote_them() {

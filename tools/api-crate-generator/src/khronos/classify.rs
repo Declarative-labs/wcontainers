@@ -9,7 +9,8 @@ use super::registry::{Command, Param, Registry};
 use super::sets::{Form, Set};
 
 use crate::c_types;
-use crate::rust_types;
+use crate::names::LINE_BREAK;
+use crate::rust_types::{self, BLOCK_OPEN, GROUP_OPEN};
 
 /// A plain C value and the Rust type the trait gives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,11 +297,11 @@ pub fn classify(registry: &Registry, set: &Set) -> Result<Classified, String> {
         };
         for part in &parts {
             let kind = format!("{part:?}");
-            let kind = kind.split([' ', '(', '{']).next().unwrap_or_default().to_string();
+            let kind = kind.split([' ', GROUP_OPEN, BLOCK_OPEN]).next().unwrap_or_default().to_string();
             *counts.entry(format!("part {kind}")).or_default() += 1;
         }
         let ret_kind = format!("{ret:?}");
-        *counts.entry(format!("return {}", ret_kind.split(['(', ' ']).next().unwrap_or_default())).or_default() += 1;
+        *counts.entry(format!("return {}", ret_kind.split([GROUP_OPEN, ' ']).next().unwrap_or_default())).or_default() += 1;
         methods.push(Method { command: command.clone(), parts, ret, extensions, draw: set.draws.contains(name) });
     }
     // Every exception line must name a command and a parameter of the set.
@@ -309,7 +310,7 @@ pub fn classify(registry: &Registry, set: &Set) -> Result<Classified, String> {
             failures.push(format!("stale exception line: {command}({param})"));
         }
     }
-    if failures.is_empty() { Ok(Classified { methods, counts }) } else { Err(failures.join("\n")) }
+    if failures.is_empty() { Ok(Classified { methods, counts }) } else { Err(failures.join(LINE_BREAK)) }
 }
 
 #[cfg(test)]
