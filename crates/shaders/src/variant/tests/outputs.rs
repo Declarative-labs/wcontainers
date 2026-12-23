@@ -182,3 +182,36 @@ fn line_coverage_takes_a_target_of_four_floats() {
     assert_eq!(refused("@location(0) vec4<u32>", "vec4<u32>()"), name);
     assert_eq!(refused("@location(1) vec2<f32>", "vec2<f32>()"), None);
 }
+
+/// A value the variant reads that the program already takes, in a struct of its inputs, is that one; and the outputs
+/// it adds to are laid out as WGSL lays a struct's members.
+#[test]
+fn a_rewrite_reads_the_programs_own_inputs() {
+    let program = pixel(
+        "struct I { @location(0) @interpolate(flat) c: f32, @builtin(position) p: vec4<f32> }
+         struct O { @location(1) x: f32, @location(0) c: vec4<f32> }
+         @fragment fn main(i: I) -> O { return O(i.c, i.p); }",
+    )
+    .rewritten(&flags(VariantFlags::DEPTH_BIAS));
+    let entry = &program.module.entry_points[0].function;
+    assert_eq!(entry.arguments.len(), 1, "the position is taken once");
+    let result = entry.result.as_ref().expect("outputs").ty;
+    let TypeInner::Struct { members, span } = &program.module.types[result].inner else {
+        panic!("no struct of outputs")
+    };
+    let offsets: Vec<u32> = members.iter().map(|m| m.offset).collect();
+    assert_eq!((offsets, *span), (alloc::vec![0, 16, 32], 48));
+    let mut machine = program.machine(|value| match value {
+        HelperValue::DepthBias => vec4([1.0, 0.0, 0.0, 0.25]),
+        other => panic!("{other:?}"),
+    });
+    let end = machine.enter(program.arguments(|binding| match binding {
+        Binding::Location { location: 0, .. } => f(3.0),
+        Binding::BuiltIn(BuiltIn::Position { .. }) => vec4([10.5, 20.5, 0.5, 1.0]),
+        other => panic!("{other:?}"),
+    }));
+    let out = program.outputs(end);
+    assert_eq!(located(&out, 1), &f(3.0));
+    assert_eq!(located(&out, 0), &vec4([10.5, 20.5, 0.5, 1.0]));
+    assert_eq!(built(&out, BuiltIn::FragDepth), Some(&f(0.75)));
+}

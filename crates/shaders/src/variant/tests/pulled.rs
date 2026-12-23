@@ -433,3 +433,69 @@ fn a_pulled_input_has_components_of_a_word() {
     let name = crate::refusal::PULLED_INPUT_WIDTH;
     assert_eq!(refused, Some(ConvertError::Unsupported(name)));
 }
+
+/// Inputs fetched in the program leave the entry point whatever order the variant names them in, and the one between
+/// them keeps its own value.
+#[test]
+fn pulled_inputs_leave_the_entry_point_in_any_order() {
+    let wgsl = "@vertex fn main(
+            @location(0) a: vec4<f32>,
+            @location(1) b: vec4<f32>,
+            @location(2) c: vec4<f32>,
+            @builtin(vertex_index) v: u32,
+        ) -> @builtin(position) vec4<f32> { return vec4<f32>(a.x, b.x, c.x, f32(v)); }";
+    for order in [[0, 2], [2, 0]] {
+        let program = program(ShaderStage::Vertex, &[], wgsl).rewritten(&VariantKey {
+            pulled: order.map(|at| (at, V::Float32x4)).to_vec(),
+            ..Default::default()
+        });
+        let mut machine = program.machine(|value| match value {
+            HelperValue::PulledStream { input: 0 | 2 } => parts(u, &[0, 16, 0, 0]),
+            other => panic!("{other:?}"),
+        });
+        // Each stream's elements, by the binding its input was given in turn.
+        for (n, at) in order.into_iter().enumerate() {
+            let binding = SLOT_KINDS[SlotKind::Storage as usize].first_binding + n as u32;
+            let mut globals = program.module.global_variables.iter();
+            let stream =
+                globals.find(|(_, g)| g.binding.as_ref().is_some_and(|b| b.binding == binding));
+            let held = [10.0 + at as f32; 16].map(f32::to_bits);
+            machine
+                .globals
+                .insert(stream.expect("a stream").0, parts(u, &held));
+        }
+        let end = machine.enter(program.arguments(|binding| match binding {
+            Binding::Location { location: 1, .. } => vec4([7.0; 4]),
+            Binding::BuiltIn(BuiltIn::VertexIndex) => u(3),
+            Binding::BuiltIn(BuiltIn::InstanceIndex) => u(0),
+            other => panic!("{other:?}"),
+        }));
+        let out = program.outputs(end);
+        assert_eq!(
+            built(&out, POSITION),
+            Some(&vec4([10.0, 7.0, 12.0, 3.0])),
+            "{order:?}"
+        );
+    }
+}
+
+/// An input inside a struct of them, which no route makes, is refused by name.
+#[test]
+fn a_pulled_input_in_a_struct_is_refused() {
+    let refused = |at: u32| {
+        program(
+            ShaderStage::Vertex,
+            &[],
+            "struct I { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
+             @vertex fn main(i: I) -> @builtin(position) vec4<f32> { return i.a + i.b; }",
+        )
+        .refused(&VariantKey {
+            pulled: alloc::vec![(at, V::Float32x4)],
+            ..Default::default()
+        })
+    };
+    let name = Some(ConvertError::Unsupported(
+        crate::refusal::PULLED_INPUT_IN_STRUCT,
+    ));
+    assert_eq!(refused(1), name);
+}

@@ -432,7 +432,8 @@ fn a_linear_sample_weighs_the_texels_around_it() {
         for components in [1, 2, 4] {
             let state = State {
                 magnified_linear: true,
-                modes: [across, down, AddressMode::Clamp],
+                // A texture of two axes has none for the third mode.
+                modes: [across, down, AddressMode::Border],
                 components,
                 ..PLAIN
             };

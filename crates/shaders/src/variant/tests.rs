@@ -1719,6 +1719,7 @@ fn a_multisampled_array_of_no_layers_is_refused() {
     };
     let name = crate::refusal::MULTISAMPLED_ARRAY_TEXTURE;
     assert_eq!(refused(&[(T, 0)]), Some(ConvertError::Unsupported(name)));
+    assert_eq!(refused(&[(T, 1)]), None);
     assert_eq!(refused(&[]), Some(ConvertError::Unsupported(name)));
 }
 
