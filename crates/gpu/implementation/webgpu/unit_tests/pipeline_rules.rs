@@ -415,7 +415,7 @@ fn a_statically_bound_uniform_is_read_from_its_new_slice() {
     desc.required_limits
         .max_dynamic_uniform_buffers_per_pipeline_layout = 0;
     let (device, queue) = pollster::block_on(adapter.request_device(&desc)).expect("a device");
-    let mut b = WebGpu::new(&adapter, device, queue);
+    let mut b = WebGpu::new(&adapter, device, queue).expect("the back end");
     let source = "
 @group(0) @binding(0) var<uniform> colour: vec4f;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {

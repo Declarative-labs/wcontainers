@@ -1,9 +1,13 @@
-//! Writes in their three modes keep the order plan section 4.6 promises: exact answers through
+//! Writes in their three modes keep the order the interface promises: exact answers through
 //! copies and read backs, and an ordered write inside a pass splits it without losing what it drew.
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
 use super::{allowance, clears, draw, scene};
+use wcontainers_gpu::HeldBytes;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 use wcontainers_gpu::{
     Gpu, Object, draw::ColorAttachment, draw::LoadOp, draw::PassDesc, draw::StoreOp,
@@ -321,9 +325,18 @@ fn arena_buffers_take_writes_from_held_bytes_in_place() {
     b.write_buffer(&first, 0, &words(10), WriteMode::Ordered);
     b.write_buffer(&second, 0, &words(20), WriteMode::Ordered);
     let mut held = words(30)[..8].to_vec();
-    let guest = core::cell::RefCell::new(held.as_mut_slice());
+    let mut memory_writer = MemoryWriter::new();
+    let guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
     let before = b.counters().buffer_bytes;
-    b.write_buffer_from(&second, 4, &guest, WriteMode::Ordered);
+    b.write_buffer_from(
+        &second,
+        4,
+        HeldBytes {
+            bytes: &guest,
+            memory_writer: &mut memory_writer,
+        },
+        WriteMode::Ordered,
+    );
     assert_eq!(b.counters().buffer_bytes - before, 8);
     let reads = [first, second].map(|buffer| read_buffer_back(&mut b, &buffer, 16));
     b.submit();
@@ -1073,7 +1086,6 @@ fn query_results_outside_the_set_are_refused() {
 /// from bytes another party holds alike.
 #[test]
 fn texture_bytes_add_up_over_each_write() {
-    use std::cell::RefCell;
     use wcontainers_gpu::{resource::TextureDesc, resource::TextureDimension};
     let mut b = device();
     let texture = b
@@ -1122,8 +1134,19 @@ fn texture_bytes_add_up_over_each_write() {
     let before = b.counters().texture_bytes;
     for k in 1..=3u32 {
         let mut held = vec![k as u8; 16 * k as usize];
-        let guest = RefCell::new(held.as_mut_slice());
-        b.write_texture_from(&region, extent(k), &guest, 16, k, WriteMode::Ordered);
+        let mut memory_writer = MemoryWriter::new();
+        let guest = ExclusiveSlice::new(held.as_mut_slice(), &mut memory_writer);
+        b.write_texture_from(
+            &region,
+            extent(k),
+            HeldBytes {
+                bytes: &guest,
+                memory_writer: &mut memory_writer,
+            },
+            16,
+            k,
+            WriteMode::Ordered,
+        );
         assert_eq!(
             b.counters().texture_bytes - before,
             u64::from(16 * k * (k + 1) / 2),

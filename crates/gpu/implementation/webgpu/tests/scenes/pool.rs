@@ -1,4 +1,4 @@
-//! Textures written with `Discard` while recorded work uses them, renamed from a pool (plan 4.6).
+//! Textures written with `Discard` while recorded work uses them, renamed from a pool.
 //!
 //! Counted where the including module can read the back end's counts (`made`). Shared by the
 //! crate's unit tests and the browser page.

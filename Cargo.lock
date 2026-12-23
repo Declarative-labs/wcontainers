@@ -4071,6 +4071,8 @@ dependencies = [
  "half",
  "naga",
  "wcontainers-gpu",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-volatile-bytes",
 ]
 
@@ -4179,11 +4181,14 @@ dependencies = [
  "wcontainers-gpu",
  "wcontainers-gpu-conformance",
  "wcontainers-graphics-test",
+ "wcontainers-memory-write-logs",
+ "wcontainers-memory-write-logs-atomic-invariant",
  "wcontainers-shaders",
  "wcontainers-test-window",
  "wcontainers-test-window-appkit",
  "wcontainers-test-window-win32",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-exclusive-slice",
  "web-sys",
  "wgpu",
  "wgpu-naga-bridge",

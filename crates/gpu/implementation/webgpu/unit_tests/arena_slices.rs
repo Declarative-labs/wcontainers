@@ -242,3 +242,34 @@ fn dropped_buffers_slices_are_taken_again() {
     taken.sort_unstable();
     assert_eq!(taken, bases);
 }
+
+/// Only a buffer used for uniforms alone and written often takes an arena slice: written rarely,
+/// or used for anything more, it has an API buffer of its own.
+#[test]
+fn only_uniform_buffers_written_often_live_in_the_arena() {
+    let mut b = device();
+    for (usage, intent, in_arena) in [
+        (BufferUsage::UNIFORM, MapIntent::Often, true),
+        (BufferUsage::UNIFORM, MapIntent::Rarely, false),
+        (
+            BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+            MapIntent::Often,
+            false,
+        ),
+        (BufferUsage::COPY_DST, MapIntent::Often, false),
+    ] {
+        let buffer = b
+            .create_buffer(&BufferDesc {
+                size: 64,
+                usage,
+                intent,
+            })
+            .unwrap();
+        assert_eq!(
+            crate::buffer_of(&b, &buffer).unwrap().in_arena,
+            in_arena,
+            "{usage:?} {intent:?}"
+        );
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

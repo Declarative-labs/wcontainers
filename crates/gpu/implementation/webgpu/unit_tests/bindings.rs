@@ -1,4 +1,4 @@
-//! Bind groups as plan section 4.5 asks: constants rewritten before every draw make no bind group
+//! Bind groups are made as seldom as they can be: constants rewritten before every draw make no bind group
 //! per draw, sets differing only in a dynamic offset share one, and blending into float targets is
 //! done or refused, never dropped. Every picture is checked.
 //!
@@ -77,7 +77,9 @@ fn unorm(c: [u8; 4]) -> Vec<u8> {
 
 /// Twenty draws, each after a `Discard` of the constant buffer they read (Direct3D 11's
 /// `Map(WRITE_DISCARD)` per draw): one bind group, no renames, and each pixel its own draw's
-/// colour.
+/// colour. Each write moves the buffer to a new slice of the same arena buffer, read at a dynamic
+/// offset, so no bind group is checked again (the bind epoch moves only for new storage, or for a
+/// buffer bound at a static offset).
 #[test]
 fn constants_rewritten_per_draw_make_no_bind_group_per_draw() {
     const DRAWS: u32 = 20;
@@ -98,12 +100,44 @@ fn constants_rewritten_per_draw_make_no_bind_group_per_draw() {
     let want: Vec<u8> = (0..DRAWS).flat_map(color_of).collect();
     assert_eq!(got, want, "a draw read another draw's constants");
     assert_eq!(c.bind_groups - before.bind_groups, 1, "one bind group");
+    assert_eq!(
+        c.group_rechecks - before.group_rechecks,
+        0,
+        "bind groups checked again"
+    );
     assert_eq!(c.renames - before.renames, 0, "no renames");
     assert_eq!(
         c.slices - before.slices,
         u64::from(DRAWS - 1),
         "every write after the first draw moves to a new slice"
     );
+}
+
+/// A buffer given new storage moves the bind epoch: the next draw checks its set's bind group
+/// again and makes one naming the new storage.
+///
+/// A constant buffer written rarely has storage of its own, which a `Discard` behind recorded work
+/// renames. Two draws, the second after such a write: one rename, one bind group checked again, one
+/// bind group more, and each pixel its own draw's colour.
+#[test]
+fn a_renamed_buffers_bind_group_is_checked_again_and_made_anew() {
+    let mut b = device();
+    let k = kit(&mut b, Format::Rgba8Unorm, 2, &draw::opaque());
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    let s = set(&mut b, &ub, 0);
+    b.write_buffer(&ub, 0, &unorm(color_of(0)), WriteMode::Discard);
+    begin(&mut b, &k, [0.0; 4]);
+    draw_at(&mut b, &k, &s, Some(0));
+    let before = *b.counters();
+    b.write_buffer(&ub, 0, &unorm(color_of(1)), WriteMode::Discard);
+    draw_at(&mut b, &k, &s, Some(1));
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    let c = *b.counters();
+    assert_eq!(got, [color_of(0), color_of(1)].concat());
+    assert_eq!(c.renames - before.renames, 1, "renames");
+    assert_eq!(c.group_rechecks - before.group_rechecks, 1, "checked again");
+    assert_eq!(c.bind_groups - before.bind_groups, 1, "bind groups made");
 }
 
 /// Constants made as the Direct3D 11 front makes them, rewritten per draw, make no bind group per
@@ -215,7 +249,7 @@ fn float_targets_blend_or_fail_loudly() {
     assert_eq!(got, [0.75, 0.125, 0.5, 0.5]);
 }
 
-/// A texture the program only loads from is unfilterable whatever is bound (plan 4.5): drawing it
+/// A texture the program only loads from is unfilterable whatever is bound: drawing it
 /// with a filterable view and then a depth view, which never filters, keeps one pipeline.
 #[test]
 fn load_only_textures_keep_one_pipeline_for_any_view() {
@@ -534,7 +568,7 @@ const VERTEX_ONLY_WGSL: &str = r#"
 }
 "#;
 
-/// Each stage's helper constants in set 3 (plan 6.4: binding 0 the vertex stage's, 12 the
+/// Each stage's helper constants in set 3 (binding 0 the vertex stage's, 12 the
 /// fragment stage's): the vertex block moves the triangle onto the right pixel, the fragment
 /// block colours it.
 const HELPERS_WGSL: &str = r#"
@@ -809,7 +843,7 @@ fn halfway(v: f32) -> bool {
     (v - 0.5).abs() < 1.0 / 256.0
 }
 
-/// Layouts follow plan 4.5: a filterable view takes a filtering sampler slot, which also takes a
+/// Layouts follow the views bound: a filterable view takes a filtering sampler slot, which also takes a
 /// point sampler, so one program bound with a point and then a linear sampler is one pipeline; a
 /// depth view and an `r32float` view on a device made without `float32-filterable` take
 /// unfilterable slots and are sampled at points, and refuse a linear sampler loudly; with
@@ -941,7 +975,7 @@ fn tier1_formats_are_declared_only_with_it() {
     }
 }
 
-/// Programs are validated with what WebGPU's core language gives (plan 6.3), never with nothing: a
+/// Programs are validated with what WebGPU's core language gives, never with nothing: a
 /// fragment program reading its sample index is taken, one using 64-bit floats is refused, even
 /// where the front validated it with every capability.
 #[test]
@@ -975,6 +1009,17 @@ fn programs_are_validated_with_webgpus_core_language() {
         ShaderStage::Fragment,
     );
     assert!(matches!(b.create_shader(&wide), Err(GpuError::Invalid(_))));
+    // An entry point is named with its stage: a vertex entry point asked for as a fragment one is
+    // not in the module.
+    let vertex = module(
+        "@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }",
+        "vs",
+        ShaderStage::Fragment,
+    );
+    assert_eq!(
+        b.create_shader(&vertex).err(),
+        Some(GpuError::Invalid("the module has no such entry point"))
+    );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

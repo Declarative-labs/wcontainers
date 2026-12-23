@@ -8,7 +8,11 @@
 //! `WEBGPU_SEED` picks the blocks and `WEBGPU_CASES` how many textures of seeded blocks each test
 //! makes per format (default 1).
 
+use wcontainers_gpu::HeldBytes;
 use wcontainers_graphics_test::scene;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+use wcontainers_memory_write_logs_atomic_invariant::MemoryWriter;
+use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
 #[allow(dead_code)]
 #[path = "scenes/draw.rs"]
@@ -145,11 +149,50 @@ fn load_layer(
             },
         )
         .expect("create_view");
+    load_through(b, &view, LOAD_WGSL, (w, h))
+}
+
+/// Every texel of slice `slice` of level `mip` of a 3D texture, `w` by `h` texels, loaded as
+/// [`load_level`] does.
+fn load_slice(
+    b: &mut B,
+    texture: &<B as Gpu>::Texture,
+    format: Format,
+    (mip, slice): (u32, u32),
+    (w, h): (u32, u32),
+) -> Vec<f32> {
+    let view = b
+        .create_view(
+            texture,
+            &TextureViewDesc {
+                format,
+                dimension: ViewDimension::D3,
+                base_mip: mip,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let source = LOAD_WGSL
+        .replace("texture_2d<f32>", "texture_3d<f32>")
+        .replace("vec2i(p.xy)", &format!("vec3i(vec2i(p.xy), {slice})"));
+    load_through(b, &view, &source, (w, h))
+}
+
+/// Every texel `view` gives `source`'s program, `w` by `h`, drawn into an `rgba32float` target.
+fn load_through(
+    b: &mut B,
+    view: &<B as Gpu>::TextureView,
+    source: &str,
+    (w, h): (u32, u32),
+) -> Vec<f32> {
     let set = b
         .create_binding_set(&[BindingEntry {
             binding: 32,
             stages: StageSet::FRAGMENT,
-            resource: BindingResource::Texture(&view),
+            resource: BindingResource::Texture(view),
         }])
         .expect("create_binding_set");
     let (target, target_view) = draw::texture_2d(
@@ -160,7 +203,7 @@ fn load_layer(
         TextureUsage::RENDER | TextureUsage::COPY_SRC,
     )
     .unwrap();
-    let program = draw::program(b, LOAD_WGSL).unwrap();
+    let program = draw::program(b, source).unwrap();
     let blend = b.create_blend(&draw::opaque()).unwrap();
     let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
     let raster = b.create_raster(&draw::solid()).unwrap();
@@ -570,11 +613,15 @@ fn held_blocks_read_back_as_written() {
             .map(|i| (i as u32 * 13 + 5) as u8)
             .collect();
         let want = blocks.clone();
-        let guest = std::cell::RefCell::new(blocks.as_mut_slice());
+        let mut memory_writer = MemoryWriter::new();
+        let guest = ExclusiveSlice::new(blocks.as_mut_slice(), &mut memory_writer);
         b.write_texture_from(
             &region(&t, 0),
             blocks_extent(0),
-            &guest,
+            HeldBytes {
+                bytes: &guest,
+                memory_writer: &mut memory_writer,
+            },
             blocks_extent(0).width / 4 * FORMAT_FACTS[format as usize].block.2,
             blocks_extent(0).height / 4,
             WriteMode::Ordered,
@@ -1151,6 +1198,7 @@ fn decoded_regions_off_edges_or_past_the_texture_fail_the_device() {
 /// loaded with alpha one, having none), and in BC7 to zero (mode bits all zero name no mode,
 /// which decodes to zero). A texture of 3 levels whose
 /// zero blocks decode to more than zero writes each level once (`BlockDecoded`), the others none.
+/// A 3D BC1 texture shows every slice of each of its levels opaque black.
 #[test]
 fn new_decoded_textures_sample_as_their_zero_blocks() {
     let mut b = device_without(wgpu::Features::TEXTURE_COMPRESSION_BC);
@@ -1182,6 +1230,20 @@ fn new_decoded_textures_sample_as_their_zero_blocks() {
             assert_eq!(got, texel.repeat(texels), "{format:?} level {mip}");
         }
     }
+    // A 3D BC1 texture of 8 by 8 texels, 4 slices and 2 levels: every slice of each level is
+    // opaque black, level 0's 4 and level 1's 2.
+    let t = bc1_texture(&mut b, (8, 8, 4, 2), true);
+    for (mip, slices) in [(0, 4), (1, 2)] {
+        let side = 8 >> mip;
+        for slice in 0..slices {
+            let got = load_slice(&mut b, &t, Format::Bc1RgbaUnorm, (mip, slice), (side, side));
+            assert_eq!(
+                got,
+                [0.0, 0.0, 0.0, 1.0].repeat((side * side) as usize),
+                "3D level {mip}, slice {slice}"
+            );
+        }
+    }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
@@ -1191,7 +1253,8 @@ fn new_decoded_textures_sample_as_their_zero_blocks() {
 /// keep every layer's blocks; copies of no rows or no layers change nothing.
 ///
 /// Natively and decoded: a BC1 texture of 8 by 8 texels (2 by 2 blocks) in 3 layers takes layers
-/// 1 and 2 from an `rg32uint` texture of 2 by 2 texels in 2 layers (a texel a block), then layers
+/// 1 and 2 from level 1 (2 by 2 texels, a texel a block) of layers 1 and 2 of a 4 by 4 `rg32uint`
+/// texture of 2 levels and 3 layers, then layers
 /// 0 and 1 from a buffer, rows 256 bytes apart and layers 3 rows apart. Then copies from the buffer
 /// of no rows and of no layers. Every layer reads back as the model holds it.
 #[test]
@@ -1205,14 +1268,16 @@ fn copies_of_several_layers_keep_each_layers_blocks() {
         let b = &mut b;
         let t = bc1_texture(b, (8, 8, 3, 1), false);
         let mut held = Held::default();
+        // The source is level 1 (2 by 2) of layers 1 and 2 of a 4 by 4 texture of 2 levels and 3
+        // layers.
         let u = b
             .create_texture(&TextureDesc {
                 dimension: TextureDimension::D2,
                 format: Format::Rg32Uint,
-                width: 2,
-                height: 2,
-                depth_or_layers: 2,
-                mip_levels: 1,
+                width: 4,
+                height: 4,
+                depth_or_layers: 3,
+                mip_levels: 2,
                 samples: 1,
                 usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
                 cube: false,
@@ -1233,8 +1298,12 @@ fn copies_of_several_layers_keep_each_layers_blocks() {
             height: 2,
             depth_or_layers: 2,
         };
+        let source = Blocks {
+            mip: 1,
+            ..whole(1, 2)
+        };
         b.write_texture(
-            &whole(0, 2).region(&u, false),
+            &source.region(&u, false),
             two,
             &texel_data,
             16,
@@ -1242,7 +1311,7 @@ fn copies_of_several_layers_keep_each_layers_blocks() {
             WriteMode::Ordered,
         );
         b.copy_texture(
-            &whole(0, 2).region(&u, false),
+            &source.region(&u, false),
             &whole(1, 2).region(&t, false),
             two,
         );

@@ -1,6 +1,6 @@
 //! The bind group layout a program's reads make.
 //!
-//! The bind group layout a program's reads make: one kind a slot, write-only storage textures,
+//! The bind group layout a program's reads make: one kind a slot, write-only, read-only and read-write storage textures,
 //! and samplers paired with unfilterable textures in any texture slot.
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
@@ -181,12 +181,13 @@ fn two_stages_binding_one_slot_as_different_kinds_fail_the_device() {
 /// A store-only storage texture is bound write-only.
 ///
 /// A storage texture a program only stores into is bound write-only, so a format WebGPU does not
-/// read and write in one program (`rgba8unorm`) takes it.
+/// read and write in one program (`rgba8unorm`) takes it, on a device with only WebGPU's format
+/// guarantees (no adapter-specific format features, which may allow it read-write).
 ///
 /// A dispatch of 2 by 2 invocations stores (x + 1, y + 1, 7, 255) / 255 at each texel.
 #[test]
 fn a_store_only_storage_texture_is_bound_write_only() {
-    let mut b = device_without(wgpu::Features::empty());
+    let mut b = device_without(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
     let usage = TextureUsage::STORAGE | TextureUsage::COPY_SRC;
     let (t, view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 2, 2, usage).unwrap();
     let source = "
@@ -221,6 +222,157 @@ fn a_store_only_storage_texture_is_bound_write_only() {
         got,
         [1, 1, 7, 255, 2, 1, 7, 255, 1, 2, 7, 255, 2, 2, 7, 255]
     );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A load-only storage texture is bound read-only.
+///
+/// A storage texture a program only loads from is bound read-only, as WGSL's `read` access
+/// declares it, on a device with only WebGPU's format guarantees (`r32float` is read-only,
+/// write-only and read-write storage there).
+///
+/// An `r32float` texture holding 1, 2, 3 and 4 is read through `texture_storage_2d<r32float,
+/// read>`; a dispatch of 2 by 2 invocations stores twice each value into a second, write-only
+/// texture: 2, 4, 6 and 8, and the device stays usable.
+#[test]
+fn a_load_only_storage_texture_is_bound_read_only() {
+    let mut b = device_without(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
+    let usage = TextureUsage::STORAGE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let (src, src_view) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
+    let (dst, dst_view) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
+    let data: Vec<u8> = [1.0f32, 2.0, 3.0, 4.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    b.write_texture(
+        &TextureRegion {
+            texture: &src,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        Extent {
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+        },
+        &data,
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let source = "
+@group(0) @binding(32) var s: texture_storage_2d<r32float, read>;
+@group(0) @binding(33) var d: texture_storage_2d<r32float, write>;
+@compute @workgroup_size(2, 2) fn go(@builtin(local_invocation_id) id: vec3u) {
+    textureStore(d, id.xy, textureLoad(s, id.xy) * 2.0);
+}
+";
+    let s = draw::shader(&mut b, source, "go", ShaderStage::Compute).unwrap();
+    let p = b.create_program(&Program::Compute(&s)).unwrap();
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 32,
+                stages: StageSet::COMPUTE,
+                resource: BindingResource::StorageTexture {
+                    view: &src_view,
+                    writable: false,
+                },
+            },
+            BindingEntry {
+                binding: 33,
+                stages: StageSet::COMPUTE,
+                resource: BindingResource::StorageTexture {
+                    view: &dst_view,
+                    writable: true,
+                },
+            },
+        ])
+        .unwrap();
+    let mut bindings = [None; MAX_BINDING_SETS];
+    bindings[0] = Some(&set);
+    b.dispatch(&DispatchCall {
+        program: &p,
+        bindings,
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    })
+    .unwrap();
+    let got: Vec<f32> = read(&mut b, &dst, 16)
+        .chunks(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    assert_eq!(got, [2.0, 4.0, 6.0, 8.0]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A storage texture a program loads from and stores into is bound read-write.
+///
+/// An `r32float` texture (read-write storage in WebGPU's core) holding 1, 2, 3 and 4 is read and
+/// written in place through `texture_storage_2d<r32float, read_write>`: a dispatch of 2 by 2
+/// invocations stores each texel's value plus 10, so the texture holds 11, 12, 13 and 14, and the
+/// device stays usable.
+#[test]
+fn a_loaded_and_stored_storage_texture_is_bound_read_write() {
+    let mut b = device_without(wgpu::Features::empty());
+    let usage = TextureUsage::STORAGE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let (t, v) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
+    let data: Vec<u8> = [1.0f32, 2.0, 3.0, 4.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    b.write_texture(
+        &TextureRegion {
+            texture: &t,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        Extent {
+            width: 2,
+            height: 2,
+            depth_or_layers: 1,
+        },
+        &data,
+        8,
+        2,
+        WriteMode::Ordered,
+    );
+    let source = "
+@group(0) @binding(32) var s: texture_storage_2d<r32float, read_write>;
+@compute @workgroup_size(2, 2) fn go(@builtin(local_invocation_id) id: vec3u) {
+    textureStore(s, id.xy, textureLoad(s, id.xy) + 10.0);
+}
+";
+    let shader = draw::shader(&mut b, source, "go", ShaderStage::Compute).unwrap();
+    let p = b.create_program(&Program::Compute(&shader)).unwrap();
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 32,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageTexture {
+                view: &v,
+                writable: true,
+            },
+        }])
+        .unwrap();
+    let mut bindings = [None; MAX_BINDING_SETS];
+    bindings[0] = Some(&set);
+    b.dispatch(&DispatchCall {
+        program: &p,
+        bindings,
+        immediates: &[],
+        groups: DispatchGroups::Direct([1, 1, 1]),
+    })
+    .unwrap();
+    let got: Vec<f32> = read(&mut b, &t, 16)
+        .chunks(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    assert_eq!(got, [11.0, 12.0, 13.0, 14.0]);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
@@ -309,4 +461,101 @@ fn a_sampler_with_an_unfilterable_texture_in_a_later_slot_is_non_filtering() {
     let got = read(&mut b, &target, 16);
     assert_eq!(got, 0.75f32.to_le_bytes().repeat(4));
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A sampler paired only with filterable textures is filtering, though another sampler of the
+/// program pairs with an unfilterable one.
+///
+/// On a device without float32 filtering: sampler 16 samples an `r32float` texture (unfilterable,
+/// so non-filtering), and sampler 17, a linear one, samples an `rgba8unorm` texture. Only the
+/// sampler paired with the unfilterable texture is non-filtering, so the linear sampler is taken in
+/// its slot and the draw reads both: 0.75 from the `r32float` texel plus 0 from the `rgba8unorm`
+/// one, in every texel of an `r32float` target.
+#[test]
+fn a_sampler_paired_only_with_filterable_textures_is_filtering() {
+    let mut b = device_without(wgpu::Features::FLOAT32_FILTERABLE);
+    let source = "
+@group(0) @binding(32) var a: texture_2d<f32>;
+@group(0) @binding(33) var t: texture_2d<f32>;
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(17) var linear: sampler;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn ps() -> @location(0) vec4f {
+    return vec4f(textureSampleLevel(t, s, vec2f(0.5), 0.0).x + textureSampleLevel(a, linear, vec2f(0.5), 0.0).x, 0.0, 0.0, 1.0);
+}
+";
+    let program = draw::program(&mut b, source).unwrap();
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let (a, a_view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 1, 1, usage).unwrap();
+    let (t, t_view) = draw::texture_2d(&mut b, Format::R32Float, 1, 1, usage).unwrap();
+    let one = Extent {
+        width: 1,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    let at = |texture| TextureRegion {
+        texture,
+        mip: 0,
+        layer: 0,
+        origin: Origin::default(),
+        stencil: false,
+    };
+    b.write_texture(&at(&a), one, &[0; 4], 4, 1, WriteMode::Ordered);
+    b.write_texture(
+        &at(&t),
+        one,
+        &0.75f32.to_le_bytes(),
+        4,
+        1,
+        WriteMode::Ordered,
+    );
+    let sampler = |b: &mut B, filter| {
+        b.create_sampler(&SamplerDesc {
+            min: filter,
+            mag: filter,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0, 0],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .unwrap()
+    };
+    let nearest = sampler(&mut b, Filter::Nearest);
+    let linear = sampler(&mut b, Filter::Linear);
+    let entry = |binding, resource| BindingEntry {
+        binding,
+        stages: StageSet::FRAGMENT,
+        resource,
+    };
+    let set = b
+        .create_binding_set(&[
+            entry(32, BindingResource::Texture(&a_view)),
+            entry(33, BindingResource::Texture(&t_view)),
+            entry(16, BindingResource::Sampler(&nearest)),
+            entry(17, BindingResource::Sampler(&linear)),
+        ])
+        .unwrap();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let (target, view) = draw::texture_2d(&mut b, Format::R32Float, 2, 2, usage).unwrap();
+    draw_once(&mut b, &program, &view, Some(&set));
+    let got = read(&mut b, &target, 16);
+    assert_eq!(got, 0.75f32.to_le_bytes().repeat(4));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A layout key holds one bit for each texture binding from 32 to the last its
+/// 128 bits reach: binding 32 is bit 0 and 159 bit 127; 31 and 160 have none.
+#[test]
+fn texture_bindings_32_to_159_have_a_layout_key_bit() {
+    use crate::layout::texture_bit;
+    assert_eq!(texture_bit(31), None);
+    assert_eq!(texture_bit(32), Some(0));
+    assert_eq!(texture_bit(159), Some(127));
+    assert_eq!(texture_bit(160), None);
+    assert_eq!(texture_bit(u32::MAX), None);
 }

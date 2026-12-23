@@ -1,4 +1,4 @@
-//! A pass fitted by the shared pass tracker (`AttachmentsFitted`, plan 4.7) with multisampled colour
+//! A pass fitted by the shared pass tracker (`AttachmentsFitted`) with multisampled colour
 //! targets of different sizes, drawn on a real GPU: the larger target's common area is loaded into
 //! and stored from a temporary sample by sample, and every sample outside the drawn area keeps its
 //! value.

@@ -4,7 +4,9 @@
 //! Capabilities", https://www.w3.org/TR/webgpu/, section 26.1, and the back end's resolve by a draw), and which
 //! adapters it takes.
 
-use crate::{LAVAPIPE_DRIVER, WebGpuConfig, adapter_refusal, format_uses};
+use crate::{
+    LAVAPIPE_DRIVER, WebGpuConfig, adapter_refusal, format_uses, timestamps_in_nanoseconds,
+};
 use wcontainers_gpu::{caps::FormatUse, format::Format};
 use wgpu::{TextureFormat as T, TextureFormatFeatureFlags as F, TextureUsages as U};
 
@@ -116,6 +118,23 @@ fn depth_formats_take_depth_uses_only() {
         depth(U::TEXTURE_BINDING | U::COPY_SRC),
         (FormatUse::SAMPLE | FormatUse::COPY_OUT, false)
     );
+    // Drawn multisampled and sampled with no resolve of WebGPU's, where a float colour format is
+    // resolved by a draw: no depth or stencil format is (WebGPU samples them as depth or
+    // integers, never as floats, so none averages).
+    let mut depth_formats = 0;
+    for i in 0..wcontainers_gpu::format::FORMAT_COUNT {
+        let format = crate::format_at(i);
+        if !wcontainers_gpu::format::FORMAT_FACTS[i].depth_stencil {
+            continue;
+        }
+        let raw = crate::convert::texture_format(format).expect("a depth format is held");
+        depth_formats += 1;
+        assert!(
+            !format_uses(format, raw, all_usages(), F::MULTISAMPLE_X4).1,
+            "{format:?} resolved by a draw"
+        );
+    }
+    assert_eq!(depth_formats, 6, "depth and stencil formats");
 }
 
 fn info(name: &str, device_type: wgpu::DeviceType, backend: wgpu::Backend) -> wgpu::AdapterInfo {
@@ -173,4 +192,24 @@ fn adapters_are_taken_by_kind_and_config() {
         &info("SwiftShader", Cpu, Vulkan),
         true
     ));
+}
+
+/// TIMESTAMPS is declared only where timestamps resolve in nanoseconds: the device has timestamp
+/// queries and its period is exactly one nanosecond a tick.
+#[test]
+fn timestamps_are_declared_only_in_nanoseconds() {
+    let q = wgpu::Features::TIMESTAMP_QUERY;
+    for (features, period, declared) in [
+        (q, 1.0, true),
+        (q, 0.5, false),
+        (q, 83.333, false),
+        (wgpu::Features::empty(), 1.0, false),
+        (wgpu::Features::TEXTURE_COMPRESSION_BC, 1.0, false),
+    ] {
+        assert_eq!(
+            timestamps_in_nanoseconds(features, period),
+            declared,
+            "{features:?} {period}"
+        );
+    }
 }

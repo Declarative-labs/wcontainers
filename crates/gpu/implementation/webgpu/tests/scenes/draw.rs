@@ -158,7 +158,10 @@ pub async fn device_without(
         "{} ({:?}, {:?}, {} {})",
         info.name, info.backend, info.device_type, info.driver, info.driver_info
     );
-    Ok((WebGpu::new(&adapter, device, queue), name))
+    Ok((
+        WebGpu::new(&adapter, device, queue).map_err(|e| anyhow!(e))?,
+        name,
+    ))
 }
 
 /// Parses and validates WGSL into the common form and makes it a shader.
@@ -461,7 +464,7 @@ pub fn prepare(b: &mut B, which: Scene, twist: Twist) -> Result<Prepared> {
     })
 }
 
-fn bytes(v: &[impl bytemuck::Pod]) -> &[u8] {
+fn bytes<T: bytemuck::Pod>(v: &[T]) -> &[u8] {
     bytemuck::cast_slice(v)
 }
 

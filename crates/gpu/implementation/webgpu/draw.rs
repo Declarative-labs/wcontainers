@@ -1,5 +1,4 @@
-//! Blocks, binding sets, the pipeline and bind group caches, passes and draws (plan sections 4.4, 4.5
-//! and 4.7).
+//! Blocks, binding sets, the pipeline and bind group caches, passes and draws.
 
 use crate::fill::{clear_by_draw, no_fragment, quantise, resolve_by_draw};
 use crate::memory::inside;
@@ -35,6 +34,8 @@ pub(crate) struct Counters {
     pub(crate) pipeline_binds: u64,
     /// Bind groups made.
     pub(crate) bind_groups: u64,
+    /// Bind groups a set had for a layout, checked again because the bind epoch moved.
+    pub(crate) group_rechecks: u64,
     /// Bind group layouts made.
     pub(crate) group_layouts: u64,
     /// Buffers given fresh storage by a `Discard` write.
@@ -127,7 +128,7 @@ impl<D: Hash + Eq + Copy> BlockTable<D> {
     }
 }
 
-/// The most dynamic offsets one bind group takes: the uniform buffer slots of one set (plan 6.4).
+/// The most dynamic offsets one bind group takes: the uniform buffer slots of one set.
 pub(crate) const MAX_GROUP_DYNAMIC: usize = 16;
 
 /// A binding set: its resources, its layout key, and its bind group for each group layout.
@@ -287,7 +288,7 @@ pub(crate) struct ProgramLayout {
     immediates: usize,
 }
 
-/// Everything a render pipeline is built from (plan section 4.4).
+/// Everything a render pipeline is built from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct PipelineKey {
     program: u64,
@@ -712,6 +713,9 @@ fn set_group(
     {
         g.group.used.set(now);
         return Ok(g.clone());
+    }
+    if found.is_some() {
+        gpu.counters.group_rechecks += 1;
     }
     let (key, dynamic) = set.group_key(gl)?;
     if let Some(g) = found
@@ -1292,7 +1296,7 @@ pub(crate) fn split_onto_page(
     gpu.pass = Some(pass);
 }
 
-/// Builds the pipeline of a combination before its first draw, as that draw would (plan 4.4).
+/// Builds the pipeline of a combination before its first draw, as that draw would.
 /// A strip's index format is not known ahead, so a strip is built for both.
 pub(crate) fn prepare_impl(gpu: &mut WebGpu, desc: &PrepareDesc<'_, WebGpu>) {
     let Some(topology) = convert::topology(desc.topology) else {

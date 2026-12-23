@@ -232,21 +232,10 @@ fn destroyed_programs_and_blocks_free_their_pipelines() {
     assert_eq!(b.held(), drawn);
 }
 
-/// The triangle with its colour from immediates the fragment stage declares, where the device has
-/// them (`immediate_bytes` above zero): each draw shows the colour it set, over the triangle's
-/// pixels in Direct3D's picture.
-#[test]
-fn immediates_reach_the_program() {
-    const WGSL: &str = "
-struct Colour { rgb: vec3f, scale: f32 }
-var<immediate> colour: Colour;
-struct VsOut { @builtin(position) pos: vec4f }
-@vertex fn vs(@location(0) pos: vec2f, @location(1) c: vec3f) -> VsOut {
-    return VsOut(vec4f(pos, 0.0, 1.0));
-}
-@fragment fn ps(i: VsOut) -> @location(0) vec4f {
-    return vec4f(colour.rgb * colour.scale, 1.0);
-}";
+/// Draws the triangle with program `wgsl` once for each case's immediates, and states that every pixel shows the case's colour inside the
+/// triangle of Direct3D's picture and the clear outside it. Nothing where the device has fewer
+/// than 16 immediate bytes.
+fn immediates_drawn(wgsl: &str, cases: &[(Vec<u8>, [u8; 4])]) {
     let mut b = device();
     let limit = b.caps().limits.immediate_bytes;
     eprintln!("immediate_bytes: {limit}");
@@ -256,7 +245,7 @@ struct VsOut { @builtin(position) pos: vec4f }
     }
     let mut p = draw::prepare(&mut b, Scene::Triangle, Twist::None).unwrap();
     // The example's helper validates with WebGPU's core capabilities; immediates need their own.
-    let module = naga::front::wgsl::parse_str(WGSL).unwrap();
+    let module = naga::front::wgsl::parse_str(wgsl).unwrap();
     let info = naga::valid::Validator::new(
         naga::valid::ValidationFlags::all(),
         naga::valid::Capabilities::IMMEDIATES,
@@ -286,17 +275,9 @@ struct VsOut { @builtin(position) pos: vec4f }
     let t = draw::targets(&mut b, None).unwrap();
     let want = reference(Scene::Triangle);
     let clear = want[..4].to_vec();
-    for (rgb, scale, shown) in [
-        ([0.2f32, 0.4, 0.6], 1.0f32, [51u8, 102, 153, 255]),
-        ([1.0, 0.0, 0.5], 0.4, [102, 0, 51, 255]),
-    ] {
-        let bytes: Vec<u8> = rgb
-            .iter()
-            .chain([&scale])
-            .flat_map(|v| v.to_le_bytes())
-            .collect();
+    for (bytes, shown) in cases {
         draw::begin(&mut b, &t, true);
-        draw::draw_with(&mut b, &p, &bytes);
+        draw::draw_with(&mut b, &p, bytes);
         b.end_pass();
         let rb = draw::read(&mut b, &t).unwrap();
         b.submit();
@@ -314,6 +295,67 @@ struct VsOut { @builtin(position) pos: vec4f }
             .count();
         assert_eq!(wrong, 0, "pixels not the immediates' colour or the clear");
     }
+}
+
+/// The triangle with its colour from immediates the fragment stage declares, where the device has
+/// them (`immediate_bytes` above zero): each draw shows the colour it set, over the triangle's
+/// pixels in Direct3D's picture.
+#[test]
+fn immediates_reach_the_program() {
+    const WGSL: &str = "
+struct Colour { rgb: vec3f, scale: f32 }
+var<immediate> colour: Colour;
+struct VsOut { @builtin(position) pos: vec4f }
+@vertex fn vs(@location(0) pos: vec2f, @location(1) c: vec3f) -> VsOut {
+    return VsOut(vec4f(pos, 0.0, 1.0));
+}
+@fragment fn ps(i: VsOut) -> @location(0) vec4f {
+    return vec4f(colour.rgb * colour.scale, 1.0);
+}";
+    let case = |rgb: [f32; 3], scale: f32, shown| {
+        let bytes: Vec<u8> = rgb
+            .iter()
+            .chain([&scale])
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        (bytes, shown)
+    };
+    immediates_drawn(
+        WGSL,
+        &[
+            case([0.2, 0.4, 0.6], 1.0, [51, 102, 153, 255]),
+            case([1.0, 0.0, 0.5], 0.4, [102, 0, 51, 255]),
+        ],
+    );
+}
+
+/// Immediates whose length is not a whole number of words reach the program padded with zero bytes,
+/// as WebGPU sets only whole words: 14 bytes give the colour and a scale whose two high bytes are
+/// zero (1 and then 2 from the low bytes 1, 0 and 2, 0).
+#[test]
+fn immediates_short_of_a_word_reach_the_program_padded() {
+    const WGSL: &str = "
+struct Colour { rgb: vec3f, scale: u32 }
+var<immediate> colour: Colour;
+struct VsOut { @builtin(position) pos: vec4f }
+@vertex fn vs(@location(0) pos: vec2f, @location(1) c: vec3f) -> VsOut {
+    return VsOut(vec4f(pos, 0.0, 1.0));
+}
+@fragment fn ps(i: VsOut) -> @location(0) vec4f {
+    return vec4f(colour.rgb * f32(colour.scale), 1.0);
+}";
+    let case = |rgb: [f32; 3], low: [u8; 2], shown| {
+        let mut bytes: Vec<u8> = rgb.iter().flat_map(|v| v.to_le_bytes()).collect();
+        bytes.extend(low);
+        (bytes, shown)
+    };
+    immediates_drawn(
+        WGSL,
+        &[
+            case([0.2, 0.4, 0.6], [1, 0], [51, 102, 153, 255]),
+            case([0.2, 0.0, 0.1], [2, 0], [102, 0, 51, 255]),
+        ],
+    );
 }
 
 /// A resolve averages, so no integer format is declared resolvable, whatever wgpu's adapter flags

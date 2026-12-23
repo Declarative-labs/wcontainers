@@ -1,5 +1,4 @@
-//! Bytes in and out: writes in their three modes, renaming, copies, clears and read backs (plan
-//! section 4.6).
+//! Bytes in and out: writes in their three modes, renaming, copies, clears and read backs.
 
 use crate::blocks::{copy_blocks, copy_buffer_blocks, read_blocks, write_blocks};
 use crate::draw::split_pass;
@@ -17,10 +16,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use wcontainers_gpu::{
-    Gpu, error::GpuError, format::FORMAT_FACTS, format::Format, format::FormatKind,
-    resource::CopyBufferTexture, resource::Extent, resource::Origin, resource::ReadSource,
-    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
-    resource::TextureUsage, resource::WriteMode, slow::SlowPath,
+    Gpu, HeldBytes, HeldBytesMut, error::GpuError, format::FORMAT_FACTS, format::Format,
+    format::FormatKind, resource::CopyBufferTexture, resource::Extent, resource::Origin,
+    resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
+    resource::TextureRegion, resource::TextureUsage, resource::WriteMode, slow::SlowPath,
 };
 
 use crate::fill::{AspectRead, DepthSource};
@@ -172,7 +171,7 @@ const FIRST_ARENA: u64 = 1 << 20;
 /// Slices of the size asked that an arena made for it holds at least.
 const ARENA_SLICES_AT_LEAST: u64 = 4;
 
-/// The uniform arena (plan sections 4.5 and 4.6): one large GPU buffer holding every uniform-only
+/// The uniform arena: one large GPU buffer holding every uniform-only
 /// buffer written often, each in a slice of its own. A `Discard` of such a buffer while recorded work
 /// uses it moves it to a free slice, so bind groups keep naming the arena and draws give the slice's
 /// offset as a dynamic offset.
@@ -436,11 +435,11 @@ fn extent3d(e: Extent, format: Format) -> wgpu::Extent3d {
 /// The bytes are queued, so they land before the commands recorded until the next submit; the
 /// browser stages queued bytes in a ring of its own, natively wgpu copies them once more.
 fn staging_at(gpu: &mut WebGpu, at: u64, data: &[u8]) -> (wgpu::Buffer, u64) {
-    staging_from(gpu, at, &WriteSource::Owned(data))
+    staging_from(gpu, at, &mut WriteSource::Owned(data))
 }
 
 /// As [`staging_at`], the bytes of `src`.
-fn staging_from(gpu: &mut WebGpu, at: u64, src: &WriteSource<'_>) -> (wgpu::Buffer, u64) {
+fn staging_from(gpu: &mut WebGpu, at: u64, src: &mut WriteSource<'_>) -> (wgpu::Buffer, u64) {
     let len = src.len();
     let size = (at + len).next_multiple_of(ALIGN).max(ALIGN);
     let (buffer, base) = staging_region(gpu, size);
@@ -455,8 +454,8 @@ pub(crate) enum WriteSource<'a> {
     /// The caller's own.
     Owned(&'a [u8]),
     /// Bytes another party holds and may change during the call: their length, and a read of them
-    /// from an offset by [`VolatileBytes::read_at`]'s rule.
-    Held(u64, &'a dyn Fn(u64, &mut [u8]) -> usize),
+    /// from an offset by [`VolatileBytes::read_at`]'s rule, which its caller keeps inside that length.
+    Held(u64, &'a mut dyn FnMut(u64, &mut [u8])),
 }
 
 impl WriteSource<'_> {
@@ -468,12 +467,10 @@ impl WriteSource<'_> {
     }
 
     /// Copies all the bytes into `into`, which is as long as they are.
-    fn copy_into(&self, into: &mut [u8]) {
+    fn copy_into(&mut self, into: &mut [u8]) {
         match self {
             WriteSource::Owned(data) => into.copy_from_slice(data),
-            WriteSource::Held(_, read) => {
-                read(0, into);
-            }
+            WriteSource::Held(_, read) => read(0, into),
         }
     }
 }
@@ -494,9 +491,10 @@ fn staging(gpu: &mut WebGpu, data: &[u8]) -> (wgpu::Buffer, u64) {
 }
 
 /// Whether the encoder being recorded names this buffer, so a write from the queue would land
-/// before commands recorded ahead of it.
+/// before commands recorded ahead of it: it was used in this serial, whose commands only a submit,
+/// which moves to the next serial, takes.
 fn pending(gpu: &WebGpu, used_in: u64) -> bool {
-    used_in == gpu.serial && gpu.encoder.is_some()
+    used_in == gpu.serial
 }
 
 /// Gives a buffer fresh storage; the old storage is kept for the work already recorded with it.
@@ -650,7 +648,7 @@ pub(crate) fn write_buffer_impl(
     data: &[u8],
     mode: WriteMode,
 ) {
-    write_buffer_by(gpu, buffer, offset, &WriteSource::Owned(data), mode);
+    write_buffer_by(gpu, buffer, offset, &mut WriteSource::Owned(data), mode);
 }
 
 /// As [`write_buffer_impl`], for bytes another party holds: each route moves them once, from those
@@ -659,31 +657,28 @@ pub(crate) fn write_buffer_from_impl(
     gpu: &mut WebGpu,
     buffer: &Buffer,
     offset: u64,
-    data: &impl VolatileBytes,
+    data: HeldBytes<'_, impl VolatileBytes>,
     mode: WriteMode,
 ) {
-    let length = data.len();
-    let read = |from: u64, into: &mut [u8]| held_read(data, length, from, into);
-    write_buffer_by(gpu, buffer, offset, &WriteSource::Held(length, &read), mode);
-}
-
-/// Reads into the start of `into` the bytes of `data`, `length` long by its one answer, that lie from `from` on, by one
-/// `read_at` asking only for those (its requirement), and returns how many.
-fn held_read(data: &impl VolatileBytes, length: u64, from: u64, into: &mut [u8]) -> usize {
-    let count = usize::try_from(length.saturating_sub(from))
-        .unwrap_or(usize::MAX)
-        .min(into.len());
-    if count > 0 {
-        data.read_at(from, &mut into[..count]);
-    }
-    count
+    let HeldBytes {
+        bytes,
+        memory_writer,
+    } = data;
+    let mut read = |from: u64, into: &mut [u8]| bytes.read_at(memory_writer, from, into);
+    write_buffer_by(
+        gpu,
+        buffer,
+        offset,
+        &mut WriteSource::Held(bytes.len(), &mut read),
+        mode,
+    );
 }
 
 fn write_buffer_by(
     gpu: &mut WebGpu,
     buffer: &Buffer,
     offset: u64,
-    src: &WriteSource<'_>,
+    src: &mut WriteSource<'_>,
     mode: WriteMode,
 ) {
     let Some(b) = buffer_of(gpu, buffer) else {
@@ -717,7 +712,7 @@ const STAGED_PART: usize = 4096;
 /// Writes ahead of every command recorded so far: from the queue, or, for bytes not in whole words
 /// and for any write behind such a one, by a copy in the lead encoder, since queue writes land
 /// before it.
-fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>) {
+fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &mut WriteSource<'_>) {
     let at = b.base.get() + offset;
     let len = src.len();
     let words = at.is_multiple_of(ALIGN) && len.is_multiple_of(ALIGN);
@@ -734,7 +729,9 @@ fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>
                     let mut part = [0u8; STAGED_PART];
                     let mut view = staged.slice(..);
                     for start in (0..view.len()).step_by(STAGED_PART) {
-                        let n = read(start as u64, &mut part);
+                        // The view is as long as the bytes: the last part is what is left of them.
+                        let n = (view.len() - start).min(STAGED_PART);
+                        read(start as u64, &mut part[..n]);
                         view.slice(start..start + n).copy_from_slice(&part[..n]);
                     }
                 }
@@ -758,7 +755,7 @@ fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>
 }
 
 /// Writes through a staging buffer and a copy recorded in command order, splitting an open pass.
-fn staged_write(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>) {
+fn staged_write(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &mut WriteSource<'_>) {
     let at = b.base.get() + offset;
     // The staged bytes sit in the same place of their word as their destination.
     let (staging, base) = staging_from(gpu, word_place(at), src);
@@ -796,8 +793,16 @@ pub(crate) fn write_texture_impl(
     } else if t.held != t.desc.format {
         write_packed(gpu, region, extent, data, row_pitch, rows_per_layer, mode);
     } else {
-        let src = WriteSource::Owned(data);
-        write_texels(gpu, region, extent, &src, row_pitch, rows_per_layer, mode);
+        let mut src = WriteSource::Owned(data);
+        write_texels(
+            gpu,
+            region,
+            extent,
+            &mut src,
+            row_pitch,
+            rows_per_layer,
+            mode,
+        );
     }
 }
 
@@ -808,7 +813,7 @@ pub(crate) fn write_texture_from_impl(
     gpu: &mut WebGpu,
     region: &TextureRegion<'_, WebGpu>,
     extent: Extent,
-    data: &impl VolatileBytes,
+    data: HeldBytes<'_, impl VolatileBytes>,
     row_pitch: u32,
     rows_per_layer: u32,
     mode: WriteMode,
@@ -816,22 +821,29 @@ pub(crate) fn write_texture_from_impl(
     let Some(t) = texture_of(gpu, region.texture) else {
         return gpu.fail(GpuError::GONE);
     };
-    if t.blocks.is_some() || t.held != t.desc.format {
-        // As long as the one length the bytes answered, so the read's requirement holds.
-        let mut bytes = vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
-        data.read(&mut bytes);
+    let HeldBytes {
+        bytes: held,
+        memory_writer,
+    } = data;
+    // Decoded blocks and converted formats are both held in another format.
+    if t.held != t.desc.format {
+        // The copy is as long as the bytes, so the read asks for no byte past their end.
+        let mut bytes = vec![0; usize::try_from(held.len()).unwrap_or(usize::MAX)];
+        held.read(memory_writer, &mut bytes);
         write_texture_impl(gpu, region, extent, &bytes, row_pitch, rows_per_layer, mode);
         return;
     }
-    // `write_texels` refuses an extent whose rows reach past this one length before it stages any, and stages only
-    // bytes inside those rows: every read lies inside (its requirement), so none is cut.
-    let length = data.len();
-    let read = |from: u64, into: &mut [u8]| {
-        data.read_at(from, into);
-        into.len()
-    };
-    let src = WriteSource::Held(length, &read);
-    write_texels(gpu, region, extent, &src, row_pitch, rows_per_layer, mode);
+    let mut read = |from: u64, into: &mut [u8]| held.read_at(memory_writer, from, into);
+    let mut src = WriteSource::Held(held.len(), &mut read);
+    write_texels(
+        gpu,
+        region,
+        extent,
+        &mut src,
+        row_pitch,
+        rows_per_layer,
+        mode,
+    );
 }
 
 /// The bytes rows of blocks cover from the first: `rows` rows of `row` bytes in each of `layers`
@@ -853,7 +865,7 @@ pub(crate) fn write_texels(
     gpu: &mut WebGpu,
     region: &TextureRegion<'_, WebGpu>,
     extent: Extent,
-    src: &WriteSource<'_>,
+    src: &mut WriteSource<'_>,
     row_pitch: u32,
     rows_per_layer: u32,
     mode: WriteMode,
@@ -913,8 +925,13 @@ pub(crate) fn write_texels(
     let format = region_format(&t, region);
     let (row, rows) = row_bytes(format, extent.width, extent.height);
     let layers = extent.depth_or_layers;
-    if rows_span(row, rows, layers, row_pitch, rows_per_layer) > u128::from(src.len()) {
+    let span = rows_span(row, rows, layers, row_pitch, rows_per_layer);
+    if span > u128::from(src.len()) {
         gpu.fail("write_texture with fewer bytes than its extent");
+        return;
+    }
+    // An empty extent writes nothing (WebGPU would ask bytes for its rows all the same).
+    if span == 0 {
         return;
     }
     // A discard of a texture recorded work uses takes fresh storage, unless the open pass draws
@@ -939,7 +956,7 @@ pub(crate) fn write_texels(
     );
     // Ahead of every recorded command: from the queue, for the caller's own bytes and no copy
     // already made in the lead encoder (queue writes land before it).
-    if let (true, false, WriteSource::Owned(data)) = (ahead, gpu.lead_pending_texture(&t), src) {
+    if let (true, false, WriteSource::Owned(data)) = (ahead, gpu.lead_pending_texture(&t), &*src) {
         // wgpu's Direct3D 12 loses every layer after the first when layers are further apart
         // than their rows: such layers are packed together first.
         let packed;
@@ -1013,7 +1030,7 @@ pub(crate) fn write_texels(
 /// bytes straight, bytes another party holds a part at a time through a small buffer.
 fn staging_rows(
     gpu: &mut WebGpu,
-    src: &WriteSource<'_>,
+    src: &mut WriteSource<'_>,
     (row, rows, layers): (u64, u64, u32),
     row_pitch: u32,
     rows_per_layer: u32,
@@ -1039,7 +1056,9 @@ fn staging_rows(
                 WriteSource::Held(_, read) => {
                     for start in (0..row as usize).step_by(STAGED_PART) {
                         let n = (row as usize - start).min(STAGED_PART);
-                        let n = read(from + start as u64, &mut part[..n]);
+                        // `write_texels` refused bytes shorter than the rows' span, so the read
+                        // stays inside them.
+                        read(from + start as u64, &mut part[..n]);
                         staged
                             .slice(to + start..to + start + n)
                             .copy_from_slice(&part[..n]);
@@ -1168,13 +1187,9 @@ pub(crate) fn copy_texture_impl(
         forget_texture(gpu, &temp);
         return;
     }
-    // A combined format is copied with both aspects.
-    let combined = FORMAT_FACTS[sf as usize].kind == FormatKind::DepthStencil
-        || FORMAT_FACTS[df as usize].kind == FormatKind::DepthStencil;
-    if combined && sf != df {
-        gpu.fail("a copy between a combined depth-stencil format and another format");
-        return;
-    }
+    // A combined format is copied only from and into itself: into depth from another format no
+    // `DepthSource` reads it and stencil takes only its own format, and into a colour format
+    // WebGPU refuses the copy.
     // WebGPU copies depth and stencil only between equal formats and only whole; the rest
     // are draws writing each aspect.
     if FORMAT_FACTS[df as usize].depth_stencil && (sf != df || !whole) {
@@ -1244,12 +1259,12 @@ pub(crate) fn copy_texture_impl(
         return;
     }
     let (s_raw, d_raw) = (s.raw(), d.raw());
+    // Copied by WebGPU whole: every aspect, both of a combined format in one copy (a colour or a
+    // single-aspect format has only the one).
     let mut from = texel_copy(&s_raw, s, src.mip, src.layer, src.origin, src.stencil);
     let mut to = texel_copy(&d_raw, d, dst.mip, dst.layer, dst.origin, dst.stencil);
-    if combined {
-        from.aspect = wgpu::TextureAspect::All;
-        to.aspect = wgpu::TextureAspect::All;
-    }
+    from.aspect = wgpu::TextureAspect::All;
+    to.aspect = wgpu::TextureAspect::All;
     if FORMAT_FACTS[sf as usize].linear == FORMAT_FACTS[df as usize].linear && !within {
         gpu.encoder
             .get_or_insert_with(|| {
@@ -2252,26 +2267,21 @@ pub(crate) fn resolve_queries_impl(
 pub(crate) fn finish_read_into_impl(
     gpu: &mut WebGpu,
     readback: Readback,
-    dst: &mut impl VolatileBytesMut,
+    dst: HeldBytesMut<'_, impl VolatileBytesMut>,
 ) {
-    // As the interface leaves open, bytes past the end of `dst` are dropped: each write asks only for the bytes that
-    // land inside its one length (the write's requirement).
-    let length = dst.len();
+    let HeldBytesMut {
+        bytes: held,
+        memory_writer,
+    } = dst;
     finish_read_by(gpu, readback, &mut |at, bytes| {
-        held_write(dst, length, at, bytes);
+        // As into the caller's own bytes, a run past the end of `dst` is cut there.
+        let Some(room) = held.len().checked_sub(at) else {
+            return;
+        };
+        // At most the run's own length, so the count fits in `usize`.
+        let n = (bytes.len() as u64).min(room) as usize;
+        held.write_at(memory_writer, at, &bytes[..n]);
     });
-}
-
-/// Writes at `at` of `dst`, `length` long by its one answer, the start of `bytes` that lands inside, by one `write_at`
-/// asking only for those bytes (its requirement), and returns how many.
-fn held_write(dst: &mut impl VolatileBytesMut, length: u64, at: u64, bytes: &[u8]) -> usize {
-    let count = usize::try_from(length.saturating_sub(at))
-        .unwrap_or(usize::MAX)
-        .min(bytes.len());
-    if count > 0 {
-        dst.write_at(at, &bytes[..count]);
-    }
-    count
 }
 
 /// As the interface leaves open, bytes of the read back past the end of `dst` are dropped.
@@ -2323,148 +2333,6 @@ fn finish_read_by(gpu: &mut WebGpu, readback: Readback, write: &mut dyn FnMut(u6
     }
     buffer.unmap();
     buffer.destroy();
-}
-
-/// `held_read` and `held_write`, which need no GPU: over bytes that hold the owner's requirement strictly (a request that
-/// reaches past their end fails the test), each asks for exactly the bytes inside and moves them.
-#[cfg(test)]
-mod held_tests {
-    use super::{held_read, held_write};
-    use std::cell::RefCell;
-    use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
-
-    /// Bytes that fail any request past their end and keep every request made, as (offset, length).
-    struct Strict {
-        bytes: RefCell<Vec<u8>>,
-        asked: RefCell<Vec<(u64, usize)>>,
-    }
-
-    impl Strict {
-        fn holding(bytes: &[u8]) -> Strict {
-            Strict {
-                bytes: RefCell::new(bytes.to_vec()),
-                asked: RefCell::new(Vec::new()),
-            }
-        }
-
-        /// The place of a request's first byte, failing the test where any byte lies past the end.
-        fn place(&self, offset: u64, length: usize) -> usize {
-            self.asked.borrow_mut().push((offset, length));
-            let held = self.bytes.borrow().len();
-            let start = usize::try_from(offset).unwrap_or(usize::MAX);
-            assert!(
-                start.checked_add(length).is_some_and(|end| end <= held),
-                "a request of {length} at {offset} past {held}"
-            );
-            start
-        }
-    }
-
-    impl VolatileBytes for Strict {
-        fn len(&self) -> u64 {
-            self.bytes.borrow().len() as u64
-        }
-
-        fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> [u8; LENGTH] {
-            let mut bytes = [0; LENGTH];
-            self.read_at(offset, &mut bytes);
-            bytes
-        }
-
-        fn read_at(&self, offset: u64, into: &mut [u8]) {
-            let start = self.place(offset, into.len());
-            into.copy_from_slice(&self.bytes.borrow()[start..start + into.len()]);
-        }
-    }
-
-    impl VolatileBytesMut for Strict {
-        fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) {
-            self.write_at(offset, &bytes);
-        }
-
-        fn write_at(&mut self, offset: u64, bytes: &[u8]) {
-            let start = self.place(offset, bytes.len());
-            self.bytes.borrow_mut()[start..start + bytes.len()].copy_from_slice(bytes);
-        }
-
-        fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) {
-            let mut moved = vec![0; length];
-            source.read_at(source_offset, &mut moved);
-            self.write_at(offset, &moved);
-        }
-    }
-
-    /// Reads of 10 numbered bytes into 4: from 2, all 4 (bytes 2 to 5); from 6, all 4, the last of them the last byte;
-    /// from 7, all but one (the last 3); from 8, the last 2; from 9, the last one (the rest of the buffer as it was);
-    /// from 10 and past, none and no request.
-    #[test]
-    fn a_held_read_asks_for_and_takes_only_the_bytes_from_its_place_that_lie_inside() {
-        let data = Strict::holding(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-        for (from, count, into_after, asked) in [
-            (2, 4, [2, 3, 4, 5], vec![(2, 4)]),
-            (6, 4, [6, 7, 8, 9], vec![(6, 4)]),
-            (7, 3, [7, 8, 9, 0xee], vec![(7, 3)]),
-            (8, 2, [8, 9, 0xee, 0xee], vec![(8, 2)]),
-            (9, 1, [9, 0xee, 0xee, 0xee], vec![(9, 1)]),
-            (10, 0, [0xee; 4], vec![]),
-            (u64::MAX, 0, [0xee; 4], vec![]),
-        ] {
-            data.asked.borrow_mut().clear();
-            let mut into = [0xee; 4];
-            assert_eq!(held_read(&data, 10, from, &mut into), count, "from {from}");
-            assert_eq!(into, into_after, "from {from}");
-            assert_eq!(*data.asked.borrow(), asked, "from {from}");
-        }
-    }
-
-    /// Writes of 4 bytes onto 10 of 0xee: at 2, all 4; at 6, all 4, the last onto the last byte; at 7, all but one
-    /// (the first 3); at 8, the first 2; at 9, the first one; at 10 and past, none and no request.
-    #[test]
-    fn a_held_write_asks_for_and_writes_only_the_bytes_that_land_inside() {
-        for (at, count, after, asked) in [
-            (
-                2,
-                4,
-                vec![0xee, 0xee, 1, 2, 3, 4, 0xee, 0xee, 0xee, 0xee],
-                vec![(2, 4)],
-            ),
-            (
-                6,
-                4,
-                vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2, 3, 4],
-                vec![(6, 4)],
-            ),
-            (
-                7,
-                3,
-                vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2, 3],
-                vec![(7, 3)],
-            ),
-            (
-                8,
-                2,
-                vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1, 2],
-                vec![(8, 2)],
-            ),
-            (
-                9,
-                1,
-                vec![0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 1],
-                vec![(9, 1)],
-            ),
-            (10, 0, vec![0xee; 10], vec![]),
-            (u64::MAX, 0, vec![0xee; 10], vec![]),
-        ] {
-            let mut dst = Strict::holding(&[0xee; 10]);
-            assert_eq!(
-                held_write(&mut dst, 10, at, &[1, 2, 3, 4]),
-                count,
-                "at {at}"
-            );
-            assert_eq!(*dst.bytes.borrow(), after, "at {at}");
-            assert_eq!(*dst.asked.borrow(), asked, "at {at}");
-        }
-    }
 }
 
 #[cfg(all(test, windows))]

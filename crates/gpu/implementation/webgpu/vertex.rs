@@ -1,4 +1,4 @@
-//! Vertex formats WebGPU lacks (plan 5.7, slow path `VertexFormatConverted`): a stream with one is
+//! Vertex formats WebGPU lacks (slow path `VertexFormatConverted`): a stream with one is
 //! read through a shadow stream, every attribute of the stream laid out again in formats WebGPU
 //! has, made by a compute program before the draw and kept until the source buffer is written.
 

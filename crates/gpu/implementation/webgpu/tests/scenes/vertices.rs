@@ -1,4 +1,4 @@
-//! Vertex formats WebGPU lacks, read through shadow streams (plan 5.7, `VertexFormatConverted`):
+//! Vertex formats WebGPU lacks, read through shadow streams (`VertexFormatConverted`):
 //! every one of them, with two floats after it in the same stream (copied into the shadow as they
 //! are), and again with the floats first and the attribute after them, read by points at a stream offset and compared with the values the format means and the
 //! floats' bits; the shadow is kept while its source is unwritten and made again after a write.

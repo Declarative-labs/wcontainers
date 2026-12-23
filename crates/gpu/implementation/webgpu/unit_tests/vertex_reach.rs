@@ -151,7 +151,7 @@ fn a_converted_stream_is_built_where_it_fits_one_binding() {
         let mut desc = WebGpu::device_descriptor(&adapter);
         desc.required_limits.max_storage_buffer_binding_size = BINDING;
         let (device, queue) = pollster::block_on(adapter.request_device(&desc)).expect("a device");
-        WebGpu::new(&adapter, device, queue)
+        WebGpu::new(&adapter, device, queue).expect("the back end")
     };
     let mut b = make();
     let align = u64::from(b.device.limits().min_storage_buffer_offset_alignment);

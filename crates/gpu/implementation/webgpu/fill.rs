@@ -1,7 +1,7 @@
 //! Programs of the back end's own: draws where WebGPU has no command for the job (integer colour
 //! clears the API would round through a float, `IntegerClearByDraw`; depth and stencil written from
 //! a texture, `DepthWrittenByDraw` and `StencilWrittenByDraw`; depth and stencil drawn into a colour
-//! texture to be copied out, `DepthReadByDraw`; plan section 4.2; a frame drawn into the window's
+//! texture to be copied out, `DepthReadByDraw`; a frame drawn into the window's
 //! format, `PresentConverted`, 4.9), and the empty fragment stage of programs without one.
 
 use std::{collections::HashMap, ops::Range, sync::OnceLock};
@@ -19,10 +19,10 @@ pub(crate) const COVER_VERTICES: Range<u32> = 0..3;
 /// Bits of a stencil value: the stencil draw's programs, one a bit.
 const STENCIL_BITS: usize = u8::BITS as usize;
 
-/// Returns WGSL for the depth a draw writes from the float whose bits `bits` gives: a NaN becomes zero, as
-/// plan 4.12 lists, whatever a device's depth clamp does with it (lavapipe makes it one). Bits above
+/// Returns WGSL for the depth a draw writes from the float whose bits `bits` gives: a NaN becomes zero,
+/// whatever a device's depth clamp does with it (lavapipe makes it one). Bits above
 /// infinity's are a NaN of either sign or a negative value; a negative value becomes zero too, as the
-/// draw's clamp makes it (and -0 zero, which 4.12 allows).
+/// draw's clamp makes it (and -0 zero, a listed loss).
 fn depth_of_float_bits(bits: &str) -> String {
     let infinity = f32::INFINITY.to_bits();
     format!("select(bitcast<f32>({bits}), 0.0, {bits} > {infinity}u)")
@@ -67,16 +67,16 @@ pub(crate) enum DepthSource {
 
 impl DepthSource {
     /// How a copy into the depth of `dst` reads a source of `src`, a format of its typeless group.
+    /// A combined format is read only from itself: `None` for the rest, which `copy_texture_impl`
+    /// then refuses.
     pub(crate) fn of(src: Format, dst: Format) -> Option<DepthSource> {
         use Format::*;
         match (dst, src) {
-            (
-                Depth32Float | Depth32FloatStencil8,
-                R32Float | Depth32Float | Depth32FloatStencil8,
-            ) => Some(DepthSource::Float),
-            (Depth32Float | Depth32FloatStencil8, R32Uint) => Some(DepthSource::FloatBits),
-            (Depth32Float | Depth32FloatStencil8, R32Sint) => Some(DepthSource::FloatBitsSigned),
-            (Depth24Plus | Depth24PlusStencil8, Depth24Plus | Depth24PlusStencil8) => {
+            (Depth32Float, R32Float | Depth32Float)
+            | (Depth32FloatStencil8, Depth32FloatStencil8) => Some(DepthSource::Float),
+            (Depth32Float, R32Uint) => Some(DepthSource::FloatBits),
+            (Depth32Float, R32Sint) => Some(DepthSource::FloatBitsSigned),
+            (Depth24Plus, Depth24Plus) | (Depth24PlusStencil8, Depth24PlusStencil8) => {
                 Some(DepthSource::Depth24)
             }
             (Depth16Unorm, Depth16Unorm | R16Unorm) => Some(DepthSource::Float),
@@ -85,7 +85,8 @@ impl DepthSource {
         }
     }
 
-    /// Whether a texture of `format` may be the source of a depth draw, so it is made bindable.
+    /// Whether a texture of the colour `format` may be the source of a depth draw, so it is made
+    /// bindable (depth and stencil formats always are, for the reads of their own aspects).
     pub(crate) fn readable(format: Format) -> bool {
         matches!(
             format,
@@ -94,9 +95,6 @@ impl DepthSource {
                 | Format::R32Sint
                 | Format::R16Unorm
                 | Format::R16Uint
-        ) || matches!(
-            FORMAT_FACTS[format as usize].kind,
-            FormatKind::Depth | FormatKind::DepthStencil
         )
     }
 }
@@ -158,7 +156,8 @@ pub(crate) struct Fills {
     equals: HashMap<wgpu::TextureFormat, DepthProgram>,
     presents: HashMap<wgpu::TextureFormat, DepthProgram>,
     resolves: HashMap<wgpu::TextureFormat, DepthProgram>,
-    /// Keyed by the converted format, whether it widens into the texture, and whether that is 3D.
+    /// Keyed by the converted format, whether it widens into the texture, and whether that is 3D
+    /// (a widening program reads the same either way; the two are kept apart all the same).
     converts: HashMap<(Format, bool, bool), DepthProgram>,
     /// Keyed by the packed format and the sample count.
     quantises: HashMap<(Format, u32), DepthProgram>,
@@ -606,7 +605,7 @@ pub(crate) fn convert_by_draw(
 ) {
     let (texture, mip, first, [x, y]) = held;
     let three_d = texture.dimension() == wgpu::TextureDimension::D3;
-    let key = (format, into, three_d && !into);
+    let key = (format, into, three_d);
     // Held texels are moved as their bytes: an sRGB texture through its linear twin.
     let linear = texture.format().remove_srgb_suffix();
     if !gpu.fills.converts.contains_key(&key) {
@@ -676,8 +675,6 @@ pub(crate) fn convert_by_draw(
                 ],
             )
         };
-        let [w, h] = size.map(|n| n as f32);
-        rp.set_viewport(at[0] as f32, at[1] as f32, w, h, 0.0, 1.0);
         rp.set_scissor_rect(at[0], at[1], size[0], size[1]);
         rp.set_pipeline(&pipeline);
         rp.set_bind_group(0, &group, &[]);
@@ -987,7 +984,6 @@ pub(crate) fn depth_by_draw(
                 multiview_mask: None,
             });
         let (x, y) = (dst_at.2[0], dst_at.2[1]);
-        rp.set_viewport(x as f32, y as f32, size[0] as f32, size[1] as f32, 0.0, 1.0);
         rp.set_scissor_rect(x, y, size[0], size[1]);
         rp.set_pipeline(&pipeline);
         rp.set_bind_group(0, &group, &[]);
@@ -1152,11 +1148,10 @@ pub(crate) fn stencil_by_draw(
                 multiview_mask: None,
             });
         let (x, y) = (dst_at.2[0], dst_at.2[1]);
-        rp.set_viewport(x as f32, y as f32, size[0] as f32, size[1] as f32, 0.0, 1.0);
         rp.set_scissor_rect(x, y, size[0], size[1]);
         rp.set_bind_group(0, &group, &[]);
         rp.set_pipeline(&clear);
-        rp.set_stencil_reference(0);
+        // A pass starts at stencil reference 0.
         rp.draw(COVER_VERTICES, STENCIL_CLEAR..STENCIL_CLEAR + 1);
         rp.set_stencil_reference(u8::MAX.into());
         for (bit, pipeline) in (0u32..).zip(&bits) {
@@ -1302,7 +1297,6 @@ pub(crate) fn aspect_by_draw(
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-        rp.set_viewport(0.0, 0.0, size[0] as f32, size[1] as f32, 0.0, 1.0);
         rp.set_scissor_rect(0, 0, size[0], size[1]);
         rp.set_pipeline(&pipeline);
         rp.set_bind_group(0, &group, &[]);
@@ -1357,12 +1351,10 @@ pub(crate) fn colliding(by_product: bool) -> Vec<u32> {
                 let e = ((f32::from_bits(bits) * Format::UNORM24_MAX as f32).round() as u32)
                     .min(Format::UNORM24_MAX);
                 // Only word 0 reads as 0, and it samples as its own float, so `e - 1` is never
-                // reached at 0.
-                if sampled(e) != bits && sampled(e - 1) == bits {
-                    e - 1
-                } else {
-                    e
-                }
+                // reached at 0. A word that does not sample to `bits` is one above the word that
+                // does (the product rounds up), so no further check is needed: the list is the same
+                // (unit_tests/fills.rs states it).
+                if sampled(e) != bits { e - 1 } else { e }
             };
             (0..=Format::UNORM24_MAX)
                 .filter(|&c| read(sampled(c)) != c)
@@ -1531,14 +1523,6 @@ fn decide_colliding(
         .collect();
     let equal_pipeline = equal.pipeline.clone();
     let rect = |rp: &mut wgpu::RenderPass<'_>| {
-        rp.set_viewport(
-            at[0] as f32,
-            at[1] as f32,
-            size[0] as f32,
-            size[1] as f32,
-            0.0,
-            1.0,
-        );
         rp.set_scissor_rect(at[0], at[1], size[0], size[1]);
     };
     let encoder = gpu.stream(Stream::Main);

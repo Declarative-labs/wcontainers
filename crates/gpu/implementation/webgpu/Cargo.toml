@@ -34,6 +34,10 @@ naga = { workspace = true, features = ["wgsl-in"] }
 pdb = "0.8.0"
 png = "0.18.1"
 wcontainers-gpu-conformance = { path = "../../conformance" }
+# Bytes another party holds, and the memory writer that reaches them (the guest-copy tests).
+wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
+wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write-logs/implementation/atomic-invariant" }
+wcontainers-volatile-bytes-exclusive-slice = { path = "../../../volatile-bytes/implementation/exclusive-slice" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # The reference scenes the tests draw (scene), and on Windows the rig's Direct3D 11 device and
@@ -43,6 +47,8 @@ libtest-mimic = "0.8.1"
 pollster = "1.0.1"
 # The fronts' scissor cutting (tests/fitted.rs).
 wcontainers-shaders = { path = "../../../shaders" }
+# wgpu's OpenGL adapter, a downlevel one, for the format tests (unit_tests/format_caps.rs).
+wgpu = { version = "30.0.2", default-features = false, features = ["gles"] }
 
 # The suite's window, and reading what it shows: on macOS made on the main thread (tests/present.rs).
 [target.'cfg(target_os = "macos")'.dev-dependencies]

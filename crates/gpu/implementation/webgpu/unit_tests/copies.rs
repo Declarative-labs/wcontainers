@@ -409,7 +409,7 @@ fn group_textures_copy_into_part_of_depth_exactly() {
     }
 }
 
-/// Whether 32-bit float depth copied in holds what the loss plan 4.12 lists: a draw writes it, so
+/// Whether 32-bit float depth copied in holds what the listed loss leaves: a draw writes it, so
 /// values in 0 to 1 keep their bits, values outside are clamped and NaN becomes zero; denormals and
 /// -0 are kept or become zero (the RTX 3080 keeps -0 and flushes denormals, Metal on Apple M5 the
 /// opposite). Direct3D's `CopyResource` keeps every bit.
@@ -955,12 +955,13 @@ fn sixteen_bit_group_copies_into_depth_keep_the_bits() {
             eprintln!("{source:?} is absent on this device: not copied");
             continue;
         }
+        // Not made to be sampled: the copy's draw reads it all the same.
         let (s, _) = draw::texture_2d(
             b,
             source,
             W,
             H,
-            TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
         )
         .unwrap();
         b.write_texture(
@@ -1014,6 +1015,71 @@ fn query_results_past_the_buffer_are_refused() {
     let fence = b.submit();
     b.wait_fence(&fence);
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A combined depth-stencil format is copied only from and into itself: the interface's typeless
+/// groups put it with no other format (Direct3D's `R32G8X24_TYPELESS` and `R24G8_TYPELESS` hold
+/// no `R32_FLOAT` or depth-only format), so a copy between it and `r32float`, `r32uint`,
+/// `r32sint` or a depth-only format breaks the interface's rule and loses the device (error), on
+/// a new device for each pair. A copy into `stencil8` moves the same bits only from `stencil8`, so
+/// one from a combined format or from `r8uint` loses the device too.
+#[test]
+fn copies_between_a_combined_format_and_another_lose_the_device() {
+    use Format::*;
+    let pairs = [
+        (R32Float, Depth32FloatStencil8),
+        (R32Uint, Depth32FloatStencil8),
+        (R32Sint, Depth32FloatStencil8),
+        (Depth32Float, Depth32FloatStencil8),
+        (Depth32FloatStencil8, Depth32Float),
+        (Depth32FloatStencil8, R32Float),
+        (Depth24Plus, Depth24PlusStencil8),
+        (Depth24PlusStencil8, Depth24Plus),
+        (Depth24PlusStencil8, Stencil8),
+        (Depth32FloatStencil8, Stencil8),
+        (R8Uint, Stencil8),
+    ];
+    let mut run = 0;
+    for (src, dst) in pairs {
+        let mut b = device();
+        let mut held = depth_formats(&b);
+        if b.caps().formats.uses[Stencil8 as usize].contains(FormatUse::DEPTH_STENCIL) {
+            held.push(Stencil8);
+        }
+        if [src, dst]
+            .iter()
+            .any(|f| FORMAT_FACTS[*f as usize].depth_stencil && !held.contains(f))
+        {
+            continue;
+        }
+        let make = |b: &mut WebGpu, format: Format| {
+            if FORMAT_FACTS[format as usize].depth_stencil {
+                depth_texture(b, format).0
+            } else {
+                draw::texture_2d(
+                    b,
+                    format,
+                    W,
+                    H,
+                    TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                )
+                .unwrap()
+                .0
+            }
+        };
+        let (s, d) = (make(&mut b, src), make(&mut b, dst));
+        assert_eq!(b.status(), DeviceStatus::Ok, "{src:?} into {dst:?}: made");
+        b.copy_texture(&region(&s, 0, 0), &region(&d, 0, 0), extent(W, H));
+        let fence = b.submit();
+        b.wait_fence(&fence);
+        assert_eq!(
+            b.status(),
+            DeviceStatus::Lost(wcontainers_gpu::error::LossReason::Error),
+            "{src:?} into {dst:?}"
+        );
+        run += 1;
+    }
+    assert!(run > 0, "no pair ran");
 }
 
 /// A 3D level written with more rows to a slice in the data than the extent has keeps every slice.
@@ -1090,7 +1156,7 @@ fn buffer_copies_take_each_layer_from_its_rows() {
 }
 
 /// A surface handle the back end never made is refused by each call naming it, with the reason every
-/// such handle is refused for (plan 4.10, `GpuError::GONE`).
+/// such handle is refused for (`GpuError::GONE`).
 #[test]
 fn a_surface_never_made_is_refused_by_configure_and_present() {
     let mut b = device();
@@ -1107,6 +1173,48 @@ fn a_surface_never_made_is_refused_by_configure_and_present() {
             wcontainers_gpu::error::GpuError::GONE
         ))
     );
+}
+
+/// A 24-bit depth read compares against the level only for the words that sample alike: where none
+/// do (this device's list emptied, as on a device sampling each word as its own float), a read
+/// makes its read pipeline alone and no comparison pass, and gives the stored words.
+#[test]
+fn no_comparison_pass_where_no_word_samples_alike() {
+    let mut b = device();
+    b.depth24_colliding = Vec::new();
+    let (t, _) = depth_texture(&mut b, Format::Depth24Plus);
+    let words: Vec<u32> = (0..W * H).map(|i| i * 0x0003_1111 + 5).collect();
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    b.write_texture(
+        &region(&t, 0, 0),
+        extent(W, H),
+        &bytes,
+        W * 4,
+        H,
+        WriteMode::Ordered,
+    );
+    b.submit();
+    let before = b.counters().pipelines;
+    assert_eq!(read(&mut b, &t, 4), bytes);
+    assert_eq!(b.counters().pipelines, before + 1, "the read alone");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A 24-bit depth texture made only to be sampled and copied from is never drawn into, so its read
+/// takes no comparison pass (which draws with the level attached): it reads back its zeros.
+#[test]
+fn depth24_never_drawn_into_reads_back_without_a_comparison_pass() {
+    let mut b = device();
+    let (t, _) = draw::texture_2d(
+        &mut b,
+        Format::Depth24Plus,
+        W,
+        H,
+        TextureUsage::SAMPLE | TextureUsage::COPY_SRC,
+    )
+    .unwrap();
+    assert_eq!(read(&mut b, &t, 4), vec![0; (W * H * 4) as usize]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
 /// On a device sampling some 24-bit words alike, the comparison pass's pipeline is made once for each

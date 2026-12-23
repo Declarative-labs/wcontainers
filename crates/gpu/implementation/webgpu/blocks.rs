@@ -1,5 +1,5 @@
-//! Block-compressed (BC) textures on a device without `texture-compression-bc` (plan 4.12,
-//! `BlockDecoded`): the GPU texture holds the decoded texels, sampled and filtered as the blocks
+//! Block-compressed (BC) textures on a device without `texture-compression-bc`
+//! (`BlockDecoded`): the GPU texture holds the decoded texels, sampled and filtered as the blocks
 //! would be, and the back end keeps the blocks on the host, updated by every write and copy, to
 //! answer read backs and copies in blocks.
 
@@ -94,13 +94,13 @@ pub(crate) fn show_zero_blocks(gpu: &mut WebGpu, texture: &Texture, desc: &Textu
         };
         let all = texels[..texel as usize].repeat((extent.width * extent.height * layers) as usize);
         gpu.record_slow_path(SlowPath::BlockDecoded);
-        let src = WriteSource::Owned(&all);
+        let mut src = WriteSource::Owned(&all);
         let pitch = extent.width * texel;
         write_texels(
             gpu,
             &region,
             extent,
-            &src,
+            &mut src,
             pitch,
             extent.height,
             WriteMode::Ordered,
@@ -337,8 +337,8 @@ pub(crate) fn write_blocks(
         height,
         depth_or_layers: extent.depth_or_layers,
     };
-    let src = WriteSource::Owned(&texels);
-    write_texels(gpu, region, extent, &src, width * texel, height, mode);
+    let mut src = WriteSource::Owned(&texels);
+    write_texels(gpu, region, extent, &mut src, width * texel, height, mode);
 }
 
 /// The blocks of a region of a decoded texture, rows packed.

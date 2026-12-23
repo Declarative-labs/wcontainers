@@ -1,4 +1,4 @@
-//! Pausing the device thread until the GPU answers (plan section 4.8): natively by waiting on the
+//! Pausing the device thread until the GPU answers: natively by waiting on the
 //! device; in the browser by suspending the WebAssembly stack through JSPI until a callback of the
 //! browser's WebGPU wakes it. In the browser the call that waits must run inside an export marked
 //! `#[wasm_bindgen(jspi)]`.
@@ -57,7 +57,7 @@ pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
-// JSPI is in every browser the plan targets (4.8); wasm-bindgen still marks it experimental.
+// JSPI is in every browser this back end targets; wasm-bindgen still marks it experimental.
 #[cfg(target_arch = "wasm32")]
 #[allow(deprecated)]
 mod jspi {

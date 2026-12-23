@@ -99,6 +99,12 @@ fn raster_blocks_need_their_features() {
             Err(GpuError::Absent(ours)),
             "{ours:?} without"
         );
+        // A raster that does not use it is made all the same.
+        assert_eq!(
+            answer(without.create_raster(&solid)),
+            Ok(()),
+            "solid without {ours:?}"
+        );
     }
     let mut b = device_without(wgpu::Features::empty());
     let never = [

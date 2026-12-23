@@ -156,7 +156,7 @@ fn merges_split_into_pieces_within_the_limits() {
             assert_eq!(device.limits().max_storage_buffer_binding_size, 1 << 20);
         }
         let piece = largest_piece(&device.limits());
-        let mut b = WebGpu::new(&adapter, device, queue);
+        let mut b = WebGpu::new(&adapter, device, queue).expect("the back end");
         let start = if small { 3 << 20 } else { 0 };
         for (size, pieces) in [(piece, 1), (piece + 1, 2)] {
             let total = start + size + 24;

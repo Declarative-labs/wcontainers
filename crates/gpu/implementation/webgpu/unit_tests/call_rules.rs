@@ -122,7 +122,7 @@ fn buffers_are_made_up_to_the_largest_size() {
     let mut desc = WebGpu::device_descriptor(&adapter);
     desc.required_limits.max_buffer_size = 1 << 20;
     let (device, queue) = pollster::block_on(adapter.request_device(&desc)).expect("a device");
-    let mut b = WebGpu::new(&adapter, device, queue);
+    let mut b = WebGpu::new(&adapter, device, queue).expect("the back end");
     assert_eq!(b.caps().limits.max_buffer_size, 1 << 20);
     let made = |b: &mut B, size| {
         b.create_buffer(&BufferDesc {
@@ -431,4 +431,120 @@ fn a_prepared_pipeline_for_no_targets_serves_an_empty_pass() {
         misses
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Copies, clears, resolves, dispatches and another pass belong between passes: each called inside one loses the device, or
+/// answers that it is refused, and none of them does between passes.
+#[test]
+fn calls_between_passes_are_refused_inside_one() {
+    use wcontainers_gpu::draw::{DispatchCall, DispatchGroups};
+    use wcontainers_gpu::error::LossReason;
+    use wcontainers_gpu::resource::CopyBufferTexture;
+    use wcontainers_gpu::shader::{Program, ShaderModule, ShaderStage};
+    let calls = [
+        "copy_buffer",
+        "copy_texture",
+        "copy_buffer_to_texture",
+        "copy_texture_to_buffer",
+        "clear_buffer",
+        "resolve",
+        "begin_pass",
+        "dispatch",
+    ];
+    for name in calls {
+        for inside in [false, true] {
+            let mut b = device();
+            let usage = BufferUsage::COPY_SRC | BufferUsage::COPY_DST | BufferUsage::VERTEX;
+            let desc = BufferDesc {
+                size: 1024,
+                usage,
+                intent: MapIntent::Rarely,
+            };
+            let [x, y] = [(); 2].map(|_| b.create_buffer(&desc).unwrap());
+            let copied = TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::RENDER;
+            let [(s, _), (t, _), (_, target)] = [(); 3]
+                .map(|_| draw::texture_2d(&mut b, Format::Rgba8Unorm, 4, 4, copied).unwrap());
+            let samples = TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Rgba8Unorm,
+                width: 4,
+                height: 4,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples: 4,
+                usage: TextureUsage::RENDER | TextureUsage::SAMPLE,
+                cube: false,
+                reinterpret: false,
+            };
+            let ms = b.create_texture(&samples).unwrap();
+            let shares = "@compute @workgroup_size(1) fn cs() {}";
+            let module = ShaderModule::from_wgsl(shares, "cs", ShaderStage::Compute).unwrap();
+            let cs = b.create_shader(&module).unwrap();
+            let program = b.create_program(&Program::Compute(&cs)).unwrap();
+            fn at(texture: &<B as Gpu>::Texture) -> TextureRegion<'_, B> {
+                TextureRegion {
+                    texture,
+                    mip: 0,
+                    layer: 0,
+                    origin: Origin::default(),
+                    stencil: false,
+                }
+            }
+            let rows = CopyBufferTexture {
+                buffer: &x,
+                offset: 0,
+                row_pitch: 256,
+                rows_per_layer: 4,
+            };
+            let extent = Extent {
+                width: 4,
+                height: 4,
+                depth_or_layers: 1,
+            };
+            let mut colors: [Option<ColorAttachment<'_, B>>; wcontainers_gpu::MAX_COLOR_TARGETS] =
+                Default::default();
+            colors[0] = Some(ColorAttachment {
+                view: &target,
+                depth_slice: 0,
+                load: LoadOp::Clear([0; 4]),
+                store: StoreOp::Store,
+                resolve: None,
+            });
+            let pass = PassDesc {
+                colors,
+                depth: None,
+                empty: None,
+                occlusion: None,
+            };
+            if inside {
+                b.begin_pass(&pass);
+            }
+            let mut answer = Ok(());
+            match name {
+                "copy_buffer" => b.copy_buffer(&x, 0, &y, 0, 16),
+                "copy_texture" => b.copy_texture(&at(&s), &at(&t), extent),
+                "copy_buffer_to_texture" => b.copy_buffer_to_texture(&rows, &at(&t), extent),
+                "copy_texture_to_buffer" => b.copy_texture_to_buffer(&at(&s), &rows, extent),
+                "clear_buffer" => b.clear_buffer(&x, 0, 16, &[0; 4]),
+                "resolve" => b.resolve(&at(&ms), &at(&t), Format::Rgba8Unorm),
+                "begin_pass" => {
+                    b.begin_pass(&pass);
+                    b.end_pass();
+                }
+                _ => {
+                    answer = b.dispatch(&DispatchCall {
+                        program: &program,
+                        bindings: [None; 4],
+                        immediates: &[],
+                        groups: DispatchGroups::Direct([1; 3]),
+                    });
+                }
+            }
+            let refused = match name {
+                "dispatch" => matches!(answer, Err(GpuError::Invalid(_))),
+                _ => b.status() == DeviceStatus::Lost(LossReason::Error),
+            };
+            assert_eq!(refused, inside, "{name}, inside a pass {inside}");
+        }
+    }
 }
