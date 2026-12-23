@@ -675,8 +675,6 @@ pub(crate) fn convert_by_draw(
                 ],
             )
         };
-        let [w, h] = size.map(|n| n as f32);
-        rp.set_viewport(at[0] as f32, at[1] as f32, w, h, 0.0, 1.0);
         rp.set_scissor_rect(at[0], at[1], size[0], size[1]);
         rp.set_pipeline(&pipeline);
         rp.set_bind_group(0, &group, &[]);
@@ -986,7 +984,6 @@ pub(crate) fn depth_by_draw(
                 multiview_mask: None,
             });
         let (x, y) = (dst_at.2[0], dst_at.2[1]);
-        rp.set_viewport(x as f32, y as f32, size[0] as f32, size[1] as f32, 0.0, 1.0);
         rp.set_scissor_rect(x, y, size[0], size[1]);
         rp.set_pipeline(&pipeline);
         rp.set_bind_group(0, &group, &[]);
@@ -1151,11 +1148,10 @@ pub(crate) fn stencil_by_draw(
                 multiview_mask: None,
             });
         let (x, y) = (dst_at.2[0], dst_at.2[1]);
-        rp.set_viewport(x as f32, y as f32, size[0] as f32, size[1] as f32, 0.0, 1.0);
         rp.set_scissor_rect(x, y, size[0], size[1]);
         rp.set_bind_group(0, &group, &[]);
         rp.set_pipeline(&clear);
-        rp.set_stencil_reference(0);
+        // A pass starts at stencil reference 0.
         rp.draw(COVER_VERTICES, STENCIL_CLEAR..STENCIL_CLEAR + 1);
         rp.set_stencil_reference(u8::MAX.into());
         for (bit, pipeline) in (0u32..).zip(&bits) {
@@ -1301,7 +1297,6 @@ pub(crate) fn aspect_by_draw(
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-        rp.set_viewport(0.0, 0.0, size[0] as f32, size[1] as f32, 0.0, 1.0);
         rp.set_scissor_rect(0, 0, size[0], size[1]);
         rp.set_pipeline(&pipeline);
         rp.set_bind_group(0, &group, &[]);
@@ -1528,14 +1523,6 @@ fn decide_colliding(
         .collect();
     let equal_pipeline = equal.pipeline.clone();
     let rect = |rp: &mut wgpu::RenderPass<'_>| {
-        rp.set_viewport(
-            at[0] as f32,
-            at[1] as f32,
-            size[0] as f32,
-            size[1] as f32,
-            0.0,
-            1.0,
-        );
         rp.set_scissor_rect(at[0], at[1], size[0], size[1]);
     };
     let encoder = gpu.stream(Stream::Main);
