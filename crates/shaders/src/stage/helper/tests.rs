@@ -1927,6 +1927,11 @@ fn the_helpers_values_follow_the_linked_values() {
         crate::stage::cull_distance_location(&plain),
     );
     assert_eq!(got, (5, 5, 5, 5), "nothing passed");
+    // Distances the program does not take are not linked to it.
+    assert_eq!(
+        crate::stage::named_layer_location(&key(VariantFlags::empty())),
+        3
+    );
 }
 
 /// The front fills the pass-through's run block (the layer, the viewport and the layer count, one

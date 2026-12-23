@@ -247,7 +247,7 @@ fn vertex_program(culls: bool) -> Converted {
 }
 
 /// `text`'s vertex program as a converted one that reflects no values.
-fn given_as(text: &str) -> Converted {
+pub(super) fn given_as(text: &str) -> Converted {
     let mut made = file("tests/linux/vs_clip_one.dxil", &VariantKey::default());
     let mut module = naga::front::wgsl::parse_str(text).unwrap_or_else(|e| panic!("{e}: {text}"));
     // WGSL has no cull distances: a member named so is declared as clip distances.

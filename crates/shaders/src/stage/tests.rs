@@ -7,6 +7,7 @@ use crate::evaluator::{Machine, Texture, Value, f, parts, u, workgroup, workgrou
 
 mod lines;
 mod lists;
+mod passed;
 mod routes;
 mod streams;
 mod tessellation;
