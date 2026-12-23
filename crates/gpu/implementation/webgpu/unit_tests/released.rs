@@ -7,14 +7,16 @@ use super::writes::device;
 
 use wcontainers_gpu::{
     Gpu, Object,
+    caps::FormatUse,
     draw::{
         ColorAttachment, DrawCall, DrawRange, EmptyPass, LoadOp, PassDesc, StoreOp, VertexBinding,
     },
     error::DeviceStatus,
-    format::Format,
+    format::{FORMAT_FACTS, Format},
     resource::{
         AddressMode, BindingEntry, BindingResource, BorderColor, BufferDesc, BufferRange,
-        BufferUsage, Filter, MapIntent, QueryKind, SamplerDesc, TextureUsage, WriteMode,
+        BufferUsage, CopyBufferTexture, Extent, Filter, MapIntent, Origin, QueryKind, ReadSource,
+        SamplerDesc, TextureDesc, TextureDimension, TextureRegion, TextureUsage, WriteMode,
     },
     shader::{Program, ShaderModule, ShaderStage, StageSet},
     state::{StepMode, Topology, VertexFormat},
@@ -289,4 +291,115 @@ fn ever_other_sizes_and_offsets_hold_a_few() {
     b.end_pass();
     b.submit();
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Every write, copy and read of a texture gives back the textures and buffers it goes through, on each route a format's
+/// copies take: as they are, through depth and stencil draws, through texels converted for the device, and through pairs
+/// of pixels.
+#[test]
+fn copies_and_reads_hold_nothing_they_went_through() {
+    let mut b = device();
+    let whole = Extent {
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+    };
+    let half = Extent { width: 2, ..whole };
+    let rows = b.create_buffer(&BufferDesc {
+        size: 4096,
+        usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+        intent: MapIntent::Rarely,
+    });
+    let rows = rows.unwrap();
+    for (format, stencil) in [
+        (Format::Rgba8Unorm, false),
+        (Format::Bgra4Unorm, false),
+        (Format::B5g6r5Unorm, false),
+        (Format::Rgbg8Unorm, false),
+        (Format::Bc1RgbaUnorm, false),
+        (Format::Rgb32Float, false),
+        (Format::Depth16Unorm, false),
+        (Format::Depth24Plus, false),
+        (Format::Depth32Float, false),
+        (Format::Depth24PlusStencil8, false),
+        (Format::Depth24PlusStencil8, true),
+        (Format::Stencil8, true),
+    ] {
+        if !b.caps().formats.uses[format as usize].contains(FormatUse::COPY_OUT) {
+            continue;
+        }
+        let what = format!("{format:?}, stencil {stencil}");
+        let (bw, bh, size) = FORMAT_FACTS[format as usize].block;
+        let size = if stencil { 1 } else { size };
+        let desc = TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        };
+        let [from, to] = [(); 2].map(|()| b.create_texture(&desc).unwrap());
+        fn at(
+            texture: &<WebGpu as Gpu>::Texture,
+            x: u32,
+            stencil: bool,
+        ) -> TextureRegion<'_, WebGpu> {
+            TextureRegion {
+                texture,
+                mip: 0,
+                layer: 0,
+                origin: Origin { x, y: 0, z: 0 },
+                stencil,
+            }
+        }
+        let bytes = vec![0; (4 / bw * (4 / bh) * size) as usize];
+        let packed = CopyBufferTexture {
+            buffer: &rows,
+            offset: 0,
+            row_pitch: 256,
+            rows_per_layer: 4 / bh,
+        };
+        // The first round makes what the back end keeps for the next ones.
+        let mut kept = None;
+        for round in 0..3 {
+            b.write_texture(
+                &at(&from, 0, stencil),
+                whole,
+                &bytes,
+                4 / bw * size,
+                4 / bh,
+                WriteMode::Ordered,
+            );
+            b.copy_texture(&at(&from, 0, stencil), &at(&to, 0, stencil), whole);
+            if bw < 4 {
+                b.copy_texture(&at(&to, 0, stencil), &at(&to, 2, stencil), half);
+            }
+            b.copy_texture_to_buffer(&at(&from, 0, stencil), &packed, whole);
+            if !stencil && !matches!(format, Format::Depth32Float) {
+                b.copy_buffer_to_texture(&packed, &at(&to, 0, stencil), whole);
+            }
+            let mut got = vec![0; bytes.len()];
+            let source = ReadSource::Texture {
+                region: at(&to, 0, stencil),
+                extent: whole,
+            };
+            b.read_back_now(&source, &mut got).unwrap();
+            b.submit();
+            assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
+            let now = held(&b);
+            assert_eq!(
+                kept.get_or_insert(now.clone()),
+                &now,
+                "{what}, round {round}"
+            );
+        }
+        for t in [from, to] {
+            b.destroy(Object::Texture(t));
+        }
+    }
 }

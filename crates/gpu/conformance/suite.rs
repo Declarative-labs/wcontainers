@@ -17726,6 +17726,74 @@ pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
     }
 }
 
+/// A pass without attachments has the width, height and samples it names: a pixel drawn inside them passes, and one past
+/// its width or its height is not drawn, in passes 3 by 5 and 5 by 3, single-sampled and, where a target can be, of four
+/// samples.
+pub fn a_pass_without_attachments_has_the_size_it_names<B: Gpu>(mut b: B) {
+    let several = b.caps().formats.takes_samples(Format::R8Unorm, 4);
+    let vb = vertex_buffer(&mut b, &QUAD);
+    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = b
+        .create_raster(&RasterDesc {
+            scissor: true,
+            ..raster_desc(any_provoking(&b))
+        })
+        .expect("create_raster");
+    let vl = positions(&mut b);
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    let set = b
+        .create_query_set(QueryKind::OcclusionAny, 4)
+        .expect("create_query_set");
+    let pixels = [(2, 2), (2, 4), (4, 2), (4, 4)];
+    for (width, height, samples) in [(3, 5, 1), (5, 3, 1), (3, 5, 4), (5, 3, 4)] {
+        if samples > 1 && !several {
+            continue;
+        }
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: Some(EmptyPass {
+                width,
+                height,
+                samples,
+            }),
+            occlusion: Some(&set),
+        });
+        for (i, (x, y)) in pixels.into_iter().enumerate() {
+            let vp = viewport(5, 5);
+            let scissor = [ScissorRect {
+                x,
+                y,
+                width: 1,
+                height: 1,
+            }];
+            let strip = Topology::TriangleStrip;
+            let fixed = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4));
+            b.begin_query(i as u32);
+            b.draw(&DrawCall {
+                scissors: &scissor,
+                ..fixed
+            });
+            b.end_query();
+        }
+        b.end_pass();
+        let read = b.read_queries(&set, 0, 4).expect("read_queries");
+        b.submit();
+        b.wait_read(&read);
+        let mut got = [0; 32];
+        b.finish_read(read, &mut got);
+        let passed: Vec<bool> = u64s(&got).into_iter().map(|n| n > 0).collect();
+        let inside = pixels.map(|(x, y)| x < width && y < height);
+        assert_eq!(passed, inside, "{width} by {height}, {samples} samples");
+    }
+    ok(&mut b);
+}
+
 /// Samples the stencil and the compared depth of one texture in draws of one pass, in two orders, and states both.
 pub fn each_draw_samples_its_own_aspect<B: Gpu>(mut b: B) {
     // Each draw samples its own aspect of a depth and stencil texture: with depth 0.25 and stencil 7 stored,
@@ -20082,6 +20150,11 @@ macro_rules! tests {
         #[test]
         fn every_operation_finds_what_an_srgb_view_drew() {
             $crate::every_operation_finds_what_an_srgb_view_drew($value);
+        }
+
+        #[test]
+        fn a_pass_without_attachments_has_the_size_it_names() {
+            $crate::a_pass_without_attachments_has_the_size_it_names($value);
         }
 
         #[test]
