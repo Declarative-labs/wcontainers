@@ -335,27 +335,12 @@ pub(super) fn rows(module: &mut Module) -> Result<()> {
                     None,
                 ),
             };
-            // The view's pointer, no longer loaded, points at the first row instead.
-            if let Expression::Load { pointer } = f.expressions[load]
-                && let Expression::Access { base, .. } | Expression::AccessIndex { base, .. } =
-                    f.expressions[pointer]
-            {
-                *f.expressions.get_mut(pointer) = Expression::AccessIndex { base, index: 0 };
-            }
             calls.push(Placed {
                 result: load,
                 function: helpers[v],
                 arguments: alloc::vec![argument],
                 pre,
             });
-        }
-        // The views of words, read no more, become their rows'.
-        for (_, e) in f.expressions.iter_mut() {
-            if let Expression::GlobalVariable(g) = e
-                && let Some(view) = views.iter().find(|w| w.words == *g)
-            {
-                *g = view.rows;
-            }
         }
         place_calls(f, &calls);
     }

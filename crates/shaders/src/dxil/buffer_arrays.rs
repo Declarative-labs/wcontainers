@@ -244,12 +244,6 @@ pub(super) fn split(
                 dead.push(h);
             }
         }
-        for &(j, h, a) in &picks {
-            if j == i {
-                *f.expressions.get_mut(h) = Expression::GlobalVariable(arrays[a].1[0]);
-                dead.push(h);
-            }
-        }
         let here: Vec<_> = uses
             .iter()
             .zip(&helpers)

@@ -300,8 +300,6 @@ pub(crate) fn split_with(
     let mut dynamic = Vec::new();
     // Run-time picks per function, for stores.
     let mut stored = Vec::new();
-    // Every access to an array, to make dead once its users are rewritten.
-    let mut accesses = Vec::new();
     let functions = module.functions.iter().map(|(_, f)| f);
     let all: Vec<&Function> = functions
         .chain(module.entry_points.iter().map(|ep| &ep.function))
@@ -317,7 +315,6 @@ pub(crate) fn split_with(
             let Some(a) = array_of(&f.expressions[base]) else {
                 continue;
             };
-            accesses.push((i, h, a));
             match k {
                 Some(k) if (k as usize) < arrays[a].1.len() => {
                     fixed.push((i, h, arrays[a].1[k as usize]))
@@ -505,12 +502,6 @@ pub(crate) fn split_with(
         for &(j, h, element) in &fixed {
             if j == i {
                 *f.expressions.get_mut(h) = Expression::GlobalVariable(element);
-                dead.push(h);
-            }
-        }
-        for &(j, h, a) in &accesses {
-            if j == i && !dead.contains(&h) {
-                *f.expressions.get_mut(h) = Expression::GlobalVariable(arrays[a].1[0]);
                 dead.push(h);
             }
         }
