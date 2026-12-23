@@ -1,0 +1,83 @@
+//! The stage helper's own programs run on the CPU ([`crate::evaluator`]) beside Direct3D's rules, worked out here.
+
+extern crate std;
+
+use super::*;
+use crate::evaluator::{Machine, Texture, Value, f, parts, u, workgroup};
+
+mod lines;
+mod lists;
+mod streams;
+
+/// Whole numbers that follow no pattern of the programs'.
+struct Numbers(u64);
+
+impl Numbers {
+    fn below(&mut self, n: u32) -> u32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((self.0 >> 33) % u64::from(n)) as u32
+    }
+}
+
+/// A program's constants: whole numbers, then floats.
+fn constants(words: &[u32], floats: &[f32]) -> Value {
+    Value::Parts(
+        words
+            .iter()
+            .map(|&w| u(w))
+            .chain(floats.iter().map(|&v| f(v)))
+            .collect(),
+    )
+}
+
+/// Words nothing the programs write holds.
+fn untouched(count: usize) -> Vec<u32> {
+    (0..count as u32).map(|k| 0xdead_0000 + k).collect()
+}
+
+/// `program` run once for each of `invocations` places of its dispatch, its variables first holding `given`, and
+/// what it leaves in `kept`.
+fn dispatched(
+    program: &Module,
+    invocations: core::ops::Range<u32>,
+    given: &[(&str, Value)],
+    kept: &str,
+) -> Vec<u32> {
+    let mut machine = Machine::new(program);
+    for (name, value) in given {
+        machine.set(name, value.clone());
+    }
+    for place in invocations {
+        machine.enter(alloc::vec![parts(u, &[place, 0, 0])]);
+    }
+    machine.global(kept).words()
+}
+
+/// A place of a texture `width` wide whose rows hold `slots`, and nothing past them.
+fn texel(t: &Texture, width: u32, slots: &[[u32; 4]]) -> Value {
+    match t {
+        Texture::Size { .. } => parts(u, &[width, (slots.len() as u32).div_ceil(width)]),
+        Texture::Load {
+            coordinate, level, ..
+        } => {
+            let [x, y] = coordinate.words()[..] else {
+                panic!("{coordinate:?}")
+            };
+            assert!(x < width, "{x} past the texture's width");
+            assert_eq!(level.as_ref().map(Value::bits), Some(0));
+            parts(u, &slots[(y * width + x) as usize])
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The vertices of primitive `n` of a strip of points, lines or triangles, an odd triangle's last two exchanged.
+fn of_strip(n: u32, vertices: u32) -> Vec<u32> {
+    match vertices {
+        3 if n % 2 == 1 => alloc::vec![n, n + 2, n + 1],
+        _ => (n..n + vertices).collect(),
+    }
+}
