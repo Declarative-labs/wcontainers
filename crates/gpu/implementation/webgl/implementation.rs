@@ -767,7 +767,8 @@ pub struct Gl<O: OpenGlEs> {
     framebuffers: HashMap<FramebufferKey, u32>,
     /// Framebuffers of passes without attachments, each on an `R8` renderbuffer of its own that no
     /// draw writes (GLES 3.0 has no framebuffer without attachments).
-    empty_passes: HashMap<EmptyPass, u32>,
+    /// The framebuffer and renderbuffer of each pass without attachments, at most [`MOST_EMPTY_PASSES`].
+    empty_passes: HashMap<EmptyPass, (u32, u32)>,
     empty_fragment: u32,
     pass: Option<Pass>,
     /// How many buffers have a stale range, so draws look for them only when some do.
@@ -2087,6 +2088,10 @@ fn framebuffer<O: OpenGlEs>(
     fb
 }
 
+/// The sizes and sample counts of passes without attachments whose storage is kept; one more starts them afresh, so that a
+/// guest changing sizes holds no more.
+const MOST_EMPTY_PASSES: usize = 8;
+
 /// A pass without attachments: its own renderbuffer of the pass's size and samples, with no draw
 /// buffer, so draws rasterise (for queries and depth-less tests) and write nothing.
 fn begin_empty_pass<O: OpenGlEs>(
@@ -2096,8 +2101,14 @@ fn begin_empty_pass<O: OpenGlEs>(
 ) {
     let gl = &gpu.gl;
     let fb = match gpu.empty_passes.get(&empty) {
-        Some(fb) => *fb,
+        Some((fb, _)) => *fb,
         None => {
+            if gpu.empty_passes.len() == MOST_EMPTY_PASSES {
+                for (_, (fb, rb)) in gpu.empty_passes.drain() {
+                    gl.delete_framebuffers(&[fb]);
+                    gl.delete_renderbuffers(&[rb]);
+                }
+            }
             let rb = platform::one(|n| gl.gen_renderbuffers(n)).expect("a renderbuffer object");
             gl.bind_renderbuffer(gles::RENDERBUFFER, rb);
             let (w, h) = (empty.width as i32, empty.height as i32);
@@ -2125,7 +2136,7 @@ fn begin_empty_pass<O: OpenGlEs>(
                 gpu.lost.get_or_insert(LossReason::Error);
             }
             gpu.applied.draw_framebuffer = Some(fb);
-            gpu.empty_passes.insert(empty, fb);
+            gpu.empty_passes.insert(empty, (fb, rb));
             fb
         }
     };

@@ -418,6 +418,13 @@ struct V { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }
 @vertex fn vs(@location(0) c: vec4<f32>) -> V { return V(vec4<f32>(0.0, 0.0, 0.5, 1.0), c); }
 ";
 
+/// [`PASSED_ON`]'s value drawn.
+const COLOURED: &str = "
+struct V { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }
+@vertex fn vs(@location(0) c: vec4<f32>) -> V { return V(vec4<f32>(0.0, 0.0, 0.5, 1.0), c); }
+@fragment fn fs(v: V) -> @location(0) vec4<f32> { return v.c; }
+";
+
 /// [`PASSED_ON`]'s vertex program alone, which captures draw nothing with.
 fn passed_on_program(b: &mut Recorded) -> Program {
     let vs = shader(b, PASSED_ON, "vs", ShaderStage::Vertex);
@@ -435,6 +442,23 @@ fn passed_on(
     program: &Program,
     format: VertexFormat,
 ) -> (Result<(), GpuError>, Vec<String>) {
+    two_points(b, program, format, |b, call, out| {
+        let mut answer = Ok(());
+        let calls = calls_of(b, |b| {
+            answer = b.capture_vertices(call, &[*out], false);
+        });
+        (answer, calls)
+    })
+}
+
+/// What `work` gives of the draw of two points of `program`, its attribute read from four bytes a vertex as `format`,
+/// and of a buffer with room for a value of each. The buffers are destroyed after it.
+fn two_points<T>(
+    b: &mut Recorded,
+    program: &Program,
+    format: VertexFormat,
+    work: impl FnOnce(&mut Recorded, &DrawCall<'_, Recorded>, &BufferRange<&Buffer>) -> T,
+) -> T {
     let mut desc = VertexLayoutDesc {
         streams: [None; MAX_VERTEX_STREAMS],
         attributes: [None; MAX_VERTEX_STREAMS],
@@ -494,14 +518,16 @@ fn passed_on(
             instances: 1,
         },
     };
-    let targets = [BufferRange {
+    let range = BufferRange {
         buffer: &out,
         offset: 0,
         size: 32,
-    }];
-    let mut answer = Ok(());
-    let calls = calls_of(b, |b| answer = b.capture_vertices(&call, &targets, false));
-    (answer, calls)
+    };
+    let given = work(b, &call, &range);
+    for made in [vertices, out] {
+        b.destroy(wcontainers_gpu::Object::Buffer(made));
+    }
+    given
 }
 
 /// A capture takes up to `Limits::capture_buffers` targets, one for each output (WebGL 2's four
@@ -4496,6 +4522,7 @@ fn left_in_gl(calls: &[String]) -> Vec<(&'static str, i64)> {
         ("shaders", "create_shader(", "delete_shader("),
         ("programs", "create_program(", "delete_program("),
         ("fences", "fence_sync(", "delete_sync("),
+        ("queries", "gen_queries(", "delete_queries("),
     ];
     let count = |prefix| count(calls, prefix) as i64;
     let left = kinds.map(|(kind, made, gone)| (kind, count(made) - count(gone)));
@@ -4599,4 +4626,256 @@ fn an_operation_done_again_leaves_nothing_in_gl() {
         }
         assert_eq!(b.status(), DeviceStatus::Ok, "{format:?}");
     }
+}
+
+/// A copy between two formats of the same bytes goes through a pixel buffer GL no longer holds after it, each time.
+#[test]
+fn a_copy_between_formats_leaves_its_pixel_buffer_to_gl() {
+    let mut b = recorded();
+    let bytes: Vec<u8> = (0..64).collect();
+    let src = holding_blocks(&mut b, Format::Rgba8Unorm, &bytes, (4, 4));
+    let dst = holding_blocks(&mut b, Format::R32Float, &[], (4, 4));
+    let all = Extent {
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+    };
+    for _ in 0..2 {
+        let calls = calls_of(&mut b, |b| {
+            b.copy_texture(&whole(&src), &whole(&dst), all);
+        });
+        assert_eq!(count(&calls, "gen_buffers("), 1, "{calls:?}");
+        let left = left_in_gl(&calls).into_iter();
+        let left: Vec<_> = left.filter(|(kind, _)| *kind == "buffers").collect();
+        assert_eq!(left, [], "{calls:?}");
+    }
+    assert_eq!(read_now(&mut b, whole(&dst), all, 64), bytes);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Each kind of object, made, used and destroyed, leaves nothing in gl, nor does what it made on its way: a buffer's index
+/// twin, a texture's twin of another format, its framebuffers, a sampler's twin, a program's captures and its variants for
+/// vertex layouts, and queries, a set's own and those a read back alone holds. Once before, as what the back end keeps for
+/// itself is made at its first use.
+#[test]
+fn every_object_destroyed_leaves_nothing_in_gl() {
+    use wcontainers_gpu::Object;
+    fn drawn_into(b: &mut Recorded, v: &TextureView, set: Option<&crate::QuerySet>) {
+        let pass = PassDesc {
+            occlusion: set,
+            ..colour_pass(v, None)
+        };
+        b.begin_pass(&pass);
+        if set.is_some() {
+            b.begin_query(0);
+            b.end_query();
+        }
+        b.end_pass();
+    }
+    let target = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::SAMPLE;
+    type Life<'a> = (&'a str, &'a [&'a str], fn(&mut Recorded, TextureUsage));
+    let lives: [Life<'_>; 9] = [
+        (
+            "a buffer of vertices and indices",
+            &["gen_buffers("],
+            |b, _| {
+                let made = buffer(b, &[0; 16], BufferUsage::VERTEX | BufferUsage::INDEX);
+                b.destroy(Object::Buffer(made));
+            },
+        ),
+        (
+            "a texture seen as another format",
+            &["gen_textures(", "gen_framebuffers("],
+            |b, usage| {
+                let t = texture(b, Format::Rgba8Unorm, 4, 1, 1, usage);
+                for format in [Format::Rgba8Unorm, Format::Rgba8UnormSrgb] {
+                    let v = view(b, &t, format, (0, 1));
+                    drawn_into(b, &v, None);
+                    b.destroy(Object::TextureView(v));
+                }
+                b.destroy(Object::Texture(t));
+            },
+        ),
+        (
+            "a multisampled texture",
+            &["gen_renderbuffers(", "gen_framebuffers("],
+            |b, _| {
+                let t = texture(b, Format::Rgba8Unorm, 4, 1, 4, TextureUsage::RENDER);
+                let v = view(b, &t, Format::Rgba8Unorm, (0, 1));
+                drawn_into(b, &v, None);
+                b.destroy(Object::TextureView(v));
+                b.destroy(Object::Texture(t));
+            },
+        ),
+        ("a sampler past level zero", &["gen_samplers("], |b, _| {
+            let made = b.create_sampler(&SamplerDesc {
+                min: Filter::Linear,
+                mag: Filter::Linear,
+                mip: Filter::Linear,
+                address: [AddressMode::Clamp; 3],
+                lod_range: [1.0f32.to_bits(), 4.0f32.to_bits()],
+                anisotropy: 1,
+                compare: None,
+                border: BorderColor::TransparentBlack,
+            });
+            b.destroy(Object::Sampler(made.expect("create_sampler")));
+        }),
+        (
+            "a program captured from two layouts",
+            &["create_shader(", "create_program("],
+            |b, _| {
+                let vs = shader(b, PASSED_ON, "vs", ShaderStage::Vertex);
+                let p = b.create_program(&wcontainers_gpu::shader::Program::Render {
+                    vertex: &vs,
+                    fragment: None,
+                });
+                let p = p.expect("create_program");
+                for format in [VertexFormat::Unorm8x4, VertexFormat::Bgra8Unorm] {
+                    let captured = two_points(b, &p, format, |b, call, out| {
+                        b.capture_vertices(call, &[*out], false)
+                    });
+                    assert_eq!(captured, Ok(()));
+                }
+                b.destroy(Object::Program(p));
+                b.destroy(Object::Shader(vs));
+            },
+        ),
+        (
+            "a program drawn from two layouts",
+            &["create_shader(", "create_program("],
+            |b, usage| {
+                let [vs, fs] = [("vs", ShaderStage::Vertex), ("fs", ShaderStage::Fragment)]
+                    .map(|(entry, stage)| shader(b, COLOURED, entry, stage));
+                let p = program(b, &vs, &fs);
+                let t = texture(b, Format::Rgba8Unorm, 1, 1, 1, usage);
+                let v = view(b, &t, Format::Rgba8Unorm, (0, 1));
+                for format in [VertexFormat::Unorm8x4, VertexFormat::Bgra8Unorm] {
+                    two_points(b, &p, format, |b, call, _| {
+                        b.begin_pass(&colour_pass(&v, None));
+                        b.draw(call);
+                        b.end_pass();
+                    });
+                }
+                b.destroy(Object::TextureView(v));
+                b.destroy(Object::Texture(t));
+                b.destroy(Object::Program(p));
+                b.destroy(Object::Shader(vs));
+                b.destroy(Object::Shader(fs));
+            },
+        ),
+        ("a set of queries", &["gen_queries("], |b, usage| {
+            let set = b.create_query_set(QueryKind::OcclusionAny, 1);
+            let set = set.expect("create_query_set");
+            let t = texture(b, Format::Rgba8Unorm, 1, 1, 1, usage);
+            let v = view(b, &t, Format::Rgba8Unorm, (0, 1));
+            drawn_into(b, &v, Some(&set));
+            b.destroy(Object::QuerySet(set));
+            b.destroy(Object::TextureView(v));
+            b.destroy(Object::Texture(t));
+        }),
+        (
+            "a set destroyed before its read back",
+            &["gen_queries("],
+            |b, usage| {
+                let set = b.create_query_set(QueryKind::OcclusionAny, 1);
+                let set = set.expect("create_query_set");
+                let t = texture(b, Format::Rgba8Unorm, 1, 1, 1, usage);
+                let v = view(b, &t, Format::Rgba8Unorm, (0, 1));
+                drawn_into(b, &v, Some(&set));
+                let read = b.read_queries(&set, 0, 1).expect("read_queries");
+                // The set's query is the read back's now, so this one is another.
+                drawn_into(b, &v, Some(&set));
+                b.destroy(Object::QuerySet(set));
+                b.wait_read(&read);
+                b.finish_read(read, &mut [0; 8]);
+                b.destroy(Object::TextureView(v));
+                b.destroy(Object::Texture(t));
+            },
+        ),
+        ("a surface of two sizes", &["gen_textures("], |b, _| {
+            b.presents = true;
+            let s = b.create_surface(1).expect("create_surface");
+            for side in [2, 4] {
+                b.configure_surface(&s, Format::Rgba8Unorm, side, side, false)
+                    .expect("configure_surface");
+                let frame = b.current_texture(&s).expect("current_texture");
+                drawn_into(b, &frame, None);
+            }
+            b.destroy(Object::Surface(s));
+        }),
+    ];
+    for (what, makes, life) in lives {
+        let mut b = recorded();
+        life(&mut b, target);
+        let calls = calls_of(&mut b, |b| life(b, target));
+        for made in makes {
+            assert!(count(&calls, made) > 0, "{what}: {made} in {calls:?}");
+        }
+        assert_eq!(left_in_gl(&calls), [], "{what}: {calls:?}");
+        assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
+    }
+}
+
+/// Passes without attachments of more sizes than are kept hold the storage of no more than that many, whatever their
+/// number, and one drawn after the others went rasterises into storage of its own.
+#[test]
+fn passes_without_attachments_hold_the_storage_of_a_few_sizes() {
+    let mut b = recorded();
+    let kept = crate::MOST_EMPTY_PASSES as u32;
+    let mut run = |width: u32| {
+        let pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: Some(EmptyPass {
+                width,
+                height: 2,
+                samples: 1,
+            }),
+            occlusion: None,
+        };
+        calls_of(&mut b, |b| {
+            b.begin_pass(&pass);
+            b.end_pass();
+        })
+    };
+    let most = 3 * kept + 1;
+    let mut all = Vec::new();
+    // Each size once, the last again, which is still kept, and the first again, which went long ago.
+    for (width, made) in (1..=most).map(|w| (w, 1)).chain([(most, 0), (1, 1)]) {
+        let calls = run(width);
+        let named = count(&calls, "gen_framebuffers(");
+        assert_eq!(named, made, "{width}: {calls:?}");
+        all.extend(calls);
+        for (kind, held) in left_in_gl(&all) {
+            assert!(held <= i64::from(kept), "{width}: {held} {kind}");
+        }
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// What the back end holds in gl once made: an empty fragment shader, and of its probes only what later copies draw with.
+#[test]
+fn a_new_back_end_holds_only_what_it_keeps() {
+    let library = crate::platform::library(None).expect("the system's EGL library");
+    let context = crate::platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>;
+    let (gl, held) = context(library).expect("an OpenGL ES 3.0 context");
+    let gl = calls::Recorded::new(gl);
+    *gl.log.borrow_mut() = Some(Vec::new());
+    let mut b = Gl::new(gl, crate::UNUSABLE_UNIFORM_BLOCKS, &[]);
+    b.held = Some(held);
+    b.gl.redundant.borrow_mut().clear();
+    let calls = b.gl.log.borrow_mut().take().expect("the log");
+    assert!(count(&calls, "gen_textures(") > 0);
+    let drawn_with = b.copy_programs.len()
+        + b.depth_read.iter().flatten().count()
+        + b.stencil_write.iter().flatten().count()
+        + usize::from(b.bits_program.is_some())
+        + usize::from(b.equal_pass.is_some());
+    let kept = [
+        ("samplers", i64::from(b.point_sampler.is_some())),
+        ("shaders", 1),
+        ("programs", drawn_with as i64),
+    ];
+    let kept: Vec<_> = kept.into_iter().filter(|(_, n)| *n != 0).collect();
+    assert_eq!(left_in_gl(&calls), kept, "{calls:?}");
 }
