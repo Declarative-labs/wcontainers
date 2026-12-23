@@ -4480,3 +4480,123 @@ fn a_region_past_its_level_is_refused() {
         assert_eq!(written, inside, "{what}: {made:?}");
     }
 }
+
+/// The gl objects of each kind `calls` makes and does not delete, less those it deletes and did not make.
+fn left_in_gl(calls: &[String]) -> Vec<(&'static str, i64)> {
+    let kinds = [
+        ("buffers", "gen_buffers(", "delete_buffers("),
+        ("textures", "gen_textures(", "delete_textures("),
+        (
+            "renderbuffers",
+            "gen_renderbuffers(",
+            "delete_renderbuffers(",
+        ),
+        ("framebuffers", "gen_framebuffers(", "delete_framebuffers("),
+        ("samplers", "gen_samplers(", "delete_samplers("),
+        ("shaders", "create_shader(", "delete_shader("),
+        ("programs", "create_program(", "delete_program("),
+        ("fences", "fence_sync(", "delete_sync("),
+    ];
+    let count = |prefix| count(calls, prefix) as i64;
+    let left = kinds.map(|(kind, made, gone)| (kind, count(made) - count(gone)));
+    left.into_iter().filter(|(_, n)| *n != 0).collect()
+}
+
+/// An operation done again leaves no more objects in gl than it found, whatever it makes on its way: copies through
+/// buffers, draws that read or write depth and stencil, read backs, and clears. The first may make what is kept for the
+/// next ones.
+#[test]
+fn an_operation_done_again_leaves_nothing_in_gl() {
+    const N: u32 = 4;
+    let all = Extent {
+        width: N,
+        height: N,
+        depth_or_layers: 1,
+    };
+    let formats = [
+        (Format::Rgba8Unorm, false, 4),
+        (Format::Rgba8Snorm, false, 4),
+        (Format::Bgra4Unorm, false, 2),
+        (Format::R32Float, false, 4),
+        (Format::Depth16Unorm, false, 2),
+        (Format::Depth24Plus, false, 4),
+        (Format::Depth32Float, false, 4),
+        (Format::Depth24PlusStencil8, false, 4),
+        (Format::Depth24PlusStencil8, true, 1),
+    ];
+    for (format, stencil, texel) in formats {
+        let mut b = recorded();
+        let pitch = 4 * texel;
+        let size = u64::from(pitch * N);
+        let [src, dst] = [(); 2].map(|_| holding_blocks(&mut b, format, &[], (N, N)));
+        let bytes = vec![0; size as usize];
+        let held = buffer(
+            &mut b,
+            &bytes,
+            BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+        );
+        let at = |texture| TextureRegion {
+            stencil,
+            ..whole(texture)
+        };
+        let rows = CopyBufferTexture {
+            buffer: &held,
+            offset: 0,
+            row_pitch: pitch,
+            rows_per_layer: N,
+        };
+        let source = ReadSource::Texture {
+            region: at(&src),
+            extent: all,
+        };
+        type Work<'a> = (&'a str, Box<dyn Fn(&mut Recorded) + 'a>);
+        let operations: [Work<'_>; 6] = [
+            (
+                "a write",
+                Box::new(|b| b.write_texture(&at(&src), all, &bytes, pitch, N, WriteMode::Ordered)),
+            ),
+            (
+                "a copy between textures",
+                Box::new(|b| b.copy_texture(&whole(&src), &whole(&dst), all)),
+            ),
+            (
+                "a copy from a buffer",
+                Box::new(|b| b.copy_buffer_to_texture(&rows, &at(&dst), all)),
+            ),
+            (
+                "a copy into a buffer",
+                Box::new(|b| b.copy_texture_to_buffer(&at(&src), &rows, all)),
+            ),
+            (
+                "a read back now",
+                Box::new(|b| {
+                    let mut got = vec![0; size as usize];
+                    b.read_back_now(&source, &mut got).expect("read_back_now");
+                }),
+            ),
+            (
+                "a read back",
+                Box::new(|b| {
+                    let held = b.read_back(&source).expect("read_back");
+                    b.submit();
+                    b.wait_read(&held);
+                    let mut got = vec![0; size as usize];
+                    b.finish_read(held, &mut got);
+                }),
+            ),
+        ];
+        for (what, work) in &operations {
+            work(&mut b);
+            let calls = calls_of(&mut b, |b| work(b));
+            let left = left_in_gl(&calls);
+            // A submit's fence is its caller's.
+            let left: Vec<_> = left.into_iter().filter(|l| *l != ("fences", 1)).collect();
+            assert_eq!(
+                left,
+                [],
+                "{what} of {format:?}, stencil {stencil}: {calls:?}"
+            );
+        }
+        assert_eq!(b.status(), DeviceStatus::Ok, "{format:?}");
+    }
+}
