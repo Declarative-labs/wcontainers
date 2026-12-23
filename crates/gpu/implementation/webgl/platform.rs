@@ -377,6 +377,13 @@ mod tests {
         }
     }
 
+    /// What a context lives in says only that it is held: EGL's objects have no text of their own.
+    #[test]
+    fn what_a_context_lives_in_is_named_held() {
+        let b = crate::kept::recorded();
+        assert_eq!(format!("{:?}", b.held), "Some(Held)");
+    }
+
     /// A read of no bytes succeeds and asks GL for nothing.
     #[test]
     fn an_empty_buffer_read_asks_gl_for_nothing() {

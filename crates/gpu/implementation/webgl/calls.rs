@@ -12,6 +12,7 @@
 
 use core::cell::RefCell;
 use std::collections::BTreeMap;
+use wcontainers_opengl_es::constants as gles;
 use wcontainers_opengl_es::{CompressedPixelUnpack, OpenGlEs, PixelPack, PixelUnpack};
 
 /// A piece of context state: the setting call's family and the arguments that pick the piece.
@@ -36,6 +37,17 @@ pub(crate) struct Recorded<O> {
     /// While set, every shader source GL is given ends in a `#error` line, so its compile fails (for
     /// tests of a program GL cannot build).
     pub(crate) failing_sources: core::cell::Cell<bool>,
+    /// Texts replaced in every shader source GL is given, for a device whose draws write something else.
+    pub(crate) sources: RefCell<Vec<(&'static str, &'static str)>>,
+    /// The storage GL gives `DEPTH_COMPONENT24` where set, as a device may that has no 24-bit depth.
+    pub(crate) depth24: core::cell::Cell<Option<u32>>,
+    /// While set, a depth bias is rounded to whole units, as GL may; what GL was given it still answers.
+    pub(crate) whole_bias: core::cell::Cell<bool>,
+    given_bias: core::cell::Cell<f32>,
+    /// ANGLE's polygon mode, where `extensions` names it: kept and answered here, the context's draws unchanged.
+    polygon_mode: core::cell::Cell<u32>,
+    /// Extensions GL names after the wrapped context's own.
+    pub(crate) extensions: RefCell<Vec<&'static str>>,
     /// Errors `get_error` answers, first to last, before the wrapped context's own (for tests of
     /// what an error GL records does, which no call of the trait can make on purpose).
     pub(crate) errors: RefCell<Vec<u32>>,
@@ -51,7 +63,26 @@ impl<O> Recorded<O> {
             answers: RefCell::new(BTreeMap::new()),
             no_shaders: core::cell::Cell::new(false),
             failing_sources: core::cell::Cell::new(false),
+            sources: RefCell::new(Vec::new()),
+            depth24: core::cell::Cell::new(None),
+            whole_bias: core::cell::Cell::new(false),
+            given_bias: core::cell::Cell::new(0.0),
+            polygon_mode: core::cell::Cell::new(gles::FILL_ANGLE),
+            extensions: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn has_polygon_mode(&self) -> bool {
+        self.extensions.borrow().contains(&"GL_ANGLE_polygon_mode")
+    }
+
+    /// A depth bias as GL takes it.
+    fn biased(&self, units: f32) -> f32 {
+        self.given_bias.set(units);
+        match self.whole_bias.get() {
+            true => units.round(),
+            false => units,
         }
     }
 
@@ -853,6 +884,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn get_booleanv(&self, pname: u32, data: &mut [bool]) {
         self.note("get_booleanv", vec![format!("{pname:?}")]);
+        if self.has_polygon_mode() && pname == gles::POLYGON_OFFSET_LINE_ANGLE {
+            return data.fill(false);
+        }
         self.inner.get_booleanv(pname, data)
     }
 
@@ -867,7 +901,10 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn get_floatv(&self, pname: u32, data: &mut [f32]) {
         self.note("get_floatv", vec![format!("{pname:?}")]);
-        self.inner.get_floatv(pname, data)
+        self.inner.get_floatv(pname, data);
+        if self.whole_bias.get() && pname == gles::POLYGON_OFFSET_UNITS {
+            data[0] = self.given_bias.get();
+        }
     }
 
     fn get_integer64v(&self, pname: u32, data: &mut [i64]) {
@@ -877,10 +914,16 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn get_integerv(&self, pname: u32, data: &mut [i32]) {
         self.note("get_integerv", vec![format!("{pname:?}")]);
+        if self.has_polygon_mode() && pname == gles::POLYGON_MODE_ANGLE {
+            return data.fill(self.polygon_mode.get() as i32);
+        }
         self.inner.get_integerv(pname, data);
         let answers = self.answers.borrow();
         if let (Some(answer), Some(first)) = (answers.get(&pname), data.first_mut()) {
             *first = *answer;
+        }
+        if let (gles::NUM_EXTENSIONS, Some(count)) = (pname, data.first_mut()) {
+            *count += self.extensions.borrow().len() as i32;
         }
     }
 
@@ -955,6 +998,14 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             "get_stringi",
             vec![format!("{name:?}"), format!("{index:?}")],
         );
+        let named = self.extensions.borrow();
+        if !named.is_empty() {
+            let mut count = [0];
+            self.inner.get_integerv(gles::NUM_EXTENSIONS, &mut count);
+            if let Some(at) = index.checked_sub(count[0] as u32) {
+                return named.get(at as usize).map(|n| n.as_bytes().to_vec());
+            }
+        }
         self.inner.get_stringi(name, index)
     }
 
@@ -1014,7 +1065,7 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             "polygon_offset",
             vec![format!("{factor:?}"), format!("{units:?}")],
         );
-        self.inner.polygon_offset(factor, units)
+        self.inner.polygon_offset(factor, self.biased(units))
     }
 
     fn read_pixels(
@@ -1122,6 +1173,14 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             failing.push(b"\n#error a planted failure\n");
             return self.inner.shader_source(shader, &failing);
         }
+        let replaced = self.sources.borrow();
+        if !replaced.is_empty() {
+            let mut text = String::from_utf8_lossy(&string.concat()).into_owned();
+            for (from, to) in replaced.iter() {
+                text = text.replace(from, to);
+            }
+            return self.inner.shader_source(shader, &[text.as_bytes()]);
+        }
         self.inner.shader_source(shader, string)
     }
 
@@ -1210,8 +1269,12 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
                 format!("{height:?}"),
             ],
         );
+        let given = match (internalformat, self.depth24.get()) {
+            (gles::DEPTH_COMPONENT24, Some(given)) => given,
+            _ => internalformat,
+        };
         self.inner
-            .tex_storage_2d(target, levels, internalformat, width, height)
+            .tex_storage_2d(target, levels, given, width, height)
     }
 
     fn tex_storage_3d(
@@ -1686,6 +1749,10 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             "polygon_mode_angle",
             vec![format!("{face:?}"), format!("{mode:?}")],
         );
+        if self.has_polygon_mode() {
+            self.polygon_mode.set(mode);
+            return Some(());
+        }
         self.inner.polygon_mode_angle(face, mode)
     }
 
@@ -1698,7 +1765,8 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
                 format!("{clamp:?}"),
             ],
         );
-        self.inner.polygon_offset_clamp_ext(factor, units, clamp)
+        self.inner
+            .polygon_offset_clamp_ext(factor, self.biased(units), clamp)
     }
 
     fn provoking_vertex_angle(&self, provoke_mode: u32) -> Option<()> {

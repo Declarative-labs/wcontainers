@@ -485,7 +485,7 @@ fn pass_of<O: OpenGlEs>(gpu: &Gl<O>, pass: &PassDesc<'_, Gl<O>>) -> Option<HeldP
     }
     let depth = match &pass.depth {
         Some(d) => Some(HeldDepth {
-            view: held(&o.views, d.view.0)?,
+            view: drawn_into(held(&o.views, d.view.0)?),
             depth: d.depth,
             stencil: d.stencil,
         }),
@@ -501,6 +501,20 @@ fn pass_of<O: OpenGlEs>(gpu: &Gl<O>, pass: &PassDesc<'_, Gl<O>>) -> Option<HeldP
         empty: pass.empty,
         occlusion,
     })
+}
+
+/// `view` as a pass draws into it: one of stencil read from a copy ([`stencil_copy_of`]) is of the texture itself there,
+/// which holds both aspects.
+fn drawn_into(view: ViewRef) -> ViewRef {
+    let own = view.texture.own.as_ref().filter(|_| view.desc.stencil);
+    match own.and_then(|own| own.upgrade()) {
+        Some(texture) => Handle(Rc::new(ViewObj {
+            id: view.id,
+            texture: Handle(texture),
+            desc: view.desc,
+        })),
+        None => view,
+    }
 }
 
 /// What `call` names, while none of it is destroyed.
@@ -1569,7 +1583,6 @@ fn copy_samples<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region) {
         gpu,
         &TextureDesc {
             samples: 1,
-            usage: TextureUsage::RENDER | TextureUsage::SAMPLE,
             ..s.desc
         },
     ) {
@@ -1638,8 +1651,6 @@ fn stencil_copy_of<O: OpenGlEs>(
         &TextureDesc {
             format: Format::R8Uint,
             samples: 1,
-            usage: TextureUsage::RENDER | TextureUsage::SAMPLE,
-            reinterpret: false,
             ..texture.desc
         },
     )?;
@@ -4438,6 +4449,20 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         if let Some(empty) = pass.empty {
             return begin_empty_pass(self, empty, pass.occlusion.clone());
         }
+        if let Some(d) = &pass.depth {
+            let has = match FORMAT_FACTS[d.view.texture.desc.format as usize].kind {
+                FormatKind::Depth => (true, false),
+                FormatKind::DepthStencil => (true, true),
+                // No stencil-only format is held here (format.rs, as `blit_mask`).
+                _ => (false, false),
+            };
+            if (d.depth.is_some(), d.stencil.is_some()) != has {
+                return invalid(
+                    self,
+                    "a pass whose depth and stencil are not its format's".into(),
+                );
+            }
+        }
         let mut key: FramebufferKey = [None; MAX_COLOR_TARGETS + 1];
         let mut views: [Option<&ViewRef>; MAX_COLOR_TARGETS + 1] = [None; MAX_COLOR_TARGETS + 1];
         for (i, c) in pass.colors.iter().enumerate() {
@@ -5664,10 +5689,9 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
             self.applied.program = running.id;
         }
         gl.begin_transform_feedback(native.map_or(gles::POINTS, |(mode, _)| mode));
-        // The capture program in the draw's place, with no index buffer.
+        // The capture program in the draw's place.
         let captured = Drawn {
             program: capture.clone(),
-            index: None,
             ..drawn.clone()
         };
         if let DrawRange::Vertices {
@@ -5776,11 +5800,10 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
     fn write_resource_table(
         &mut self,
         table: &Self::ResourceTable,
-        first: u32,
-        entries: &[BindingEntry<'_, Self>],
+        _first: u32,
+        _entries: &[BindingEntry<'_, Self>],
     ) -> Result<(), GpuError> {
-        let _ = (table, first, entries);
-        Err(GpuError::Absent(Features::RESOURCE_TABLES))
+        match *table {}
     }
 }
 

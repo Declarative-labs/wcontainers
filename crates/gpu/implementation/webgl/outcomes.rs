@@ -4879,3 +4879,236 @@ fn a_new_back_end_holds_only_what_it_keeps() {
     let kept: Vec<_> = kept.into_iter().filter(|(_, n)| *n != 0).collect();
     assert_eq!(left_in_gl(&calls), kept, "{calls:?}");
 }
+
+type Context = wcontainers_opengl_es_direct::OpenGlEsContext;
+
+/// A device on a context `change` makes answer otherwise than the system's.
+fn recorded_on(change: impl FnOnce(&calls::Recorded<Context>)) -> Recorded {
+    let library = crate::platform::library(None).expect("the system's EGL library");
+    let made = crate::platform::context::<_, Context>(library);
+    let (gl, held) = made.expect("an OpenGL ES 3.0 context");
+    let gl = calls::Recorded::new(gl);
+    change(&gl);
+    let mut b = Gl::new(gl, crate::UNUSABLE_UNIFORM_BLOCKS, &[]);
+    b.held = Some(held);
+    b.gl.redundant.borrow_mut().clear();
+    b
+}
+
+/// A device whose draws write a not-a-number for an infinity, as ANGLE's on SwiftShader do, draws into no float format it
+/// loses one in, and says so; the system's, which keeps them, draws into every one.
+#[test]
+fn float_targets_that_lose_an_infinity_are_not_reported() {
+    let lossy = recorded_on(|gl| {
+        let nan = (
+            "uintBitsToFloat(0x7f800000u)",
+            "uintBitsToFloat(0x7fc00000u)",
+        );
+        gl.sources.borrow_mut().push(nan);
+    });
+    let whole = recorded();
+    for format in [
+        Format::R16Float,
+        Format::Rg16Float,
+        Format::Rgba16Float,
+        Format::Rg11b10Float,
+    ] {
+        let drawn = |b: &Recorded| {
+            let formats = &b.caps().formats;
+            let drawn = FormatUse::RENDER | FormatUse::BLEND | FormatUse::RESOLVE;
+            let uses = formats.uses[format as usize] & drawn;
+            (uses, formats.takes_samples(format, 4))
+        };
+        assert!(drawn(&whole).0.contains(FormatUse::RENDER), "{format:?}");
+        assert_eq!(drawn(&lossy), (FormatUse::empty(), false), "{format:?}");
+    }
+    let uses = |b: &Recorded| b.caps().formats.uses[Format::Rgba32Float as usize];
+    assert_eq!(uses(&lossy), uses(&whole));
+}
+
+/// 24-bit depth is reported as fixed point only where the context stores it so: one that gives 32-bit float storage for
+/// it does not, and the system's does.
+#[test]
+fn depth_stored_as_floats_is_not_reported_as_24_bit() {
+    let floats = recorded_on(|gl| gl.depth24.set(Some(gles::DEPTH_COMPONENT32F)));
+    let has = |b: &Recorded| b.caps().features.contains(Features::DEPTH24_UNORM);
+    assert_eq!((has(&floats), has(&recorded())), (false, true));
+}
+
+/// Fractions of a depth bias are reported only where the context keeps them.
+#[test]
+fn a_bias_rounded_to_whole_units_is_not_reported_as_fractional() {
+    let whole = recorded_on(|gl| gl.whole_bias.set(true));
+    let has = |b: &Recorded| {
+        let features = b.caps().features;
+        features.contains(Features::FRACTIONAL_DEPTH_BIAS)
+    };
+    assert_eq!((has(&whole), has(&recorded())), (false, true));
+}
+
+/// Where the context has ANGLE's polygon mode, a raster block of lines has GL draw the edges of both faces, and the next
+/// of solid polygons fills them again.
+#[test]
+fn polygons_are_drawn_as_their_edges_where_gl_does() {
+    use crate::kept::{Draw, POSITIONS, draw};
+    let mut b = recorded_on(|gl| gl.extensions.borrow_mut().push("GL_ANGLE_polygon_mode"));
+    assert!(b.caps().features.contains(Features::POLYGON_MODE));
+    let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let (blend, depth_stencil, solid) = blocks(&mut b);
+    let lines = RasterDesc {
+        fill: FillMode::Line,
+        ..plain_raster(&mut b)
+    };
+    let lines = b.create_raster(&lines).expect("create_raster");
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let (_t, v) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let modes = [&solid, &lines, &solid].map(|raster| {
+        let blocks = (blend.clone(), depth_stencil.clone(), raster.clone());
+        let calls = calls_of(&mut b, |b| {
+            b.begin_pass(&colour_pass(&v, None));
+            draw(
+                b,
+                &Draw {
+                    program: &p,
+                    blocks: &blocks,
+                    layout: &layout,
+                    vertices: &vertices,
+                    set: None,
+                    size: 1,
+                },
+            );
+            b.end_pass();
+        });
+        let set = calls.into_iter();
+        let set = set.filter(|c| c.starts_with("polygon_mode_angle("));
+        set.collect::<Vec<_>>()
+    });
+    let mode = |m| vec![format!("polygon_mode_angle({}, {m})", gles::FRONT_AND_BACK)];
+    let want = [vec![], mode(gles::LINE_ANGLE), mode(gles::FILL_ANGLE)];
+    assert_eq!(modes, want);
+}
+
+/// A depth target of `view`, `depth` and `stencil` done with each aspect.
+fn depth_pass(
+    view: &TextureView,
+    depth: Option<LoadOp<u32>>,
+    stencil: Option<LoadOp<u8>>,
+) -> PassDesc<'_, Recorded> {
+    fn stored<V>(load: LoadOp<V>) -> AspectOps<V> {
+        AspectOps {
+            load,
+            store: StoreOp::Store,
+            read_only: false,
+        }
+    }
+    PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view,
+            depth: depth.map(stored),
+            stencil: stencil.map(stored),
+        }),
+        empty: None,
+        occlusion: None,
+    }
+}
+
+/// A pass draws into both aspects of a view that reads stencil, though such a view is read through a copy where the
+/// context gives programs no stencil: clearing both, then reading each back, of one sample; and of four.
+#[test]
+fn a_pass_draws_into_the_texture_of_a_view_reading_a_copy_of_its_stencil() {
+    for samples in [1, 4] {
+        let mut b = recorded_without(&["WEBGL_stencil_texturing"]);
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::SAMPLE;
+        let t = texture(&mut b, Format::Depth24PlusStencil8, 2, 1, samples, usage);
+        let v = b.create_view(
+            &t,
+            &TextureViewDesc {
+                format: Format::Depth24PlusStencil8,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: true,
+            },
+        );
+        let v = v.expect("create_view");
+        let far = LoadOp::Clear(1.0f32.to_bits());
+        b.begin_pass(&depth_pass(&v, Some(far), Some(LoadOp::Clear(0x5a))));
+        b.end_pass();
+        assert_eq!(b.status(), DeviceStatus::Ok, "{samples} samples");
+        if samples == 1 {
+            assert_eq!(texel(&mut b, &t, 0, true, 1), [0x5a]);
+            let depth = texel(&mut b, &t, 0, false, 4);
+            assert_eq!(depth, 0x00ff_ffffu32.to_le_bytes());
+        }
+    }
+}
+
+/// A pass names each aspect of its depth target its format has and no other (`DepthAttachment`): any other is refused.
+#[test]
+fn a_pass_naming_other_aspects_than_its_formats_is_refused() {
+    for (format, has) in [
+        (Format::Depth32Float, (true, false)),
+        (Format::Depth24PlusStencil8, (true, true)),
+    ] {
+        for named in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut b = recorded();
+            let t = texture(&mut b, format, 1, 1, 1, TextureUsage::RENDER);
+            let v = view(&mut b, &t, format, (0, 1));
+            let (depth, stencil) = named;
+            b.begin_pass(&depth_pass(
+                &v,
+                depth.then_some(LoadOp::Load),
+                stencil.then_some(LoadOp::Load),
+            ));
+            let why = "depth and stencil are not its format's";
+            assert_eq!(
+                b.last_log().contains(why),
+                named != has,
+                "{format:?} {named:?}"
+            );
+        }
+    }
+}
+
+/// The count of frames presented is told on standard error at each power of two of them: told by this test's own program
+/// run again, as a test cannot read its own.
+#[test]
+fn presenting_tells_its_frames_on_standard_error() {
+    const AGAIN: &str = "WCONTAINERS_WEBGL_PRESENTS";
+    if std::env::var_os(AGAIN).is_some() {
+        let mut b = recorded();
+        b.presents = true;
+        let s = b.create_surface(1).expect("create_surface");
+        b.configure_surface(&s, Format::Rgba8Unorm, 2, 2, false)
+            .expect("configure_surface");
+        for _ in 0..5 {
+            b.present(&s).expect("present");
+        }
+        return;
+    }
+    let own = std::env::current_exe().expect("this program");
+    let ran = std::process::Command::new(own)
+        .args([
+            "--exact",
+            "outcomes::presenting_tells_its_frames_on_standard_error",
+        ])
+        .arg("--nocapture")
+        .env(AGAIN, "1")
+        .output()
+        .expect("this program run again");
+    assert!(ran.status.success(), "{ran:?}");
+    let told = String::from_utf8_lossy(&ran.stderr);
+    let told = told
+        .lines()
+        .filter_map(|l| l.strip_prefix(crate::FRAME_REPORT));
+    let told: Vec<&str> = told
+        .map(|l| l.split(' ').next().expect("a count"))
+        .collect();
+    assert_eq!(told, ["1", "2", "4"]);
+}
