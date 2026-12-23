@@ -110,6 +110,7 @@ fn given(at: usize, length: usize) -> Vec<u8> {
     // SAFETY: the boundary allocated `length` bytes at `at` with malloc, which only this function reaches until it frees
     // them below, from this thread, and which no code forms a reference over.
     let config = unsafe { PointerAndLength::new(at, length, Ghost::assume_new()) };
+    // The copy is as long as the bytes, so the read asks for no byte past their end.
     let mut copied = vec![0; length];
     // The view is a new allocation whose one memory writer is the one it is made with, which then reads it.
     let mut memory_writer = MemoryWriter::new();
