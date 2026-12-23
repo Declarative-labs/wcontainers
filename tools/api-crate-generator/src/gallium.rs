@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use crate::c_types;
-use crate::cheader::{self, CONST_PREFIX, ENUM_PREFIX, POINTER, RETURN, ROW_NOTHING, STRUCT_PREFIX, UNION_PREFIX, WORD_SEPARATOR};
+use crate::cheader::{self, CONST_PREFIX, ENUM_PREFIX, NESTED_NAME_SEPARATOR, POINTER, RETURN, ROW_NOTHING, STRUCT_PREFIX, UNION_PREFIX, WORD_SEPARATOR};
 use crate::undo::FAILURE_SEPARATOR;
 
 /// What the names of Mesa's structures start with, and its two of function pointers (p_screen.h, p_context.h).
@@ -239,6 +239,12 @@ pub const FILLED: &[Filled] = &[
     Filled { field: "compute_caps", structure: "pipe_compute_caps", by_stage: false, defaults: "zero (Mesa sets no default)", reader: "mesa/state_tracker/st_extensions.c:1741" },
 ];
 
+/// The problem of a pointer planned twice, and what the report writes after a union's name.
+const PLANNED_TWICE: &str = "a pointer is planned twice";
+const UNION_MARK: &str = " (a union)";
+/// The mark between a field's path and the handle it holds, in the report.
+const HANDLE_MARK: char = ':';
+
 /// Checks the plan against the list of pointers in scope and the headers' census, and prints it by kind.
 ///
 /// Every pointer in scope is placed once, each found in its structure, every kind made and given back by some pointer.
@@ -247,7 +253,7 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
     let mut problems = Vec::new();
     let planned: BTreeSet<(&str, &str)> = plan.iter().map(|entry| (entry.structure, entry.pointer)).collect();
     if planned.len() != plan.len() {
-        problems.push("a pointer is planned twice".to_string());
+        problems.push(PLANNED_TWICE.to_string());
     }
     let mut listed = BTreeSet::new();
     for line in in_scope.lines() {
@@ -339,7 +345,7 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
     }
     let _ = writeln!(report, "GALLIUM PLAIN DATA: each structure a planned pointer reads, its fields as read, the objects it names");
     for (name, (fields, bits, handles)) in plain_structures(plan, header) {
-        let union = if header.unions.contains(&name) { " (a union)" } else { "" };
+        let union = if header.unions.contains(&name) { UNION_MARK } else { "" };
         let _ = writeln!(report, "  {name}{union}: {fields} fields ({bits} bit-fields), names objects at [{}]", handles.join(WORD_SEPARATOR));
     }
     let (rows, unmapped) = mapping(plan, header);
@@ -352,11 +358,10 @@ pub fn check(plan: &[Entry], in_scope: &str, header: &cheader::Header) -> Result
         let _ = writeln!(report, "  {item}");
         problems.push(format!("unmapped: {item}"));
     }
-    if problems.is_empty() { Ok(report) } else { Err(format!("{report}PROBLEMS {}\n  {}", problems.len(), problems.join(FAILURE_SEPARATOR))) }
+    if problems.is_empty() { Ok(report) } else { Err(format!("{report}PROBLEMS {}{FAILURE_SEPARATOR}{}", problems.len(), problems.join(FAILURE_SEPARATOR))) }
 }
 
-
-/// Kinds that a pointer makes, gives back, binds or reads by its roles.
+/// Returns the kinds that a pointer makes, gives back, binds or reads by its roles.
 fn kinds_of(entry: &Entry) -> Vec<&'static str> {
     entry
         .roles
@@ -543,9 +548,9 @@ fn collect_handles(header: &cheader::Header, name: &str, path: &str, within: &[&
     let within: Vec<&str> = within.iter().copied().chain([name]).collect();
     for field in fields {
         let base = field.base.trim_start_matches(CONST_PREFIX);
-        let at = if path.is_empty() { field.name.clone() } else { format!("{path}.{}", field.name) };
+        let at = if path.is_empty() { field.name.clone() } else { format!("{path}{NESTED_NAME_SEPARATOR}{}", field.name) };
         if field.pointers >= 1 && HANDLES.contains(&base) {
-            out.push(format!("{at}:{base}"));
+            out.push(format!("{at}{HANDLE_MARK}{base}"));
         } else if field.pointers == 0
             && let Some(inner) = base.strip_prefix(STRUCT_PREFIX).or_else(|| base.strip_prefix(UNION_PREFIX))
             && !within.contains(&inner)

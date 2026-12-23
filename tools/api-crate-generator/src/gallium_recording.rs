@@ -10,6 +10,7 @@ use std::path::Path;
 
 use crate::cheader::{NAME_LIST_SEPARATOR, WORD_SEPARATOR};
 use crate::gallium::{CONTEXT, SCREEN};
+use crate::gallium_interface::MAPPED_START;
 use crate::names::PATH_SEPARATOR;
 use crate::rust_types;
 use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
@@ -27,20 +28,8 @@ const CONTEXT_IMPLEMENTATION_START: &str = "}\n\nimpl GalliumContext for Recordi
 const IMPLEMENTATION_END: &str = "}\n";
 /// The recording implementation's folder.
 const RECORDING_FOLDER: &str = "recording";
-/// The start of generic arguments, a comma inside which is the type's.
-const GENERIC_OPEN: char = '<';
-/// The end of generic arguments.
-const GENERIC_CLOSE: char = '>';
-/// The start of a tuple or of a function's parameters, a comma inside which is the type's.
-const GROUP_OPEN: char = '(';
-/// The end of a tuple or of a function's parameters.
-const GROUP_CLOSE: char = ')';
-/// The mark between two parameters.
-const PARAM_SEPARATOR: char = ',';
 /// The mark between a parameter's name and its type.
 const PARAM_TYPE_SEPARATOR: &str = ": ";
-/// The start of a reference type.
-const REFERENCE: char = '&';
 /// The return type of a yes or no answer, and the recording's answer.
 const YES_RETURN: (&str, &str) = (rust_types::BOOL, "true");
 /// The return type of bytes, and the recording's bytes.
@@ -52,7 +41,7 @@ const CONTEXT_RETURN: (&str, &str) = ("Option<Self::Context>", "Some(RecordingCo
 /// The start of a plain data module's type, and the end of the recording's value of it: its zero.
 const VALUES_RETURN: (&str, &str) = ("values::", "(0)");
 /// The start of a mapping's return type, and the recording's mapping.
-const MAPPED_RETURN: (&str, &str) = ("Option<Mapped<", "Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })");
+const MAPPED_RETURN: (&str, &str) = (MAPPED_START, "Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })");
 /// The text before and after the kind in the recording's new object.
 const MADE_RETURN: (&str, &str) = ("Some(self.log.made(\"", "\"))");
 /// The text before and after the parameter a turn hands on.
@@ -60,35 +49,15 @@ const TURNED_RETURN: (&str, &str) = ("Ok(", ")");
 /// The type of the Mesa compiler's program, which has no Debug text.
 const PROGRAM_TYPE: &str = "MesaCompiler";
 
-/// Splits parameter texts at their top-level commas.
-///
-/// `program: P, state: &S` is two. A comma inside `<>` or `()` is the type's; no Rust type has a comma directly inside
-/// `[]`.
+/// Splits parameter texts at their top-level commas, each into its name and its type: `program: P, state: &S` is two.
 fn split_params(params: &[String]) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for text in params {
-        let mut depth = i32::default();
-        let mut current = String::new();
-        for character in text.chars() {
-            match character {
-                GENERIC_OPEN | GROUP_OPEN => depth += 1,
-                GENERIC_CLOSE | GROUP_CLOSE => depth -= 1,
-                PARAM_SEPARATOR if depth == 0 => {
-                    out.push(std::mem::take(&mut current));
-                    continue;
-                }
-                _ => {}
-            }
-            current.push(character);
-        }
-        out.push(current);
-    }
-    out.iter().filter_map(|param| param.trim().split_once(PARAM_TYPE_SEPARATOR).map(|(name, ty)| (name.to_string(), ty.to_string()))).collect()
+    let split = params.iter().flat_map(|text| rust_types::split_types(text));
+    split.filter_map(|param| param.split_once(PARAM_TYPE_SEPARATOR).map(|(name, ty)| (name.to_string(), ty.to_string()))).collect()
 }
 
 /// Returns the value a recording method returns for a return type, or none where no rule makes one.
 fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
-    let last = |text: &str| text.trim_end_matches(GENERIC_CLOSE).rsplit(PATH_SEPARATOR).next().unwrap_or_default().to_string();
+    let last = |text: &str| text.trim_end_matches(rust_types::GENERIC_CLOSE).rsplit(PATH_SEPARATOR).next().unwrap_or_default().to_string();
     let fixed = [YES_RETURN, BYTES_RETURN, COUNT_RETURN, CONTEXT_RETURN];
     if ret.is_empty() {
         return Some(String::new());
@@ -102,7 +71,7 @@ fn returned(ret: &str, params: &[(String, String)]) -> Option<String> {
         made if made.starts_with(rust_types::OPTION_START) => format!("{}{}{}", MADE_RETURN.0, last(made), MADE_RETURN.1),
         turned if turned.starts_with(rust_types::RESULT_START) => {
             // A turn: the object taken by value, handed on as the turned kind (every kind but the context is `Object`).
-            let (name, _) = params.iter().find(|(_, ty)| !ty.starts_with(REFERENCE) && !ty.starts_with(rust_types::OPTION_START) && ty.contains(PATH_SEPARATOR))?;
+            let (name, _) = params.iter().find(|(_, ty)| !ty.starts_with(rust_types::REFERENCE) && !ty.starts_with(rust_types::OPTION_START) && ty.contains(PATH_SEPARATOR))?;
             format!("{}{name}{}", TURNED_RETURN.0, TURNED_RETURN.1)
         }
         _ => return None,

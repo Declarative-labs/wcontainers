@@ -12,8 +12,8 @@
 use std::fmt::Write as _;
 
 use crate::c_types;
-use crate::cheader::{HANDLE_PREFIX, Header, NAME_LIST_SEPARATOR};
-use crate::gallium::{CONTEXT, DESTROY, Entry, GALLIUM_STRUCTURE_PREFIX, PIPE_CONTEXT, PIPE_SCREEN, PLAN, Role};
+use crate::cheader::{HANDLE_PREFIX, Header, NAME_LIST_SEPARATOR, STRUCT_PREFIX};
+use crate::gallium::{CONTEXT, DESTROY, Entry, PIPE_CONTEXT, PIPE_SCREEN, PLAN, Role};
 use crate::gallium_glue::{HEADER_C, HEADER_RUST, c_flat, rust_flat};
 use crate::names;
 use crate::rust_types;
@@ -21,11 +21,25 @@ use crate::rust_types;
 /// Mesa's bounds of the slice's two lists (p_state.h).
 const MOST_SAMPLERS: &str = "PIPE_MAX_SAMPLERS";
 const MOST_ATTRIBUTES: &str = "PIPE_MAX_ATTRIBS";
-/// serve.rs and serve.c but what each planned pointer adds, whose place a marker holds.
+/// The text of serve.rs and serve.c but what each planned pointer adds, whose place a marker holds.
 const SERVE_RUST: &str = include_str!("../templates/gallium/serve.rs");
 const SERVE_C: &str = include_str!("../templates/gallium/serve.c");
-/// The lines finding the screen a call names, and its context: each answers zero, which C reads as refused, where the
-/// key is not held.
+/// The markers of serve.rs: the bounds of the kinds, the two lists' most elements, and the lines each pointer or kind adds.
+const KINDS_BOUND: &str = "KindsBound";
+const SAMPLERS_BOUND: &str = "SAMPLERS";
+const ATTRIBUTES_BOUND: &str = "ATTRIBUTES";
+const TABLE_LINE: &str = "    // @TABLE@\n";
+const MAPS_LINE: &str = "    // @MAPS@\n";
+const NEW_MAPS_LINE: &str = "            // @NEW_MAPS@\n";
+const FILLED_LINE: &str = "                // @FILLED@\n";
+/// The markers of serve.c.
+const TABLE: &str = "@TABLE@";
+const TRAMPOLINES: &str = "@TRAMPOLINES@";
+const CONTEXT_POINTERS: &str = "@CONTEXT_POINTERS@";
+const SCREEN_POINTERS: &str = "@SCREEN_POINTERS@";
+/// The lines finding the screen a call names, and its context, each answering zero where the key is not held.
+///
+/// C reads zero as refused.
 const FIND_SCREEN: &str = "    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n";
 const FIND_CONTEXT: &str = "    let Some(context) = served.contexts.get(context) else { return 0 };\n";
 /// The lines ending a screen, which leaves the registry first.
@@ -45,6 +59,20 @@ const DECLARED_VALUE: BothTypes = (rust_types::I32, c_types::I32);
 /// The two bounded lists, declared in serve.rs and in serve.c.
 const KEYS_LIST: BothTypes = ("KeysList", "struct wc_keys");
 const VERTEX_ELEMENTS_LIST: BothTypes = ("VertexElementsList", "struct wc_vertex_elements");
+
+/// The parameters of the table's entries after the two keys, each with its type.
+const NEW_CONTEXT_PARAMETERS: [(&str, BothTypes); 2] = [("private", KEY), ("flags", UNSIGNED_NUMBER)];
+const LIST_PARAMETERS: [(&str, BothTypes); 1] = [("list", VERTEX_ELEMENTS_LIST)];
+const STATE_PARAMETERS: [(&str, BothTypes); 1] = [(STATE, KEY)];
+const SLOTS_PARAMETERS: [(&str, BothTypes); 3] = [("shader", DECLARED_VALUE), ("start_slot", UNSIGNED_NUMBER), ("slots", KEYS_LIST)];
+/// The parameter holding a state, by its key or as a flat copy.
+const STATE: &str = "state";
+/// The parameter holding the context's key, and its name where the screen's own two calls leave it unread.
+const CONTEXT_KEY: &str = "context";
+const UNREAD_CONTEXT_KEY: &str = "_context";
+/// The table's entries ending a screen and a context, which Mesa both names `destroy`.
+const SCREEN_DESTROY: &str = "screen_destroy";
+const CONTEXT_DESTROY: &str = "context_destroy";
 
 /// How the slice's pointers are served.
 #[derive(Clone, Copy)]
@@ -89,8 +117,9 @@ const SLICE: &[(&str, &str, Served)] = &[
     (PIPE_CONTEXT, "delete_vertex_elements_state", Served::Delete("VertexElements")),
 ];
 
-/// The kinds of state the slice holds, each in a map of the registry named for it (`field_of`). (The contexts' map is
-/// serve.rs's own.)
+/// The kinds of state the slice holds, each in a map of the registry named for it (`field_of`).
+///
+/// The contexts' map is serve.rs's own.
 const STATES: &[&str] = &["Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements"];
 
 /// Returns the registry's field holding the states of `kind`.
@@ -98,12 +127,12 @@ fn field_of(kind: &str) -> String {
     names::snake_case(kind)
 }
 
-/// Returns the table entry's name: the pointer's, and for a screen's or a context's destroy, `screen_destroy` or
-/// `context_destroy`.
-fn entry_name(structure: &str, pointer: &str) -> String {
-    match pointer {
-        DESTROY => format!("{}_{DESTROY}", structure.trim_start_matches(GALLIUM_STRUCTURE_PREFIX)),
-        _ => pointer.to_string(),
+/// Returns the table entry's name: the pointer's, but for the two that end a screen or a context.
+fn entry_name(pointer: &'static str, how: Served) -> &'static str {
+    match how {
+        Served::ScreenDestroy => SCREEN_DESTROY,
+        Served::ContextDestroy => CONTEXT_DESTROY,
+        _ => pointer,
     }
 }
 
@@ -116,15 +145,15 @@ struct Passed {
 
 /// Returns the parameters of one table entry after the two keys.
 fn passed(how: Served) -> Vec<Passed> {
-    let value = |name, (rust, c): BothTypes| Passed { name, rust: rust.to_string(), c: c.to_string() };
-    match how {
-        Served::ContextCreate => vec![value("private", KEY), value("flags", UNSIGNED_NUMBER)],
-        Served::ScreenDestroy | Served::ContextDestroy => Vec::new(),
-        Served::Make(_, structure) => vec![Passed { name: "state", rust: rust_flat(structure), c: format!("struct {}", c_flat(structure)) }],
-        Served::MakeList(..) => vec![value("list", VERTEX_ELEMENTS_LIST)],
-        Served::Bind(_) | Served::Delete(_) => vec![value("state", KEY)],
-        Served::BindSlots(..) => vec![value("shader", DECLARED_VALUE), value("start_slot", UNSIGNED_NUMBER), value("slots", KEYS_LIST)],
-    }
+    let known: &[(&'static str, BothTypes)] = match how {
+        Served::Make(_, structure) => return vec![Passed { name: STATE, rust: rust_flat(structure), c: format!("{STRUCT_PREFIX}{}", c_flat(structure)) }],
+        Served::ContextCreate => &NEW_CONTEXT_PARAMETERS,
+        Served::ScreenDestroy | Served::ContextDestroy => &[],
+        Served::MakeList(..) => &LIST_PARAMETERS,
+        Served::Bind(_) | Served::Delete(_) => &STATE_PARAMETERS,
+        Served::BindSlots(..) => &SLOTS_PARAMETERS,
+    };
+    known.iter().map(|&(name, (rust, c))| Passed { name, rust: rust.to_string(), c: c.to_string() }).collect()
 }
 
 /// Returns the type of a table entry's answer: the key of what it made, or whether it was served.
@@ -136,12 +165,11 @@ fn answered(how: Served) -> BothTypes {
 }
 
 /// Returns the Rust function one entry points at, generic over the implementation.
-fn rust_function(structure: &str, pointer: &str, how: Served) -> String {
-    let name = entry_name(structure, pointer);
+fn rust_function(structure: &str, pointer: &'static str, how: Served) -> String {
+    let name = entry_name(pointer, how);
     let params: String = passed(how).iter().map(|param| format!(", {}: {}", param.name, param.rust)).collect();
     let (ret, _) = answered(how);
-    // (The screen's own two calls name no context.)
-    let context = if structure == PIPE_SCREEN { "_context" } else { "context" };
+    let context = if structure == PIPE_SCREEN { UNREAD_CONTEXT_KEY } else { CONTEXT_KEY };
     let body = match how {
         Served::ContextCreate => format!("{FIND_SCREEN}    let Ok(private) = u64::try_from(private) else {{ return 0 }};\n    served.screen.context_create(private, flags).map_or(0, |made| served.contexts.insert(made))\n"),
         Served::ScreenDestroy => END_SCREEN.to_string(),
@@ -168,8 +196,8 @@ fn rust_function(structure: &str, pointer: &str, how: Served) -> String {
 }
 
 /// Returns the C trampoline of one pointer.
-fn c_trampoline(structure: &str, pointer: &str, how: Served) -> String {
-    let name = entry_name(structure, pointer);
+fn c_trampoline(pointer: &'static str, how: Served) -> String {
+    let name = entry_name(pointer, how);
     match how {
         Served::ContextCreate => format!(
             "static struct pipe_context *wc_{name}(struct pipe_screen *screen, void *priv, unsigned flags)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    const uintptr_t key = s->table->context_create(s->key, 0, (uintptr_t)priv, flags);\n    if (!key)\n        return NULL;\n    struct wc_context *c = calloc(1, sizeof *c);\n    if (!c) {{\n        s->table->context_destroy(s->key, key);\n        return NULL;\n    }}\n    c->key = key;\n    c->screen = s;\n    c->base.screen = screen;\n    c->base.priv = priv;\n    wc_context_pointers(&c->base);\n    return &c->base;\n}}\n"
@@ -216,7 +244,7 @@ pub fn generate(header: &Header) -> Result<(String, String, String), String> {
     let mut context_pointers = String::new();
     let mut screen_pointers = String::new();
     for (structure, pointer, how) in SLICE {
-        let name = entry_name(structure, pointer);
+        let name = entry_name(pointer, *how);
         let (ret, c_ret) = answered(*how);
         let types: String = passed(*how).iter().map(|param| format!(", {}", param.rust)).collect();
         let c_params: String = passed(*how).iter().map(|param| format!(", {} {}", param.c, param.name)).collect();
@@ -224,7 +252,7 @@ pub fn generate(header: &Header) -> Result<(String, String, String), String> {
         let _ = writeln!(filled, "                {name}: {name}::<G>,");
         let _ = writeln!(functions, "\n{}", rust_function(structure, pointer, *how).trim_end());
         let _ = writeln!(c_table, "    {c_ret} (*{name})(uintptr_t screen, uintptr_t context{c_params});");
-        let _ = writeln!(trampolines, "{}", c_trampoline(structure, pointer, *how));
+        let _ = writeln!(trampolines, "{}", c_trampoline(pointer, *how));
         let (owner, pointers) = if *structure == PIPE_SCREEN { (SCREEN_VARIABLE, &mut screen_pointers) } else { (CONTEXT_VARIABLE, &mut context_pointers) };
         let _ = writeln!(pointers, "    {owner}->{pointer} = {HANDLE_PREFIX}{name};");
     }
@@ -232,18 +260,18 @@ pub fn generate(header: &Header) -> Result<(String, String, String), String> {
     let maps: String = STATES.iter().map(|kind| format!("    /// Each {kind} Mesa holds, by key.\n    pub {}: Map<G::{kind}>,\n", field_of(kind))).collect();
     let new_maps: String = STATES.iter().map(|kind| format!("            {}: Map::default(),\n", field_of(kind))).collect();
     let rust = SERVE_RUST
-        .replace("KindsBound", &kinds_bound.join(NAME_LIST_SEPARATOR))
-        .replace("SAMPLERS", &bound(MOST_SAMPLERS)?.to_string())
-        .replace("ATTRIBUTES", &bound(MOST_ATTRIBUTES)?.to_string())
-        .replace("    // @TABLE@\n", &table)
-        .replace("    // @MAPS@\n", &maps)
-        .replace("            // @NEW_MAPS@\n", &new_maps)
-        .replace("                // @FILLED@\n", &filled);
+        .replace(KINDS_BOUND, &kinds_bound.join(NAME_LIST_SEPARATOR))
+        .replace(SAMPLERS_BOUND, &bound(MOST_SAMPLERS)?.to_string())
+        .replace(ATTRIBUTES_BOUND, &bound(MOST_ATTRIBUTES)?.to_string())
+        .replace(TABLE_LINE, &table)
+        .replace(MAPS_LINE, &maps)
+        .replace(NEW_MAPS_LINE, &new_maps)
+        .replace(FILLED_LINE, &filled);
     let c = SERVE_C
-        .replace("@TABLE@", &c_table)
-        .replace("@TRAMPOLINES@", &trampolines)
-        .replace("@CONTEXT_POINTERS@", &context_pointers)
-        .replace("@SCREEN_POINTERS@", &screen_pointers);
+        .replace(TABLE, &c_table)
+        .replace(TRAMPOLINES, &trampolines)
+        .replace(CONTEXT_POINTERS, &context_pointers)
+        .replace(SCREEN_POINTERS, &screen_pointers);
     let report = format!("GALLIUM SERVED: {} pointers of the slice (of {} planned)\n", SLICE.len(), PLAN.len());
     Ok((format!("{HEADER_RUST}{rust}{functions}"), format!("{HEADER_C}{c}"), report))
 }

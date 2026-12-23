@@ -18,7 +18,8 @@ use crate::gallium::{
     COMPUTE_STATE, CONTEXT, CONTEXT_HANDLE, COUNTED, Entry, FENCE_HANDLE, GALLIUM_STRUCTURE_PREFIX, MAP_SUFFIX, PIPE_SCREEN, PLAN, QUERY_HANDLE, QUERY_RESULT, RESOURCE_HANDLE, Role, SAMPLER_VIEW_HANDLE, SCREEN,
     SHADER_STAGE, SHADER_STATE, STREAM_OUTPUT_HANDLE, TRANSFER_HANDLE, TRANSFER_TABLE, FENCE, MAPPING, QUERY, RESOURCE, SAMPLER_VIEW, STREAM_OUTPUT_TARGET, is_mesa_data,
 };
-use crate::rust_types;
+use crate::names::WORD_SEPARATOR;
+use crate::rust_types::{self, GENERIC_CLOSE, RESULT_START};
 use crate::tree::{CRATES_FOLDER, MANIFEST_FILE};
 use crate::undo::FAILURE_SEPARATOR;
 
@@ -26,9 +27,17 @@ use crate::undo::FAILURE_SEPARATOR;
 const HEADER: &str = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers (p_defines.h, p_state.h, p_screen.h, p_context.h, u_transfer_helper.h; blend.h, shader_enums.h, u_formats.h and the build's u_format_gen.h for the values) and the plan in src/gallium.rs. Do not edit.\n";
 
 /// The marks a C name's words part at, a nested structure's from the one around it among them.
-const NAME_SEPARATORS: [char; 2] = [NESTED_NAME_SEPARATOR, '_'];
-/// The one name of Rust's prelude a structure of Mesa's would take.
+const NAME_SEPARATORS: [char; 2] = [NESTED_NAME_SEPARATOR, WORD_SEPARATOR];
+/// The one name of Rust's prelude a structure of Mesa's would take, and what its Rust name starts with instead.
 const PRELUDE_NAME: &str = "Box";
+const PRELUDE_NAME_PREFIX: &str = "Pipe";
+/// What the Rust name of a kind's own structure, a template for one, ends with.
+const TEMPLATE_SUFFIX: &str = "Template";
+/// What the methods of the transfer helper's table start with.
+const HELPER_PREFIX: &str = "helper_";
+/// The starts of a counted handle's type, and of a mapping's as a method returns it.
+const COUNTED_START: &str = "Arc<";
+pub(crate) const MAPPED_START: &str = "Option<Mapped<";
 /// How Mesa names the count of a list.
 const COUNT_PREFIX: &str = "num_";
 const COUNT_NAMES: [&str; 2] = ["count", "nboxes"];
@@ -148,7 +157,7 @@ pub(crate) fn client_memory(structure: &str, field: &str) -> Option<&'static str
 ///
 /// It is a counted kind's `Arc`, which the implementation may clone to keep, any other by reference for the call.
 fn handle(kind: &str, ty: &str) -> String {
-    if COUNTED.contains(&kind) { format!("Arc<{ty}>") } else { ty.to_string() }
+    if COUNTED.contains(&kind) { format!("{COUNTED_START}{ty}{GENERIC_CLOSE}") } else { ty.to_string() }
 }
 
 /// Returns a field's declared type, its `const` dropped.
@@ -247,10 +256,10 @@ pub(crate) fn type_name(c: &str) -> String {
         })
         .collect();
     if name == PRELUDE_NAME {
-        format!("Pipe{name}")
+        format!("{PRELUDE_NAME_PREFIX}{name}")
     } else if crate::gallium::KINDS.iter().any(|(kind, _)| *kind == name) {
         // Mesa's structure of a kind's own handle, passed as const, is a template for one (resource_create's).
-        format!("{name}Template")
+        format!("{name}{TEMPLATE_SUFFIX}")
     } else {
         name
     }
@@ -431,9 +440,9 @@ fn split_kinds(entry: &Entry) -> Vec<Option<&'static str>> {
 ///
 /// The transfer helper's vtable (u_transfer_helper.h), whose names are pipe_context's own, is named `helper_`.
 fn method_name(entry: &Entry, kind: Option<&str>, first: bool) -> String {
-    let pointer = if entry.structure == TRANSFER_TABLE { format!("helper_{}", entry.pointer) } else { entry.pointer.to_string() };
+    let pointer = if entry.structure == TRANSFER_TABLE { format!("{HELPER_PREFIX}{}", entry.pointer) } else { entry.pointer.to_string() };
     match kind {
-        Some(kind) if !first => format!("{pointer}_{}", crate::names::snake_case(kind)),
+        Some(kind) if !first => format!("{pointer}{WORD_SEPARATOR}{}", crate::names::snake_case(kind)),
         _ => pointer,
     }
 }
@@ -536,7 +545,7 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
                 }
             }
             (FENCE_HANDLE, 2) => {
-                ret = format!("Option<{}>", kind_type(FENCE, screen));
+                ret = rust_types::optional(&kind_type(FENCE, screen));
                 continue;
             }
             (TRANSFER_HANDLE, 2) => continue,
@@ -617,11 +626,11 @@ fn signature(entry: &Entry, function: &CFunction, kind: Option<&str>, header: &H
         ret = match (rbase, function.ret.pointers) {
             (c_types::VOID, 0) => String::new(),
             (c_types::CHAR, 1) => OWNED_BYTES.to_string(),
-            (c_types::VOID, 1) if entry.pointer.ends_with(MAP_SUFFIX) => format!("Option<Mapped<{}>>", kind_type(MAPPING, screen)),
-            (_, 1) => format!("Option<{}>", kind_type(made_kind().ok_or_else(|| format!("{}: returns an object of no kind", entry.pointer))?, screen)),
+            (c_types::VOID, 1) if entry.pointer.ends_with(MAP_SUFFIX) => format!("{MAPPED_START}{}{GENERIC_CLOSE}{GENERIC_CLOSE}", kind_type(MAPPING, screen)),
+            (_, 1) => rust_types::optional(&kind_type(made_kind().ok_or_else(|| format!("{}: returns an object of no kind", entry.pointer))?, screen)),
             // A turn that fails hands back what it took: Mesa keeps its handle (each turn's reason in the plan).
             (rust_types::BOOL, 0) => match turns {
-                Some((from, to)) => format!("Result<{}, {}>", kind_type(to, screen), kind_type(from, screen)),
+                Some((from, to)) => format!("{RESULT_START}{}{NAME_LIST_SEPARATOR}{}{GENERIC_CLOSE}", kind_type(to, screen), kind_type(from, screen)),
                 None => rust_types::BOOL.to_string(),
             },
             (b, 0) => match header.value_type(b) {
@@ -657,7 +666,7 @@ fn methods_of(plan: &[Entry], header: &Header, structures: &mut Structures<'_>) 
     let mut screen_methods = String::new();
     let mut context_methods = String::new();
     let mut failures = Vec::new();
-    let mut methods = 0;
+    let mut methods = usize::MIN;
     // Each method as written (on the screen's trait or the context's, name, parameters, return), for the recording
     // implementation.
     let mut written: Vec<(bool, String, Vec<String>, String)> = Vec::new();
@@ -732,7 +741,7 @@ pub fn generate(in_scope: &str, texts: &[String], out: &std::path::Path) -> Resu
     }
     failures.extend(structures.unmapped.iter().cloned());
     if !failures.is_empty() {
-        return Err(format!("GALLIUM INTERFACE FAILED {}:\n  {}", failures.len(), failures.join(FAILURE_SEPARATOR)));
+        return Err(format!("GALLIUM INTERFACE FAILED {}:{FAILURE_SEPARATOR}{}", failures.len(), failures.join(FAILURE_SEPARATOR)));
     }
     let mut interface = String::from(HEADER);
     interface.push_str(INTERFACE_HEAD);

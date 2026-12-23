@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 
 use crate::cheader::{GALLIUM_VALUE_PREFIX, Header};
 use crate::gallium::SHADER_STAGE;
+use crate::names::WORD_SEPARATOR;
 use crate::rust_types;
 use crate::undo::FAILURE_SEPARATOR;
 
@@ -22,8 +23,6 @@ const ALSO: &[&str] = &[SHADER_STAGE, "mesa_prim"];
 const KEPT_WORD: &str = "pipe";
 /// The start of the name the header reader gives an anonymous enumeration.
 const ANONYMOUS_PREFIX: &str = "anonymous ";
-/// The mark between the words of a C name.
-const WORD_SEPARATOR: char = '_';
 /// The path of the trait's values module, before a type's name.
 const VALUES_PATH: &str = "values::";
 /// The token opening a group (C11 6.5.1).

@@ -3,7 +3,7 @@
 /// Rust's separator of a path's parts (`ID3D11Device::GetDevice`).
 pub(crate) const PATH_SEPARATOR: &str = "::";
 /// The character between two words, and after a name that is a Rust keyword.
-const WORD_SEPARATOR: char = '_';
+pub(crate) const WORD_SEPARATOR: char = '_';
 /// The letter that stays with the number before it (`2D`).
 const DIMENSION: char = 'D';
 /// The Hungarian prefixes of a pointer's name (`pDesc`, `ppBuffer`).
