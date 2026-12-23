@@ -96,9 +96,11 @@ fn a_strip_is_listed_whole_whatever_its_length() {
     const RUNS: u32 = 256;
     let program = strip_program().expect("the program").module;
     let mut numbers = Numbers(3);
-    for (at, count) in [0u32, 1, 6, 7, 60, 256, 257, 300, 600, 768, 300, 520, 768]
-        .into_iter()
-        .enumerate()
+    for (at, count) in [
+        0u32, 1, 6, 7, 60, 256, 257, 300, 600, 768, 300, 520, 768, 1300, 2000,
+    ]
+    .into_iter()
+    .enumerate()
     {
         for vertices in [2, 3, 4, 6] {
             // The last ones are cut by restarts, some within a run and before places of it.
@@ -107,7 +109,12 @@ fn a_strip_is_listed_whole_whatever_its_length() {
             } else {
                 [0, 2, 4][(at + vertices as usize) % 3]
             };
-            let restart = if bytes == 2 { 0xffff } else { u32::MAX };
+            // A draw without indices has no restart, whatever the value says.
+            let restart = match bytes {
+                0 => 9,
+                2 => 0xffff,
+                _ => u32::MAX,
+            };
             let first = [0, 3, 6][at % 3];
             let offset = if bytes == 2 { 2 } else { 4 };
             // A restart about every `often` places: seldom, so that strips run over many of the workgroup's

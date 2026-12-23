@@ -2803,6 +2803,8 @@ struct Sampling {
     /// The texture's own clamp, where the variant says it has one.
     least: Option<f32>,
     levels: u32,
+    /// The texture's size at level 0.
+    size: [u32; 3],
 }
 
 const SAMPLING: Sampling = Sampling {
@@ -2812,6 +2814,7 @@ const SAMPLING: Sampling = Sampling {
     bias: 0.0,
     least: None,
     levels: 7,
+    size: QUERIED_SIZE,
 };
 
 /// The slots of the texture and the sampler the queries below name.
@@ -2862,7 +2865,7 @@ fn queried(
     });
     let image = bound(&m, SlotKind::Texture, QUERIED);
     let mut machine = Machine::new(&m).textured(|t| match t {
-        Texture::Size { image: i, .. } if *i == image => parts(u, &QUERIED_SIZE[..axes]),
+        Texture::Size { image: i, .. } if *i == image => parts(u, &of.size[..axes]),
         Texture::Levels(i) if *i == image => u(of.levels),
         Texture::Sample { image: i, .. } if *i == image => floats(&[0.0; 4]),
         other => panic!("{other:?}"),
@@ -2872,7 +2875,7 @@ fn queried(
         HelperValue::SamplerState { sampler: THROUGH } => Value::Parts(vec![
             // The words no level depends on hold what would change one.
             parts(u, &[7, 7, of.mip_linear.into(), 7]),
-            parts(u, &[7, 7, of.anisotropy, least]),
+            parts(u, &[0, 7, of.anisotropy, least]),
             parts(u, &[most, 7, 7, 7]),
         ]),
         HelperValue::LodBias { sampler: THROUGH } => f(of.bias),
@@ -2883,7 +2886,7 @@ fn queried(
     });
     machine.set(crate::build::HELPERS, Value::Parts(helpers.collect()));
     let v = |axis: usize| {
-        let n = QUERIED_SIZE.map(|n| n as f32)[axis];
+        let n = of.size.map(|n| n as f32)[axis];
         slope([0.5, 0.5 + dx[axis] / n, 0.5 + dy[axis] / n])
     };
     let v = Value::Parts(
@@ -2967,6 +2970,7 @@ fn a_level_of_detail_is_the_samplers_and_the_textures() {
                         bias,
                         least,
                         levels,
+                        ..SAMPLING
                     };
                     of(gradients, 2, &sampling, own);
                 }
@@ -3070,6 +3074,13 @@ fn a_clamped_samples_gradients_give_the_clamp_or_its_own_level() {
     };
     let got = taken(2.0, 0.0, 2, [[0.0; 3]; 2], &sampling);
     assert_eq!(got, [vec![4.0 / 64.0, 0.0], vec![0.0, 4.0 / 32.0]]);
+    // An axis one texel long has a texel too.
+    let narrow = Sampling {
+        size: [1, 32, 1],
+        ..SAMPLING
+    };
+    let got = taken(2.0, 0.0, 2, [[0.0; 3]; 2], &narrow);
+    assert_eq!(got, [vec![4.0, 0.0], vec![0.0, 4.0 / 32.0]]);
 }
 
 /// A pixel program's reflection says it has side effects where it writes storage of any kind, that it discards

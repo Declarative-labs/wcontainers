@@ -447,8 +447,8 @@ fn a_linear_sample_weighs_the_texels_around_it() {
                 [-3.5, 9.25],
                 [16.25, -1.75],
                 [30.5, 17.0],
-                // Past what 256ths of a texel and a 257th's tell apart by one.
-                [300.25, -259.5],
+                // Far outside, between the last texel of one repeat and the first of the next.
+                [304.25, -256.25],
             ] {
                 // The place in texels, from the texture's corner.
                 let (left, top) = (f32::floor(x - 0.5), f32::floor(y - 0.5));
@@ -627,6 +627,8 @@ fn an_anisotropic_sample_spreads_its_taps_along_the_longer_gradient() {
     ] {
         let state = State {
             anisotropy: most,
+            // No tap leaves the texture downwards.
+            modes: [AddressMode::Clamp, AddressMode::Repeat, AddressMode::Clamp],
             ..PLAIN
         };
         let [ddx, ddy] = [dx, dy].map(|[x, y]: [f32; 2]| [x / 16.0, y / 8.0]);

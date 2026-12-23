@@ -503,3 +503,25 @@ fn an_output_of_another_kind_is_not_combined() {
         assert_eq!(of(&key(same, true)), None, "{ty} into {same:?}");
     }
 }
+
+/// A saturated source alpha is the source's alpha where the old value leaves room for it, and that room where not.
+#[test]
+fn a_saturated_alpha_is_the_smaller_of_the_two() {
+    let program = combining(0, Format::Rgba32Float, "vec4<f32>");
+    let codes = Codes {
+        color: (F::SrcAlphaSaturated, F::Zero, O::Add),
+        ..KEEP_NEW
+    };
+    for (alpha, taken) in [(0.25, 0.625), (0.6875, 0.3125)] {
+        let old = vec4([OLD[0], OLD[1], OLD[2], alpha]);
+        let got = ran(
+            &program,
+            0,
+            codes,
+            [&vec4(SOURCE), &vec4(SECOND), &vec4(SECOND)],
+            &old,
+        );
+        let [r, g, b, a] = SOURCE;
+        assert_eq!(got, vec4([r * taken, g * taken, b * taken, a]), "{alpha}");
+    }
+}
