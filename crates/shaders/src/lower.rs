@@ -1516,8 +1516,10 @@ impl<'a> Lowering<'a> {
                         value: v,
                     },
                 );
-                let system = system_value(b);
-                self.reflect_value(id, true, None, 0, member, modes, system);
+                // The rest, the targets' sample count and a compute program's numbers, are of no stage before.
+                if let system @ Some(_) = system_value(b) {
+                    self.reflect_value(id, true, None, 0, member, modes, system);
+                }
             }
         }
 

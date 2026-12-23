@@ -16,8 +16,8 @@ use naga::{
 };
 use wcontainers_gpu::format::Format;
 use wcontainers_gpu::reflect::{
-    HelperValue, LinkedValues, ReflectedBinding, Reflection, StageExtras, TexelBufferRoute,
-    VariantFlags, VariantKey,
+    HelperValue, LinkedValues, ReflectedBinding, Reflection, StageExtras, StageValue,
+    TexelBufferRoute, VariantFlags, VariantKey,
 };
 
 /// The bytes a buffer of no fixed size holds, and one the stage helper binds.
@@ -633,6 +633,44 @@ const REFUSED: [&str; 11] = [
     "ps_shadow_compared_green",
 ];
 
+/// Programs whose builds have their cull distances in other components.
+const PACKED_APART: [&str; 3] = ["gs_numbered_layer", "ps_cull_read", "vs_cull_read"];
+
+/// Checks that two builds reflect the same: the stage, what it declares, its slow paths and each value written, and each
+/// value fxc's build reads, of which dxc's may list more, and more components.
+fn reflected_alike(name: &str, old: &Converted, new: &Converted) {
+    let (old, new) = (&old.reflection, &new.reflection);
+    assert_eq!(old.stage, new.stage, "{name}");
+    assert_eq!(old.extras, new.extras, "{name}");
+    assert_eq!(old.slow_paths, new.slow_paths, "{name}");
+    if PACKED_APART.contains(&name) {
+        return;
+    }
+    let of = |v: &StageValue| {
+        // A value of the stage's own has no register of its own.
+        let at = if v.system.is_some() { 0 } else { v.location };
+        (v.system, at, v.component, v.scalar, v.stream)
+    };
+    let named = |v: &StageValue| (v.semantic.to_uppercase(), v.semantic_index);
+    assert_eq!(old.outputs.len(), new.outputs.len(), "{name}");
+    let read = old
+        .inputs
+        .iter()
+        .filter(|v| v.system.is_some() || !v.semantic.starts_with("SV_"));
+    let written = old.outputs.iter().map(|v| (v, &new.outputs));
+    for (v, others) in written.chain(read.map(|v| (v, &new.inputs))) {
+        let mut others = others
+            .iter()
+            .filter(|o| of(o) == of(v) && o.mask & v.mask == v.mask);
+        // DXIL's signatures leave out the number of a hull program's primitive, and the register of what has none.
+        let other = others.find(|o| {
+            let placed = o.register == v.register || o.register == u32::MAX;
+            o.semantic.is_empty() || named(o) == named(v) && placed
+        });
+        assert!(other.is_some(), "{name}: {v:?}");
+    }
+}
+
 /// The programs of a stage in `folder` built by both compilers.
 fn built_by_both(folder: &std::path::Path) -> Vec<String> {
     let files = std::fs::read_dir(folder).expect("the programs");
@@ -674,6 +712,7 @@ fn both_compilers_builds_of_a_program_give_the_same() {
                     continue;
                 }
             };
+            reflected_alike(&name, &old, &new);
             let alone = ["ds_", "ps_", "vs_"].iter().any(|s| name.starts_with(s));
             let count = if alone { 1 } else { 3 };
             for seed in 0..8 {
