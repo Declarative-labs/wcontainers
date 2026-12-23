@@ -1628,7 +1628,7 @@ pub(crate) proof fn attach_view(
             proof,
         ).attachment.attachment().ownership.allocation.policy.access_ordering matches AccessOrdering::Serial {
             turn,
-        } ==> address_space.relevant_turns().contains(turn@),
+        } ==> address_space.relevant_turns().contains(turn),
         old(logs).allocation_location() == old(
             proof,
         ).attachment.attachment().ownership.allocation.identifier.location,
@@ -1753,7 +1753,7 @@ pub(crate) proof fn replace_view_policy(
         policy.access_ordering matches AccessOrdering::Serial { turn }
             ==> memory_writer.writer_state().membership(
             proof.attachment.attachment().identifier.address_space,
-        ).relevant_turns.contains(turn@),
+        ).relevant_turns.contains(turn),
         old(logs).allocation_location()
             == proof.attachment.attachment().ownership.allocation.identifier.location,
     ensures

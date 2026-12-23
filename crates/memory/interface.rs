@@ -91,7 +91,7 @@ pub trait UnattachedAllocation: Sized {
             old(memory_writer).writer_state().belongs_to(address_space@.identity()),
             self.ownership().allocation.policy.access_ordering matches AccessOrdering::Serial {
                 turn,
-            } ==> address_space@.relevant_turns().contains(turn@),
+            } ==> address_space@.relevant_turns().contains(turn),
         ensures
             ({
                 let target = view.spec_view_target();

@@ -17,12 +17,11 @@ pub ghost struct AccessTurnLoc(pub Loc);
 pub tracked struct AccessTurn {}
 
 /// The order in which the writers of an allocation may access it.
-#[derive(Clone, Copy)]
-pub enum AccessOrdering {
+pub ghost enum AccessOrdering {
     /// Only one writer may access the allocation at a time.
     ///
     /// A writer signals that by having all of the turn's ownership.
-    Serial { turn: Ghost<AccessTurnLoc> },
+    Serial { turn: AccessTurnLoc },
     /// Many writers may access the allocation in parallel.
     Parallel,
 }

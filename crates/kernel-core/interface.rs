@@ -13,7 +13,9 @@ use wcontainers_machine_owned::MachineOwned as _;
 use wcontainers_memory::{Memory as _, MemoryWriterOf, UnattachedAllocation as _};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_write_logs::allocation_ownership::AddressSpaceToken as _;
-use wcontainers_memory_write_logs::memory_allocation::MemoryAllocationIdentifier;
+use wcontainers_memory_write_logs::memory_allocation::{
+    AccessOrdering, MemoryAllocationIdentifier,
+};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
 use wcontainers_processor::Processor as _;
 use wcontainers_volatile_bytes::VolatileBytes as _;
@@ -310,18 +312,23 @@ pub trait TaskRunner<
     ;
 
     /// Allocates `length` bytes on the runner's logical core and places all of them in the address space at the address, or places nothing when it fails.
+    #[allow(reviewable::proof_only_argument, reason = "an access ordering exists only in proofs")]
     fn allocate_and_place(
         &mut self,
         memory_writer: &mut MemoryWriterOf<Memory>,
         address_space: &mut MemoryCapabilities::AddressSpace,
         address: u64,
         length: u64,
+        access_ordering: Ghost<AccessOrdering>,
         permissions: wcontainers_memory_shard::MemoryPermissions,
     ) -> (placed: Result<(), wcontainers_address_space::MemoryError>)
         requires
             old(memory_writer).writer_state().belongs_to(
                 old(address_space).capability().identity(),
             ),
+            access_ordering@ matches AccessOrdering::Serial { turn } ==> old(
+                address_space,
+            ).relevant_turns().contains(turn),
             old(address_space).machine() == old(self).logical_core().machine(),
             old(address_space).account().accounting() == old(
                 self,
@@ -365,13 +372,17 @@ pub trait TaskRunner<
                         old(self).logical_core(),
                         final(self).logical_core(),
                         length,
+                        access_ordering,
                         Err(error),
                     ) && final(memory_writer).writer_state() == old(memory_writer).writer_state()
                 ||| exists|unattached: Memory::UnattachedAllocation, view: Memory::View, made|
-                    allocates(old(self).logical_core(), made, length, Ok(unattached)) && attaches::<
-                        Memory,
-                        MemoryCapabilities,
-                    >(
+                    allocates(
+                        old(self).logical_core(),
+                        made,
+                        length,
+                        access_ordering,
+                        Ok(unattached),
+                    ) && attaches::<Memory, MemoryCapabilities>(
                         unattached,
                         *old(memory_writer),
                         *final(memory_writer),
@@ -404,6 +415,7 @@ pub trait TaskRunner<
                             old(self).logical_core(),
                             final(self).logical_core(),
                             length,
+                            access_ordering,
                             Ok(unattached),
                         ) && attaches::<Memory, MemoryCapabilities>(
                             unattached,
@@ -502,13 +514,14 @@ pub open spec fn allocates<
     before: Core,
     after: Core,
     length: u64,
+    access_ordering: Ghost<AccessOrdering>,
     allocated: Result<Memory::UnattachedAllocation, Memory::AllocateError>,
 ) -> bool {
     exists|core: &mut Core|
-        #![trigger call_ensures(Core::allocate, (core, length), allocated)]
+        #![trigger call_ensures(Core::allocate, (core, length, access_ordering), allocated)]
         *core == before && *final(core) == after && call_ensures(
             Core::allocate,
-            (core, length),
+            (core, length, access_ordering),
             allocated,
         )
 }

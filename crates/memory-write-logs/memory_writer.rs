@@ -561,7 +561,7 @@ pub trait MemoryWriter: Sized {
             !ownership.ownership().is_whole_and_never_attached(),
             ownership.ownership().allocation.policy.access_ordering matches AccessOrdering::Serial {
                 turn,
-            } ==> address_space.relevant_turns().contains(turn@),
+            } ==> address_space.relevant_turns().contains(turn),
         ensures
             final(logs).allocation_location() == old(logs).allocation_location(),
             final(logs).logs() == old(logs).logs(),
@@ -787,7 +787,7 @@ pub trait MemoryWriter: Sized {
             old(self).writer_state().belongs_to(address_space.identity()),
             ownership.ownership().allocation.policy.access_ordering matches AccessOrdering::Serial {
                 turn,
-            } ==> address_space.relevant_turns().contains(turn@),
+            } ==> address_space.relevant_turns().contains(turn),
         ensures
             final(logs).allocation_location() == old(logs).allocation_location(),
             logs_have_log(final(logs).logs(), final(self).writer_state(), attachment.attachment()),
@@ -1049,7 +1049,7 @@ pub trait MemoryWriter: Sized {
             policy.access_ordering matches AccessOrdering::Serial { turn }
                 ==> self.writer_state().membership(
                 attachment.attachment().identifier.address_space,
-            ).relevant_turns.contains(turn@),
+            ).relevant_turns.contains(turn),
         ensures
             final(logs).allocation_location() == old(logs).allocation_location(),
             final(logs).logs() == old(logs).logs(),
