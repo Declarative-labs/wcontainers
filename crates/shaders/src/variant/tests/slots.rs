@@ -258,7 +258,7 @@ fn the_storage_texture_named_goes_through_a_buffer() {
         );
         let key = VariantKey {
             texels_through_buffer: 1 << named,
-            storage_formats: alloc::vec![(named, Format::R32Uint), (other, Format::R32Uint)],
+            storage_formats: alloc::vec![(other, Format::Rgba8Uint), (named, Format::R32Uint)],
             ..Default::default()
         };
         let Program {
@@ -328,5 +328,54 @@ fn a_storage_texture_named_without_its_format_is_refused() {
             };
             assert_eq!(done.map(|_| ()), want, "slot {slot} where {named} is named");
         }
+    }
+}
+
+/// A storage texture declared in one format is of the bound view's where the key names its slot, whichever slot it is, and
+/// of its own where the key names another.
+#[test]
+fn a_storage_texture_takes_the_format_named_for_its_slot() {
+    use naga::StorageFormat as F;
+    for (named, other) in neighbours(&[0, 1, 31, 32, 62, 63]) {
+        let [a, b] = [named, other].map(|slot| binding(SlotKind::Storage, slot));
+        let mut program = program(
+            ShaderStage::Compute,
+            &[],
+            &format!(
+                "@group(0) @binding({a}) var a: texture_storage_2d<rgba16uint, write>;
+                 @group(0) @binding({b}) var b: texture_storage_2d<rgba16uint, write>;
+                 @compute @workgroup_size(1) fn main() {{
+                     textureStore(a, vec2<u32>(2u, 1u), vec4<u32>(7u));
+                     textureStore(b, vec2<u32>(3u, 2u), vec4<u32>(8u));
+                 }}"
+            ),
+        );
+        let key = VariantKey {
+            storage_formats: alloc::vec![(named, Format::Rgba8Uint)],
+            ..Default::default()
+        };
+        let Program {
+            module, reflection, ..
+        } = &mut program;
+        crate::common::storage_textures(module, &key, ShaderStage::Compute, reflection)
+            .unwrap_or_else(|e| panic!("{e}"));
+        valid(module);
+        let format = |at: u32| {
+            let mut globals = module.global_variables.iter();
+            let at = |g: &naga::GlobalVariable| g.binding.is_some_and(|rb| rb.binding == at);
+            let ty = globals.find(|(_, g)| at(g)).expect("a variable").1.ty;
+            match module.types[ty].inner {
+                TypeInner::Image {
+                    class: ImageClass::Storage { format, .. },
+                    ..
+                } => format,
+                ref other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(
+            (format(a), format(b)),
+            (F::Rgba8Uint, F::Rgba16Uint),
+            "{named}"
+        );
     }
 }

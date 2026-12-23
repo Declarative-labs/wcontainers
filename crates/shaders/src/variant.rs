@@ -81,15 +81,7 @@ pub(crate) fn apply(
         loads(module, stage, variant, &viewed, reflection, &mut outlined)?;
     }
     if variant.flags.contains(VariantFlags::TEXTURE_INFO) {
-        // Slots whose texture's type changes below are queried through their variable.
-        let retyped: Vec<u32> = variant
-            .decoded
-            .iter()
-            .map(|(slot, _)| *slot)
-            .chain(viewed.iter().map(|v| v.slot))
-            .chain(variant.texture_layers.iter().map(|&(slot, _)| slot))
-            .collect();
-        texture_info(module, stage, &retyped, reflection, &mut outlined)?;
+        texture_info(module, stage, reflection, &mut outlined)?;
     }
     outlined.finish(module);
     decoded::retype(module, &variant.decoded, reflection)?;
@@ -2698,18 +2690,9 @@ fn loads(
         };
         let mut body = Block::new();
         let n = operands.len() - 1;
-        // The variable of a slot decoded, viewed or split by its layers is read directly, as its type changes after.
-        let split = variant
-            .texture_layers
-            .iter()
-            .any(|&(slot, _)| slot == texture);
-        let retyped = decoded.is_some() || view || split;
-        let first = usize::from(retyped);
-        let mut args = Vec::new();
-        if retyped {
-            args.push(push(&mut callee, &mut body, Expression::GlobalVariable(g)));
-        }
-        for (i, &ty) in types[first..n].iter().enumerate() {
+        // The slot's variable is read itself: its type may change after.
+        let mut args = alloc::vec![push(&mut callee, &mut body, Expression::GlobalVariable(g))];
+        for (i, &ty) in types[1..n].iter().enumerate() {
             callee.arguments.push(FunctionArgument {
                 name: None,
                 ty,
@@ -2777,7 +2760,7 @@ fn loads(
         }
         body.push(Statement::Return { value: Some(value) }, Span::UNDEFINED);
         callee.body = body;
-        outlined.add(owner, h, callee, operands[first..n].to_vec());
+        outlined.add(owner, h, callee, operands[1..n].to_vec());
     }
     Ok(())
 }
@@ -2802,12 +2785,11 @@ enum TextureInfo {
 }
 
 /// Texture level and sample counts read from the helper block instead of asked of the texture, and
-/// sizes zero where the helper's level count leaves the level asked out. A slot in `retyped` is read
-/// through its variable, whose type changes after.
+/// sizes zero where the helper's level count leaves the level asked out. Each texture is asked through its variable, whose
+/// type may change after.
 fn texture_info(
     module: &mut Module,
     stage: ShaderStage,
-    retyped: &[u32],
     reflection: &mut Reflection,
     outlined: &mut Outlined,
 ) -> Result<()> {
@@ -2877,12 +2859,8 @@ fn texture_info(
         };
         let mut body = Block::new();
         let arguments = operands.len() - 1;
-        let first = usize::from(retyped.contains(&texture));
-        let mut args = Vec::new();
-        if first > 0 {
-            args.push(push(&mut callee, &mut body, Expression::GlobalVariable(g)));
-        }
-        for (i, &ty) in types[first..arguments].iter().enumerate() {
+        let mut args = alloc::vec![push(&mut callee, &mut body, Expression::GlobalVariable(g))];
+        for (i, &ty) in types[1..arguments].iter().enumerate() {
             callee.arguments.push(FunctionArgument {
                 name: None,
                 ty,
@@ -2941,7 +2919,7 @@ fn texture_info(
         );
         body.push(Statement::Return { value: Some(value) }, Span::UNDEFINED);
         callee.body = body;
-        outlined.add(owner, h, callee, operands[first..arguments].to_vec());
+        outlined.add(owner, h, callee, operands[1..arguments].to_vec());
     }
     Ok(())
 }

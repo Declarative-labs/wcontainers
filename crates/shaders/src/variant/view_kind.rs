@@ -15,10 +15,9 @@ use wcontainers_gpu::{
 use super::{Result, global_of, owners, slot_of};
 use crate::{ConvertError, refusal};
 
-/// A texture slot read in its view's kind: the slot, its variable, and the view's kind.
+/// A texture read in its view's kind: its variable and the view's kind.
 #[derive(Clone, Copy)]
 pub(super) struct Viewed {
-    pub(super) slot: u32,
     pub(super) global: Handle<GlobalVariable>,
     pub(super) kind: ScalarKind,
 }
@@ -63,7 +62,7 @@ pub(super) fn viewed(
         };
         let kind = view_kind(format);
         if kind != declared {
-            out.push(Viewed { slot, global, kind });
+            out.push(Viewed { global, kind });
         }
     }
     for (_, f) in owners(module) {
