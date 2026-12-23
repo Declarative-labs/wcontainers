@@ -10,7 +10,7 @@ use crate::{
     Blend, Buffer, DepthStencil, Gl, Program, Raster, Texture, TextureView, VertexLayout, calls,
 };
 use wcontainers_gpu::{
-    Gpu, MAX_BINDING_SETS, MAX_VERTEX_STREAMS,
+    ClearValue, Gpu, MAX_BINDING_SETS, MAX_VERTEX_STREAMS,
     caps::*,
     draw::*,
     error::{DeviceStatus, GpuError, LossReason},
@@ -19,7 +19,7 @@ use wcontainers_gpu::{
     shader::*,
     state::*,
 };
-use wcontainers_opengl_es::constants as gles;
+use wcontainers_opengl_es::{OpenGlEs, PixelPack, constants as gles};
 
 type Recorded = Gl<calls::Recorded<wcontainers_opengl_es_direct::OpenGlEsContext>>;
 
@@ -452,7 +452,7 @@ fn passed_on(
 }
 
 /// What `work` gives of the draw of two points of `program`, its attribute read from four bytes a vertex as `format`,
-/// and of a buffer with room for a value of each. The buffers are destroyed after it.
+/// and of a buffer with room for a value of each. All that was made for it is destroyed after it.
 fn two_points<T>(
     b: &mut Recorded,
     program: &Program,
@@ -524,9 +524,14 @@ fn two_points<T>(
         size: 32,
     };
     let given = work(b, &call, &range);
+    use wcontainers_gpu::Object;
     for made in [vertices, out] {
-        b.destroy(wcontainers_gpu::Object::Buffer(made));
+        b.destroy(Object::Buffer(made));
     }
+    b.destroy(Object::VertexLayout(layout));
+    b.destroy(Object::Blend(blocks.0));
+    b.destroy(Object::DepthStencil(blocks.1));
+    b.destroy(Object::Raster(blocks.2));
     given
 }
 
@@ -666,6 +671,8 @@ fn a_capture_whose_variant_cannot_be_made_loses_the_device() {
     assert_eq!(answer, Err(GpuError::DeviceLost));
     assert_eq!(count(&calls, "begin_transform_feedback("), 0, "{calls:?}");
     assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    let named = "webgl: a program variant for converted vertex formats: ";
+    assert!(b.last_log().starts_with(named), "{}", b.last_log());
 }
 
 /// A capture whose program variant for a layout GL ES cannot read as stored does not link loses
@@ -4674,7 +4681,31 @@ fn every_object_destroyed_leaves_nothing_in_gl() {
     }
     let target = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::SAMPLE;
     type Life<'a> = (&'a str, &'a [&'a str], fn(&mut Recorded, TextureUsage));
-    let lives: [Life<'_>; 9] = [
+    let lives: [Life<'_>; 10] = [
+        (
+            "state blocks, a layout and a set",
+            &["gen_buffers("],
+            |b, _| {
+                let (blend, depth_stencil, raster) = blocks(b);
+                let layout = positions(b, 8);
+                let values = buffer(b, &[0; 16], BufferUsage::UNIFORM);
+                let set = b.create_binding_set(&[BindingEntry {
+                    binding: 0,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::UniformBuffer(BufferRange {
+                        buffer: &values,
+                        offset: 0,
+                        size: 16,
+                    }),
+                }]);
+                b.destroy(Object::BindingSet(set.expect("create_binding_set")));
+                b.destroy(Object::Buffer(values));
+                b.destroy(Object::VertexLayout(layout));
+                b.destroy(Object::Raster(raster));
+                b.destroy(Object::DepthStencil(depth_stencil));
+                b.destroy(Object::Blend(blend));
+            },
+        ),
         (
             "a buffer of vertices and indices",
             &["gen_buffers("],
@@ -4688,7 +4719,8 @@ fn every_object_destroyed_leaves_nothing_in_gl() {
             &["gen_textures(", "gen_framebuffers("],
             |b, usage| {
                 let t = texture(b, Format::Rgba8Unorm, 4, 1, 1, usage);
-                for format in [Format::Rgba8Unorm, Format::Rgba8UnormSrgb] {
+                let twin = Format::Rgba8UnormSrgb;
+                for format in [Format::Rgba8Unorm, twin, twin] {
                     let v = view(b, &t, format, (0, 1));
                     drawn_into(b, &v, None);
                     b.destroy(Object::TextureView(v));
@@ -4804,10 +4836,30 @@ fn every_object_destroyed_leaves_nothing_in_gl() {
             b.destroy(Object::Surface(s));
         }),
     ];
+    // How many handles of each kind the back end still knows.
+    let known = |b: &Recorded| {
+        let o = &b.objects;
+        [
+            o.buffers.len(),
+            o.textures.len(),
+            o.views.len(),
+            o.samplers.len(),
+            o.shaders.len(),
+            o.programs.len(),
+            o.blends.len(),
+            o.depth_stencils.len(),
+            o.rasters.len(),
+            o.layouts.len(),
+            o.sets.len(),
+            o.query_sets.len(),
+            o.readbacks.len(),
+        ]
+    };
     for (what, makes, life) in lives {
         let mut b = recorded();
         life(&mut b, target);
         let calls = calls_of(&mut b, |b| life(b, target));
+        assert_eq!(known(&b), [0; 13], "{what}");
         for made in makes {
             assert!(count(&calls, made) > 0, "{what}: {made} in {calls:?}");
         }
@@ -5130,4 +5182,252 @@ fn presenting_tells_its_frames_on_standard_error() {
         .map(|l| l.split(' ').next().expect("a count"))
         .collect();
     assert_eq!(told, ["1", "2", "4"]);
+}
+
+/// Presenting copies the whole frame into the canvas, turned over, as GL's rows go up and the frame's go down.
+#[test]
+fn presenting_turns_the_frame_over_into_the_canvas() {
+    let mut b = recorded();
+    b.presents = true;
+    let s = b.create_surface(1).expect("create_surface");
+    b.configure_surface(&s, Format::Rgba8Unorm, 3, 2, false)
+        .expect("configure_surface");
+    let v = b.current_texture(&s).expect("current_texture");
+    for (colour, y, height) in [
+        ([1.0f32, 0.0, 0.0, 1.0], 0, 2),
+        ([0.0, 0.0, 1.0, 1.0], 1, 1),
+    ] {
+        let rows = ScissorRect {
+            x: 0,
+            y,
+            width: 3,
+            height,
+        };
+        let value = ClearValue::Color(colour.map(f32::to_bits));
+        b.clear_rects(&v, Format::Rgba8Unorm, value, &[rows])
+            .expect("clear_rects");
+    }
+    let calls = calls_of(&mut b, |b| b.present(&s).expect("present"));
+    let into = format!("bind_framebuffer({}, 0)", gles::DRAW_FRAMEBUFFER);
+    let from = format!("bind_framebuffer({}, ", gles::READ_FRAMEBUFFER);
+    let (colour, nearest) = (gles::COLOR_BUFFER_BIT, gles::NEAREST);
+    let blit = format!("blit_framebuffer(0, 0, 3, 2, 0, 2, 3, 0, {colour}, {nearest})");
+    let at = |call: &str| calls.iter().position(|c| c.starts_with(call));
+    assert!(at(&into).is_some() && at(&into) < at(&blit), "{calls:?}");
+    assert!(at(&from) < at(&blit), "{calls:?}");
+    // The canvas's lowest left pixel, which natively is all there is, holds the frame's last row.
+    let gl = &b.gl.inner;
+    gl.bind_framebuffer(gles::READ_FRAMEBUFFER, 0);
+    let mut got = [0; 4];
+    gl.read_pixels(
+        0,
+        0,
+        1,
+        1,
+        gles::RGBA,
+        gles::UNSIGNED_BYTE,
+        PixelPack::Bytes(&mut got),
+    );
+    assert_eq!(got[..3], [0, 0, 255]);
+}
+
+/// Where the texture itself is read as depth or as stencil (WEBGL_stencil_texturing), each draw and each read back takes
+/// the aspect it names, whichever the one before it took.
+#[test]
+fn each_draw_reads_the_aspect_its_view_names() {
+    const ASPECTS: &str = "
+@group(0) @binding(0) var depth: texture_depth_2d;
+@group(0) @binding(1) var stencil: texture_2d<u32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p, 0.5, 1.0);
+}
+@fragment fn depth_of() -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(depth, vec2<u32>(0u), 0), 0.0, 0.0, 1.0);
+}
+@fragment fn stencil_of() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, f32(textureLoad(stencil, vec2<u32>(0u), 0).x) / 255.0, 0.0, 1.0);
+}
+";
+    let mut b = recorded();
+    b.extensions.insert("WEBGL_stencil_texturing");
+    let format = Format::Depth32FloatStencil8;
+    let usage = TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_SRC;
+    let ds = texture(&mut b, format, 1, 1, 1, usage);
+    let [depth, stencil] = [false, true].map(|stencil| {
+        let desc = TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: 0,
+            layer_count: 1,
+            stencil,
+        };
+        b.create_view(&ds, &desc).expect("create_view")
+    });
+    fn cleared<V>(to: V) -> Option<AspectOps<V>> {
+        Some(AspectOps {
+            load: LoadOp::Clear(to),
+            store: StoreOp::Store,
+            read_only: false,
+        })
+    }
+    b.begin_pass(&PassDesc {
+        colors: Default::default(),
+        depth: Some(DepthAttachment {
+            view: &depth,
+            depth: cleared(1.0f32.to_bits()),
+            stencil: cleared(0x5a),
+        }),
+        empty: None,
+        occlusion: None,
+    });
+    b.end_pass();
+    let vs = shader(&mut b, ASPECTS, "vs", ShaderStage::Vertex);
+    let drawn =
+        [("depth_of", 0, &depth), ("stencil_of", 1, &stencil)].map(|(entry, binding, v)| {
+            let fs = shader(&mut b, ASPECTS, entry, ShaderStage::Fragment);
+            let set = b.create_binding_set(&[BindingEntry {
+                binding,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(v),
+            }]);
+            (program(&mut b, &vs, &fs), set.expect("create_binding_set"))
+        });
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let (target, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    for aspect in [0, 1, 0, 1, 1, 0] {
+        let (p, set) = &drawn[aspect];
+        b.begin_pass(&colour_pass(&tv, None));
+        crate::kept::draw(
+            &mut b,
+            &crate::kept::Draw {
+                program: p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: Some(set),
+                size: 2,
+            },
+        );
+        b.end_pass();
+        let want = [[255, 0, 0, 255], [0, 0x5a, 0, 255]][aspect];
+        assert_eq!(texel(&mut b, &target, 0, false, 4), want, "{aspect}");
+        // The other aspect is read back between two draws of one.
+        assert_eq!(texel(&mut b, &ds, 0, true, 1), [0x5a]);
+        assert_eq!(texel(&mut b, &ds, 0, false, 4), 1.0f32.to_le_bytes());
+        assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+    }
+}
+
+/// A program of the back end's own that GL cannot build loses the device, with GL's log as the last one: those that write
+/// depth, write stencil, count a stencil's bits, and move a float's bits into another format.
+#[test]
+fn a_program_of_the_back_ends_own_gl_cannot_build_loses_the_device() {
+    let depth = Format::Depth32Float;
+    let both = Format::Depth24PlusStencil8;
+    type Work = fn(&mut Recorded, &Texture, &Texture);
+    let works: [(&str, Format, Format, Work); 4] = [
+        (
+            "a copy into depth",
+            Format::R32Float,
+            depth,
+            |b, from, to| {
+                b.copy_texture(&whole(from), &whole(to), ONE);
+            },
+        ),
+        ("a stencil write", both, both, |b, _, to| {
+            let mut at = whole(to);
+            at.stencil = true;
+            b.write_texture(&at, ONE, &[7], 1, 1, WriteMode::Ordered);
+        }),
+        ("a stencil read back", both, both, |b, from, _| {
+            let mut region = whole(from);
+            region.stencil = true;
+            let source = ReadSource::Texture {
+                region,
+                extent: ONE,
+            };
+            let read = b.read_back_now(&source, &mut [0]);
+            assert_eq!(read, Err(GpuError::DeviceLost));
+        }),
+        (
+            "a copy of a float's bits",
+            Format::R32Float,
+            Format::R32Uint,
+            |b, from, to| b.copy_texture(&whole(from), &whole(to), ONE),
+        ),
+    ];
+    for (what, from, to, work) in works {
+        let mut b = recorded();
+        let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST | TextureUsage::RENDER;
+        let [from, to] = [from, to].map(|f| texture(&mut b, f, 1, 1, 1, usage));
+        b.gl.failing_sources.set(true);
+        work(&mut b, &from, &to);
+        let lost = DeviceStatus::Lost(LossReason::Error);
+        assert_eq!(b.status(), lost, "{what}");
+        let log = b.last_log();
+        assert!(log.contains("a planted failure"), "{what}: {log}");
+    }
+}
+
+const ONE: Extent = Extent {
+    width: 1,
+    height: 1,
+    depth_or_layers: 1,
+};
+
+/// A read back during which GL records an error answers that the device is lost, and one after it too.
+#[test]
+fn a_read_back_whose_wait_shows_an_error_answers_that_the_device_is_lost() {
+    let mut b = recorded();
+    let t = holding(&mut b, Format::Rgba8Unorm, &[1, 2, 3, 4]);
+    assert_eq!(read_now(&mut b, whole(&t), ONE, 4), [1, 2, 3, 4]);
+    b.gl.errors.borrow_mut().push(gles::OUT_OF_MEMORY);
+    let source = ReadSource::Texture {
+        region: whole(&t),
+        extent: ONE,
+    };
+    let read = b.read_back_now(&source, &mut [0; 4]);
+    assert_eq!(read, Err(GpuError::DeviceLost));
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::OutOfMemory));
+}
+
+/// A buffer captured into after the host wrote it, after it was drawn from and after it was copied from is by then bound
+/// nowhere else, and after a capture no binding holds it (WebGL refuses a draw or a write of a buffer bound twice).
+#[test]
+fn a_capture_target_is_bound_nowhere_else_and_not_after_it() {
+    let mut c = Capture::new(&COVERING);
+    let copy = BufferDesc {
+        size: 48,
+        usage: BufferUsage::COPY_DST | BufferUsage::VERTEX,
+        intent: MapIntent::Rarely,
+    };
+    let copy = c.b.create_buffer(&copy).expect("create_buffer");
+    // `held::agree` looks at the bindings before each draw, those that capture among them.
+    for round in 0..3 {
+        c.b.write_buffer(&c.out, 0, &[9; 48], WriteMode::Ordered);
+        let calls = c.capture(Topology::TriangleList, 3, 48, false);
+        let unbound = format!(
+            "bind_buffer_base({}, 0, 0)",
+            gles::TRANSFORM_FEEDBACK_BUFFER
+        );
+        assert_eq!(count(&calls, &unbound), 1, "{round}: {calls:?}");
+        c.b.copy_buffer(&c.out, 0, &copy, 0, 48);
+        let mut got = [0; 48];
+        let source = ReadSource::Buffer {
+            buffer: &copy,
+            offset: 0,
+            size: 48,
+        };
+        c.b.read_back_now(&source, &mut got).expect("read_back_now");
+        let corner = |x: f32, y: f32| floats(&[x, y, 0.5, 1.0]);
+        let want = [corner(-1.0, -1.0), corner(3.0, -1.0), corner(-1.0, 3.0)];
+        assert_eq!(got[..], want.concat(), "{round}");
+        c.clear();
+        assert_eq!(c.picture(), [0, 0, 0, 255], "{round}");
+    }
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
 }

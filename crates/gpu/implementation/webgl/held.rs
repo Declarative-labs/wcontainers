@@ -30,10 +30,35 @@ pub(crate) fn agree<O: OpenGlEs>(gpu: &Gl<O>) {
             wrong.push(format!("{name}: kept {kept}, GL holds {held}"));
         }
     }
+    wrong.extend(misplaced_buffers(&gpu.gl));
     assert!(
         wrong.is_empty(),
         "the back end keeps GL values GL does not hold: {wrong:?}"
     );
+}
+
+/// Buffers bound where they would change a later call: pixels are read into the host's memory between the back end's own
+/// copies, no buffer is left as a capture's target, and a capture's target is bound nowhere else (WebGL refuses the draw).
+fn misplaced_buffers(gl: &impl OpenGlEs) -> Vec<String> {
+    let bound = |name| platform::integer(gl, name);
+    let capturing = boolean(gl, gles::TRANSFORM_FEEDBACK_ACTIVE);
+    let captured = bound(gles::TRANSFORM_FEEDBACK_BUFFER_BINDING);
+    let unbound = [
+        ("pixel pack buffer", gles::PIXEL_PACK_BUFFER_BINDING),
+        ("capture buffer", gles::TRANSFORM_FEEDBACK_BUFFER_BINDING),
+    ];
+    let elsewhere = [
+        ("array buffer", gles::ARRAY_BUFFER_BINDING),
+        ("copy read buffer", gles::COPY_READ_BUFFER_BINDING),
+        ("copy write buffer", gles::COPY_WRITE_BUFFER_BINDING),
+    ];
+    let left = unbound[..if capturing { 1 } else { 2 }].iter();
+    let left = left.filter(|(_, name)| bound(*name) != 0);
+    let twice = elsewhere.iter();
+    let twice = twice.filter(|(_, name)| capturing && bound(*name) == captured);
+    left.chain(twice)
+        .map(|(what, name)| format!("{what}: {} bound", bound(*name)))
+        .collect()
 }
 
 fn boolean(gl: &impl OpenGlEs, name: u32) -> bool {

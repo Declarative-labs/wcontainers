@@ -13829,7 +13829,7 @@ pub fn every_operation_finds_what_an_srgb_view_drew<B: Gpu>(mut b: B) {
     const DRAWN: [u8; 4] = [255, 0, 255, 255];
     const NEW: [u8; 4] = [0, 255, 0, 255];
     const SAMPLED: &str = "
-@group(0) @binding(0) var t: texture_2d<f32>;
+@group(0) @binding(32) var t: texture_2d<f32>;
 struct Out { @builtin(position) pos: vec4<f32> }
 @vertex fn vs(@location(0) p: vec2<f32>) -> Out {
     return Out(vec4<f32>(p, 0.5, 1.0));
@@ -13933,7 +13933,7 @@ struct Out { @builtin(position) pos: vec4<f32> }
         let sampled = level(&mut b, srgb, 0, 2);
         let set = b
             .create_binding_set(&[BindingEntry {
-                binding: 0,
+                binding: 32,
                 stages: StageSet::FRAGMENT,
                 resource: BindingResource::Texture(&sampled),
             }])
@@ -18906,16 +18906,58 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// Draws [`CONSTANT`] over a 3 by 3 `rgba8unorm` target cleared to black, runs `between`, then
-/// makes the same draw call again over the target cleared to black: each draw writes the program's
-/// colour, (0.25, 0.85, 0.55, 1.0) rounded ([`ROUNDED_BYTES`]), at every texel, whatever `between`
-/// did. A back end that carries out `between` by draws with programs of its own (WebGL 2's depth
-/// and stencil writes and read backs) still draws the second call with the guest's program.
-fn the_same_draw_after<B: Gpu>(b: &mut B, what: &str, between: impl FnOnce(&mut B)) {
+/// Draws a 2 by 1 texture of black and grey stretched over a 3 by 3 `rgba8unorm` target by a linear sampler, runs
+/// `between`, then makes the same draw call again over the target cleared to white: each draw writes black, their
+/// average and grey across, whatever `between` did. A back end that carries out `between` by draws with programs,
+/// textures and samplers of its own (WebGL 2's depth and stencil writes and read backs) still draws the second call with
+/// the guest's.
+fn the_same_draw_after<B: Gpu>(b: &mut B, between: impl FnOnce(&mut B)) {
+    const STRETCHED: &str = "
+@group(0) @binding(32) var t: texture_2d<f32>;
+@group(0) @binding(16) var s: sampler;
+struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> }
+@vertex fn vs(@location(0) p: vec2<f32>) -> Out {
+    return Out(vec4<f32>(p, 0.5, 1.0), p * vec2<f32>(0.5, -0.5) + 0.5);
+}
+@fragment fn fs(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    return textureSample(t, s, uv);
+}
+";
     const N: u32 = 3;
     let (t, v) = rgba8_target(b, N);
+    let format = Format::Rgba8Unorm;
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let source = texture(b, format, (2, 1), 1, 1, usage);
+    let texels = [0, 0, 0, 255, 200, 200, 200, 255];
+    let at = region(&source, 0, 0, 0, 0);
+    b.write_texture(&at, extent(2, 1, 1), &texels, 8, 1, WriteMode::Ordered);
+    let sampled = view(b, &source, format);
+    let linear = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Linear,
+            mag: Filter::Linear,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let [texture, sampler] = [
+        (32, BindingResource::Texture(&sampled)),
+        (16, BindingResource::Sampler(&linear)),
+    ]
+    .map(|(binding, resource)| BindingEntry {
+        binding,
+        stages: StageSet::FRAGMENT,
+        resource,
+    });
+    let set = b
+        .create_binding_set(&[texture, sampler])
+        .expect("create_binding_set");
     let quad = vertex_buffer(b, &QUAD);
-    let p = program(b, CONSTANT, "vs", "fs");
+    let p = program(b, STRETCHED, "vs", "fs");
     let bl = blend(b, opaque());
     let ds = depth_test(b, None, false);
     let rs = raster(b, CullMode::None);
@@ -18925,27 +18967,22 @@ fn the_same_draw_after<B: Gpu>(b: &mut B, what: &str, between: impl FnOnce(&mut 
         buffer: &quad,
         offset: 0,
     })];
-    let want = ROUNDED_BYTES.repeat((N * N) as usize);
-    let black = LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0]));
+    let want = picture(N, |x, _| {
+        let grey = 100 * x as u8;
+        [grey, grey, grey, 255]
+    });
+    let white = LoadOp::Clear(f32_bits([1.0; 4]));
     let mut between = Some(between);
-    for round in ["before", "after"] {
-        pass_of(
-            b,
-            &color_pass::<B>(&v, black),
-            &[call(
-                &p,
-                &bl,
-                &ds,
-                &rs,
-                &vl,
-                &streams,
-                &vp,
-                Topology::TriangleStrip,
-                vertices(0, 4),
-            )],
-        );
+    for _ in 0..2 {
+        let strip = Topology::TriangleStrip;
+        let fixed = call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, vertices(0, 4));
+        let drawn = DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..fixed
+        };
+        pass_of(b, &color_pass::<B>(&v, white), &[drawn]);
         let got = read_texture(b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-        assert_eq!(got, want, "the draw {round} {what}");
+        assert_close(&got, &want, 1, 4, N as usize);
         if let Some(between) = between.take() {
             between(b);
         }
@@ -18978,7 +19015,7 @@ fn depth16_words() -> Vec<u8> {
 /// four `depth16unorm` words.
 pub fn a_draw_after_a_depth_write_takes_its_own_program<B: Gpu>(mut b: B) {
     let d = depth_or_stencil_texture(&mut b, Format::Depth16Unorm);
-    the_same_draw_after(&mut b, "a depth write", |b| {
+    the_same_draw_after(&mut b, |b| {
         b.write_texture(
             &region(&d, 0, 0, 0, 0),
             extent(2, 2, 1),
@@ -18994,7 +19031,7 @@ pub fn a_draw_after_a_depth_write_takes_its_own_program<B: Gpu>(mut b: B) {
 /// the stencil values 0, 255, 0x5a and 0xa5 into a `depth24plus-stencil8` texture.
 pub fn a_draw_after_a_stencil_write_takes_its_own_program<B: Gpu>(mut b: B) {
     let s = depth_or_stencil_texture(&mut b, Format::Depth24PlusStencil8);
-    the_same_draw_after(&mut b, "a stencil write", |b| {
+    the_same_draw_after(&mut b, |b| {
         b.write_texture(
             &TextureRegion {
                 stencil: true,
@@ -19016,7 +19053,7 @@ pub fn a_draw_after_a_depth_read_back_takes_its_own_program<B: Gpu>(mut b: B) {
         return;
     }
     let d = depth_or_stencil_texture(&mut b, Format::Depth16Unorm);
-    the_same_draw_after(&mut b, "a depth read back", |b| {
+    the_same_draw_after(&mut b, |b| {
         let words = depth16_words();
         b.write_texture(
             &region(&d, 0, 0, 0, 0),
@@ -19040,7 +19077,7 @@ pub fn a_draw_after_a_stencil_read_back_takes_its_own_program<B: Gpu>(mut b: B) 
         return;
     }
     let s = depth_or_stencil_texture(&mut b, format);
-    the_same_draw_after(&mut b, "a stencil read back", |b| {
+    the_same_draw_after(&mut b, |b| {
         let values = [0, 255, 0x5a, 0xa5];
         let at = TextureRegion {
             stencil: true,
@@ -19061,7 +19098,7 @@ pub fn a_draw_after_a_24_bit_depth_read_back_takes_its_own_program<B: Gpu>(mut b
         return;
     }
     let d = depth_or_stencil_texture(&mut b, format);
-    the_same_draw_after(&mut b, "a 24-bit depth read back", |b| {
+    the_same_draw_after(&mut b, |b| {
         let words: Vec<u8> = [0u32, 0xff_ffff, 0, 0xff_ffff]
             .iter()
             .flat_map(|w| w.to_le_bytes())
