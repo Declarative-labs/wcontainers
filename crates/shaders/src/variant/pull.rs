@@ -427,9 +427,6 @@ pub(super) fn decode(
     bits: u32,
 ) -> Handle<Expression> {
     let signed = |f: &mut Function, body: &mut Block| {
-        if bits == WORD_BITS {
-            return cast(f, body, raw, ScalarKind::Sint, None);
-        }
         let by = u(f, WORD_BITS - bits);
         let up = binary(f, body, ShiftLeft, raw, by);
         let up = cast(f, body, up, ScalarKind::Sint, None);
@@ -523,24 +520,18 @@ fn unorm(
     let clz = math(f, body, MathFunction::CountLeadingZeros, [c, c]);
     let above = u(f, WORD_BITS - bits);
     let lz = binary(f, body, Subtract, clz, above);
-    // The pattern from the leading one: the code rotated left by `lz` within its bits.
-    let up = binary(f, body, ShiftLeft, c, lz);
-    let width = u(f, bits);
-    let rest = binary(f, body, Subtract, width, lz);
-    let down = binary(f, body, ShiftRight, c, rest);
-    let rotated = binary(f, body, naga::BinaryOperator::InclusiveOr, up, down);
-    let mask = u(f, max);
-    let rotated = binary(f, body, And, rotated, mask);
+    // The pattern from the leading one, which the zeros before it follow.
+    let pattern = binary(f, body, ShiftLeft, c, lz);
     // Repeated from bit 31 down.
     let mut window = None;
     for copy in 1..=WORD_BITS.div_ceil(bits) {
         let top = WORD_BITS as i32 - (copy * bits) as i32;
         let part = if top >= 0 {
             let by = u(f, top as u32);
-            binary(f, body, ShiftLeft, rotated, by)
+            binary(f, body, ShiftLeft, pattern, by)
         } else {
             let by = u(f, (-top) as u32);
-            binary(f, body, ShiftRight, rotated, by)
+            binary(f, body, ShiftRight, pattern, by)
         };
         window = Some(match window {
             None => part,
@@ -571,7 +562,8 @@ fn unorm(
         .expressions
         .append(Expression::Literal(Literal::F32(0.0)), Span::UNDEFINED);
     let value = select(f, body, is_zero, zero, value);
-    let is_full = binary(f, body, GreaterEqual, c, mask);
+    let max = u(f, max);
+    let is_full = binary(f, body, GreaterEqual, c, max);
     let full = f
         .expressions
         .append(Expression::Literal(Literal::F32(1.0)), Span::UNDEFINED);

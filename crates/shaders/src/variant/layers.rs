@@ -242,20 +242,10 @@ fn layer_load(vars: &[Handle<GlobalVariable>], types: &[Handle<Type>], signed: b
             fall_through: false,
         });
     }
-    let zero = f
-        .expressions
-        .append(Expression::ZeroValue(types[3]), Span::UNDEFINED);
-    let mut default = Block::new();
-    default.push(
-        Statement::Store {
-            pointer,
-            value: zero,
-        },
-        Span::UNDEFINED,
-    );
+    // Past the last layer the variable keeps the zero it starts with.
     cases.push(SwitchCase {
         value: SwitchValue::Default,
-        body: default,
+        body: Block::new(),
         fall_through: false,
     });
     f.body.push(

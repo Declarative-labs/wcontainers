@@ -208,7 +208,6 @@ impl Library {
                 _ => {}
             }
         }
-        g.diagnostic_filter_leaf = None;
         let key = format!("{g:?}");
         if let Some((_, h)) = self.imported.iter().find(|(k, _)| *k == key) {
             return Ok(*h);
@@ -644,7 +643,8 @@ pub(super) fn sample(
                         },
                     )
                 }
-                None => f32_lit(&mut callee, f32::MIN),
+                // A level of zero or below is level 0, magnified, whichever it is.
+                None => f32_lit(&mut callee, 0.0),
             };
             let function =
                 outlined
