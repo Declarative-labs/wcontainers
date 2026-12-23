@@ -1,4 +1,5 @@
 use vstd::prelude::*;
+use vstd::resource::frac_opt::Frac;
 
 use crate::allocation_ownership::*;
 use crate::memory_allocation::*;
@@ -23,8 +24,8 @@ pub ghost struct AddressSpaceMembership {
     /// The allocations whose latest checkpoint by this memory writer had exclusive access,
     /// each with every attachment of the allocation ever destroyed up to when the checkpoint was made.
     pub exclusive_checkpoints: Map<MemoryAllocationLoc, ISet<AllocationAttachment>>,
-    /// The allocations whose turn the memory writer has through this membership.
-    pub turns: Set<MemoryAllocationLoc>,
+    /// The turns that a memory writer needs to access every allocation in the address space.
+    pub relevant_turns: Set<AccessTurnLoc>,
     /// The allocations whose latest checkpoint by this memory writer was made without exclusive access, each with the attachment it was made through.
     pub non_exclusive_checkpoints: Map<MemoryAllocationLoc, AllocationAttachment>,
 }
@@ -46,6 +47,8 @@ pub ghost struct MemoryWriterState {
     /// Every write of the stream to any allocation, in chronological order.
     pub write_log_sequence: Seq<ByteValue>,
     pub memberships: Map<AddressSpaceLoc, AddressSpaceMembership>,
+    /// The fraction of each turn's ownership that this memory writer has.
+    pub owned_turns: Map<AccessTurnLoc, real>,
 }
 
 impl MemoryWriterState {
@@ -57,13 +60,11 @@ impl MemoryWriterState {
         self.memberships.index(address_space)
     }
 
-    /// Whether the memory writer has the turn of the allocation through its membership of the address space.
-    pub open spec fn has_turn(
-        self,
-        address_space: AddressSpaceLoc,
-        allocation: MemoryAllocationLoc,
-    ) -> bool {
-        self.belongs_to(address_space) && self.membership(address_space).turns.contains(allocation)
+    /// Whether the memory writer belongs to the address space and has a fraction of the ownership of each relevant turn there.
+    pub open spec fn may_access_address_space(self, address_space: AddressSpaceLoc) -> bool {
+        self.belongs_to(address_space) && self.membership(address_space).relevant_turns.subset_of(
+            self.owned_turns.dom(),
+        )
     }
 
     /// Whether the memory writer holds all of the address space's membership.
@@ -71,24 +72,9 @@ impl MemoryWriterState {
         self.belongs_to(address_space) && self.membership(address_space).membership_fraction
             == 1real
     }
-
-    /// The memory writer whose membership of the address space has these turns instead.
-    pub open spec fn with_turns(
-        self,
-        address_space: AddressSpaceLoc,
-        turns: Set<MemoryAllocationLoc>,
-    ) -> Self {
-        MemoryWriterState {
-            memberships: self.memberships.insert(
-                address_space,
-                AddressSpaceMembership { turns, ..self.membership(address_space) },
-            ),
-            ..self
-        }
-    }
 }
 
-/// What a memory writer has in an address space it does not belong to: no fraction, no log, no turn and nothing known.
+/// What a memory writer has in an address space it does not belong to: no fraction, no log and nothing known.
 pub open spec fn no_membership() -> AddressSpaceMembership {
     AddressSpaceMembership {
         logs: Map::empty(),
@@ -98,17 +84,17 @@ pub open spec fn no_membership() -> AddressSpaceMembership {
             |allocation: MemoryAllocationLoc| WriterEventLogs::empty(),
         ),
         exclusive_checkpoints: Map::empty(),
-        turns: Set::empty(),
+        relevant_turns: Set::empty(),
         non_exclusive_checkpoints: Map::empty(),
     }
 }
 
-/// The membership of a new address space: all of it, with no log, no turn and nothing known.
+/// The membership of a new address space: all of it, with no log and nothing known.
 pub open spec fn membership_of_new_address_space() -> AddressSpaceMembership {
     AddressSpaceMembership { membership_fraction: 1real, ..no_membership() }
 }
 
-/// Whether the memory writer gave away a positive part of its fraction of the address space's membership, with what it knows sealed and nothing else.
+/// Whether the memory writer gave away a positive part of its fraction of the address space's membership, with its known sealed logs and relevant turns.
 pub open spec fn is_membership_split(
     after: MemoryWriterState,
     before: MemoryWriterState,
@@ -127,13 +113,14 @@ pub open spec fn is_membership_split(
     &&& given == (AddressSpaceMembership {
         membership_fraction: given.membership_fraction,
         known_sealed_logs: then.known_sealed_logs,
+        relevant_turns: then.relevant_turns,
         ..no_membership()
     })
     &&& now.membership_fraction + given.membership_fraction == then.membership_fraction
     &&& 0real < given.membership_fraction < then.membership_fraction
 }
 
-/// Whether the membership of the address space gained the other's fractions, turns and what it knows sealed, and began with them when there was none.
+/// Whether the membership of the address space gained the joined one's fraction, known sealed logs and relevant turns, or began with them.
 pub open spec fn is_membership_begun(
     after: MemoryWriterState,
     before: MemoryWriterState,
@@ -160,10 +147,28 @@ pub open spec fn is_membership_begun(
                 ),
         ),
         exclusive_checkpoints: Map::<MemoryAllocationLoc, ISet<AllocationAttachment>>::empty(),
-        turns: then.turns.union(joined.turns),
+        relevant_turns: joined.relevant_turns,
         ..then
     })
     &&& before.belongs_to(address_space) ==> now.membership_fraction <= 1real
+    &&& before.belongs_to(address_space) ==> joined.relevant_turns == then.relevant_turns
+}
+
+/// Whether the only change to the memory writer is the turn added to the relevant turns of the address space.
+pub open spec fn is_relevant_turn_added(
+    after: MemoryWriterState,
+    before: MemoryWriterState,
+    address_space: AddressSpaceLoc,
+    turn: AccessTurnLoc,
+) -> bool {
+    let then = before.membership(address_space);
+    after == (MemoryWriterState {
+        memberships: before.memberships.insert(
+            address_space,
+            AddressSpaceMembership { relevant_turns: then.relevant_turns.insert(turn), ..then },
+        ),
+        ..before
+    })
 }
 
 /// Whether the memory writer has exclusive access to the allocation: all the ownership, and all of the one address space with live attachments of it.
@@ -248,7 +253,7 @@ pub open spec fn is_after_checkpoint(
     &&& now.exclusive_checkpoints.remove(allocation) == then.exclusive_checkpoints.remove(
         allocation,
     )
-    &&& now.turns == then.turns
+    &&& now.relevant_turns == then.relevant_turns
     &&& now.non_exclusive_checkpoints == if has_exclusive_access(after, attachment) {
         then.non_exclusive_checkpoints.remove(allocation)
     } else {
@@ -345,6 +350,7 @@ pub open spec fn with_event(
                 ..membership
             },
         ),
+        owned_turns: writer_state.owned_turns,
     }
 }
 
@@ -476,11 +482,6 @@ pub trait AddressSpaceMembershipToken: Send {
     spec fn membership(&self) -> AddressSpaceMembership;
 }
 
-/// A global singleton scoped to an allocation that can be held by at most one writer at a time.
-pub trait AccessTurn: Send {
-    spec fn allocation(&self) -> MemoryAllocationLoc;
-}
-
 /// One instance of something that writes sequentially, with its logs and what it knows of other writers.
 pub trait MemoryWriter: Sized {
     type AllocationOwnershipFractionToken: AllocationOwnershipFractionToken;
@@ -495,8 +496,6 @@ pub trait MemoryWriter: Sized {
 
     type AddressSpaceMembershipToken: AddressSpaceMembershipToken;
 
-    type AccessTurn: AccessTurn;
-
     spec fn writer_state(&self) -> MemoryWriterState;
 
     fn new() -> (memory_writer: Self)
@@ -506,6 +505,7 @@ pub trait MemoryWriter: Sized {
                 AddressSpaceLoc,
                 AddressSpaceMembership,
             >::empty(),
+            memory_writer.writer_state().owned_turns == Map::<AccessTurnLoc, real>::empty(),
         no_unwind
     ;
 
@@ -522,24 +522,20 @@ pub trait MemoryWriter: Sized {
         Self::AddressSpaceMembershipToken,
     ))
         ensures
+            made.0.relevant_turns() == Set::<AccessTurnLoc>::empty(),
             made.1.address_space() == made.0.identity(),
             made.1.membership() == membership_of_new_address_space(),
     ;
 
-    /// Makes a new allocation with the given writer policy, and returns all of its ownership, its logs and its turn.
+    /// Makes a new allocation with the given writer policy, and returns all of its ownership and its logs.
     proof fn new_allocation(
         allocation: MemoryAllocationIdentifier,
         policy: WriterPolicy,
-    ) -> (tracked made: (
-        Self::AllocationOwnershipFractionToken,
-        Self::MemoryWriteLogs,
-        Self::AccessTurn,
-    ))
+    ) -> (tracked made: (Self::AllocationOwnershipFractionToken, Self::MemoryWriteLogs))
         requires
             allocation.initial_contents.len() == allocation.length,
         ensures
             made.1.allocation_location() == made.0.ownership().allocation.identifier.location,
-            made.2.allocation() == made.0.ownership().allocation.identifier.location,
             made.1.logs() == WriterEventLogs::empty(),
             made.0.ownership().ownership_fraction == 1real,
             made.0.ownership().allocation.identifier == (MemoryAllocationIdentifier {
@@ -555,7 +551,6 @@ pub trait MemoryWriter: Sized {
 
     /// Attaches an allocation that was attached before to another address space, which makes every memory writer of that address space a writer of it.
     proof fn attach_subsequent(
-        tracked &self,
         tracked logs: &mut Self::MemoryWriteLogs,
         tracked ownership: Self::AllocationOwnershipFractionToken,
         tracked address_space: &Self::AddressSpaceToken,
@@ -564,8 +559,9 @@ pub trait MemoryWriter: Sized {
         requires
             old(logs).allocation_location() == ownership.ownership().allocation.identifier.location,
             !ownership.ownership().is_whole_and_never_attached(),
-            ownership.ownership().allocation.policy.access_ordering is Serial
-                ==> self.writer_state().has_all_membership(address_space.identity()),
+            ownership.ownership().allocation.policy.access_ordering matches AccessOrdering::Serial {
+                turn,
+            } ==> address_space.relevant_turns().contains(turn@),
         ensures
             final(logs).allocation_location() == old(logs).allocation_location(),
             final(logs).logs() == old(logs).logs(),
@@ -670,50 +666,111 @@ pub trait MemoryWriter: Sized {
             }),
     ;
 
-    /// Accepts the turn into the memory writer's membership of the address space.
-    proof fn accept_turn(
+    /// Adds a turn to the relevant turns of the address space.
+    proof fn add_relevant_turn(
         tracked &mut self,
-        address_space: AddressSpaceLoc,
-        tracked turn: Self::AccessTurn,
+        tracked address_space: &mut Self::AddressSpaceToken,
+        turn: AccessTurnLoc,
     )
         requires
-            old(self).writer_state().belongs_to(address_space),
+            old(self).writer_state().has_all_membership(old(address_space).identity()),
         ensures
-            final(self).writer_state() == old(self).writer_state().with_turns(
-                address_space,
-                old(self).writer_state().membership(address_space).turns.insert(turn.allocation()),
+            final(address_space).identity() == old(address_space).identity(),
+            final(address_space).relevant_turns() == old(address_space).relevant_turns().insert(
+                turn,
+            ),
+            is_relevant_turn_added(
+                final(self).writer_state(),
+                old(self).writer_state(),
+                old(address_space).identity(),
+                turn,
             ),
     ;
 
-    /// Gives away the turn of the allocation that the memory writer has through its membership of the address space.
-    proof fn give_turn(
-        tracked &mut self,
-        address_space: AddressSpaceLoc,
-        allocation: MemoryAllocationLoc,
-    ) -> (tracked turn: Self::AccessTurn)
+    /// Shows that a memory writer's membership and the address space agree on the relevant turns.
+    proof fn lemma_relevant_turns_agree(
+        tracked &self,
+        tracked address_space: &Self::AddressSpaceToken,
+    )
         requires
-            old(self).writer_state().has_turn(address_space, allocation),
+            self.writer_state().belongs_to(address_space.identity()),
         ensures
-            turn.allocation() == allocation,
-            final(self).writer_state() == old(self).writer_state().with_turns(
-                address_space,
-                old(self).writer_state().membership(address_space).turns.remove(allocation),
-            ),
+            self.writer_state().membership(address_space.identity()).relevant_turns
+                == address_space.relevant_turns(),
     ;
 
-    /// Shows that two memory writers never both have the turn of one allocation.
-    proof fn lemma_turn_is_one(
+    /// Adds a fraction of a turn's ownership to what the memory writer has of it.
+    proof fn receive_turn(tracked &mut self, tracked turn: Frac<AccessTurn>)
+        ensures
+            0real < turn.frac(),
+            final(self).writer_state() == (MemoryWriterState {
+                owned_turns: old(self).writer_state().owned_turns.insert(
+                    AccessTurnLoc(turn.id()),
+                    turn.frac() + if old(self).writer_state().owned_turns.contains_key(
+                        AccessTurnLoc(turn.id()),
+                    ) {
+                        old(self).writer_state().owned_turns.index(AccessTurnLoc(turn.id()))
+                    } else {
+                        0real
+                    },
+                ),
+                ..old(self).writer_state()
+            }),
+    ;
+
+    /// Gives away a fraction of a turn's ownership that the memory writer has.
+    proof fn give_turn(tracked &mut self, turn: AccessTurnLoc, fraction: real) -> (tracked given:
+        Frac<AccessTurn>)
+        requires
+            old(self).writer_state().owned_turns.contains_key(turn),
+            0real < fraction < old(self).writer_state().owned_turns.index(turn) || fraction == old(
+                self,
+            ).writer_state().owned_turns.index(turn),
+        ensures
+            AccessTurnLoc(given.id()) == turn,
+            given.frac() == fraction,
+            final(self).writer_state() == (MemoryWriterState {
+                owned_turns: if fraction == old(self).writer_state().owned_turns.index(turn) {
+                    old(self).writer_state().owned_turns.remove(turn)
+                } else {
+                    old(self).writer_state().owned_turns.insert(
+                        turn,
+                        old(self).writer_state().owned_turns.index(turn) - fraction,
+                    )
+                },
+                ..old(self).writer_state()
+            }),
+    ;
+
+    /// Shows that two memory writers' fractions of a turn's ownership are positive, and at most 1 together.
+    proof fn lemma_owned_turns_are_bounded(
         tracked &mut self,
         tracked other: &Self,
-        address_space: AddressSpaceLoc,
-        other_address_space: AddressSpaceLoc,
-        allocation: MemoryAllocationLoc,
+        turn: AccessTurnLoc,
     )
         requires
-            old(self).writer_state().has_turn(address_space, allocation),
-            other.writer_state().has_turn(other_address_space, allocation),
+            old(self).writer_state().owned_turns.contains_key(turn),
+            other.writer_state().owned_turns.contains_key(turn),
         ensures
-            false,
+            final(self).writer_state() == old(self).writer_state(),
+            0real < old(self).writer_state().owned_turns.index(turn),
+            0real < other.writer_state().owned_turns.index(turn),
+            old(self).writer_state().owned_turns.index(turn)
+                + other.writer_state().owned_turns.index(turn) <= 1real,
+    ;
+
+    /// Shows that a memory writer that may access the attachment's address space may access the attachment's allocation.
+    proof fn lemma_may_access_attachment(
+        tracked &self,
+        tracked attachment: &Self::AllocationAttachmentFractionToken,
+    )
+        requires
+            attachment.attachment().owns_its_allocation(),
+            self.writer_state().may_access_address_space(
+                attachment.attachment().identifier.address_space,
+            ),
+        ensures
+            may_access(self.writer_state(), attachment.attachment()),
     ;
 
     /// Attaches an allocation for the first time and begins this memory writer's log in it, which is the first log of the allocation.
@@ -728,9 +785,9 @@ pub trait MemoryWriter: Sized {
             old(logs).allocation_location() == ownership.ownership().allocation.identifier.location,
             ownership.ownership().is_whole_and_never_attached(),
             old(self).writer_state().belongs_to(address_space.identity()),
-            ownership.ownership().allocation.policy.access_ordering is Serial ==> old(
-                self,
-            ).writer_state().has_all_membership(address_space.identity()),
+            ownership.ownership().allocation.policy.access_ordering matches AccessOrdering::Serial {
+                turn,
+            } ==> address_space.relevant_turns().contains(turn@),
         ensures
             final(logs).allocation_location() == old(logs).allocation_location(),
             logs_have_log(final(logs).logs(), final(self).writer_state(), attachment.attachment()),
@@ -989,6 +1046,10 @@ pub trait MemoryWriter: Sized {
             attachment.attachment().owns_its_allocation(),
             attachment.attachment().attachment_fraction == 1real,
             may_replace_policy(self.writer_state(), attachment.attachment()),
+            policy.access_ordering matches AccessOrdering::Serial { turn }
+                ==> self.writer_state().membership(
+                attachment.attachment().identifier.address_space,
+            ).relevant_turns.contains(turn@),
         ensures
             final(logs).allocation_location() == old(logs).allocation_location(),
             final(logs).logs() == old(logs).logs(),
@@ -1114,6 +1175,7 @@ pub trait MemoryWriter: Sized {
             #![trigger writes_are_logged(self.writer_state(), before.writer_state(), target, offset, values)]
             #![trigger reads_are_logged(self.writer_state(), before.writer_state(), target, offset, values)]
             self.writer_state().identity == before.writer_state().identity,
+            self.writer_state().owned_turns == before.writer_state().owned_turns,
             self.writer_state().memberships.dom() == before.writer_state().memberships.dom(),
             forall|address_space: AddressSpaceLoc|
                 #![trigger self.writer_state().membership(address_space)]
@@ -1121,8 +1183,9 @@ pub trait MemoryWriter: Sized {
                     address_space,
                 ).membership_fraction == before.writer_state().membership(
                     address_space,
-                ).membership_fraction && self.writer_state().membership(address_space).turns
-                    == before.writer_state().membership(address_space).turns,
+                ).membership_fraction && self.writer_state().membership(
+                    address_space,
+                ).relevant_turns == before.writer_state().membership(address_space).relevant_turns,
             forall|other: AllocationAttachmentFraction, position: nat|
                 #![trigger last_exclusive_value(self.writer_state(), other, position)]
                 other.ownership.allocation.identifier.location

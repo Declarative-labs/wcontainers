@@ -9,7 +9,7 @@ use wcontainers_memory_write_logs::writer_policy::*;
 
 verus! {
 
-/// What a memory writer has in an address space when its membership begins with the given one: its fraction, turns and what it knew sealed, and no log.
+/// The membership that begins with the given one: its fraction, the relevant turns and what it knew sealed, and no log.
 pub(crate) open spec fn membership_begun_with(
     given: AddressSpaceMembership,
 ) -> AddressSpaceMembership {
@@ -84,12 +84,16 @@ pub(crate) open spec fn member_is_after_checkpoint(
     &&& now.exclusive_checkpoints.remove(allocation) == then.exclusive_checkpoints.remove(
         allocation,
     )
-    &&& now.non_exclusive_checkpoints == if member_has_exclusive_access(now, ownership, address_space) {
+    &&& now.non_exclusive_checkpoints == if member_has_exclusive_access(
+        now,
+        ownership,
+        address_space,
+    ) {
         then.non_exclusive_checkpoints.remove(allocation)
     } else {
         then.non_exclusive_checkpoints.insert(allocation, attachment)
     }
-    &&& now.turns == then.turns
+    &&& now.relevant_turns == then.relevant_turns
     &&& member_is_checkpointed(now, ownership, address_space)
     &&& member_has_exclusive_access_since_checkpoint(then, ownership, address_space) ==> same_log
         && events == then.log(allocation)@

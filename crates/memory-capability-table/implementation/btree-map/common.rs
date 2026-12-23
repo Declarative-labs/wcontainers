@@ -18,8 +18,6 @@ use wcontainers_core_account::{AddressSpaceAccount, AllocationAccountingLoc};
 use wcontainers_invariant_namespace::InvariantNamespace;
 use wcontainers_machine_owned::MachineIdentifier;
 use wcontainers_machine_owned::MachineOwned;
-use wcontainers_memory_write_logs::allocation_ownership::AddressSpaceLoc;
-use wcontainers_memory_write_logs::memory_allocation::MemoryAllocationLoc;
 use wcontainers_standard_library_assumptions::{new_ghost_atomic_u64, try_new_arc};
 
 verus! {
@@ -62,17 +60,11 @@ pub(crate) ghost enum MemberPhase {
 pub(crate) ghost struct Member {
     pub(crate) fraction: real,
     pub(crate) phase: MemberPhase,
-    /// What the Serial allocations of the address space are among while the table counts, which its own value of it has.
-    pub(crate) serial: Set<(AddressSpaceLoc, MemoryAllocationLoc)>,
 }
 
-/// An entry with the fraction, the phase and the bound of Serial allocations given.
-spec fn member(
-    fraction: real,
-    phase: MemberPhase,
-    serial: Set<(AddressSpaceLoc, MemoryAllocationLoc)>,
-) -> Member {
-    Member { fraction, phase, serial }
+/// An entry with the fraction and the phase given.
+spec fn member(fraction: real, phase: MemberPhase) -> Member {
+    Member { fraction, phase }
 }
 
 /// What an entry is counted as.
@@ -400,8 +392,6 @@ pub(crate) tracked struct CommonCount<Space> {
     ghost next_member: nat,
     /// The table whose change is in progress.
     ghost change: Option<nat>,
-    /// The Serial allocations of the address space at rest, or as the change in progress found it.
-    ghost serial: Set<(AddressSpaceLoc, MemoryAllocationLoc)>,
 }
 
 /// Whether an address space is the one a common storage was made for, and is accounted for.
@@ -463,25 +453,12 @@ spec fn tables_are_counted<Memory: wcontainers_memory::Memory, Space: AddressSpa
     &&& forall|key: nat| #[trigger]
         members.contains_key(key) && members.index(key).phase is GotAddressSpace ==> tables == 0
     &&& match count.permission {
-        Some(permission) => is_permission_at_rest::<Memory, Space>(identifier, permission)
-            && serial_of::<Memory, Space>(permission) == count.serial,
+        Some(permission) => is_permission_at_rest::<Memory, Space>(identifier, permission),
         None => count.change is Some || forall|key: nat| #[trigger]
             members.contains_key(key) ==> members.index(key).phase is Making || members.index(
                 key,
             ).phase is Dropped || members.index(key).phase is GotAddressSpace,
     }
-    // Each table's own value has every Serial allocation of the address space, and the table changing it knows them.
-    &&& forall|key: nat| #[trigger]
-        members.contains_key(key) && counts_as(members.index(key), Counted::Tables)
-            ==> count.serial.subset_of(members.index(key).serial)
-    &&& count.change matches Some(key) ==> members.index(key).serial == count.serial
-}
-
-/// The Serial allocations of the address space in the storage that a right is to.
-pub(crate) open spec fn serial_of<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>>(
-    permission: PointsTo<Option<Space>>,
-) -> Set<(AddressSpaceLoc, MemoryAllocationLoc)> {
-    wcontainers_address_space::serial_allocations::<Memory, Space>((*permission.value())->Some_0)
 }
 
 /// The predicate of the number kept with a common address space.
@@ -546,22 +523,16 @@ proof fn make_count<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memo
             &&& tables_are_counted::<Memory, Space>(identifier, TWO_TABLES as int, count)
             &&& first.id() == identifier.members
             &&& second.id() == identifier.members
-            &&& first.value() == member(1real / 2real, MemberPhase::Making, Set::empty())
-            &&& second.value() == member(1real / 2real, MemberPhase::Making, Set::empty())
+            &&& first.value() == member(1real / 2real, MemberPhase::Making)
+            &&& second.value() == member(1real / 2real, MemberPhase::Making)
         }),
 {
     lemma_most_tables_fit();
     let tracked (mut members, _) = GhostMapAuth::<nat, Member>::new(Map::empty());
-    let half = Member { fraction: 1real / 2real, phase: MemberPhase::Making, serial: Set::empty() };
+    let half = Member { fraction: 1real / 2real, phase: MemberPhase::Making };
     let tracked first = members.insert(0, half);
     let tracked second = members.insert(1, half);
-    let tracked count = CommonCount {
-        members,
-        permission: None,
-        next_member: 2,
-        change: None,
-        serial: Set::empty(),
-    };
+    let tracked count = CommonCount { members, permission: None, next_member: 2, change: None };
     assert(count_below(count.members@, 2, Counted::Tables) == 2) by {
         reveal_with_fuel(count_below, 3);
     }
@@ -587,8 +558,8 @@ proof fn step_finish_making<Memory: wcontainers_memory::Memory, Space: AddressSp
         tables_are_counted::<Memory, Space>(identifier, value, *old(count)),
         old(first).id() == identifier.members,
         old(second).id() == identifier.members,
-        old(first).value() == member(1real / 2real, MemberPhase::Making, Set::empty()),
-        old(second).value() == member(1real / 2real, MemberPhase::Making, Set::empty()),
+        old(first).value() == member(1real / 2real, MemberPhase::Making),
+        old(second).value() == member(1real / 2real, MemberPhase::Making),
         is_permission_at_rest::<Memory, Space>(identifier, permission),
     ensures
         tables_are_counted::<Memory, Space>(identifier, value, *final(count)),
@@ -596,13 +567,13 @@ proof fn step_finish_making<Memory: wcontainers_memory::Memory, Space: AddressSp
             *final(first),
             identifier.members,
             old(first).key(),
-            member(1real / 2real, MemberPhase::AtRest, serial_of::<Memory, Space>(permission)),
+            member(1real / 2real, MemberPhase::AtRest),
         ),
         is_member(
             *final(second),
             identifier.members,
             old(second).key(),
-            member(1real / 2real, MemberPhase::AtRest, serial_of::<Memory, Space>(permission)),
+            member(1real / 2real, MemberPhase::AtRest),
         ),
 {
     let before = count.members@;
@@ -623,8 +594,7 @@ proof fn step_finish_making<Memory: wcontainers_memory::Memory, Space: AddressSp
         }
     }
     assert(count.change is None);
-    let serial = serial_of::<Memory, Space>(permission);
-    let at_rest = Member { fraction: 1real / 2real, phase: MemberPhase::AtRest, serial };
+    let at_rest = Member { fraction: 1real / 2real, phase: MemberPhase::AtRest };
     first.update(&mut count.members, at_rest);
     let between = count.members@;
     assert(between =~= before.insert(first_key, at_rest));
@@ -633,7 +603,6 @@ proof fn step_finish_making<Memory: wcontainers_memory::Memory, Space: AddressSp
     assert(count.members@ =~= between.insert(second_key, at_rest));
     lemma_one_member_changed(between, count.members@, below, second_key);
     count.permission = Some(permission);
-    count.serial = serial;
 }
 
 /// Begins a table's change: the number has no change in progress, so the count has the right to the storage and gives it.
@@ -654,14 +623,9 @@ proof fn step_begin_change<Memory: wcontainers_memory::Memory, Space: AddressSpa
             *final(membership),
             identifier.members,
             old(membership).key(),
-            member(
-                old(membership).value().fraction,
-                MemberPhase::InChange,
-                serial_of::<Memory, Space>(permission),
-            ),
+            member(old(membership).value().fraction, MemberPhase::InChange),
         ),
         is_permission_at_rest::<Memory, Space>(identifier, permission),
-        serial_of::<Memory, Space>(permission).subset_of(old(membership).value().serial),
 {
     let before = count.members@;
     let below = count.next_member;
@@ -670,11 +634,7 @@ proof fn step_begin_change<Memory: wcontainers_memory::Memory, Space: AddressSpa
     assert(count.change is None);
     assert(count.permission is Some);
     let tracked permission = count.permission.tracked_take();
-    let in_change = Member {
-        fraction: membership.value().fraction,
-        phase: MemberPhase::InChange,
-        serial: count.serial,
-    };
+    let in_change = Member { fraction: membership.value().fraction, phase: MemberPhase::InChange };
     membership.update(&mut count.members, in_change);
     assert(count.members@ =~= before.insert(key, in_change));
     lemma_one_member_changed(before, count.members@, below, key);
@@ -719,9 +679,6 @@ proof fn step_end_change<Memory: wcontainers_memory::Memory, Space: AddressSpace
         old(membership).id() == identifier.members,
         old(membership).value().phase is InChange,
         is_permission_at_rest::<Memory, Space>(identifier, permission),
-        // The change gained no Serial allocation, or no other table has the address space.
-        serial_of::<Memory, Space>(permission).subset_of(old(membership).value().serial)
-            || is_last_table(old(count).members@, old(membership).key()),
     ensures
         value >= CHANGE_IN_PROGRESS,
         tables_are_counted::<Memory, Space>(identifier, value - CHANGE_IN_PROGRESS, *final(count)),
@@ -729,11 +686,7 @@ proof fn step_end_change<Memory: wcontainers_memory::Memory, Space: AddressSpace
             *final(membership),
             identifier.members,
             old(membership).key(),
-            member(
-                old(membership).value().fraction,
-                MemberPhase::AtRest,
-                serial_of::<Memory, Space>(permission),
-            ),
+            member(old(membership).value().fraction, MemberPhase::AtRest),
         ),
 {
     let before = count.members@;
@@ -741,18 +694,12 @@ proof fn step_end_change<Memory: wcontainers_memory::Memory, Space: AddressSpace
     membership.agree(&count.members);
     let key = membership.key();
     assert(count.change == Some(key));
-    let serial = serial_of::<Memory, Space>(permission);
-    let at_rest = Member {
-        fraction: membership.value().fraction,
-        phase: MemberPhase::AtRest,
-        serial,
-    };
+    let at_rest = Member { fraction: membership.value().fraction, phase: MemberPhase::AtRest };
     membership.update(&mut count.members, at_rest);
     assert(count.members@ =~= before.insert(key, at_rest));
     lemma_one_member_changed(before, count.members@, below, key);
     count.change = None;
     count.permission = Some(permission);
-    count.serial = serial;
 }
 
 /// Adds a table to the count, with half the fraction of the table that gives the address space, unless the count is full.
@@ -783,15 +730,12 @@ proof fn step_add_table<Memory: wcontainers_memory::Memory, Space: AddressSpace<
                 &&& new.value().fraction + final(membership).value().fraction == old(
                     membership,
                 ).value().fraction
-                &&& new.value().serial == old(membership).value().serial
-                &&& final(membership).value().serial == old(membership).value().serial
             },
             None => {
                 &&& value / (ONE_TABLE as int) >= MOST_TABLES
                 &&& final(membership).value() == member(
                     old(membership).value().fraction,
                     MemberPhase::Adding,
-                    old(membership).value().serial,
                 )
             },
         },
@@ -808,11 +752,7 @@ proof fn step_add_table<Memory: wcontainers_memory::Memory, Space: AddressSpace<
     assert(value <= 4 * (MOST_TABLES as int) + 1);
     assert((MOST_TABLES as int) * 8 <= u64::MAX);
     if value / (ONE_TABLE as int) < MOST_TABLES {
-        let half = Member {
-            fraction: fraction / 2real,
-            phase: MemberPhase::AtRest,
-            serial: membership.value().serial,
-        };
+        let half = Member { fraction: fraction / 2real, phase: MemberPhase::AtRest };
         membership.update(&mut count.members, half);
         let between = count.members@;
         assert(between =~= before.insert(key, half));
@@ -822,11 +762,7 @@ proof fn step_add_table<Memory: wcontainers_memory::Memory, Space: AddressSpace<
         lemma_same_below(between, count.members@, below);
         Some(new)
     } else {
-        let adding = Member {
-            fraction,
-            phase: MemberPhase::Adding,
-            serial: membership.value().serial,
-        };
+        let adding = Member { fraction, phase: MemberPhase::Adding };
         membership.update(&mut count.members, adding);
         assert(count.members@ =~= before.insert(key, adding));
         lemma_one_member_changed(before, count.members@, below, key);
@@ -852,11 +788,7 @@ proof fn step_stop_adding<Memory: wcontainers_memory::Memory, Space: AddressSpac
             *final(membership),
             identifier.members,
             old(membership).key(),
-            member(
-                old(membership).value().fraction,
-                MemberPhase::AtRest,
-                old(membership).value().serial,
-            ),
+            member(old(membership).value().fraction, MemberPhase::AtRest),
         ),
 {
     let before = count.members@;
@@ -922,15 +854,13 @@ proof fn step_drop<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memor
         permission matches Some(permission) ==> is_permission_at_rest::<Memory, Space>(
             identifier,
             permission,
-        ) && serial_of::<Memory, Space>(permission).subset_of(old(membership).value().serial),
+        ),
 {
     let before = count.members@;
     let below = count.next_member;
     membership.agree(&count.members);
     let key = membership.key();
     let fraction = membership.value().fraction;
-    let serial = membership.value().serial;
-    assert(count.serial.subset_of(serial));
     lemma_only_member_that_counts(before, below, key, Counted::Tables);
     lemma_adding_within_tables(before, below);
     lemma_count_is_exact(before, below, Counted::Adding);
@@ -982,7 +912,7 @@ proof fn step_drop<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memor
     } else {
         MemberPhase::Dropped
     };
-    let dropped = Member { fraction: fraction + fraction_of(earlier), phase, serial };
+    let dropped = Member { fraction: fraction + fraction_of(earlier), phase };
     membership.update(&mut count.members, dropped);
     assert(count.members@ =~= between.insert(key, dropped));
     lemma_one_member_changed(between, count.members@, below, key);
@@ -1055,7 +985,6 @@ proof fn step_account_for_dropped<Memory: wcontainers_memory::Memory, Space: Add
             let whole = Member {
                 fraction: earlier.value().fraction + accounted.value().fraction,
                 phase: MemberPhase::Dropped,
-                serial: earlier.value().serial,
             };
             count.members.delete_points_to(accounted);
             let between = count.members@;
@@ -1105,11 +1034,6 @@ impl Membership {
 
     pub(crate) open spec fn phase(self) -> MemberPhase {
         self.member.value().phase
-    }
-
-    /// What the Serial allocations of the address space are among while the table counts.
-    pub(crate) open spec fn serial(self) -> Set<(AddressSpaceLoc, MemoryAllocationLoc)> {
-        self.member.value().serial
     }
 
     /// Whether the table dropped the address space.
@@ -1330,8 +1254,8 @@ impl<Space> Making<Space> {
         &&& self.permission.id() == identifier.cell
         &&& self.first.id() == identifier.members
         &&& self.second.id() == identifier.members
-        &&& self.first.value() == member(1real / 2real, MemberPhase::Making, Set::empty())
-        &&& self.second.value() == member(1real / 2real, MemberPhase::Making, Set::empty())
+        &&& self.first.value() == member(1real / 2real, MemberPhase::Making)
+        &&& self.second.value() == member(1real / 2real, MemberPhase::Making)
     }
 }
 
@@ -1404,10 +1328,6 @@ pub(crate) fn fill_storage<Memory: wcontainers_memory::Memory, Space: AddressSpa
             &&& second.fraction() == 1real / 2real
             &&& first.phase() is AtRest
             &&& second.phase() is AtRest
-            &&& first.serial() == wcontainers_address_space::serial_allocations::<Memory, Space>(
-                address_space,
-            )
-            &&& second.serial() == first.serial()
         }),
     no_unwind
 {
@@ -1452,13 +1372,11 @@ pub(crate) fn add_table<Memory: wcontainers_memory::Memory, Space: AddressSpace<
     ensures
         final(membership).is_same_entry(*old(membership)),
         final(membership).phase() is AtRest,
-        final(membership).serial() == old(membership).serial(),
         match added {
             Ok(new) => {
                 &&& is_membership_of(new@, &**storage)
                 &&& new@.identity() == old(membership).identity()
                 &&& new@.phase() is AtRest
-                &&& new@.serial() == old(membership).serial()
                 &&& 0real < new@.fraction()
                 &&& 0real < final(membership).fraction()
                 &&& new@.fraction() + final(membership).fraction() == old(membership).fraction()
@@ -1540,9 +1458,6 @@ pub(crate) fn drop_address_space<Memory: wcontainers_memory::Memory, Space: Addr
         match given {
             Some(address_space) => {
                 &&& is_at_rest::<Memory, Space>(storage.identifier(), address_space)
-                &&& wcontainers_address_space::serial_allocations::<Memory, Space>(
-                    address_space,
-                ).subset_of(membership.serial())
                 &&& unowned_fraction(*final(dropped), membership.identity()) == 1real
             },
             None => {
@@ -1637,12 +1552,9 @@ pub(crate) fn begin_change<Memory: wcontainers_memory::Memory, Space: AddressSpa
             Ok(permission) => {
                 &&& final(membership).phase() is InChange
                 &&& is_permission_at_rest::<Memory, Space>(storage.identifier(), permission@)
-                &&& serial_of::<Memory, Space>(permission@) == final(membership).serial()
-                &&& final(membership).serial().subset_of(old(membership).serial())
             },
             Err(_) => {
                 &&& final(membership).phase() is AtRest
-                &&& final(membership).serial() == old(membership).serial()
                 &&& old(membership).fraction() + unowned_fraction(
                     *dropped,
                     old(membership).identity(),
@@ -1699,45 +1611,20 @@ pub(crate) fn end_change<Memory: wcontainers_memory::Memory, Space: AddressSpace
     storage: &Arc<CommonAddressSpace<Memory, Space>>,
     Tracked(membership): Tracked<&mut Membership>,
     Tracked(permission): Tracked<PointsTo<Option<Space>>>,
-    Tracked(dropped): Tracked<&Map<Loc, Membership>>,
 )
     requires
         storage.is_well_formed(),
         is_membership_of(*old(membership), &**storage),
         old(membership).phase() is InChange,
         is_permission_at_rest::<Memory, Space>(storage.identifier(), permission),
-        dropped_is_consistent(*dropped),
-        // The change gained no Serial allocation, or the table with what it dropped has all of the address space.
-        serial_of::<Memory, Space>(permission).subset_of(old(membership).serial()) || old(
-            membership,
-        ).fraction() + unowned_fraction(*dropped, old(membership).identity()) == 1real,
     ensures
         final(membership).is_same_entry(*old(membership)),
         final(membership).fraction() == old(membership).fraction(),
         final(membership).phase() is AtRest,
-        final(membership).serial() == serial_of::<Memory, Space>(permission),
     no_unwind
 {
     let ghost identifier = storage.number.constant();
     atomic_with_ghost!(&storage.number => fetch_sub(CHANGE_IN_PROGRESS); update prev -> next; ghost count => {
-        // A table whose entry makes the whole with what it dropped is the last table that has the address space.
-        if !serial_of::<Memory, Space>(permission).subset_of(membership.serial()) && !is_last_table(
-            count.members@,
-            membership.member.key(),
-        ) {
-            let another = choose|other: nat|
-                other != membership.member.key() && #[trigger] count.members@.contains_key(other)
-                    && counts_as(count.members@.index(other), Counted::Tables);
-            lemma_entry_with_dropped_is_bounded::<Memory, Space>(
-                &count,
-                &membership.name,
-                &membership.member,
-                dropped,
-                identifier,
-                prev as int,
-                Some(another),
-            );
-        }
         step_end_change::<Memory, Space>(
             &mut count,
             &mut membership.member,

@@ -7,13 +7,11 @@ use wcontainers_address_space::{
 };
 use wcontainers_infallible_closure::InfallibleClosure;
 use wcontainers_machine_owned::{CoreIndex, MachineOwned};
-use wcontainers_memory::UnattachedAllocation as _;
+use wcontainers_memory::{MemoryWriterOf, UnattachedAllocation as _};
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::Access;
-use wcontainers_memory_write_logs::allocation_ownership::{AddressSpaceLoc, AllocationAttachment};
-use wcontainers_memory_write_logs::memory_allocation::{
-    AccessOrdering, ByteValue, MemoryAllocationLoc,
-};
+use wcontainers_memory_write_logs::allocation_ownership::AllocationAttachment;
+use wcontainers_memory_write_logs::memory_allocation::{AccessOrdering, ByteValue};
 use wcontainers_memory_write_logs::memory_writer::MemoryWriterState;
 use wcontainers_memory_write_logs::writer_policy::WriterPolicy;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
@@ -195,9 +193,13 @@ pub trait LogicalCore<
         no_unwind
     ;
 
-    type ReadOnlyBytes<'memory>: VolatileBytes where Self: 'memory;
+    type ReadOnlyBytes<'memory>: VolatileBytes<MemoryWriter = MemoryWriterOf<Memory>> where
+        Self: 'memory,
+    ;
 
-    type WritableBytes<'memory>: VolatileBytesMut where Self: 'memory;
+    type WritableBytes<'memory>: VolatileBytesMut<MemoryWriter = MemoryWriterOf<Memory>> where
+        Self: 'memory,
+    ;
 
     /// Lends the bytes from an address for reading, as the chip does by itself for a guest instruction; the copy it goes through may be old.
     fn borrow_for_read<'memory>(
@@ -444,6 +446,7 @@ pub open spec fn keeps_memory_shards_and_capability<
     &&& after.dropped_memory_shards() == before.dropped_memory_shards()
     &&& after.account() == before.account()
     &&& after.kept_membership_fraction() == before.kept_membership_fraction()
+    &&& after.relevant_turns() == before.relevant_turns()
 }
 
 pub type AddressSpaceCapability<Memory, MemoryCapabilities> =
@@ -616,6 +619,9 @@ pub open spec fn copy_lends_bytes<
             shard.backing,
             address - start_in_task - start,
             length as int,
+        ) && wcontainers_address_space::may_be_placed_in(
+            shard,
+            memory_capabilities.state().index(start_in_task).identity(),
         )
 }
 
@@ -690,19 +696,15 @@ pub open spec fn copy_wrote_value<
         )
 }
 
-/// Whether the memory writer belongs to each address space of the memory capabilities and has the turn of each `Serial` allocation they reach.
+/// Whether the memory writer belongs to each address space of the memory capabilities, with a fraction of each relevant turn's ownership.
 pub open spec fn may_access_memory_capabilities<Memory: wcontainers_memory::Memory>(
     writer_state: MemoryWriterState,
     memory_capabilities: impl MemoryCapabilityTable<Memory>,
 ) -> bool {
-    &&& forall|start: u64| #[trigger]
-        memory_capabilities.state().contains_key(start) ==> writer_state.belongs_to(
+    forall|start: u64| #[trigger]
+        memory_capabilities.state().contains_key(start) ==> writer_state.may_access_address_space(
             memory_capabilities.state().index(start).identity(),
         )
-    &&& forall|address_space: AddressSpaceLoc, allocation: MemoryAllocationLoc| #[trigger]
-        wcontainers_memory_capability_table::reachable_serial_allocations::<Memory, _>(
-            memory_capabilities,
-        ).contains((address_space, allocation)) ==> writer_state.has_turn(address_space, allocation)
 }
 
 #[derive(Debug, Error)]

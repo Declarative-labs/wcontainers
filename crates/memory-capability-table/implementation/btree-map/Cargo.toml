@@ -22,7 +22,6 @@ wcontainers-invariant-namespace = { path = "../../../invariant-namespace" }
 wcontainers-machine-owned = { path = "../../../machine-owned" }
 wcontainers-memory = { path = "../../../memory" }
 wcontainers-memory-capability-table = { path = "../.." }
-wcontainers-memory-write-logs = { path = "../../../memory-write-logs" }
 wcontainers-standard-library-assumptions = { path = "../../../standard-library-assumptions" }
 thiserror = { version = "2.0.21", default-features = false }
 vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }

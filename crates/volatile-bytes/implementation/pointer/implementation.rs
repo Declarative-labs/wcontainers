@@ -57,7 +57,7 @@ impl PointerAndLength {
     ///   one forms a reference or a slice over any of them, and every party reaches them as ordinary cached memory;
     /// - when `PointerBytes::new` makes them an allocation they hold `contents`, one value per byte;
     /// - every party that reads or writes them from then on is a memory writer of that allocation, in an address space
-    ///   one of the views is attached to, with the allocation's turn while its policy is `Serial`, and writes only what
+    ///   one of the views is attached to, with a fraction of its turn while its policy is `Serial`, and writes only what
     ///   the policy allows; so while a memory writer has exclusive access no other party writes them;
     /// - no other allocation covers any of these bytes (no other `PointerAndLength`, slice or reference of this program),
     ///   so the logs that `PointerBytes::new` makes, which only the views hold, are the only logs of them.
@@ -206,10 +206,6 @@ impl PointerBytes {
             ({
                 let address_space = bytes.spec_view_target().attachment.identifier.address_space;
                 &&& !old(memory_writer).writer_state().belongs_to(address_space)
-                &&& final(memory_writer).writer_state().has_turn(
-                    address_space,
-                    bytes.spec_view_target().attachment.ownership.allocation.identifier.location,
-                )
                 &&& final(memory_writer).writer_state() == (MemoryWriterState {
                     memberships: old(memory_writer).writer_state().memberships.insert(
                         address_space,
@@ -245,12 +241,7 @@ impl PointerBytes {
                 allows: |write: ByteValue| true,
                 access_ordering: AccessOrdering::Parallel,
             };
-            let tracked (ownership, mut logs, turn) = MemoryWriter::new_allocation(
-                identifier,
-                policy,
-            );
-            // The making memory writer takes the allocation's turn, as it would if the policy were `Serial`.
-            memory_writer.accept_turn(address_space, turn);
+            let tracked (ownership, mut logs) = MemoryWriter::new_allocation(identifier, policy);
             let tracked attachment = memory_writer.attach_first(
                 &mut logs,
                 ownership,
@@ -409,6 +400,11 @@ impl VolatileBytes for PointerBytes {
 
     proof fn lemma_attachment_has_coherence_of_bytes(tracked &self) {
         use_type_invariant(self);
+    }
+
+    proof fn borrow_attachment(tracked &self) -> (tracked attachment: &AttachmentFractionToken) {
+        use_type_invariant(self);
+        &self.proof.borrow().attachment
     }
 
     fn len(&self) -> u64 {
@@ -643,8 +639,7 @@ impl VolatileBytesMut for PointerBytes {
                 source_offset,
                 copied@,
             ));
-            assert(read.writer_state().membership(target.attachment.identifier.address_space).turns
-                == unread.membership(target.attachment.identifier.address_space).turns);
+            assert(read.writer_state().owned_turns == unread.owned_turns);
             lemma_writes_stay_allowed(read.writer_state(), unread, target, offset, copied@);
         }
         open_atomic_invariant!(self.proof.borrow().logs => held => {
@@ -676,11 +671,6 @@ impl VolatileBytesMut for PointerBytes {
 
 /// Slices the pointer and length; the promise of `PointerAndLength::new` covers each part.
 impl SharedVolatileBytesMut for PointerBytes {
-    proof fn borrow_attachment(tracked &self) -> (tracked attachment: &AttachmentFractionToken) {
-        use_type_invariant(self);
-        &self.proof.borrow().attachment
-    }
-
     fn slice(&mut self, offset: u64, length: u64) -> (sliced: PointerBytes) {
         proof {
             use_type_invariant(&*self);
@@ -740,7 +730,6 @@ impl SharedVolatileBytesMut for PointerBytes {
         tracked &mut self,
         tracked copy: &mut PointerBytes,
         tracked credit: vstd::invariant::OpenInvariantCredit,
-        tracked memory_writer: &MemoryWriter,
         tracked address_space: &AddressSpaceToken,
         ownership_fraction: real,
     ) {
@@ -752,7 +741,6 @@ impl SharedVolatileBytesMut for PointerBytes {
                 self.proof.borrow_mut(),
                 copy.proof.borrow_mut(),
                 &mut held.logs,
-                memory_writer,
                 address_space,
                 ownership_fraction,
             );

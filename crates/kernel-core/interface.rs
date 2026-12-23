@@ -325,9 +325,9 @@ pub trait TaskRunner<
             old(memory_writer).writer_state().belongs_to(
                 old(address_space).capability().identity(),
             ),
-            access_ordering is Serial ==> old(memory_writer).writer_state().has_all_membership(
-                old(address_space).capability().identity(),
-            ),
+            access_ordering matches AccessOrdering::Serial { turn } ==> old(
+                address_space,
+            ).relevant_turns().contains(turn@),
             old(address_space).machine() == old(self).logical_core().machine(),
             old(address_space).account().accounting() == old(
                 self,
@@ -403,6 +403,7 @@ pub trait TaskRunner<
                 &&& after.dropped_memory_shards() == before.dropped_memory_shards()
                 &&& after.account().accounting() == before.account().accounting()
                 &&& after.kept_membership_fraction() == before.kept_membership_fraction()
+                &&& after.relevant_turns() == before.relevant_turns()
                 &&& placed is Err ==> after.state() == before.state()
                 &&& placed is Ok ==> {
                     &&& after.state().contains_key(address)

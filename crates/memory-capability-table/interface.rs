@@ -6,9 +6,6 @@ use wcontainers_address_space::{AddressSpace, OutOfMemory};
 use wcontainers_capability_table::CapabilityTable;
 use wcontainers_core_account::{AddressSpaceAccount as _, AllocationAccountingLoc};
 use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
-use wcontainers_memory_write_logs::{
-    allocation_ownership::AddressSpaceLoc, memory_allocation::MemoryAllocationLoc,
-};
 
 verus! {
 
@@ -96,21 +93,7 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
                     &&& address_space.machine() == self.machine()
                     &&& address_space.account().accounting() == self.allocation_accounting()
                     &&& address_space.is_accounted_for()
-                    &&& self.state().contains_key(start) && self.configs().index(start).fraction
-                        + self.unowned_fraction(self.configs().index(start).identity) < 1real
-                        ==> wcontainers_address_space::serial_allocations::<Memory, _>(
-                        address_space,
-                    ).subset_of(
-                        wcontainers_address_space::serial_allocations::<Memory, _>(
-                            self.configs().index(start).config,
-                        ),
-                    )
                 },
-            forall|after: Self::AddressSpace, before: Self::AddressSpace| #[trigger]
-                Self::shared_change_requirements(after, before)
-                    == wcontainers_address_space::serial_allocations::<Memory, _>(after).subset_of(
-                    wcontainers_address_space::serial_allocations::<Memory, _>(before),
-                ),
             forall|other: &Self| #[trigger]
                 self.duplicate_from_requirements(other) == (other.machine() == self.machine()
                     && other.allocation_accounting() == self.allocation_accounting()),
@@ -148,21 +131,6 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
             },
         no_unwind
     ;
-}
-
-/// The `Serial` allocations that the task reaches through the address spaces the table has, each with the address space.
-pub open spec fn reachable_serial_allocations<
-    Memory: wcontainers_memory::Memory,
-    MemoryCapabilities: MemoryCapabilityTable<Memory>,
->(memory_capabilities: MemoryCapabilities) -> Set<(AddressSpaceLoc, MemoryAllocationLoc)> {
-    memory_capabilities.configs().values().map(
-        |
-            own: wcontainers_capability_table::CapabilityConfigFraction<
-                MemoryCapabilities::AddressSpace,
-            >,
-        |
-            wcontainers_address_space::serial_allocations::<Memory, _>(own.config),
-    ).flatten()
 }
 
 /// Whether an address lies in the address space that a capability reaches, placed at `start`.
