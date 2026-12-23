@@ -1901,3 +1901,33 @@ fn each_layer_of_a_multisampled_array_is_a_binding_of_its_set() {
     });
     assert_eq!(bound.collect::<Vec<_>>(), [(1, 35), (1, 36), (1, 37)]);
 }
+
+/// Each axis is mirrored by its own address mode alone, its coordinate below zero as the others' are.
+#[test]
+fn an_axis_below_zero_is_mirrored_by_its_own_mode() {
+    let value = "textureSampleLevel(volume, s, vec3<f32>(-0.25, -0.5, -0.75), 1.0)";
+    let program = sampling(value, true, &[(VOLUME, S)]).rewritten(&VariantKey {
+        mirror_once_in_shader: 1 << S,
+        ..Default::default()
+    });
+    for mirrored in 0..8u32 {
+        let mode = |axis: u32| if mirrored >> axis & 1 != 0 { 4 } else { 2 };
+        // The words that are no address mode hold mirror-once's code too.
+        let (done, _) = asked(&program, |value| match value {
+            HelperValue::SamplerState { sampler: S } => Value::Parts(alloc::vec![
+                parts(u, &[4, 4, 4, mode(0)]),
+                parts(u, &[mode(1), mode(2), 4, 4]),
+                parts(u, &[4; 4]),
+            ]),
+            other => panic!("{other:?}"),
+        });
+        let [Texture::Sample { coordinate, .. }] = &done[..] else {
+            panic!("{done:?}")
+        };
+        let want = [0.25f32, 0.5, 0.75].iter().zip(0..);
+        let want: Vec<f32> = want
+            .map(|(c, axis)| if mode(axis) == 4 { *c } else { -c })
+            .collect();
+        assert_eq!(coordinate.floats(), want, "{mirrored:03b}");
+    }
+}

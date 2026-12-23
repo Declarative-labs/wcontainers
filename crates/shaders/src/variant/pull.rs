@@ -505,7 +505,7 @@ pub(super) fn select(
     )
 }
 
-/// `c / (2^bits - 1)` correctly rounded to f32, codes past the largest giving one. Its binary
+/// `c / (2^bits - 1)` correctly rounded to f32, the largest code rounding up to one. Its binary
 /// expansion is `c`'s bits repeated without end, so the mantissa is that pattern from its leading
 /// one, and the rounding goes up exactly when the bit after the mantissa is set (the bits past it are
 /// never all zero, so there is no tie).
@@ -515,7 +515,6 @@ fn unorm(
     c: Handle<Expression>,
     bits: u32,
 ) -> Handle<Expression> {
-    let max = (1u32 << bits) - 1;
     // Leading zeros within the code's bits.
     let clz = math(f, body, MathFunction::CountLeadingZeros, [c, c]);
     let above = u(f, WORD_BITS - bits);
@@ -561,13 +560,7 @@ fn unorm(
     let zero = f
         .expressions
         .append(Expression::Literal(Literal::F32(0.0)), Span::UNDEFINED);
-    let value = select(f, body, is_zero, zero, value);
-    let max = u(f, max);
-    let is_full = binary(f, body, GreaterEqual, c, max);
-    let full = f
-        .expressions
-        .append(Expression::Literal(Literal::F32(1.0)), Span::UNDEFINED);
-    select(f, body, is_full, full, value)
+    select(f, body, is_zero, zero, value)
 }
 
 /// The f32 bits of a float of five exponent bits and `bits - 5` mantissa bits (11- and 10-bit floats,
