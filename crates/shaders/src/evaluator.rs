@@ -193,7 +193,7 @@ struct Frame<'m> {
 
 pub(crate) struct Machine<'m> {
     module: &'m Module,
-    pub(crate) globals: FastHashMap<Handle<GlobalVariable>, Value>,
+    pub(crate) globals: Shared,
     locals: FastHashMap<(usize, Handle<LocalVariable>), Value>,
     /// What a texture operation gives.
     answer: Box<dyn Fn(&Texture) -> Value + 'm>,
@@ -201,6 +201,117 @@ pub(crate) struct Machine<'m> {
     pub(crate) textures: Vec<Texture>,
     depth: usize,
     steps: usize,
+    /// Its place among the invocations of a workgroup it runs with.
+    turn: Option<(&'m Turns, u32)>,
+}
+
+/// The variables a workgroup's invocations share, by the variable.
+type Shared = FastHashMap<Handle<GlobalVariable>, Value>;
+
+/// Whose turn it is of a workgroup's invocations, which run one at a time: each to its next barrier, then the one
+/// after it.
+struct Turns {
+    count: u32,
+    /// The invocation running, the variables while none runs, how many have returned, and whether one failed.
+    state: std::sync::Mutex<(u32, Shared, u32, bool)>,
+    /// Where each invocation waits for its turn.
+    passed: Vec<std::sync::Condvar>,
+}
+
+impl Turns {
+    /// Waits for invocation `me`'s turn and takes the shared variables.
+    fn wait(&self, me: u32, globals: &mut Shared) {
+        let state = self
+            .state
+            .lock()
+            .expect("no invocation fails with the state");
+        let mut state = self.passed[me as usize]
+            .wait_while(state, |s| s.0 != me && !s.3)
+            .expect("no invocation fails with the state");
+        assert!(!state.3, "another invocation failed");
+        globals.extend(state.1.drain());
+    }
+
+    /// Hands the shared variables of `module` to the invocation after `me`, which is at a barrier or has
+    /// `returned`.
+    fn pass(&self, me: u32, module: &Module, globals: &mut Shared, returned: bool) {
+        let mut state = self
+            .state
+            .lock()
+            .expect("no invocation fails with the state");
+        for (h, g) in module.global_variables.iter() {
+            use naga::AddressSpace::{Storage, WorkGroup};
+            if matches!(g.space, Storage { .. } | WorkGroup) {
+                state
+                    .1
+                    .insert(h, globals.remove(&h).expect("a shared variable"));
+            }
+        }
+        state.3 |= !returned && state.2 != 0;
+        assert!(!state.3, "a barrier some invocation never reaches");
+        state.2 += u32::from(returned);
+        state.0 = (me + 1) % self.count;
+        self.passed[state.0 as usize].notify_one();
+    }
+}
+
+/// Tells the other invocations where one fails.
+struct Failing<'m>(&'m Turns);
+
+impl Drop for Failing<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.3 = true;
+            self.0
+                .passed
+                .iter()
+                .for_each(std::sync::Condvar::notify_one);
+        }
+    }
+}
+
+/// What the variables of `module` named by `kept` hold once `count` invocations of its first entry point, which takes
+/// its place in the workgroup, ran together on the variables `given`: each runs to its next barrier before the one
+/// after it starts, from the first on or, `backwards`, from the last.
+pub(crate) fn workgroup(
+    module: &Module,
+    count: u32,
+    backwards: bool,
+    given: &[(&str, Value)],
+    kept: &[&str],
+) -> Vec<Value> {
+    let mut first = Machine::new(module);
+    for (name, value) in given {
+        first.set(name, value.clone());
+    }
+    let mut start = first.globals;
+    let turns = Turns {
+        count,
+        state: std::sync::Mutex::new((0, Shared::default(), 0, false)),
+        passed: (0..count).map(|_| std::sync::Condvar::new()).collect(),
+    };
+    // What is left of them is each invocation's own.
+    turns.pass(count - 1, module, &mut start, false);
+    std::thread::scope(|scope| {
+        for turn in 0..count {
+            let (turns, start) = (&turns, &start);
+            scope.spawn(move || {
+                let _failing = Failing(turns);
+                let mut machine = Machine::new(module);
+                machine.globals = start.clone();
+                turns.wait(turn, &mut machine.globals);
+                machine.turn = Some((turns, turn));
+                let place = if backwards { count - 1 - turn } else { turn };
+                machine.enter(alloc::vec![u(place)]);
+                turns.pass(turn, module, &mut machine.globals, true);
+            });
+        }
+    });
+    let mut left = Machine::new(module);
+    let state = turns.state.into_inner().expect("no invocation failed");
+    left.globals.extend(state.1);
+    kept.iter().map(|name| left.global(name).clone()).collect()
 }
 
 impl<'m> Machine<'m> {
@@ -214,6 +325,7 @@ impl<'m> Machine<'m> {
             textures: Vec::new(),
             depth: 0,
             steps: 0,
+            turn: None,
         };
         for (h, g) in module.global_variables.iter() {
             if g.space == naga::AddressSpace::Handle {
@@ -259,6 +371,9 @@ impl<'m> Machine<'m> {
 
     pub(crate) fn set(&mut self, name: &str, value: Value) {
         let h = self.named(name);
+        if self.sized(self.module.global_variables[h].ty) {
+            assert_eq!(shape(&self.globals[&h]), shape(&value), "a value of {name}");
+        }
         self.globals.insert(h, value);
     }
 
@@ -310,6 +425,15 @@ impl<'m> Machine<'m> {
         };
         self.depth -= 1;
         end
+    }
+
+    /// Whether type `ty` holds no array of a length known only at run time.
+    fn sized(&self, ty: Handle<Type>) -> bool {
+        match self.module.types[ty].inner {
+            TypeInner::Array { base, size, .. } => size != ArraySize::Dynamic && self.sized(base),
+            TypeInner::Struct { ref members, .. } => members.iter().all(|m| self.sized(m.ty)),
+            _ => true,
+        }
     }
 
     fn zero(&self, ty: Handle<Type>) -> Value {
@@ -731,7 +855,13 @@ impl<'m> Machine<'m> {
                 return Flow::End(End::Returned(value));
             }
             Statement::Kill => return Flow::End(End::Killed),
-            Statement::ControlBarrier(_) | Statement::MemoryBarrier(_) => {}
+            Statement::ControlBarrier(_) => {
+                if let Some((turns, me)) = self.turn {
+                    turns.pass(me, self.module, &mut self.globals, false);
+                    turns.wait(me, &mut self.globals);
+                }
+            }
+            Statement::MemoryBarrier(_) => {}
             Statement::Store { pointer, value } => {
                 let value = self.value(frame, value);
                 let place = self.place(frame, pointer);
@@ -981,6 +1111,10 @@ fn math(fun: MathFunction, args: &[Value]) -> Value {
             let squares = math(M::Dot, &[args[0].clone(), args[0].clone()]);
             math(M::Sqrt, &[squares])
         }
+        M::Distance => {
+            let apart = binary(BinaryOperator::Subtract, &args[0], &args[1]);
+            math(M::Length, &[apart])
+        }
         M::Dot => {
             let products = binary(BinaryOperator::Multiply, &args[0], &args[1]);
             products
@@ -1078,6 +1212,7 @@ fn integers(fun: MathFunction, signed: bool, x: &[u32]) -> u32 {
     match (fun, x) {
         (M::Abs, &[x]) if signed => x.cast_signed().wrapping_abs().cast_unsigned(),
         (M::Abs, &[x]) => x,
+        (M::Sign, &[x]) if signed => x.cast_signed().signum().cast_unsigned(),
         (M::Min, &[x, y]) => {
             if less(y, x) {
                 y
