@@ -257,7 +257,7 @@ impl<
         address_space: &mut Tables::AddressSpace,
         address: u64,
         length: u64,
-        access_ordering: AccessOrdering,
+        access_ordering: Ghost<AccessOrdering>,
         permissions: wcontainers_memory_shard::MemoryPermissions,
     ) -> (placed: Result<(), MemoryError>) {
         let ghost log_before = self.core.allocation_log_sequence();

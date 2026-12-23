@@ -108,10 +108,9 @@ pub trait LogicalCore<
     >;
 
     /// Makes an allocation of `length` bytes of this machine's memory, which is attached to no address space yet.
-    fn allocate(&mut self, length: u64) -> (allocated: Result<
-        Memory::UnattachedAllocation,
-        Memory::AllocateError,
-    >)
+    #[allow(reviewable::proof_only_argument, reason = "an access ordering exists only in proofs")]
+    fn allocate(&mut self, length: u64, access_ordering: Ghost<AccessOrdering>) -> (allocated:
+        Result<Memory::UnattachedAllocation, Memory::AllocateError>)
         ensures
             final(self).index() == old(self).index(),
             final(self).machine() == old(self).machine(),
@@ -128,7 +127,7 @@ pub trait LogicalCore<
                 &&& allocation.identifier.initial_contents.len() == length
                 &&& allocation.policy == (WriterPolicy {
                     allows: |write: ByteValue| true,
-                    access_ordering: AccessOrdering::Parallel,
+                    access_ordering: access_ordering@,
                 })
                 &&& allocation.policy_epoch == 0
                 &&& allocation.policy_starting_values == allocation.identifier.initial_values()
