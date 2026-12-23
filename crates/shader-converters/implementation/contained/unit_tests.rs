@@ -170,6 +170,15 @@ fn instances_go_back_to_the_pool_and_waiting_conversions_start() {
     }
 }
 
+/// What a conversion of the shader changed so that an assertion fails gives.
+fn stated() -> Result<Buffers, Failure> {
+    Err(Failure::Ended(format!(
+        "dxil-spirv stopped: wasm trap: wasm `unreachable` instruction executed: {} failed at \
+         dxil-spirv/third_party/bc-decoder/llvm_decoder.cpp:90",
+        wcontainers_shader_converters_conformance::MAGIC_ASSERTION
+    )))
+}
+
 /// A failed assertion ends the conversion with what the converter wrote to standard error after the
 /// trap it ends by, and the next call on the same value starts a fresh instance.
 #[test]
@@ -187,13 +196,6 @@ fn a_failed_assertion_ends_the_run_with_what_it_wrote() {
         }
         let _ = sent.send(converters.call(Function::DxilDeclaredRegisters, TEXELS, NO_FLAGS));
     });
-    let stated = || {
-        Err(Failure::Ended(format!(
-            "dxil-spirv stopped: wasm trap: wasm `unreachable` instruction executed: {} failed at \
-             dxil-spirv/third_party/bc-decoder/llvm_decoder.cpp:90",
-            wcontainers_shader_converters_conformance::MAGIC_ASSERTION
-        )))
-    };
     let next = |what: &str| {
         received.recv_timeout(PATIENCE).unwrap_or_else(|_| {
             eprintln!("{what} did not end within {PATIENCE:?}");
@@ -271,4 +273,27 @@ fn the_last_instance_goes_from_one_shader_to_the_next() {
         both.expect("a second shader's start while the thread held the last instance");
     assert!(first.is_ok(), "{first:?}");
     assert!(!matches!(second, Err(Failure::Ended(_))), "{second:?}");
+}
+
+/// What an earlier call on the same shader wrote, and whether it asked for too much memory, is not said of the next
+/// one.
+#[test]
+fn a_call_answers_for_itself_alone() {
+    let _pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let changed = wcontainers_shader_converters_conformance::texels_without_bitcode_magic();
+    let converters = ContainedShaderConverters::new(());
+    // No DXBC program: refused, and its instance kept for the next call.
+    let refused = converters.call(Function::DxbcToIr, &changed, NO_FLAGS);
+    assert!(matches!(refused, Err(Failure::Refused(_))), "{refused:?}");
+    SESSION.with_borrow_mut(|session| {
+        let state = session
+            .as_mut()
+            .expect("the instance kept")
+            .store
+            .data_mut();
+        state.error.extend_from_slice(b"what an earlier call wrote");
+        state.past_memory_bound = true;
+    });
+    let ended = converters.call(Function::DxilToSpirv, &changed, NO_FLAGS);
+    assert_eq!(ended, stated());
 }
