@@ -1012,6 +1012,26 @@ mod tests {
         assert_eq!(rows(32), past);
     }
 
+    /// A vertex program's input, which a vertex format fills from its first component on, and a pixel program's target
+    /// begin at their register's first component: one at any other is refused by name.
+    #[test]
+    fn a_vertex_input_or_a_target_inside_its_register_is_refused() {
+        for component in 0..COMPONENTS {
+            let at = COMPONENTS + component;
+            let input = laid_out(&alloc::format!(
+                "@vertex fn ENTRY(@location({at}) v: f32) -> @builtin(position) vec4f {{ return vec4f(v); }}"
+            ));
+            let target = laid_out(&alloc::format!(
+                "@fragment fn ENTRY() -> @location({at}) f32 {{ return 1.0; }}"
+            ));
+            let packed = ConvertError::Unsupported(crate::refusal::PACKED_VERTEX_INPUT);
+            let inside = "a target not at a register's first component";
+            let inside = ConvertError::Malformed(inside.into());
+            let want = (component > 0).then_some((packed, inside));
+            assert_eq!(input.err().zip(target.err()), want, "{component}");
+        }
+    }
+
     /// A stage's values stand in one order whatever order the program declares them in: the position, the
     /// registers from the first, then the other built-ins; each argument is still read as what it is.
     #[test]

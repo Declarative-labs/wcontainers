@@ -311,6 +311,7 @@ fn typed_uses(
             .map_err(|e| ConvertError::Malformed(alloc::format!("{e}")))?;
         Ok(typifier.get(e, &module.types).clone())
     };
+    use naga::proc::TypeResolution as Given;
     let mut plans = Vec::new();
     for (user, chain, operation) in here {
         let mut wanted = alloc::vec![chain.index];
@@ -337,12 +338,13 @@ fn typed_uses(
             .map(|&e| Ok((e, inner(e)?)))
             .collect::<Result<Vec<_>>>()?;
         let result = match operation {
-            Operation::Load => Some(inner(user.expect("a load"))?),
-            Operation::Length => Some(TypeInner::Scalar(Scalar::U32)),
+            Operation::Load => Some(Given::Value(inner(user.expect("a load"))?)),
+            Operation::Length => Some(Given::Value(TypeInner::Scalar(Scalar::U32))),
             Operation::Atomic {
                 result: Some(r), ..
             } => match f.expressions[r] {
-                Expression::AtomicResult { ty, .. } => Some(module.types[ty].inner.clone()),
+                // The type itself: an exchange's is a structure of its own name.
+                Expression::AtomicResult { ty, .. } => Some(Given::Handle(ty)),
                 _ => {
                     return Err(ConvertError::Malformed(NOT_AN_ATOMIC_RESULT.into()));
                 }
@@ -366,7 +368,10 @@ fn typed_uses(
                 chain,
                 operation,
                 passed: passed.into_iter().map(|(e, t)| (e, ty(t))).collect(),
-                result: result.map(&mut ty),
+                result: result.map(|given| match given {
+                    Given::Handle(ty) => ty,
+                    Given::Value(inner) => ty(inner),
+                }),
                 signed,
             }
         })
@@ -713,6 +718,56 @@ mod tests {
                 assert_eq!(
                     cases,
                     [case(0), case(1), case(2), naga::SwitchValue::Default]
+                );
+            }
+        }
+    }
+
+    /// A word of a buffer picked at run time is exchanged where it holds what the program compares it with, a value made
+    /// at run time too: the picked element's word alone, and what it held is what the program goes on with.
+    #[test]
+    fn a_picked_buffers_word_is_exchanged_where_it_compares() {
+        use crate::evaluator::{Machine, Value, parts, u};
+        let mut m = naga::front::wgsl::parse_str(
+            "struct Block { v: array<atomic<u32>, 4>, }
+             @group(0) @binding(0) var<storage, read_write> b: array<Block, 4>;
+             @group(0) @binding(1) var<storage, read_write> words: array<u32, 4>;
+             @compute @workgroup_size(1) fn main(@builtin(local_invocation_index) i: u32) {
+                 let was = atomicCompareExchangeWeak(&b[i].v[2], words[1], words[2] + i);
+                 words[0] = was.old_value;
+             }",
+        )
+        .expect("parses");
+        split_program(&mut m).expect("split");
+        crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+        let named = |k: u32| {
+            let mut all = m.global_variables.iter();
+            let at = |v: &naga::GlobalVariable| v.binding.is_some_and(|b| b.binding == k);
+            all.find(|(_, v)| at(v)).expect("a buffer").0
+        };
+        for (picked, compared, taken) in [(0u32, 12u32, true), (3, 42, true), (3, 12, false)] {
+            let mut machine = Machine::new(&m);
+            for k in 0..4u32 {
+                let words = parts(u, &[0, 1, 2, 3].map(|w| 10 * (k + 1) + w));
+                machine
+                    .globals
+                    .insert(named(2 + k), Value::Parts(alloc::vec![words]));
+            }
+            machine
+                .globals
+                .insert(named(1), parts(u, &[0, compared, 700, 0]));
+            machine.enter(alloc::vec![u(picked)]);
+            let held = 10 * (picked + 1) + 2;
+            assert_eq!(machine.globals[&named(1)].words()[0], held, "{picked}");
+            for k in 0..4u32 {
+                let mut want = [0, 1, 2, 3].map(|w| 10 * (k + 1) + w);
+                if k == picked && taken {
+                    want[2] = 700 + picked;
+                }
+                assert_eq!(
+                    machine.globals[&named(2 + k)].words(),
+                    want,
+                    "{picked}: {k}"
                 );
             }
         }
