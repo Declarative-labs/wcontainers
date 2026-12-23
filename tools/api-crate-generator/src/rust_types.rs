@@ -35,6 +35,17 @@ pub(crate) const NONE_TEXT: &str = "None";
 pub(crate) const LIST_START: &str = "Vec<";
 pub(crate) const OPTION_START: &str = "Option<";
 pub(crate) const RESULT_START: &str = "Result<";
+/// The marks a type is written with: generic arguments, a tuple or a function's parameters, a list or an array, what stands
+/// between two types and before an array's length, and a reference.
+pub(crate) const GENERIC_OPEN: char = '<';
+pub(crate) const GENERIC_CLOSE: char = '>';
+const GROUP_OPEN: char = '(';
+const GROUP_CLOSE: char = ')';
+const LIST_OPEN: char = '[';
+pub(crate) const LIST_CLOSE: char = ']';
+const TYPE_SEPARATOR: char = ',';
+const LENGTH_SEPARATOR: char = ';';
+pub(crate) const REFERENCE: char = '&';
 /// The type, and the value, of nothing.
 pub(crate) const UNIT: &str = "()";
 /// A list of no element, and the value a type's `Default` gives.
@@ -65,12 +76,12 @@ pub(crate) fn number_layout(name: &str) -> Option<(usize, usize)> {
 /// Splits a list of types at its top-level commas.
 pub(crate) fn split_types(list: &str) -> Vec<String> {
     let mut parts = Vec::new();
-    let (mut depth, mut start) = (0_i32, 0);
+    let (mut depth, mut start) = (i32::default(), usize::MIN);
     for (at, ch) in list.char_indices() {
         match ch {
-            '(' | '<' | '[' => depth += 1,
-            ')' | '>' | ']' => depth -= 1,
-            ',' if depth == 0 => {
+            GROUP_OPEN | GENERIC_OPEN | LIST_OPEN => depth += 1,
+            GROUP_CLOSE | GENERIC_CLOSE | LIST_CLOSE => depth -= 1,
+            TYPE_SEPARATOR if depth == 0 => {
                 parts.push(list[start..at].trim().to_string());
                 start = at + 1;
             }
@@ -85,18 +96,23 @@ pub(crate) fn split_types(list: &str) -> Vec<String> {
 
 /// Returns the types a tuple's type `ty` holds, none for any other type.
 pub(crate) fn tuple_parts(ty: &str) -> Option<Vec<String>> {
-    ty.strip_prefix('(')?.strip_suffix(')').map(split_types)
+    ty.strip_prefix(GROUP_OPEN)?.strip_suffix(GROUP_CLOSE).map(split_types)
 }
 
 /// Returns the element type of the fixed array type `ty`, none for any other type.
 pub(crate) fn array_element(ty: &str) -> Option<&str> {
-    ty.strip_prefix('[')?.strip_suffix(']')?.rsplit_once(';').map(|(element, _)| element)
+    ty.strip_prefix(LIST_OPEN)?.strip_suffix(LIST_CLOSE)?.rsplit_once(LENGTH_SEPARATOR).map(|(element, _)| element)
 }
 
-/// Returns an expression of a value of type `ty` that holds nothing: a list of no element, no value, or a tuple or fixed
-/// array each part of which holds nothing.
+/// Returns the type of an optional value of type `ty`.
+pub(crate) fn optional(ty: &str) -> String {
+    format!("{OPTION_START}{ty}{GENERIC_CLOSE}")
+}
+
+/// Returns an expression of a value of type `ty` that holds nothing.
 ///
-/// Any other type's is `of_one`'s; none where a part has none.
+/// It is a list of no element, no value, or a tuple or fixed array each part of which holds nothing. Any other type's is
+/// `of_one`'s; none where a part has none.
 pub(crate) fn holding_nothing(ty: &str, of_one: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     let ty = ty.trim();
     if ty.starts_with(LIST_START) {
@@ -107,7 +123,7 @@ pub(crate) fn holding_nothing(ty: &str, of_one: &dyn Fn(&str) -> Option<String>)
     }
     if let Some(parts) = tuple_parts(ty) {
         let values: Option<Vec<String>> = parts.iter().map(|part| holding_nothing(part, of_one)).collect();
-        return values.map(|values| format!("({})", values.join(NAME_LIST_SEPARATOR)));
+        return values.map(|values| format!("{GROUP_OPEN}{}{GROUP_CLOSE}", values.join(NAME_LIST_SEPARATOR)));
     }
     if let Some(element) = array_element(ty) {
         return holding_nothing(element, of_one).map(|value| format!("core::array::from_fn(|_| {value})"));

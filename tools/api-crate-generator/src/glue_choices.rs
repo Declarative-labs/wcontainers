@@ -58,6 +58,12 @@ const UNLIKE_LAST: &str = "unlike the last";
 /// The numbers told apart, an enumeration's and a handle's too: zero, which a glue that drops one passes, and any other.
 const NUMBERS: [&str; 2] = ["0", ANOTHER_NUMBER];
 const ANOTHER_NUMBER: &str = "other";
+/// The mark between a part and a part of it, what a list's length and its elements are named, and the field of a number.
+const FIELD_MARK: char = '.';
+const LENGTH_PART: &str = "len()";
+const ELEMENTS_MARK: &str = "[]";
+const NUMBER_FIELD: &str = "0";
+const LENT_LENGTH: &str = "bytes.len()";
 /// The two Booleans, as Rust writes them.
 const TRUTHS: [&str; 2] = ["false", "true"];
 /// The choice each condition of a pin (src/api.rs `Hold::Refuses`) refuses, where it refuses one whole.
@@ -66,11 +72,15 @@ const REFUSED_CHOICES: [(&str, &str); 2] = [("{}", "true"), ("{} != 0", ANOTHER_
 /// What `CHOICES` does not tell of an argument, and why, in the doc comment of every one written.
 const LEFT_OUT: &str = "/// It leaves out, each for its reason:
 /// - which object of one kind an argument names: the driver holds one of each kind;
+/// - an object of no kind of these APIs: the driver holds none, and the tests of the serving glue pass one from C;
 /// - which heap a descriptor is of: the glue passes one of the type its method takes, and the driver holds one of each type;
 /// - which number other than zero a number, an enumeration or a handle is: the glue passes each the same way, or refuses it
 ///   by a rule with a test of its own;
+/// - which text other than the empty one: the glue copies each the same way, up to a length with a test of its own;
+/// - what the bytes a caller lends hold: the glue passes a view of them, whose reads and writes have tests of their own;
 /// - how many elements more than one a list has, and which of them are unlike the first;
-/// - which choices of two parts are made in one call.
+/// - which choices of two parts are made in one call;
+/// - a method no call of which reaches the implementation: a glue refuses it, answers it or keeps it (src/api.rs).
 ";
 
 /// Returns the hostile crate's notes of the choices that reached it, the same in every hostile crate.
@@ -178,8 +188,8 @@ mod choices_tests {
 
 /// Returns the element type of a list by reference or owned; none for any other type.
 fn element_of(ty: &str) -> Option<&str> {
-    let borrowed = || ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']'));
-    ty.strip_prefix(rust_types::LIST_START).and_then(|rest| rest.strip_suffix('>')).or_else(borrowed)
+    let borrowed = || ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(rust_types::LIST_CLOSE));
+    ty.strip_prefix(rust_types::LIST_START).and_then(|rest| rest.strip_suffix(rust_types::GENERIC_CLOSE)).or_else(borrowed)
 }
 
 /// Returns whether `ty` is a C text's type, owned or borrowed.
@@ -196,6 +206,16 @@ fn owned(choices: &[&str]) -> Vec<String> {
 fn text_choice(value: &str) -> String {
     let [empty, text] = TEXTS;
     format!("if {value}.is_empty() {{ {empty:?} }} else {{ {text:?} }}")
+}
+
+/// Returns the path of the part `field` of `whole`.
+fn part_of(whole: &str, field: &str) -> String {
+    format!("{whole}{FIELD_MARK}{field}")
+}
+
+/// Returns the expression of which of `NUMBERS` the number `value` is.
+fn number_choice(value: &str) -> String {
+    format!("number(&{value}.to_string())")
 }
 
 /// Returns the line noting the choice the expression `choice` names, a text, at `part`.
@@ -215,7 +235,7 @@ impl Writer<'_, '_> {
 
     /// Returns the lines noting each choice of `value`, of type `ty`, at `part` and below, and adds each to `choices`.
     fn noted_choice(&self, place: &str, part: &str, value: &str, ty: &str, choices: &mut Vec<Choice>) -> String {
-        if let Some(inner) = ty.strip_prefix(rust_types::OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(inner) = ty.strip_prefix(rust_types::OPTION_START).and_then(|rest| rest.strip_suffix(rust_types::GENERIC_CLOSE)) {
             if is_text(inner) {
                 choices.push((part.to_string(), std::iter::once(NONE).chain(TEXTS).map(str::to_string).collect()));
                 return chose(place, part, &format!("{value}.as_ref().map_or({NONE:?}, |given| {})", text_choice(GIVEN)));
@@ -229,12 +249,12 @@ impl Writer<'_, '_> {
             return lines;
         }
         // (C passes a fixed array only through a pointer, so it is by reference as an argument, by value in a structure.)
-        if let Some(element) = rust_types::array_element(ty.trim_start_matches('&')) {
+        if let Some(element) = rust_types::array_element(ty.trim_start_matches(rust_types::REFERENCE)) {
             return self.noted_elements(place, part, value, element, choices);
         }
         if let Some(element) = element_of(ty) {
-            let length = format!("{part}.len()");
-            let mut lines = chose(place, &length, &format!("length({value}.len())"));
+            let length = part_of(part, LENGTH_PART);
+            let mut lines = chose(place, &length, &format!("length({})", part_of(value, LENGTH_PART)));
             choices.push((length, owned(&LENGTHS)));
             lines.push_str(&self.noted_elements(place, part, value, element, choices));
             return lines;
@@ -250,63 +270,63 @@ impl Writer<'_, '_> {
         }
         if rust_types::INTEGERS.contains(&ty) || rust_types::FLOATS.contains(&ty) {
             choices.push((part.to_string(), owned(&NUMBERS)));
-            return chose(place, part, &format!("number(&{value}.to_string())"));
+            return chose(place, part, &number_choice(value));
         }
         // (An object of one kind, by reference: `LEFT_OUT`.)
         if OBJECT_STARTS.iter().any(|start| ty.starts_with(start)) {
             return String::new();
         }
-        let bare = ty.trim_start_matches('&');
-        let path = bare.split_once('<').map_or(bare, |(path, _)| path);
+        let bare = ty.trim_start_matches(rust_types::REFERENCE);
+        let path = bare.split_once(rust_types::GENERIC_OPEN).map_or(bare, |(path, _)| path);
         if path.ends_with(REFERENCE_SUFFIX) {
             return self.noted_reference(place, part, value, path, choices);
         }
         // The caller's bytes: how many there are (what they hold is the implementation's to write).
         if path.ends_with(LENT_BYTES) {
-            return self.noted_choice(place, &format!("{part}.len()"), &format!("{value}.bytes.len()"), rust_types::U64, choices);
+            return self.noted_choice(place, &part_of(part, LENGTH_PART), &part_of(value, LENT_LENGTH), rust_types::U64, choices);
         }
         // A GPU address and a descriptor are the interface's own structures, of an object and a number.
         if path.ends_with(GPU_ADDRESS) {
-            let resource = format!("{part}.{RESOURCE_FIELD}");
+            let resource = part_of(part, RESOURCE_FIELD);
             choices.push((resource.clone(), owned(&[UNLIKE_LAST])));
-            let offset = self.noted_choice(place, &format!("{part}.{OFFSET_FIELD}"), &format!("{value}.{OFFSET_FIELD}"), rust_types::U64, choices);
+            let offset = self.noted_choice(place, &part_of(part, OFFSET_FIELD), &part_of(value, OFFSET_FIELD), rust_types::U64, choices);
             return format!("addressed({place}, {resource:?}, {value}.{RESOURCE_FIELD}.identity());\n{offset}");
         }
         if path.ends_with(DESCRIPTOR) {
-            return self.noted_choice(place, &format!("{part}.{INDEX_FIELD}"), &format!("{value}.{INDEX_FIELD}"), rust_types::U32, choices);
+            return self.noted_choice(place, &part_of(part, INDEX_FIELD), &part_of(value, INDEX_FIELD), rust_types::U32, choices);
         }
         let shapes = self.shapes.borrow();
         if shapes.newtypes.contains(bare) {
             choices.push((part.to_string(), owned(&NUMBERS)));
-            return chose(place, part, &format!("number(&{value}.0.to_string())"));
+            return chose(place, part, &number_choice(&part_of(value, NUMBER_FIELD)));
         }
         if let Some(variants) = shapes.variants_of(bare) {
             choices.push((part.to_string(), variants.iter().map(|(name, _)| name.clone()).collect()));
             let mut arms = String::new();
             for (name, member) in &variants {
-                let below = self.noted_choice(place, &format!("{part}.{name}"), MEMBER, member, choices);
+                let below = self.noted_choice(place, &part_of(part, name), MEMBER, member, choices);
                 let _ = write!(arms, "{path}::{name}(member) => {{\n{}{below}}}\n", chose(place, part, &format!("{name:?}")));
             }
             return format!("match &{value} {{\n{arms}}}\n");
         }
         // A structure generic over its GPU addresses holds what its argument is.
-        let argument = bare.split_once('<').and_then(|(_, rest)| rest.strip_suffix('>')).unwrap_or_default();
+        let argument = bare.split_once(rust_types::GENERIC_OPEN).and_then(|(_, rest)| rest.strip_suffix(rust_types::GENERIC_CLOSE)).unwrap_or_default();
         // (A C union's Rust form is a structure of every member, each read from the same bytes.)
         let fields = shapes.members_of(bare).unwrap_or_else(|| {
             self.failures.borrow_mut().push(format!("CHOICES {place}({part}): {ty} is of no form CHOICES lists or leaves out"));
             Vec::new()
         });
         let held = |field_type: &str| if field_type == ADDRESS_PARAMETER { argument.to_string() } else { field_type.to_string() };
-        fields.iter().map(|(field, field_type)| self.noted_choice(place, &format!("{part}.{field}"), &format!("{value}.{field}"), &held(field_type), choices)).collect()
+        fields.iter().map(|(field, field_type)| self.noted_choice(place, &part_of(part, field), &part_of(value, field), &held(field_type), choices)).collect()
     }
 
     /// Returns the lines noting each choice of the elements, of type `element`, of `value`, and adds each to `choices`.
     ///
     /// `value` is a list or an array; that one of its elements is unlike the first is a choice of its own.
     fn noted_elements(&self, place: &str, part: &str, value: &str, element: &str, choices: &mut Vec<Choice>) -> String {
-        let part = format!("{part}[]");
+        let part = format!("{part}{ELEMENTS_MARK}");
         // An object by its identity, anything else by its `Debug`.
-        let shown = self.identity_of(ELEMENT, element).or_else(|| self.identity_of(ELEMENT, &format!("&{element}"))).unwrap_or_else(|| format!("format!(\"{{{ELEMENT}:?}}\")"));
+        let shown = self.identity_of(ELEMENT, element).or_else(|| self.identity_of(ELEMENT, &format!("{}{element}", rust_types::REFERENCE))).unwrap_or_else(|| format!("format!(\"{{{ELEMENT}:?}}\")"));
         choices.push((part.clone(), owned(&[UNLIKE])));
         let noted = chose(place, &part, &format!("{UNLIKE:?}"));
         let below = self.noted_choice(place, &part, ELEMENT, element, choices);
@@ -315,7 +335,7 @@ impl Writer<'_, '_> {
 
     /// Returns the lines noting the kind a reference of several kinds, `value` of the enum `path`, names.
     fn noted_reference(&self, place: &str, part: &str, value: &str, path: &str, choices: &mut Vec<Choice>) -> String {
-        let named = |kind: &crate::emit::Kind| (kind.name.clone(), format!("{}::{}", alias(self.g.apis[kind.api]), kind.name));
+        let named = |kind: &crate::emit::Kind| (kind.name.clone(), [alias(self.g.apis[kind.api]).as_str(), kind.name.as_str()].join(PATH_SEPARATOR));
         let kinds: BTreeSet<(String, String)> = match path.strip_suffix(REFERENCE_OF_EVERY_KIND) {
             Some(api) => self.g.kinds.iter().filter(|kind| alias(self.g.apis[kind.api]) == api).map(named).collect(),
             None => self.g.kinds_deriving(&self.enum_interface(path)).into_iter().map(|kind| named(&self.g.kinds[kind])).collect(),

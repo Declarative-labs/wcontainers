@@ -13389,11 +13389,15 @@ pub const OBJECT_PATHS: [(&str, &str); 0] = [];
 ///
 /// It leaves out, each for its reason:
 /// - which object of one kind an argument names: the driver holds one of each kind;
+/// - an object of no kind of these APIs: the driver holds none, and the tests of the serving glue pass one from C;
 /// - which heap a descriptor is of: the glue passes one of the type its method takes, and the driver holds one of each type;
 /// - which number other than zero a number, an enumeration or a handle is: the glue passes each the same way, or refuses it
 ///   by a rule with a test of its own;
+/// - which text other than the empty one: the glue copies each the same way, up to a length with a test of its own;
+/// - what the bytes a caller lends hold: the glue passes a view of them, whose reads and writes have tests of their own;
 /// - how many elements more than one a list has, and which of them are unlike the first;
-/// - which choices of two parts are made in one call.
+/// - which choices of two parts are made in one call;
+/// - a method no call of which reaches the implementation: a glue refuses it, answers it or keeps it (src/api.rs).
 pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (directx_graphics_infrastructure::names::IDXGI_ADAPTER4_GET_DESC3, "", &["called"]),
     (directx_graphics_infrastructure::names::IDXGI_ADAPTER3_REGISTER_HARDWARE_CONTENT_PROTECTION_TEARDOWN_STATUS_EVENT, "", &["called"]),
