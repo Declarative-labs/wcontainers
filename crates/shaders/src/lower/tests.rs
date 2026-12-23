@@ -557,20 +557,23 @@ fn a_pixel_programs_texel_helpers_are_at_its_helper_binding() {
         storage_formats: vec![(1, Format::Rgba32Float)],
         ..Default::default()
     };
-    for (name, key) in [("ps_texel_read", typed), ("ps_texel_image", image)] {
+    let view = HelperValue::TexelBufferView {
+        set: 1,
+        binding: 32,
+    };
+    let layout = HelperValue::TexelLayout { slot: 1 };
+    for (name, key, helper) in [
+        ("ps_texel_read", typed, view),
+        ("ps_texel_image", image, layout),
+    ] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/linux")
             .join(format!("{name}.dxbc"));
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let c = crate::convert(crate::Source::Dxbc(&bytes), &key, None)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let texel_helper = c.reflection.helpers.iter().any(|h| {
-            matches!(
-                h.value,
-                HelperValue::TexelBufferView { .. } | HelperValue::TexelLayout { slot: 1 }
-            )
-        });
-        assert!(texel_helper, "{name}: {:?}", c.reflection.helpers);
+        let helpers: Vec<_> = c.reflection.helpers.iter().map(|h| h.value).collect();
+        assert_eq!(helpers, [helper], "{name}");
         let bindings: Vec<u32> = c.modules[0]
             .module
             .global_variables

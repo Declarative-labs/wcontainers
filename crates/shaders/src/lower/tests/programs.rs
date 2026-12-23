@@ -2662,3 +2662,411 @@ fn a_descriptor_names_its_element() {
         "{refused:?}"
     );
 }
+
+/// The variable of the binding of slot `slot` of kind `kind`.
+fn bound(m: &Module, kind: SlotKind, slot: u32) -> Handle<GlobalVariable> {
+    let binding = SLOT_KINDS[kind as usize].first_binding + slot;
+    let mut globals = m.global_variables.iter();
+    let found = globals.find(|(_, g)| g.binding.as_ref().is_some_and(|b| b.binding == binding));
+    found.expect("a bound variable").0
+}
+
+/// The size of a texture picked from an array at run time is the picked element's own, its layers beside it.
+#[test]
+fn a_picked_textures_size_keeps_its_two_parts_apart() {
+    let of = |size| Basic { scalar: U32, size };
+    let sized = Ty {
+        dims: Vec::new(),
+        members: vec![of(2), of(1)],
+    };
+    let extract = |name: &str, n: u8, at: &str| {
+        op(name, code::COMPOSITE_EXTRACT, ty(U32, n), &["x", at], &[])
+    };
+    let p = compute(
+        &[
+            resource(
+                "texture",
+                code::DCL_SRV,
+                ty(F32, 1),
+                &[0, 4, 3, kind::IMAGE_2D_ARRAY],
+            ),
+            lds("i", ty(U32, 1)),
+            lds("o", ty(U32, 2)),
+            lds("n", ty(U32, 1)),
+        ],
+        &[
+            load("at", ty(U32, 1), "i", ""),
+            op("t", code::DESCRIPTOR_LOAD, VOID, &["texture", "at"], &[]),
+            op("x", code::IMAGE_QUERY_SIZE, sized, &["t", "0"], &[]),
+            extract("size", 2, "0"),
+            extract("layers", 1, "1"),
+            store("o", "", "size"),
+            store("n", "", "layers"),
+            returns(),
+        ],
+    );
+    let (m, _) = p.lowered(&VariantKey::default());
+    // An index past the array takes the last element.
+    for (index, element) in [(0, 0), (1, 1), (2, 2), (9, 2)] {
+        let slot = 4 + element;
+        let picked = bound(&m, SlotKind::Texture, slot);
+        let mut machine = Machine::new(&m).textured(|t| match t {
+            Texture::Size { image, level } if *image == picked => {
+                assert_eq!(level, &Some(u(0)));
+                parts(u, &[10 * slot, 20 * slot])
+            }
+            Texture::Layers(image) if *image == picked => u(slot),
+            other => panic!("{other:?}"),
+        });
+        machine.set(&p.variable("i"), u(index));
+        machine.enter(Vec::new());
+        let size = machine.global(&p.variable("o"));
+        assert_eq!(size, &parts(u, &[10 * slot, 20 * slot]), "{index}");
+        assert_eq!(machine.global(&p.variable("n")), &u(slot), "{index}");
+    }
+}
+
+/// The storage texture `texels_through_buffer` names is written through a buffer of its texels, at any of the
+/// kind's slots, and the one beside it is a texture still.
+#[test]
+fn a_storage_texture_named_at_any_slot_goes_through_a_buffer() {
+    let slots = [0u32, 1, 31, 32, 62, 63];
+    for (k, &named) in slots.iter().enumerate() {
+        let other = slots[(k + 1) % slots.len()];
+        let texture = |name: &str, slot: u32| {
+            let lits = [0, slot.into(), 1, kind::IMAGE_2D, ir::uav::WRITE_ONLY];
+            resource(name, code::DCL_UAV, ty(U32, 1), &lits)
+        };
+        let p = compute(
+            &[texture("a", named), texture("b", other)],
+            &[
+                descriptor("s", "a"),
+                descriptor("t", "b"),
+                op(
+                    "",
+                    code::IMAGE_STORE,
+                    VOID,
+                    &["s", "", "2,1", "7,7,7,7"],
+                    &[],
+                ),
+                op(
+                    "",
+                    code::IMAGE_STORE,
+                    VOID,
+                    &["t", "", "3,2", "8,8,8,8"],
+                    &[],
+                ),
+                returns(),
+            ],
+        );
+        let (m, reflection) = p.lowered(&VariantKey {
+            texels_through_buffer: 1 << named,
+            storage_formats: vec![(named, Format::R32Uint), (other, Format::R32Uint)],
+            ..Default::default()
+        });
+        let layout = HelperValue::TexelLayout { slot: named };
+        let helpers: Vec<_> = reflection.helpers.iter().map(|h| h.value).collect();
+        assert_eq!(helpers, [layout], "{named} beside {other}");
+        let mut machine = Machine::new(&m);
+        // Rows of four texels, a view of four by four.
+        machine.set(
+            crate::build::HELPERS,
+            Value::Parts(vec![Value::Parts(vec![
+                parts(u, &[4, 4, 4, 4]),
+                parts(u, &[1, 0, 0, 0]),
+            ])]),
+        );
+        let [buffer, image] = [named, other].map(|slot| bound(&m, SlotKind::Storage, slot));
+        machine.globals.insert(buffer, parts(u, &[0; 16]));
+        machine.enter(Vec::new());
+        let mut want = [0; 16];
+        want[6] = 7;
+        assert_eq!(machine.globals[&buffer].words(), want, "{named}");
+        let stored = Texture::Store {
+            image,
+            coordinate: parts(u, &[3, 2]),
+            layer: None,
+            value: parts(u, &[8; 4]),
+        };
+        assert_eq!(machine.textures, [stored], "{named} beside {other}");
+    }
+}
+
+/// A sampler's state as the helper block holds it, of what a level of detail depends on: whether its mip filter
+/// is linear, its anisotropy, its range of levels and its bias.
+#[derive(Clone, Copy, Debug)]
+struct Sampling {
+    mip_linear: bool,
+    anisotropy: u32,
+    range: [f32; 2],
+    bias: f32,
+    /// The texture's own clamp, where the variant says it has one.
+    least: Option<f32>,
+    levels: u32,
+}
+
+const SAMPLING: Sampling = Sampling {
+    mip_linear: true,
+    anisotropy: 1,
+    range: [0.0, 100.0],
+    bias: 0.0,
+    least: None,
+    levels: 7,
+};
+
+/// The slots of the texture and the sampler the queries below name.
+const QUERIED: u32 = 70;
+const THROUGH: u32 = 3;
+/// The queried texture's size at level 0.
+const QUERIED_SIZE: [u32; 3] = [64, 32, 16];
+
+/// What the instruction `asking` named `x`, of the texture `t`, the sampler `s` and the coordinate `at`, gives a
+/// pixel whose coordinate moves by the texels `dx` to the right and `dy` down (`axes` of them), and the texture
+/// operations it does.
+fn queried(
+    asking: Row,
+    axes: usize,
+    [dx, dy]: [[f32; 3]; 2],
+    of: &Sampling,
+) -> (Vec<Texture>, Value) {
+    let k = if axes == 3 {
+        kind::IMAGE_3D
+    } else {
+        kind::IMAGE_2D
+    };
+    let size = asking.ty.members[0].size;
+    let p = pixel(
+        &[
+            resource(
+                "texture",
+                code::DCL_SRV,
+                ty(F32, 1),
+                &[0, QUERIED.into(), 1, k],
+            ),
+            resource("sampler", code::DCL_SAMPLER, VOID, &[0, THROUGH.into(), 1]),
+            input("v", ty(F32, axes as u8), 0, 0),
+            output("o", ty(F32, size), 0),
+        ],
+        &[
+            descriptor("t", "texture"),
+            descriptor("s", "sampler"),
+            read("at", ty(F32, axes as u8), "v"),
+            asking,
+            write("o", "x"),
+            returns(),
+        ],
+    );
+    let (m, reflection) = p.lowered(&VariantKey {
+        min_lod_clamped: u128::from(of.least.is_some()) << QUERIED,
+        ..Default::default()
+    });
+    let image = bound(&m, SlotKind::Texture, QUERIED);
+    let mut machine = Machine::new(&m).textured(|t| match t {
+        Texture::Size { image: i, .. } if *i == image => parts(u, &QUERIED_SIZE[..axes]),
+        Texture::Levels(i) if *i == image => u(of.levels),
+        Texture::Sample { image: i, .. } if *i == image => floats(&[0.0; 4]),
+        other => panic!("{other:?}"),
+    });
+    let [least, most] = of.range.map(f32::to_bits);
+    let helpers = reflection.helpers.iter().map(|h| match h.value {
+        HelperValue::SamplerState { sampler: THROUGH } => Value::Parts(vec![
+            // The words no level depends on hold what would change one.
+            parts(u, &[7, 7, of.mip_linear.into(), 7]),
+            parts(u, &[7, 7, of.anisotropy, least]),
+            parts(u, &[most, 7, 7, 7]),
+        ]),
+        HelperValue::LodBias { sampler: THROUGH } => f(of.bias),
+        HelperValue::MinLod { texture: QUERIED } => {
+            parts(u, &[of.least.expect("a clamp").to_bits(), of.levels])
+        }
+        other => panic!("{other:?}"),
+    });
+    machine.set(crate::build::HELPERS, Value::Parts(helpers.collect()));
+    let v = |axis: usize| {
+        let n = QUERIED_SIZE.map(|n| n as f32)[axis];
+        slope([0.5, 0.5 + dx[axis] / n, 0.5 + dy[axis] / n])
+    };
+    let v = Value::Parts(
+        (0..4)
+            .map(|k| if k < axes { v(k) } else { f(0.0) })
+            .collect(),
+    );
+    machine.enter(arguments(&m, |_| v.clone()));
+    let o = machine.global(&p.variable("o")).clone();
+    (machine.textures, o)
+}
+
+/// Gradients in texels and an anisotropy, with the level of detail Direct3D gives them (functional
+/// specification, 7.18.11): the binary logarithm of the longer one, or, through an anisotropic sampler, of the
+/// longer one over how many times it is as long as the other, at most the anisotropy.
+fn footprints() -> Vec<([[f32; 3]; 2], u32, f32)> {
+    let flat = |x: f32, y: f32| [x, y, 0.0];
+    vec![
+        ([flat(2.0, 0.0), flat(0.0, 1.0)], 1, 1.0),
+        ([flat(0.0, 1.0), flat(4.0, 0.0)], 1, 2.0),
+        ([flat(3.0, 4.0), flat(1.0, 0.0)], 1, 5.0f32.log2()),
+        ([flat(0.0, 0.5), flat(0.25, 0.0)], 1, -1.0),
+        ([flat(8.0, 0.0), flat(0.0, 2.0)], 16, 1.0),
+        ([flat(0.0, 2.0), flat(8.0, 0.0)], 16, 1.0),
+        ([flat(8.0, 0.0), flat(0.0, 2.0)], 2, 2.0),
+        ([flat(5.0, 0.0), flat(0.0, 2.0)], 16, 1.0),
+        ([flat(4.0, 0.0), flat(0.0, 4.0)], 16, 2.0),
+        ([flat(8.0, 0.0), flat(0.0, 0.0)], 16, 3.0),
+    ]
+}
+
+/// `lod` gives the level of detail of the coordinate's own slopes with the sampler's bias, and the one clamped
+/// to the sampler's levels, not below the texture's clamp, and to the levels there are; a point mip filter's is
+/// the nearest level, a half going up.
+#[test]
+fn a_level_of_detail_is_the_samplers_and_the_textures() {
+    let ask = || {
+        op(
+            "x",
+            code::IMAGE_COMPUTE_LOD,
+            ty(F32, 2),
+            &["t", "s", "at"],
+            &[],
+        )
+    };
+    let of = |gradients, axes, sampling: &Sampling, own: f32| {
+        let (_, o) = queried(ask(), axes, gradients, sampling);
+        let [clamped, unclamped] = o.floats()[..] else {
+            panic!("{o:?}")
+        };
+        let level = own + sampling.bias;
+        assert!((unclamped - level).abs() < 1e-5, "{unclamped} of {level}");
+        let mut want = level.max(sampling.range[0]).min(sampling.range[1]);
+        want = want.max(sampling.least.unwrap_or(0.0));
+        want = want.max(0.0).min(sampling.levels as f32 - 1.0);
+        if !sampling.mip_linear {
+            want = (want + 0.5).floor();
+        }
+        assert!(
+            (clamped - want).abs() < 1e-5,
+            "{clamped} of {want}: {gradients:?} {sampling:?}"
+        );
+    };
+    for (gradients, anisotropy, own) in footprints() {
+        for bias in [0.0, 1.25, -2.25] {
+            for (range, least, levels) in [
+                ([0.0, 100.0], None, 7),
+                ([1.75, 100.0], None, 7),
+                ([-5.0, 0.25], None, 7),
+                ([0.0, 100.0], Some(2.75), 7),
+                // The texture's clamp holds past the sampler's largest level.
+                ([0.0, 1.0], Some(2.75), 7),
+                ([0.0, 100.0], None, 2),
+            ] {
+                for mip_linear in [true, false] {
+                    let sampling = Sampling {
+                        mip_linear,
+                        anisotropy,
+                        range,
+                        bias,
+                        least,
+                        levels,
+                    };
+                    of(gradients, 2, &sampling, own);
+                }
+            }
+        }
+    }
+    // A volume's third axis counts.
+    let deep = [[1.0, 0.0, 0.0], [2.0, 3.0, 6.0]];
+    of(deep, 3, &SAMPLING, 7.0f32.log2());
+    // A level is taken to eight bits of fraction before the nearest is chosen.
+    for (bias, nearest) in [(0.499, 2.0), (0.497, 1.0)] {
+        let sampling = Sampling {
+            mip_linear: false,
+            bias,
+            ..SAMPLING
+        };
+        let gradients = [[2.0, 0.0, 0.0], [0.0; 3]];
+        let (_, o) = queried(ask(), 2, gradients, &sampling);
+        assert_eq!(o.floats()[0], nearest, "{bias}");
+    }
+}
+
+/// A sample under Direct3D's clamp is taken through gradients that give its level of detail or the clamp's,
+/// whichever is higher, once the device adds the sampler's bias: the sample's own, scaled to its own bias; those
+/// of one texel of the clamp's level along each axis; or, through an anisotropic sampler, its own made longer
+/// together, so that the footprint keeps its shape.
+#[test]
+fn a_clamped_samples_gradients_give_the_clamp_or_its_own_level() {
+    // Of the level: the longer over its ratio to the other, as `footprints` has them.
+    let level = |gradients: [Vec<f32>; 2], axes: usize, anisotropy: u32| {
+        let length = |g: &[f32]| {
+            let texels = (0..axes).map(|k| (g[k] * QUERIED_SIZE[k] as f32).powi(2));
+            texels.sum::<f32>().sqrt()
+        };
+        let [x, y] = gradients.map(|g| length(&g));
+        let (longer, shorter) = (x.max(y), x.min(y));
+        match anisotropy > 1 && shorter > 0.0 {
+            true => (longer / (longer / shorter).min(anisotropy as f32)).log2(),
+            false => longer.log2(),
+        }
+    };
+    let taken = |clamp: f32, shift: f32, axes: usize, gradients, sampling: &Sampling| {
+        let [bias, clamp] = [shift, clamp].map(|v| format!("{v:?}f"));
+        let row = op(
+            "x",
+            code::IMAGE_SAMPLE,
+            ty(F32, 4),
+            &["t", "s", "", "at", "", "", &bias, &clamp, "", "", ""],
+            &[],
+        );
+        let (done, _) = queried(row, axes, gradients, sampling);
+        match done.last() {
+            Some(Texture::Sample {
+                level: Level::Gradient(x, y),
+                ..
+            }) => [x.floats(), y.floats()],
+            other => panic!("{other:?}"),
+        }
+    };
+    let deep = [[1.0, 0.0, 0.0], [2.0, 3.0, 6.0]];
+    let flat = footprints().into_iter().map(|(g, a, own)| (2, g, a, own));
+    for (axes, gradients, anisotropy, own) in flat.chain([(3, deep, 1, 7.0f32.log2())]) {
+        let slopes = gradients.map(|g| {
+            let axis = |k: usize| g[k] / QUERIED_SIZE[k] as f32;
+            (0..axes).map(axis).collect::<Vec<f32>>()
+        });
+        for bias in [0.0, 1.0, -1.5] {
+            for shift in [0.0, 0.5, -2.0] {
+                for clamp in [0.0, 2.5, 5.0] {
+                    let sampling = Sampling {
+                        anisotropy,
+                        bias,
+                        ..SAMPLING
+                    };
+                    let got = taken(clamp, shift, axes, gradients, &sampling);
+                    let own = own + bias + shift;
+                    let what = format!("{gradients:?} {sampling:?} shift {shift} clamp {clamp}");
+                    let given = level(got.clone(), axes, anisotropy) + bias;
+                    assert!((given - own.max(clamp)).abs() < 1e-4, "{given}: {what}");
+                    if own < clamp && anisotropy == 1 {
+                        // One texel along x and one along y.
+                        let texel = |k: usize| (clamp - bias).exp2() / QUERIED_SIZE[k] as f32;
+                        let mut want = [vec![0.0; axes], vec![0.0; axes]];
+                        want[0][0] = texel(0);
+                        want[1][1] = texel(1);
+                        assert_eq!(got, want, "{what}");
+                        continue;
+                    }
+                    let scale = (own.max(clamp) - own + shift).exp2();
+                    for (got, own) in got.iter().flatten().zip(slopes.iter().flatten()) {
+                        assert!((got - own * scale).abs() < 1e-4 * scale, "{got}: {what}");
+                    }
+                }
+            }
+        }
+    }
+    // A coordinate that does not move has no footprint to make longer.
+    let sampling = Sampling {
+        anisotropy: 16,
+        ..SAMPLING
+    };
+    let got = taken(2.0, 0.0, 2, [[0.0; 3]; 2], &sampling);
+    assert_eq!(got, [vec![4.0 / 64.0, 0.0], vec![0.0, 4.0 / 32.0]]);
+}
