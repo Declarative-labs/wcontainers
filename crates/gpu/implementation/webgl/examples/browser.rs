@@ -323,6 +323,7 @@ shared!(
     programs_combine_and_convert_booleans_known_at_run_time,
     stencil_copies_take_each_field_of_their_own_region,
     generate_mips_fills_the_levels_each_call_names,
+    a_write_after_each_operation_lands_after_it,
     a_copy_takes_none_of_the_state_of_the_draw_before,
     a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before,
     a_draw_after_a_depth_write_takes_its_own_program,

@@ -17907,6 +17907,237 @@ pub fn blocks_at_one_binding_of_two_sets_are_read_apart<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A write recorded after an operation lands after it, whichever object of the operation it names: what was copied, cleared,
+/// drawn or resolved is of the bytes held before the write, and the object written holds the write's.
+pub fn a_write_after_each_operation_lands_after_it<B: Gpu>(mut b: B) {
+    let [old, new, other] = [3, 90, 160].map(|seed| pattern(64, seed));
+    let usage = BufferUsage::VERTEX | BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let modes = [WriteMode::Ordered, WriteMode::Discard];
+    // Every object holds its first bytes before the operation is recorded.
+    let held = |b: &mut B, bytes: &[u8]| {
+        let made = buffer(b, bytes.len() as u64, usage);
+        b.write_buffer(&made, 0, bytes, WriteMode::Discard);
+        made
+    };
+    for mode in modes {
+        for source in [true, false] {
+            let (src, dst) = (held(&mut b, &old), held(&mut b, &other));
+            b.submit();
+            b.copy_buffer(&src, 0, &dst, 0, 64);
+            b.write_buffer(if source { &src } else { &dst }, 0, &new, mode);
+            let want = if source { [&new, &old] } else { [&old, &new] };
+            for (what, want) in [&src, &dst].into_iter().zip(want) {
+                let got = read_buffer(&mut b, what, 0, 64);
+                assert_eq!(&got, want, "a buffer copy, {mode:?}, the source {source}");
+            }
+        }
+    }
+    let cleared = held(&mut b, &old);
+    b.submit();
+    b.clear_buffer(&cleared, 0, 64, &[0; 4]);
+    b.write_buffer(&cleared, 16, &new[..16], WriteMode::Ordered);
+    let mut want = vec![0; 64];
+    want[16..32].copy_from_slice(&new[..16]);
+    assert_eq!(read_buffer(&mut b, &cleared, 0, 64), want, "a clear");
+
+    // Textures of 4 by 4 texels, of colours, of depth and of stencil, each texel of values the format holds exactly.
+    let eighths = |seed: u32| -> Vec<u8> {
+        let depth = |i: u32| ((i * 3 + seed) % 9) as f32 / 8.0;
+        (0..16).flat_map(|i| depth(i).to_le_bytes()).collect()
+    };
+    let kinds = [
+        (Format::Rgba8Unorm, false, 4, [old, new, other]),
+        (Format::Depth32Float, false, 4, [1, 2, 5].map(eighths)),
+        (
+            Format::Depth24PlusStencil8,
+            true,
+            1,
+            [7, 100, 201].map(|seed| pattern(16, seed)),
+        ),
+    ];
+    for (format, stencil, texel, [old, new, other]) in kinds {
+        let uses = b.caps().formats.uses[format as usize];
+        if !uses.contains(FormatUse::COPY_OUT) {
+            continue;
+        }
+        let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+        fn whole<B: Gpu>(texture: &B::Texture, stencil: bool) -> TextureRegion<'_, B> {
+            TextureRegion {
+                stencil,
+                ..region(texture, 0, 0, 0, 0)
+            }
+        }
+        let all = extent(4, 4, 1);
+        let write = |b: &mut B, texture: &B::Texture, bytes: &[u8], mode| {
+            b.write_texture(&whole(texture, stencil), all, bytes, 4 * texel, 4, mode);
+        };
+        let made = |b: &mut B, bytes: &[u8]| {
+            let made = texture(b, format, (4, 4), 1, 1, usage);
+            write(b, &made, bytes, WriteMode::Ordered);
+            made
+        };
+        fn rows<B: Gpu>(buffer: &B::Buffer, texel: u32) -> CopyBufferTexture<'_, B> {
+            CopyBufferTexture {
+                buffer,
+                offset: 0,
+                row_pitch: 4 * texel,
+                rows_per_layer: 4,
+            }
+        }
+        let size = 16 * texel as usize;
+        for source in [true, false] {
+            let want = if source { [&new, &old] } else { [&old, &new] };
+            let what = format!("{format:?}, stencil {stencil}, the source {source}");
+            let (src, dst) = (made(&mut b, &old), made(&mut b, &other));
+            b.submit();
+            // A copy between textures names no aspect: it moves both.
+            b.copy_texture(&whole(&src, false), &whole(&dst, false), all);
+            write(
+                &mut b,
+                if source { &src } else { &dst },
+                &new,
+                WriteMode::Ordered,
+            );
+            for (texture, want) in [&src, &dst].into_iter().zip(want) {
+                let got = read_texture(&mut b, whole(texture, stencil), all, texel as usize);
+                assert_eq!(&got, want, "a texture copy of {what}");
+            }
+
+            let (src, dst) = (held(&mut b, &old), made(&mut b, &other));
+            b.submit();
+            b.copy_buffer_to_texture(&rows(&src, texel), &whole(&dst, stencil), all);
+            match source {
+                true => b.write_buffer(&src, 0, &new, WriteMode::Ordered),
+                false => write(&mut b, &dst, &new, WriteMode::Ordered),
+            }
+            let got = read_buffer(&mut b, &src, 0, size as u64);
+            assert_eq!(&got, want[0], "the buffer of a copy into {what}");
+            let got = read_texture(&mut b, whole(&dst, stencil), all, texel as usize);
+            assert_eq!(&got, want[1], "a copy into {what}");
+
+            let (src, dst) = (made(&mut b, &old), held(&mut b, &other));
+            b.submit();
+            b.copy_texture_to_buffer(&whole(&src, stencil), &rows(&dst, texel), all);
+            match source {
+                true => write(&mut b, &src, &new, WriteMode::Ordered),
+                false => b.write_buffer(&dst, 0, &new, WriteMode::Ordered),
+            }
+            let got = read_texture(&mut b, whole(&src, stencil), all, texel as usize);
+            assert_eq!(&got, want[0], "the texture of a copy out of {what}");
+            let got = read_buffer(&mut b, &dst, 0, size as u64);
+            assert_eq!(&got, want[1], "a copy out of {what}");
+        }
+        // A read back holds what the texture held when it was recorded.
+        let texture = made(&mut b, &old);
+        b.submit();
+        let source = ReadSource::Texture {
+            region: whole(&texture, stencil),
+            extent: all,
+        };
+        let held = b.read_back(&source).expect("read_back");
+        write(&mut b, &texture, &new, WriteMode::Ordered);
+        b.submit();
+        b.wait_read(&held);
+        let mut got = vec![0; size];
+        b.finish_read(held, &mut got);
+        assert_eq!(got, old, "a read back of {format:?}, stencil {stencil}");
+    }
+
+    // A pass's target, and a resolve's.
+    let bytes = pattern(64, 45);
+    let write = |b: &mut B, t: &B::Texture| {
+        let at = region(t, 0, 0, 0, 0);
+        b.write_texture(&at, extent(4, 4, 1), &bytes, 16, 4, WriteMode::Ordered);
+    };
+    let target = |b: &mut B| {
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+        let made = texture(b, Format::Rgba8Unorm, (4, 4), 1, 1, usage);
+        let seen = view(b, &made, Format::Rgba8Unorm);
+        (made, seen)
+    };
+    let (t, v) = target(&mut b);
+    b.submit();
+    b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear(f32_bits([1.0; 4]))));
+    b.end_pass();
+    write(&mut b, &t);
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 4);
+    assert_eq!(got, bytes, "a pass's target");
+    if let Some((ms, samples)) = four_sample_target(&mut b, 4) {
+        let (t, _) = target(&mut b);
+        b.begin_pass(&color_pass::<B>(
+            &samples,
+            LoadOp::Clear(f32_bits([1.0; 4])),
+        ));
+        b.end_pass();
+        b.submit();
+        let [from, to] = [&ms, &t].map(|t| region(t, 0, 0, 0, 0));
+        b.resolve(&from, &to, Format::Rgba8Unorm);
+        write(&mut b, &t);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(4, 4, 1), 4);
+        assert_eq!(got, bytes, "a resolve's target");
+    }
+
+    // The arguments and the words of a dispatch.
+    if b.caps()
+        .features
+        .contains(Features::COMPUTE | Features::INDIRECT)
+    {
+        let made = |b: &mut B, usage, values: &[u32]| {
+            let usage = usage | BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+            let made = buffer(b, values.len() as u64 * 4, usage);
+            b.write_buffer(&made, 0, &words(values), WriteMode::Discard);
+            made
+        };
+        let cs = shader(&mut b, ADD_ONE, "cs", ShaderStage::Compute);
+        let program = b
+            .create_program(&Program::Compute(&cs))
+            .expect("create_program");
+        for arguments in [true, false] {
+            let out = made(&mut b, BufferUsage::STORAGE, &[10, 20, 30, 40]);
+            let args = made(&mut b, BufferUsage::INDIRECT, &[3, 1, 1]);
+            let range = BufferRange {
+                buffer: &out,
+                offset: 0,
+                size: 16,
+            };
+            let set = b.create_binding_set(&[BindingEntry {
+                binding: 160,
+                stages: StageSet::COMPUTE,
+                resource: BindingResource::StorageBuffer {
+                    range,
+                    writable: true,
+                },
+            }]);
+            let set = set.expect("create_binding_set");
+            b.submit();
+            let groups = DispatchGroups::Indirect {
+                args: &args,
+                offset: 0,
+            };
+            b.dispatch(&DispatchCall {
+                program: &program,
+                bindings: [Some(&set), None, None, None],
+                immediates: &[],
+                groups,
+            })
+            .expect("dispatch");
+            let want = match arguments {
+                true => {
+                    b.write_buffer(&args, 0, &words(&[1, 1, 1]), WriteMode::Ordered);
+                    [11, 21, 31, 40]
+                }
+                false => {
+                    b.write_buffer(&out, 0, &words(&[5, 6, 7, 8]), WriteMode::Ordered);
+                    [5, 6, 7, 8]
+                }
+            };
+            let got = read_buffer(&mut b, &out, 0, 16);
+            assert_eq!(got, words(&want), "a dispatch, its arguments {arguments}");
+        }
+    }
+    ok(&mut b);
+}
+
 /// Copies over a target after draws with blending, a write mask, culling or edges, and states the picture each time.
 pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     // A copy takes none of the state of the draw before it: a 4 by 4 `rgba8unorm` target cleared to 0.6 is
@@ -19176,6 +19407,11 @@ macro_rules! tests {
         #[test]
         fn generate_mips_fills_the_levels_each_call_names() {
             $crate::generate_mips_fills_the_levels_each_call_names($value);
+        }
+
+        #[test]
+        fn a_write_after_each_operation_lands_after_it() {
+            $crate::a_write_after_each_operation_lands_after_it($value);
         }
 
         #[test]
