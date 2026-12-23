@@ -15,7 +15,7 @@ use wcontainers_memory_write_logs::allocation_ownership::{
     AddressSpaceLoc, AddressSpaceToken as _, AllocationAttachmentFraction,
 };
 use wcontainers_memory_write_logs::memory_allocation::{
-    ByteValue, MemoryAllocationIdentifier, MemoryAllocationLoc,
+    AccessTurnLoc, ByteValue, MemoryAllocationIdentifier,
 };
 use wcontainers_memory_write_logs::memory_writer::{
     AddressSpaceMembership, AddressSpaceMembershipToken as _, MemoryWriter,
@@ -106,6 +106,7 @@ pub trait AddressSpaceSource<Memory: wcontainers_memory::Memory>: Sized + Machin
                 ).core_account().core_index()
                 &&& address_space.is_accounted_for()
                 &&& address_space.kept_membership_fraction() == 1real
+                &&& address_space.relevant_turns() == Set::<AccessTurnLoc>::empty()
             },
         no_unwind
     ;
@@ -134,6 +135,7 @@ pub trait AddressSpaceSource<Memory: wcontainers_memory::Memory>: Sized + Machin
             final(address_space).kept_membership_fraction() == old(
                 address_space,
             ).kept_membership_fraction(),
+            final(address_space).relevant_turns() == old(address_space).relevant_turns(),
             final(address_space).account().accounting() == old(
                 address_space,
             ).account().accounting(),
@@ -215,6 +217,9 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
     /// The fraction of the address space's membership that this instance keeps.
     spec fn kept_membership_fraction(&self) -> real;
 
+    /// The turns that a memory writer needs to access every allocation in the address space.
+    spec fn relevant_turns(&self) -> Set<AccessTurnLoc>;
+
     /// Whether the account holds exactly the fraction of each allocation that the memory shards and dropped memory shards have.
     spec fn is_accounted_for(&self) -> bool;
 
@@ -225,6 +230,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
             after.capability() == self.capability(),
             after.account() == self.account(),
             after.kept_membership_fraction() == self.kept_membership_fraction(),
+            after.relevant_turns() == self.relevant_turns(),
             keeps_presumed_translation_lookaside_buffers(
                 self.state(),
                 self.presumed_translation_lookaside_buffers(),
@@ -342,6 +348,34 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
     > as MemoryWriter>::AddressSpaceToken)
         ensures
             token.identity() == self.capability().identity(),
+            token.relevant_turns() == self.relevant_turns(),
+    ;
+
+    /// Adds a turn to the relevant turns of the address space.
+    proof fn add_relevant_turn(
+        tracked &mut self,
+        tracked memory_writer: &mut MemoryWriterOf<Memory>,
+        turn: AccessTurnLoc,
+    )
+        requires
+            old(memory_writer).writer_state().has_all_membership(old(self).capability().identity()),
+        ensures
+            final(self).state() == old(self).state(),
+            final(self).capability() == old(self).capability(),
+            final(self).presumed_translation_lookaside_buffers() == old(
+                self,
+            ).presumed_translation_lookaside_buffers(),
+            final(self).dropped_memory_shards() == old(self).dropped_memory_shards(),
+            final(self).next_drop_epoch() == old(self).next_drop_epoch(),
+            final(self).account() == old(self).account(),
+            final(self).kept_membership_fraction() == old(self).kept_membership_fraction(),
+            final(self).relevant_turns() == old(self).relevant_turns().insert(turn),
+            wcontainers_memory_write_logs::memory_writer::is_relevant_turn_added(
+                final(memory_writer).writer_state(),
+                old(memory_writer).writer_state(),
+                old(self).capability().identity(),
+                turn,
+            ),
     ;
 
     /// Gives all the membership that the address space keeps to the memory writer.
@@ -358,6 +392,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
             final(self).next_drop_epoch() == old(self).next_drop_epoch(),
             final(self).account() == old(self).account(),
             final(self).kept_membership_fraction() == 0real,
+            final(self).relevant_turns() == old(self).relevant_turns(),
             exists|joined: AddressSpaceMembership| #[trigger]
                 wcontainers_memory_write_logs::memory_writer::is_membership_begun(
                     final(memory_writer).writer_state(),
@@ -365,7 +400,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
                     old(self).capability().identity(),
                     joined,
                 ) && joined.membership_fraction == old(self).kept_membership_fraction()
-                    && joined.turns == Set::<MemoryAllocationLoc>::empty(),
+                    && joined.relevant_turns == old(self).relevant_turns(),
     ;
 
     /// Keeps a membership of the address space that no memory writer holds.
@@ -375,7 +410,6 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
     )
         requires
             token.address_space() == old(self).capability().identity(),
-            token.membership().turns == Set::<MemoryAllocationLoc>::empty(),
         ensures
             final(self).state() == old(self).state(),
             final(self).capability() == old(self).capability(),
@@ -387,6 +421,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
             final(self).account() == old(self).account(),
             final(self).kept_membership_fraction() == old(self).kept_membership_fraction()
                 + token.membership().membership_fraction,
+            final(self).relevant_turns() == old(self).relevant_turns(),
     ;
 
     fn as_capability(&self) -> (capability: &Self::AddressSpaceCapability)
@@ -512,6 +547,7 @@ pub trait AddressSpace<Memory: wcontainers_memory::Memory>: Sized + MachineOwned
             final(self).capability() == old(self).capability(),
             final(self).account() == old(self).account(),
             final(self).kept_membership_fraction() == old(self).kept_membership_fraction(),
+            final(self).relevant_turns() == old(self).relevant_turns(),
             final(self).presumed_translation_lookaside_buffers() == old(
                 self,
             ).presumed_translation_lookaside_buffers(),
@@ -720,27 +756,6 @@ pub open spec fn may_be_placed_in(
     let attachment = shard.backing.spec_view_target().attachment;
     &&& attachment.identifier.address_space == address_space
     &&& shard.permissions.data is ReadWrite ==> allows_every_write(attachment)
-}
-
-/// The `Serial` allocations of the address space's memory shards and of the old ones its joined cores may still use, each with the address space.
-pub open spec fn serial_allocations<
-    Memory: wcontainers_memory::Memory,
-    Space: AddressSpace<Memory>,
->(address_space: Space) -> Set<(AddressSpaceLoc, MemoryAllocationLoc)> {
-    address_space.state().values().union(
-        address_space.presumed_translation_lookaside_buffers().values().flatten().map(
-            |placed: (u64, MemoryShard<Memory::View>)| placed.1,
-        ),
-    ).filter(
-        |shard: MemoryShard<Memory::View>|
-            shard.backing.spec_view_target().attachment.ownership.allocation.policy.access_ordering is Serial,
-    ).map(
-        |shard: MemoryShard<Memory::View>|
-            (
-                address_space.capability().identity(),
-                shard.backing.spec_view_target().attachment.ownership.allocation.identifier.location,
-            ),
-    )
 }
 
 /// Whether the writer policy of the attachment's allocation allows every write through the attachment.

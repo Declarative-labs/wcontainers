@@ -10,11 +10,19 @@ pub ghost struct MemoryAllocationLoc(pub Loc);
 
 pub ghost struct MemoryWriterLoc(pub Loc);
 
+/// Identifies one turn, which any number of `Serial` allocations can name.
+pub ghost struct AccessTurnLoc(pub Loc);
+
+/// One turn among many, whose ownership a memory writer needs a fraction of to access the `Serial` allocations that name it.
+pub tracked struct AccessTurn {}
+
 /// The order in which the writers of an allocation may access it.
 #[derive(Clone, Copy)]
 pub enum AccessOrdering {
     /// Only one writer may access the allocation at a time.
-    Serial,
+    ///
+    /// A writer signals that by having all of the turn's ownership.
+    Serial { turn: Ghost<AccessTurnLoc> },
     /// Many writers may access the allocation in parallel.
     Parallel,
 }

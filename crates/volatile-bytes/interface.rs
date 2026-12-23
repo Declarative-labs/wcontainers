@@ -28,6 +28,14 @@ pub trait VolatileBytes {
             self.spec_view_target().attachment.owns_its_allocation(),
     ;
 
+    /// Returns a reference to the fraction of the attachment that these bytes are reached through.
+    proof fn borrow_attachment(tracked &self) -> (tracked attachment:
+        &<Self::MemoryWriter as MemoryWriter>::AllocationAttachmentFractionToken)
+        ensures
+            attachment.attachment() == self.spec_view_target().attachment,
+            attachment.attachment().owns_its_allocation(),
+    ;
+
     fn len(&self) -> (length: u64)
         ensures
             length == self.spec_view_target().length,
@@ -213,14 +221,6 @@ pub trait VolatileBytesMut: VolatileBytes + Sized {
 
 /// Volatile bytes whose memory several views may hold at once.
 pub trait SharedVolatileBytesMut: VolatileBytesMut {
-    /// Returns a reference to the fraction of the attachment that these bytes are reached through.
-    proof fn borrow_attachment(tracked &self) -> (tracked attachment:
-        &<Self::MemoryWriter as MemoryWriter>::AllocationAttachmentFractionToken)
-        ensures
-            attachment.attachment() == self.spec_view_target().attachment,
-            attachment.attachment().owns_its_allocation(),
-    ;
-
     /// Returns another view of `length` of the bytes from `offset`.
     fn slice(&mut self, offset: u64, length: u64) -> (sliced: Self)
         requires
@@ -306,7 +306,6 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
         tracked &mut self,
         tracked copy: &mut Self,
         tracked credit: vstd::invariant::OpenInvariantCredit,
-        tracked memory_writer: &Self::MemoryWriter,
         tracked address_space: &<Self::MemoryWriter as MemoryWriter>::AddressSpaceToken,
         ownership_fraction: real,
     )
@@ -319,8 +318,9 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
             ).spec_view_target().attachment.ownership.ownership_fraction,
             old(
                 self,
-            ).spec_view_target().attachment.ownership.allocation.policy.access_ordering is Serial
-                ==> memory_writer.writer_state().has_all_membership(address_space.identity()),
+            ).spec_view_target().attachment.ownership.allocation.policy.access_ordering matches AccessOrdering::Serial {
+                turn,
+            } ==> address_space.relevant_turns().contains(turn@),
         ensures
             final(self).spec_view_target() == (MemoryViewTarget {
                 attachment: AllocationAttachmentFraction {
@@ -416,6 +416,10 @@ pub trait SharedVolatileBytesMut: VolatileBytesMut {
         requires
             self.spec_view_target().attachment.attachment_fraction == 1real,
             may_replace_policy(memory_writer.writer_state(), self.spec_view_target().attachment),
+            policy@.access_ordering matches AccessOrdering::Serial { turn }
+                ==> memory_writer.writer_state().membership(
+                self.spec_view_target().attachment.identifier.address_space,
+            ).relevant_turns.contains(turn@),
         ensures
             replaced.spec_view_target().start == self.spec_view_target().start,
             replaced.spec_view_target().length == self.spec_view_target().length,

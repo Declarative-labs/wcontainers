@@ -4519,7 +4519,6 @@ dependencies = [
  "wcontainers-core-account",
  "wcontainers-machine-owned",
  "wcontainers-memory",
- "wcontainers-memory-write-logs",
 ]
 
 [[package]]
@@ -4538,7 +4537,6 @@ dependencies = [
  "wcontainers-machine-owned",
  "wcontainers-memory",
  "wcontainers-memory-capability-table",
- "wcontainers-memory-write-logs",
  "wcontainers-standard-library-assumptions",
 ]
 

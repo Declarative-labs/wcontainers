@@ -10,7 +10,8 @@ use wcontainers_memory_write_logs::allocation_ownership::{
     AddressSpaceToken, AllocationAttachment, AllocationOwnershipFraction,
     AllocationOwnershipFractionToken,
 };
-use wcontainers_memory_write_logs::memory_writer::{MemoryWriter, MemoryWriterState};
+use wcontainers_memory_write_logs::memory_allocation::AccessOrdering;
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes};
 
 verus! {
@@ -88,9 +89,9 @@ pub trait UnattachedAllocation: Sized {
             self.ownership().is_whole_and_never_attached(),
             self.ownership().destroyed == ISet::<AllocationAttachment>::empty(),
             old(memory_writer).writer_state().belongs_to(address_space@.identity()),
-            self.ownership().allocation.policy.access_ordering is Serial ==> old(
-                memory_writer,
-            ).writer_state().has_all_membership(address_space@.identity()),
+            self.ownership().allocation.policy.access_ordering matches AccessOrdering::Serial {
+                turn,
+            } ==> address_space@.relevant_turns().contains(turn@),
         ensures
             ({
                 let target = view.spec_view_target();
@@ -107,17 +108,11 @@ pub trait UnattachedAllocation: Sized {
                     ),
                     ..self.ownership()
                 })
-                &&& exists|checkpointed: MemoryWriterState| #[trigger]
-                    wcontainers_memory_write_logs::memory_writer::is_after_checkpoint(
-                        checkpointed,
-                        old(memory_writer).writer_state(),
-                        attachment,
-                    ) && final(memory_writer).writer_state() == checkpointed.with_turns(
-                        address_space@.identity(),
-                        checkpointed.membership(address_space@.identity()).turns.insert(
-                            allocation.identifier.location,
-                        ),
-                    )
+                &&& wcontainers_memory_write_logs::memory_writer::is_after_checkpoint(
+                    final(memory_writer).writer_state(),
+                    old(memory_writer).writer_state(),
+                    attachment,
+                )
             }),
         no_unwind
     ;

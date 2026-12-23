@@ -161,10 +161,7 @@ impl<'bytes> ExclusiveSlice<'bytes> {
                 allows: |write: ByteValue| true,
                 access_ordering: AccessOrdering::Parallel,
             };
-            let tracked (ownership, mut logs, _turn) = MemoryWriter::new_allocation(
-                identifier,
-                policy,
-            );
+            let tracked (ownership, mut logs) = MemoryWriter::new_allocation(identifier, policy);
             let before = logs.logs();
             let tracked attachment = memory_writer.attach_first(
                 &mut logs,
@@ -607,6 +604,11 @@ impl VolatileBytes for ExclusiveSlice<'_> {
 
     proof fn lemma_attachment_has_coherence_of_bytes(tracked &self) {
         use_type_invariant(self);
+    }
+
+    proof fn borrow_attachment(tracked &self) -> (tracked attachment: &AttachmentFractionToken) {
+        use_type_invariant(self);
+        &self.proof.borrow().attachment
     }
 
     fn len(&self) -> u64 {

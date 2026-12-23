@@ -14,9 +14,7 @@ mod writer_state;
 use vstd::prelude::*;
 
 use crate::allocation_logs::AddressSpaceAnchor;
-use crate::allocation_tokens::{
-    AllocationRecord, AttachmentToken, EndedState, OwnershipToken, TurnToken,
-};
+use crate::allocation_tokens::{AllocationRecord, AttachmentToken, EndedState, OwnershipToken};
 use crate::memory_allocation::{OpenWriterLog, TrackedMemoryWriteLogs};
 use crate::writer_state::WriterState;
 
@@ -95,12 +93,6 @@ pub struct MemoryWriter {
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub tracked struct AddressSpaceMembershipToken {
     tracked state: EndedState,
-}
-
-/// The one turn of an allocation while no memory writer has it.
-#[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
-pub tracked struct AccessTurn {
-    tracked turn: TurnToken,
 }
 
 } // verus!

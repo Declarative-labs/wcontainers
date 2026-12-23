@@ -32,17 +32,23 @@ pub(crate) ghost struct AllocationLogsIdentifier {
     pub(crate) logs: Loc,
     /// Where the kept write-log primitive of the allocation is.
     pub(crate) kept: Loc,
-    /// Where the allocation's one turn is.
-    pub(crate) turn: Loc,
 }
 
 /// The name of a memory writer among the members of its address space; the tag is the identity of the memory writer's own logs.
 #[allow(dead_code, reason = "only proof code names the type, and the plain build has none")]
 pub(crate) type WriterName = Name<Loc>;
 
-/// A fraction of the membership of one address space.
+/// A fraction of the membership of one address space, all of which agree on the turns that a memory writer needs there.
 #[allow(dead_code, reason = "only proof code names the type, and the plain build has none")]
 pub(crate) type MembershipShares = Shares<Loc, ()>;
+
+/// What every fraction of a membership agrees on: the relevant turns, whatever memory writers are members.
+pub(crate) open spec fn membership_agreement(relevant_turns: Set<AccessTurnLoc>) -> Agreed<
+    Loc,
+    (),
+> {
+    Agreed { facts: (), turns: relevant_turns, allows_name: |name: WriterName| true }
+}
 
 /// What an attachment is: the address space it is in, the coherence of its bytes, and the allocation it attaches.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
@@ -58,15 +64,144 @@ pub(crate) ghost struct AttachmentFacts {
     pub(crate) fractions: Loc,
     /// The attachment's own identity, where the record that names the attachment is.
     pub(crate) identity: Loc,
+    /// The turn that the allocation's policy named when the attachment was made.
+    pub(crate) turn: Option<AccessTurnLoc>,
 }
 
 /// The name of one attachment of an allocation, from the attach to the end of time.
 #[allow(dead_code, reason = "only proof code names the type, and the plain build has none")]
 pub(crate) type AttachmentName = Name<AttachmentFacts>;
 
+/// The turn that a writer needs a fraction of under the policy, none when the policy lets writers access in parallel.
+pub(crate) open spec fn turn_of(policy: WriterPolicy) -> Option<AccessTurnLoc> {
+    match policy.access_ordering {
+        AccessOrdering::Serial { turn } => Some(turn@),
+        AccessOrdering::Parallel => None,
+    }
+}
+
+/// Where the policy of an allocation was put in place of an earlier one.
+#[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
+pub(crate) ghost struct PolicyReplacement {
+    /// The one address space that had live attachments of the allocation then.
+    pub(crate) address_space: Loc,
+    /// The attachments that had been destroyed by then.
+    pub(crate) destroyed: Set<AttachmentName>,
+}
+
+/// What every fraction of an allocation's ownership agrees on.
+#[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
+pub(crate) ghost struct OwnershipFacts {
+    pub(crate) policy: PolicyData,
+    /// How the policy came to be in place, none for the policy that the allocation was made with.
+    pub(crate) replacement: Option<PolicyReplacement>,
+}
+
+impl OwnershipFacts {
+    /// An attachment was made under the turn of the policy as it is, or was there when the policy was replaced: destroyed, or in the one address space.
+    pub(crate) open spec fn allows_name(self, name: AttachmentName) -> bool {
+        ||| name.tag.turn == turn_of(self.policy.policy)
+        ||| self.replacement matches Some(replacement) && (name.tag.address_space
+            == replacement.address_space || replacement.destroyed.contains(name))
+    }
+
+    /// What every fraction of the ownership agrees on when it agrees on these facts, which is of no turn.
+    pub(crate) open spec fn agreement(self) -> Agreed<AttachmentFacts, OwnershipFacts> {
+        Agreed {
+            facts: self,
+            turns: Set::empty(),
+            allows_name: |name: AttachmentName| self.allows_name(name),
+        }
+    }
+}
+
 /// A fraction of the ownership of one allocation.
 #[allow(dead_code, reason = "only proof code names the type, and the plain build has none")]
-pub(crate) type OwnershipShares = Shares<AttachmentFacts, PolicyData>;
+pub(crate) type OwnershipShares = Shares<AttachmentFacts, OwnershipFacts>;
+
+/// The evidence that a turn, when there is one, is among those needed in an address space, which holds for as long as the address space exists.
+#[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
+pub(crate) tracked struct RelevantTurn {
+    pub(crate) tracked seen: Option<Resource<MembershipShares>>,
+}
+
+impl RelevantTurn {
+    /// Whether this is the evidence of the turn in the address space.
+    pub(crate) closed spec fn shows(
+        &self,
+        turn: Option<AccessTurnLoc>,
+        address_space: Loc,
+    ) -> bool {
+        turn matches Some(turn) ==> self.seen matches Some(seen) && seen.loc() == address_space
+            && seen.value() == MembershipShares::saw(turn)
+    }
+
+    /// Makes the evidence with a reference to a share that agrees on the relevant turns with every other.
+    pub(crate) proof fn new(
+        tracked share: &Resource<MembershipShares>,
+        turn: Option<AccessTurnLoc>,
+    ) -> (tracked needed: Self)
+        requires
+            share.value() is Value,
+            share.value()->data is Some,
+            turn matches Some(turn) ==> share.value()->data->Some_0.turns.contains(turn),
+        ensures
+            needed.shows(turn, share.loc()),
+    {
+        if turn is Some {
+            share.validate();
+            lemma_seen_turn_keeps_every_other_holder(share.value(), turn->Some_0);
+            RelevantTurn {
+                seen: Some(share.duplicate_previous(MembershipShares::saw(turn->Some_0))),
+            }
+        } else {
+            RelevantTurn { seen: None }
+        }
+    }
+
+    /// Returns a copy of the evidence.
+    pub(crate) proof fn duplicate(
+        tracked &self,
+        turn: Option<AccessTurnLoc>,
+        address_space: Loc,
+    ) -> (tracked copy: Self)
+        requires
+            self.shows(turn, address_space),
+        ensures
+            copy.shows(turn, address_space),
+    {
+        if turn is Some {
+            let tracked seen = self.seen.tracked_borrow();
+            let evidence = MembershipShares::saw(turn->Some_0);
+            assert(evidence.is_sound());
+            assert(MembershipShares::op(evidence, evidence)->names =~= evidence->names);
+            assert(MembershipShares::op(evidence, evidence)->known =~= evidence->known);
+            assert(MembershipShares::op(evidence, evidence)->seen =~= evidence->seen);
+            assert(MembershipShares::op(evidence, evidence) == evidence);
+            RelevantTurn { seen: Some(seen.duplicate_previous(evidence)) }
+        } else {
+            RelevantTurn { seen: None }
+        }
+    }
+
+    /// Shows that the turn is among the relevant turns of every share of the address space's membership.
+    pub(crate) proof fn lemma_is_agreed(
+        tracked &self,
+        tracked share: &Resource<MembershipShares>,
+        turn: AccessTurnLoc,
+    )
+        requires
+            self.shows(Some(turn), share.loc()),
+            share.value() is Value,
+            share.value()->data is Some,
+        ensures
+            share.value()->data->Some_0.turns.contains(turn),
+    {
+        let tracked both = share.join_shared(self.seen.tracked_borrow());
+        both.validate();
+        lemma_seen_turn_is_agreed(share.value(), turn, both.value());
+    }
+}
 
 /// What a memory writer's last step in an allocation saw, when it made that step with exclusive access.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
@@ -97,6 +232,10 @@ pub(crate) tracked struct OwnershipShare {
     pub(crate) tracked share: Resource<OwnershipShares>,
     /// The attachments made with this fraction that were destroyed, each with the evidence that it was destroyed.
     pub(crate) tracked ended: Map<AttachmentName, DestroyedAttachment>,
+    /// The evidence of the policy's turn in the address space that the policy was replaced in, when it was.
+    pub(crate) tracked needed: RelevantTurn,
+    /// The attachments that had been destroyed when the policy was replaced, each with the evidence that it was destroyed.
+    pub(crate) tracked destroyed_before_policy: Map<AttachmentName, DestroyedAttachment>,
 }
 
 impl OwnershipShare {
@@ -117,7 +256,12 @@ impl OwnershipShare {
 
     /// The allocation, its writer policy, the policy's epoch and the values the bytes could have when it began.
     pub(crate) closed spec fn data(&self) -> PolicyData {
-        self.share.value()->data->Some_0
+        self.share.value()->data->Some_0.facts.policy
+    }
+
+    /// How the policy came to be in place of an earlier one, when it did.
+    pub(crate) closed spec fn replacement(&self) -> Option<PolicyReplacement> {
+        self.share.value()->data->Some_0.facts.replacement
     }
 
     /// The attachments made with this fraction that were destroyed.
@@ -129,11 +273,15 @@ impl OwnershipShare {
     pub(crate) closed spec fn is_kept(&self) -> bool {
         &&& self.share.value() is Value
         &&& self.share.value()->fraction > 0real
-        &&& self.share.value()->data is Some
+        &&& self.share.value()->data matches Some(agreed) && agreed == agreed.facts.agreement()
         &&& forall|name: AttachmentName| #[trigger]
             self.ended.contains_key(name) ==> self.ended.index(name).is_kept() && self.ended.index(
                 name,
             ).name() == name
+        &&& self.replacement() matches Some(replacement) ==> {
+            &&& self.needed.shows(turn_of(self.data().policy), replacement.address_space)
+            &&& destroyed_cover(self.destroyed_before_policy, replacement.destroyed)
+        }
     }
 
     /// Shows that a fraction of the ownership is more than nothing.
@@ -170,6 +318,7 @@ impl OwnershipShare {
             final(self).ended() == old(self).ended(),
             other.ended() == Set::<AttachmentName>::empty(),
     {
+        let tracked (needed, destroyed_before_policy) = self.copy_replacement();
         let before = self.share.value();
         let tracked mut held = Resource::create_unit(self.share.loc());
         vstd::modes::tracked_swap(&mut self.share, &mut held);
@@ -178,6 +327,7 @@ impl OwnershipShare {
             names: Set::empty(),
             known: Set::empty(),
             data: before->data,
+            seen: Set::empty(),
             anchor: false,
         };
         let kept = Shares::Value {
@@ -185,6 +335,7 @@ impl OwnershipShare {
             names: before->names,
             known: before->known,
             data: before->data,
+            seen: before->seen,
             anchor: before->anchor,
         };
         held.validate();
@@ -193,12 +344,78 @@ impl OwnershipShare {
         assert(kept->names.disjoint(given->names));
         assert(kept->names.union(given->names) =~= before->names);
         assert(kept->known.union(given->known) =~= before->known);
+        assert(kept->seen.union(given->seen) =~= before->seen);
         assert(before == OwnershipShares::op(kept, given));
         let tracked (kept_share, given_share) = held.split(kept, given);
         self.share = kept_share;
-        let tracked other = OwnershipShare { share: given_share, ended: Map::tracked_empty() };
+        let tracked other = OwnershipShare {
+            share: given_share,
+            ended: Map::tracked_empty(),
+            needed,
+            destroyed_before_policy,
+        };
         assert(other.ended() =~= Set::<AttachmentName>::empty());
         other
+    }
+
+    /// Returns a copy of the evidence of how the policy came to be in place of an earlier one.
+    proof fn copy_replacement(tracked &self) -> (tracked copy: (
+        RelevantTurn,
+        Map<AttachmentName, DestroyedAttachment>,
+    ))
+        requires
+            self.is_kept(),
+        ensures
+            self.replacement() matches Some(replacement) ==> {
+                &&& copy.0.shows(turn_of(self.data().policy), replacement.address_space)
+                &&& destroyed_cover(copy.1, replacement.destroyed)
+            },
+    {
+        if self.replacement() is Some {
+            let replacement = self.replacement()->Some_0;
+            (
+                self.needed.duplicate(turn_of(self.data().policy), replacement.address_space),
+                copy_destroyed(&self.destroyed_before_policy, replacement.destroyed),
+            )
+        } else {
+            (RelevantTurn { seen: None }, Map::tracked_empty())
+        }
+    }
+
+    /// Shows that the evidence of the policy's turn is of the address space that the policy was replaced in.
+    pub(crate) proof fn lemma_replacement_needs_turn(&self)
+        requires
+            self.is_kept(),
+        ensures
+            self.replacement() matches Some(replacement) ==> self.needed.shows(
+                turn_of(self.data().policy),
+                replacement.address_space,
+            ),
+    {
+    }
+
+    /// Shows that an attachment still attached was made under the policy's turn, or is in the address space that the policy was replaced in.
+    pub(crate) proof fn lemma_allows_attachment(tracked &self, tracked attachment: &Attachment)
+        requires
+            self.is_kept(),
+            attachment.is_kept(),
+            attachment.allocation().ownership == self.id(),
+        ensures
+            attachment.name().tag.turn == turn_of(self.data().policy) || (
+            self.replacement() matches Some(replacement) && attachment.address_space()
+                == replacement.address_space),
+    {
+        let name = attachment.name();
+        let tracked both = self.share.join_shared(&attachment.evidence);
+        both.validate();
+        lemma_known_name_is_allowed(self.share.value(), name, both.value());
+        if self.replacement() is Some && self.replacement()->Some_0.destroyed.contains(name) {
+            let tracked mut ended = self.destroyed_before_policy.tracked_borrow(
+                name,
+            ).ended.duplicate();
+            ended.disjoint(&attachment.live);
+            assert(false);
+        }
     }
 
     /// Puts the evidence that an attachment was destroyed into this fraction.
@@ -262,7 +479,7 @@ impl OwnershipShare {
     {
         let tracked mut held = Resource::create_unit(self.share.loc());
         vstd::modes::tracked_swap(&mut self.share, &mut held);
-        let tracked OwnershipShare { share, ended } = other;
+        let tracked OwnershipShare { share, ended, needed: _, destroyed_before_policy: _ } = other;
         let tracked joined = held.join(share);
         joined.validate();
         self.share = joined;
@@ -275,6 +492,8 @@ impl OwnershipShare {
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) tracked struct Attachment {
     pub(crate) tracked live: GhostPointsTo<AttachmentName, bool>,
+    /// The evidence that the attachment is one of those made with the allocation's ownership.
+    pub(crate) tracked evidence: Resource<OwnershipShares>,
 }
 
 impl Attachment {
@@ -301,13 +520,15 @@ impl Attachment {
     pub(crate) closed spec fn is_kept(&self) -> bool {
         &&& self.live.id() == self.live.key().tag.allocation.attachments
         &&& self.live.value()
+        &&& self.evidence.loc() == self.live.key().tag.allocation.ownership
+        &&& self.evidence.value() == OwnershipShares::knows(self.live.key())
     }
 }
 
 /// An attachment that was destroyed, after each core's invalidate: the evidence that no store through it is still to land.
 #[allow(dead_code, reason = "only proof code reads the fields, and the plain build has none")]
 pub(crate) tracked struct DestroyedAttachment {
-    pub(crate) tracked ended: GhostPointsTo<AttachmentName, bool>,
+    pub(crate) tracked ended: GhostPersistentPointsTo<AttachmentName, bool>,
 }
 
 impl DestroyedAttachment {
@@ -319,6 +540,46 @@ impl DestroyedAttachment {
     pub(crate) closed spec fn is_kept(&self) -> bool {
         &&& self.ended.id() == self.ended.key().tag.allocation.attachments
         &&& !self.ended.value()
+    }
+}
+
+/// Whether there is the evidence that each of the attachments was destroyed.
+pub(crate) open spec fn destroyed_cover(
+    evidence: Map<AttachmentName, DestroyedAttachment>,
+    names: Set<AttachmentName>,
+) -> bool {
+    forall|name: AttachmentName| #[trigger]
+        names.contains(name) ==> evidence.contains_key(name) && evidence.index(name).is_kept()
+            && evidence.index(name).name() == name
+}
+
+/// Returns a copy of the evidence that each of the attachments was destroyed.
+pub(crate) proof fn copy_destroyed(
+    tracked evidence: &Map<AttachmentName, DestroyedAttachment>,
+    names: Set<AttachmentName>,
+) -> (tracked copy: Map<AttachmentName, DestroyedAttachment>)
+    requires
+        destroyed_cover(*evidence, names),
+    ensures
+        destroyed_cover(copy, names),
+    decreases names.len(),
+{
+    if names.len() == 0 {
+        names.lemma_len0_is_empty();
+        Map::tracked_empty()
+    } else {
+        let name = names.choose();
+        let tracked mut copy = copy_destroyed(evidence, names.remove(name));
+        let tracked ended = evidence.tracked_borrow(name).ended.duplicate();
+        copy.tracked_insert(name, DestroyedAttachment { ended });
+        assert forall|other: AttachmentName| #[trigger]
+            names.contains(other) implies copy.contains_key(other) && copy.index(other).is_kept()
+            && copy.index(other).name() == other by {
+            if other != name {
+                assert(names.remove(name).contains(other));
+            }
+        }
+        copy
     }
 }
 
@@ -353,15 +614,21 @@ pub(crate) tracked struct AddressSpaceAnchor {
 }
 
 impl AddressSpaceAnchor {
-    /// What the anchor is in the membership: no fraction, and the one that no other holder has.
-    pub(crate) open spec fn anchor_value() -> MembershipShares {
+    /// What the anchor is in the membership: no fraction, the relevant turns, and the one that no other holder has.
+    pub(crate) open spec fn anchor_value(relevant_turns: Set<AccessTurnLoc>) -> MembershipShares {
         MembershipShares::Value {
             fraction: 0real,
             names: Set::empty(),
             known: Set::empty(),
-            data: None,
+            data: Some(membership_agreement(relevant_turns)),
+            seen: Set::empty(),
             anchor: true,
         }
+    }
+
+    /// The turns that a memory writer of the address space needs.
+    pub(crate) closed spec fn relevant_turns(&self) -> Set<AccessTurnLoc> {
+        self.anchor.value()->data->Some_0.turns
     }
 
     /// The address space whose membership the anchor is of.
@@ -371,7 +638,21 @@ impl AddressSpaceAnchor {
 
     /// Whether the proof values agree with each other; an implementation keeps this as a type invariant.
     pub(crate) closed spec fn is_kept(&self) -> bool {
-        self.anchor.value() == Self::anchor_value()
+        self.anchor.value() == Self::anchor_value(self.relevant_turns())
+    }
+
+    /// Makes the evidence that a turn, when there is one, is among the relevant turns.
+    pub(crate) proof fn show_relevant_turn(
+        tracked &self,
+        turn: Option<AccessTurnLoc>,
+    ) -> (tracked needed: RelevantTurn)
+        requires
+            self.is_kept(),
+            turn matches Some(turn) ==> self.relevant_turns().contains(turn),
+        ensures
+            needed.shows(turn, self.address_space()),
+    {
+        RelevantTurn::new(&self.anchor, turn)
     }
 
     /// Shows that two anchors are of two address spaces.
@@ -413,10 +694,16 @@ impl EndedMemoryWriters {
         self.piece.value()->fraction
     }
 
+    /// The turns that a memory writer of the address space needs.
+    pub(crate) closed spec fn relevant_turns(&self) -> Set<AccessTurnLoc> {
+        self.piece.value()->data->Some_0.turns
+    }
+
     /// Whether the fraction is of the ended memory writers and of the given ones beside them.
     pub(crate) closed spec fn is_bundle_with(&self, beside: Set<WriterName>) -> bool {
         &&& self.piece.value() is Value
         &&& self.piece.value()->fraction > 0real
+        &&& self.piece.value()->data == Some(membership_agreement(self.relevant_turns()))
         &&& self.piece.value()->names == self.ended.dom().union(beside)
         &&& evidence_is_of_logs(self.ended, self.ended_present)
     }
@@ -446,25 +733,30 @@ impl EndedMemoryWriters {
             made.1.is_kept(),
             made.1.address_space() == made.0.address_space(),
             made.1.fraction() == 1real,
+            made.0.relevant_turns() == Set::<AccessTurnLoc>::empty(),
+            made.1.relevant_turns() == Set::<AccessTurnLoc>::empty(),
     {
         let membership = MembershipShares::Value {
             fraction: 1real,
             names: Set::empty(),
             known: Set::empty(),
-            data: None,
+            data: Some(membership_agreement(Set::empty())),
+            seen: Set::empty(),
             anchor: false,
         };
-        let anchor = AddressSpaceAnchor::anchor_value();
+        let anchor = AddressSpaceAnchor::anchor_value(Set::empty());
         let whole = MembershipShares::Value {
             fraction: 1real,
             names: Set::empty(),
             known: Set::empty(),
-            data: None,
+            data: Some(membership_agreement(Set::empty())),
+            seen: Set::empty(),
             anchor: true,
         };
         assert(anchor.is_sound());
         assert(membership.is_sound());
         assert(Set::<WriterName>::empty().union(Set::empty()) =~= Set::<WriterName>::empty());
+        assert(Set::<AccessTurnLoc>::empty().union(Set::empty()) =~= Set::<AccessTurnLoc>::empty());
         assert(MembershipShares::op(anchor, membership) == whole);
         let tracked (anchor, piece) = Resource::alloc(whole).split(anchor, membership);
         let tracked made = EndedMemoryWriters {
@@ -501,6 +793,8 @@ impl EndedMemoryWriters {
             final(self).piece.loc() == old(self).piece.loc(),
             final(self).piece.value()->fraction == old(self).piece.value()->fraction
                 + other.piece.value()->fraction,
+            final(self).piece.value()->data == old(self).piece.value()->data,
+            other.piece.value()->data == old(self).piece.value()->data,
             final(self).piece.value()->fraction <= 1real,
             final(self).ended.dom() == old(self).ended.dom().union(other.ended.dom()),
             forall|name: WriterName| #[trigger]
@@ -567,6 +861,11 @@ impl MemoryWriter {
         } else {
             0real
         }
+    }
+
+    /// The turns that a memory writer of its address space needs.
+    pub(crate) closed spec fn relevant_turns(&self) -> Set<AccessTurnLoc> {
+        self.bundles.index(self.home).piece.value()->data->Some_0.turns
     }
 
     /// Whether the memory writer has joined the ended attachment: the acquire after it was destroyed.
@@ -727,6 +1026,7 @@ impl MemoryWriter {
             writer.is_kept(),
             writer.address_space() == home.address_space(),
             writer.membership_fraction(home.address_space()) == home.fraction(),
+            writer.relevant_turns() == home.relevant_turns(),
             forall|address_space: Loc|
                 address_space != home.address_space() ==> #[trigger] writer.membership_fraction(
                     address_space,
@@ -760,6 +1060,7 @@ impl MemoryWriter {
                     names: before->names.insert(Name { number, tag: own.id() }),
                     known: before->known,
                     data: before->data,
+                    seen: before->seen,
                     anchor: before->anchor,
                 }
             };
@@ -802,6 +1103,8 @@ impl MemoryWriter {
             split_off.is_kept(),
             split_off.address_space() == old(self).address_space(),
             final(self).address_space() == old(self).address_space(),
+            split_off.relevant_turns() == old(self).relevant_turns(),
+            final(self).relevant_turns() == old(self).relevant_turns(),
             final(self).membership_fraction(old(self).address_space()) + split_off.fraction()
                 == old(self).membership_fraction(old(self).address_space()),
             split_off.fraction() > 0real,
@@ -826,7 +1129,9 @@ impl MemoryWriter {
                     == old(self).known_sealed_logs(allocation),
             final(self).own == old(self).own,
             forall|allocation: AllocationLogsIdentifier| #[trigger]
-                final(self).beside_attachment(allocation) == old(self).beside_attachment(allocation),
+                final(self).beside_attachment(allocation) == old(self).beside_attachment(
+                    allocation,
+                ),
             forall|attachment: AttachmentName| #[trigger]
                 final(self).has_joined_destroyed(attachment) == old(self).has_joined_destroyed(
                     attachment,
@@ -843,6 +1148,7 @@ impl MemoryWriter {
             names: before->names,
             known: before->known,
             data: before->data,
+            seen: before->seen,
             anchor: before->anchor,
         };
         let given = MembershipShares::Value {
@@ -850,6 +1156,7 @@ impl MemoryWriter {
             names: Set::empty(),
             known: Set::empty(),
             data: before->data,
+            seen: Set::empty(),
             anchor: false,
         };
         held.validate();
@@ -858,6 +1165,7 @@ impl MemoryWriter {
         assert(kept->names.disjoint(given->names));
         assert(kept->names.union(given->names) =~= before->names);
         assert(kept->known.union(given->known) =~= before->known);
+        assert(kept->seen.union(given->seen) =~= before->seen);
         assert(before == MembershipShares::op(kept, given));
         let tracked (kept_piece, given_piece) = held.split(kept, given);
         bundle.piece = kept_piece;
@@ -922,7 +1230,8 @@ impl MemoryWriter {
             self.is_kept(),
         ensures
             forall|allocation: AllocationLogsIdentifier| #[trigger]
-                ended.3.contains_key(allocation) ==> ended.3.index(allocation).id() == allocation.kept,
+                ended.3.contains_key(allocation) ==> ended.3.index(allocation).id()
+                    == allocation.kept,
             forall|allocation: AllocationLogsIdentifier| #[trigger]
                 known_view(ended.3, allocation) == self.known_sealed_logs(allocation),
             forall|allocation: AllocationLogsIdentifier| #[trigger]
@@ -946,6 +1255,7 @@ impl MemoryWriter {
             ended.0.is_kept(),
             ended.0.address_space() == self.address_space(),
             ended.0.fraction() == self.membership_fraction(self.address_space()),
+            ended.0.relevant_turns() == self.relevant_turns(),
             forall|address_space: Loc| #[trigger]
                 ended.1.contains_key(address_space) ==> ended.1.index(address_space).is_kept()
                     && ended.1.index(address_space).address_space() == address_space
@@ -1003,6 +1313,10 @@ impl MemoryWriter {
             ) + ended.fraction(),
             final(self).membership_fraction(ended.address_space()) <= 1real,
             ended.fraction() > 0real,
+            final(self).relevant_turns() == old(self).relevant_turns(),
+            ended.address_space() == old(self).address_space() ==> ended.relevant_turns() == old(
+                self,
+            ).relevant_turns(),
             forall|other: Loc|
                 other != ended.address_space() ==> #[trigger] final(self).membership_fraction(other)
                     == old(self).membership_fraction(other),
@@ -1019,7 +1333,9 @@ impl MemoryWriter {
                     self,
                 ).known_sealed_logs(allocation),
             forall|allocation: AllocationLogsIdentifier| #[trigger]
-                final(self).beside_attachment(allocation) == old(self).beside_attachment(allocation),
+                final(self).beside_attachment(allocation) == old(self).beside_attachment(
+                    allocation,
+                ),
             forall|attachment: AttachmentName| #[trigger]
                 final(self).has_joined_destroyed(attachment) == old(self).has_joined_destroyed(
                     attachment,
@@ -1075,6 +1391,142 @@ impl MemoryWriter {
         }
     }
 
+    /// Shows that the memory writer and the anchor of its address space agree on the relevant turns.
+    pub(crate) proof fn lemma_relevant_turns_agree(
+        tracked &self,
+        tracked anchor: &AddressSpaceAnchor,
+    )
+        requires
+            self.is_kept(),
+            anchor.is_kept(),
+            anchor.address_space() == self.address_space(),
+        ensures
+            self.relevant_turns() == anchor.relevant_turns(),
+    {
+        let tracked piece = &self.bundles.tracked_borrow(self.home).piece;
+        let tracked both = piece.join_shared(&anchor.anchor);
+        both.validate();
+        lemma_shares_agree(piece.value(), anchor.anchor.value(), both.value());
+    }
+
+    /// Shows that the turn is among those that the memory writer knows as needed, by the evidence of it in the memory writer's address space.
+    pub(crate) proof fn lemma_turn_is_needed(
+        tracked &self,
+        tracked needed: &RelevantTurn,
+        turn: AccessTurnLoc,
+    )
+        requires
+            self.is_kept(),
+            needed.shows(Some(turn), self.address_space()),
+        ensures
+            self.relevant_turns().contains(turn),
+    {
+        needed.lemma_is_agreed(&self.bundles.tracked_borrow(self.home).piece, turn);
+    }
+
+    /// Adds a turn to those needed in the address space whose whole membership the memory writer has.
+    pub(crate) proof fn add_relevant_turn(
+        tracked &mut self,
+        tracked anchor: &mut AddressSpaceAnchor,
+        turn: AccessTurnLoc,
+    )
+        requires
+            old(self).is_kept(),
+            old(anchor).is_kept(),
+            old(anchor).address_space() == old(self).address_space(),
+            old(self).membership_fraction(old(self).address_space()) == 1real,
+        ensures
+            final(self).is_kept(),
+            final(anchor).is_kept(),
+            final(anchor).address_space() == old(anchor).address_space(),
+            final(anchor).relevant_turns() == old(anchor).relevant_turns().insert(turn),
+            final(self).relevant_turns() == old(self).relevant_turns().insert(turn),
+            final(self).address_space() == old(self).address_space(),
+            keeps_membership_and_logs(*final(self), *old(self)),
+    {
+        self.lemma_relevant_turns_agree(&*anchor);
+        let home = self.home;
+        let relevant_turns = self.relevant_turns().insert(turn);
+        let tracked mut bundle = self.bundles.tracked_remove(home);
+        let before = bundle.piece.value();
+        let tracked mut old_piece = Resource::create_unit(home);
+        vstd::modes::tracked_swap(&mut bundle.piece, &mut old_piece);
+        let tracked mut old_anchor = Resource::create_unit(home);
+        vstd::modes::tracked_swap(&mut anchor.anchor, &mut old_anchor);
+        let tracked whole = old_piece.join(old_anchor);
+        whole.validate();
+        assert(whole.value()->names =~= before->names);
+        assert(whole.value()->known =~= before->known);
+        assert(whole.value()->seen =~= before->seen);
+        let piece_after = MembershipShares::Value {
+            fraction: 1real,
+            names: before->names,
+            known: before->known,
+            data: Some(membership_agreement(relevant_turns)),
+            seen: before->seen,
+            anchor: false,
+        };
+        let anchor_after = AddressSpaceAnchor::anchor_value(relevant_turns);
+        let whole_after = MembershipShares::Value {
+            fraction: 1real,
+            names: before->names,
+            known: before->known,
+            data: Some(membership_agreement(relevant_turns)),
+            seen: before->seen,
+            anchor: true,
+        };
+        assert(before.is_sound());
+        lemma_whole_may_change_data(whole.value(), membership_agreement(relevant_turns));
+        let tracked whole = whole.update(whole_after);
+        assert(piece_after.is_sound());
+        assert(anchor_after.is_sound());
+        assert(before->names.union(Set::empty()) =~= before->names);
+        assert(before->known.union(Set::empty()) =~= before->known);
+        assert(before->seen.union(Set::empty()) =~= before->seen);
+        assert(MembershipShares::op(piece_after, anchor_after) == whole_after);
+        let tracked (piece, new_anchor) = whole.split(piece_after, anchor_after);
+        bundle.piece = piece;
+        anchor.anchor = new_anchor;
+        self.bundles.tracked_insert(home, bundle);
+        assert(self.bundles.dom() =~= old(self).bundles.dom());
+        assert forall|address_space: Loc| #[trigger]
+            self.bundles.contains_key(address_space) implies self.bundles.index(
+            address_space,
+        ).piece.loc() == address_space && self.bundles.index(address_space).is_bundle_with(
+            self.beside(address_space),
+        ) by {
+            assert(old(self).bundles.contains_key(address_space));
+            if address_space != home {
+                assert(self.bundles.index(address_space) == old(self).bundles.index(address_space));
+            }
+        }
+        assert forall|allocation: AllocationLogsIdentifier| #[trigger]
+            self.checkpointed.contains(allocation) implies self.is_checkpointed_with(
+            allocation,
+        ) by {
+            assert(old(self).is_checkpointed_with(allocation));
+            assert forall|address_space: Loc, other: WriterName|
+                #![trigger self.bundles.index(address_space).ended.index(other)]
+                self.bundles.contains_key(address_space) && self.bundles.index(
+                    address_space,
+                ).ended.contains_key(other) && self.bundles.index(address_space).ended.index(
+                    other,
+                )@.contains_key(allocation) implies self.own@.index(
+                allocation,
+            ).exclusive->Some_0.logs.contains(
+                self.bundles.index(address_space).ended.index(other)@.index(allocation).identifier,
+            ) by {
+                assert(old(self).bundles.contains_key(address_space));
+                assert(self.bundles.index(address_space).ended == old(self).bundles.index(
+                    address_space,
+                ).ended);
+                assert(old(self).bundles.index(address_space).ended.index(other)@.contains_key(
+                    allocation,
+                ));
+            }
+        }
+    }
+
     /// Returns a copy of the sealed logs the memory writer knows, per allocation.
     pub(crate) proof fn known_copy(tracked &self) -> (tracked copy: Map<
         AllocationLogsIdentifier,
@@ -1107,6 +1559,7 @@ impl MemoryWriter {
             final(self).is_kept(),
             final(self).address_space() == old(self).address_space(),
             final(self).name() == old(self).name(),
+            final(self).relevant_turns() == old(self).relevant_turns(),
             forall|address_space: Loc| #[trigger]
                 final(self).membership_fraction(address_space) == old(self).membership_fraction(
                     address_space,
@@ -1131,7 +1584,9 @@ impl MemoryWriter {
                     allocation,
                 ) == old(self).destroyed_at_exclusive_checkpoint(allocation),
             forall|allocation: AllocationLogsIdentifier| #[trigger]
-                final(self).beside_attachment(allocation) == old(self).beside_attachment(allocation),
+                final(self).beside_attachment(allocation) == old(self).beside_attachment(
+                    allocation,
+                ),
             forall|allocation: AllocationLogsIdentifier| #[trigger]
                 final(self).known_sealed_logs(allocation) == old(self).known_sealed_logs(
                     allocation,
@@ -1232,6 +1687,7 @@ impl MemoryWriter {
         ensures
             final(self).is_kept(),
             final(self).address_space() == old(self).address_space(),
+            final(self).relevant_turns() == old(self).relevant_turns(),
             forall|other: Loc| #[trigger]
                 final(self).membership_fraction(other) == old(self).membership_fraction(other),
             forall|allocation: AllocationLogsIdentifier|
@@ -1247,7 +1703,9 @@ impl MemoryWriter {
                     self,
                 ).known_sealed_logs(allocation),
             forall|allocation: AllocationLogsIdentifier| #[trigger]
-                final(self).beside_attachment(allocation) == old(self).beside_attachment(allocation),
+                final(self).beside_attachment(allocation) == old(self).beside_attachment(
+                    allocation,
+                ),
             forall|attachment: AttachmentName| #[trigger]
                 final(self).has_joined_destroyed(attachment) == (old(self).has_joined_destroyed(
                     attachment,
@@ -1400,8 +1858,6 @@ pub(crate) tracked struct AllocationLogs {
     pub(crate) ghost first_attachment: Option<AttachmentName>,
     /// Every log of the allocation that has ended, each known in full.
     pub(crate) tracked sealed: KnownLogs,
-    /// Where the allocation's one turn is, which never changes.
-    pub(crate) ghost turn: Loc,
     /// The persistent entry among the present logs of each log whose memory writer ended, which no memory writer that has not ended has.
     pub(crate) tracked ended_logs: Map<
         MemoryWriterIdentifier,
@@ -1418,13 +1874,17 @@ impl AllocationLogs {
             attachments: self.attachments.id(),
             logs: self.present.id(),
             kept: self.core.primitive.logs.id(),
-            turn: self.turn,
         }
     }
 
     /// The allocation, its writer policy, the policy's epoch and the values the bytes could have when it began.
     pub(crate) closed spec fn data(&self) -> PolicyData {
         self.core.data
+    }
+
+    /// What every fraction of the ownership agrees on with these logs.
+    pub(crate) closed spec fn ownership_facts(&self) -> OwnershipFacts {
+        OwnershipFacts { policy: self.core.data, ..self.anchor.value()->data->Some_0.facts }
     }
 
     /// Every attachment ever made of the allocation, ended ones too.
@@ -1518,7 +1978,8 @@ impl AllocationLogs {
             fraction: 0real,
             names: Set::empty(),
             known: self.attachments@.dom(),
-            data: Some(self.core.data),
+            data: Some(self.ownership_facts().agreement()),
+            seen: Set::empty(),
             anchor: true,
         })
         &&& forall|attachment: AttachmentName| #[trigger]
@@ -1564,12 +2025,10 @@ impl AllocationLogs {
         root: MemoryAllocationLoc,
         allocation: MemoryAllocationIdentifier,
         policy: WriterPolicy,
-        turn: Loc,
     ) -> (tracked made: (Self, OwnershipShare))
         ensures
             made.0.is_kept(),
             made.0.id().root == root,
-            made.0.id().turn == turn,
             made.0.data() == made.1.data(),
             made.0.attachments_made() == Set::<AttachmentName>::empty(),
             made.0.logs() == WriterEventLogs::empty(),
@@ -1595,25 +2054,29 @@ impl AllocationLogs {
         let tracked sealed = core.primitive.logs.no_known_logs();
         let tracked (present, _) = GhostMapAuth::<MemoryWriterIdentifier, Loc>::new(Map::empty());
         let tracked (attachments, _) = GhostMapAuth::<AttachmentName, bool>::new(Map::empty());
+        let facts = OwnershipFacts { policy: data, replacement: None };
         let kept = OwnershipShares::Value {
             fraction: 0real,
             names: Set::empty(),
             known: Set::empty(),
-            data: Some(data),
+            data: Some(facts.agreement()),
+            seen: Set::empty(),
             anchor: true,
         };
         let given = OwnershipShares::Value {
             fraction: 1real,
             names: Set::empty(),
             known: Set::empty(),
-            data: Some(data),
+            data: Some(facts.agreement()),
+            seen: Set::empty(),
             anchor: false,
         };
         let whole = OwnershipShares::Value {
             fraction: 1real,
             names: Set::empty(),
             known: Set::empty(),
-            data: Some(data),
+            data: Some(facts.agreement()),
+            seen: Set::empty(),
             anchor: true,
         };
         let tracked resource = Resource::alloc(whole);
@@ -1622,6 +2085,7 @@ impl AllocationLogs {
         assert(kept->names.disjoint(given->names));
         assert(kept->names.union(given->names) =~= whole->names);
         assert(kept->known.union(given->known) =~= whole->known);
+        assert(kept->seen.union(given->seen) =~= whole->seen);
         assert(whole == OwnershipShares::op(kept, given));
         let tracked (anchor, share) = resource.split(kept, given);
         let tracked logs = AllocationLogs {
@@ -1640,12 +2104,16 @@ impl AllocationLogs {
             root,
             first_attachment: None,
             sealed,
-            turn,
             ended_logs: Map::tracked_empty(),
         };
         assert(logs.attachments@.dom() =~= Set::<AttachmentName>::empty());
         assert(logs.present@.dom() =~= logs.own.dom());
-        let tracked made = OwnershipShare { share, ended: Map::tracked_empty() };
+        let tracked made = OwnershipShare {
+            share,
+            ended: Map::tracked_empty(),
+            needed: RelevantTurn { seen: None },
+            destroyed_before_policy: Map::tracked_empty(),
+        };
         assert(made.ended() =~= Set::<AttachmentName>::empty());
         (logs, made)
     }
@@ -1721,6 +2189,7 @@ impl AllocationLogs {
             attachment.name().tag.fractions == fractions,
             attachment.name().tag.identity == identity,
             attachment.name().tag.identifier == old(ownership).data().identifier,
+            attachment.name().tag.turn == turn_of(old(ownership).data().policy),
             attachment.allocation() == old(self).id(),
             final(ownership).is_kept(),
             final(ownership).id() == old(ownership).id(),
@@ -1746,6 +2215,7 @@ impl AllocationLogs {
             serial: self.next_attachment,
             fractions,
             identity,
+            turn: turn_of(ownership.data().policy),
         };
         // The fraction of the ownership becomes one of one more attachment, under a name nobody has.
         let before = ownership.share.value();
@@ -1762,14 +2232,16 @@ impl AllocationLogs {
                     names: before->names.insert(Name { number, tag }),
                     known: before->known,
                     data: before->data,
+                    seen: before->seen,
                     anchor: before->anchor,
                 }
             };
         let name = Name { number, tag };
         held.validate();
-        // The logs keep the evidence that the attachment exists.
+        // The logs keep the evidence that the attachment exists, and so does the attachment.
         lemma_evidence_keeps_every_other_holder(after, name);
         let tracked evidence = held.duplicate_previous(OwnershipShares::knows(name));
+        let tracked kept_evidence = held.duplicate_previous(OwnershipShares::knows(name));
         ownership.share = held;
         let tracked mut anchor = Resource::create_unit(self.anchor.loc());
         vstd::modes::tracked_swap(&mut self.anchor, &mut anchor);
@@ -1787,6 +2259,7 @@ impl AllocationLogs {
         }
         assert(self.anchor.value()->known =~= self.attachments@.dom());
         assert(self.anchor.value()->names =~= Set::<AttachmentName>::empty());
+        assert(self.anchor.value()->seen =~= Set::<AccessTurnLoc>::empty());
         assert forall|log: MemoryWriterIdentifier| #[trigger]
             self.own.dom().contains(log) implies self.tokens_hold(log) && self.record_holds(log)
             && self.beside_holds(log) by {
@@ -1809,10 +2282,11 @@ impl AllocationLogs {
             fraction: 0real,
             names: Set::empty(),
             known: self.attachments@.dom(),
-            data: Some(self.core.data),
+            data: Some(self.ownership_facts().agreement()),
+            seen: Set::empty(),
             anchor: true,
         }));
-        Attachment { live }
+        Attachment { live, evidence: kept_evidence }
     }
 
     /// Makes the first attachment of a new allocation by a memory writer of the address space, whose log begins there in the same step and counts no other.
@@ -1845,6 +2319,7 @@ impl AllocationLogs {
             attachment.name().tag.fractions == fractions,
             attachment.name().tag.identity == identity,
             attachment.name().tag.identifier == old(ownership).data().identifier,
+            attachment.name().tag.turn == turn_of(old(ownership).data().policy),
             attachment.allocation() == old(self).id(),
             final(ownership).is_kept(),
             final(ownership).id() == old(ownership).id(),
@@ -1939,7 +2414,7 @@ impl AllocationLogs {
             final(self).attachments_made() == old(self).attachments_made(),
     {
         // No write or read through the attachment is accepted from here on.
-        let tracked Attachment { mut live } = attachment;
+        let tracked Attachment { mut live, evidence: _ } = attachment;
         live.agree(&self.attachments);
         live.update(&mut self.attachments, false);
         assert(self.attachments@.dom() =~= old(self).attachments@.dom());
@@ -1950,7 +2425,7 @@ impl AllocationLogs {
                 self,
             ).beside_holds(log));
         }
-        DestroyedAttachment { ended: live }
+        DestroyedAttachment { ended: live.persist() }
     }
 }
 
@@ -2216,7 +2691,6 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
-            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
             final(self).sealed == old(self).sealed,
             final(writer).own@ == old(writer).own@.remove(old(self).id()),
@@ -2292,7 +2766,6 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
-            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
             final(self).sealed == old(self).sealed,
             adds_only_checkpoints_to_logs(old(self).core.logs(), final(self).core.logs()),
@@ -2577,7 +3050,6 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
-            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
             final(self).sealed == old(self).sealed,
             final(self).own.dom() == old(self).own.dom(),
@@ -2653,7 +3125,6 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
-            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
             final(self).sealed == old(self).sealed,
             adds_only_checkpoints_to_logs(old(self).core.logs(), final(self).core.logs()),
@@ -2721,9 +3192,12 @@ impl AllocationLogs {
             }
         }
         // Beside others the checkpoint counts what the latest did, and every sealed log the memory writer knows in full.
+
         let known = writer.known_sealed_logs(allocation);
         if writer.known.contains_key(allocation) {
-            self.core.primitive.logs.lemma_known_logs_agree(writer.known.tracked_borrow(allocation));
+            self.core.primitive.logs.lemma_known_logs_agree(
+                writer.known.tracked_borrow(allocation),
+            );
         }
         writer.lemma_knows_only_sealed_logs(allocation);
         attachment.live.agree(&self.attachments);
@@ -2797,8 +3271,9 @@ impl AllocationLogs {
         if !self.ended_logs.contains_key(log) {
             self.ended_logs.tracked_insert(log, entry.duplicate());
             assert forall|other: MemoryWriterIdentifier| #[trigger]
-                self.own.dom().contains(other) implies self.tokens_hold(other)
-                && self.record_holds(other) && self.beside_holds(other) by {
+                self.own.dom().contains(other) implies self.tokens_hold(other) && self.record_holds(
+                other,
+            ) && self.beside_holds(other) by {
                 assert(old(self).tokens_hold(other) && old(self).record_holds(other) && old(
                     self,
                 ).beside_holds(other));
@@ -2954,7 +3429,6 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
-            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
             adds_only_checkpoints_to_logs(old(self).core.logs(), final(self).core.logs()),
             adds_no_write(old(self).core.logs(), final(self).core.logs()),
@@ -3058,11 +3532,7 @@ impl AllocationLogs {
                 if self.core.exclusive is Some {
                     assert(self.core.open_logs() == set![self.core.exclusive->Some_0]);
                     self.core.begin_participant();
-                    assert(self.core.logs() == appended(
-                        at_first,
-                        participant->Some_0,
-                        first,
-                    )) by {
+                    assert(self.core.logs() == appended(at_first, participant->Some_0, first)) by {
                         assert(seq![first] =~= Seq::<WriterEvent>::empty().push(first));
                     }
                 }
@@ -3259,10 +3729,39 @@ pub(crate) open spec fn write_through(
 /// Whether the later memory writer has the membership fractions, the ended memory writers and the ended attachments of the earlier one.
 pub(crate) open spec fn keeps_evidence(after: MemoryWriter, before: MemoryWriter) -> bool {
     &&& after.address_space() == before.address_space()
+    &&& after.relevant_turns() == before.relevant_turns()
     &&& forall|address_space: Loc| #[trigger]
         after.membership_fraction(address_space) == before.membership_fraction(address_space)
     &&& forall|attachment: AttachmentName| #[trigger]
         after.has_joined_destroyed(attachment) == before.has_joined_destroyed(attachment)
+}
+
+/// Whether the later memory writer has the membership fractions, the destroyed attachments, the logs and the knowledge of the earlier one.
+pub(crate) open spec fn keeps_membership_and_logs(
+    after: MemoryWriter,
+    before: MemoryWriter,
+) -> bool {
+    &&& forall|address_space: Loc| #[trigger]
+        after.membership_fraction(address_space) == before.membership_fraction(address_space)
+    &&& forall|attachment: AttachmentName| #[trigger]
+        after.has_joined_destroyed(attachment) == before.has_joined_destroyed(attachment)
+    &&& forall|allocation: AllocationLogsIdentifier|
+        #![trigger after.has_log(allocation)]
+        #![trigger after.log(allocation)]
+        #![trigger after.log_identifier(allocation)]
+        #![trigger after.is_checkpointed_in(allocation)]
+        #![trigger after.known_sealed_logs(allocation)]
+        #![trigger after.destroyed_at_exclusive_checkpoint(allocation)]
+        #![trigger after.beside_attachment(allocation)]
+        after.has_log(allocation) == before.has_log(allocation) && after.log(allocation)
+            == before.log(allocation) && after.log_identifier(allocation) == before.log_identifier(
+            allocation,
+        ) && after.is_checkpointed_in(allocation) == before.is_checkpointed_in(allocation)
+            && after.known_sealed_logs(allocation) == before.known_sealed_logs(allocation)
+            && after.destroyed_at_exclusive_checkpoint(allocation)
+            == before.destroyed_at_exclusive_checkpoint(allocation) && after.beside_attachment(
+            allocation,
+        ) == before.beside_attachment(allocation)
 }
 
 /// Whether the later memory writer has, in every other allocation, the log and the knowledge of the earlier one.
@@ -3417,7 +3916,6 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
-            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
             final(self).data() == old(self).data(),
             final(self).attachments_made() == old(self).attachments_made(),
@@ -3469,7 +3967,9 @@ impl AllocationLogs {
         let exclusive = has_exclusive_access_with(*writer, *ownership);
         // What the memory writer knows is in the logs, so it knows nothing of an allocation with no log.
         if writer.known.contains_key(allocation) {
-            self.core.primitive.logs.lemma_known_logs_agree(writer.known.tracked_borrow(allocation));
+            self.core.primitive.logs.lemma_known_logs_agree(
+                writer.known.tracked_borrow(allocation),
+            );
         }
         if exclusive && is_undisturbed(*writer, *ownership, allocation) {
             self.lemma_undisturbed(writer, ownership);
@@ -3493,13 +3993,7 @@ impl AllocationLogs {
             Set::<MemoryWriterIdentifier>::empty()
         };
         if old(writer).own@.contains_key(allocation) {
-            lemma_counted_checkpoints_none(
-                begun_logs,
-                begun_logs,
-                exempt,
-                begun_log,
-                Map::empty(),
-            );
+            lemma_counted_checkpoints_none(begun_logs, begun_logs, exempt, begun_log, Map::empty());
         }
         let known = writer.known_sealed_logs(allocation);
         self.core.primitive.logs.lemma_is_consistent();
@@ -3637,7 +4131,6 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
-            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
             final(self).data() == old(self).data(),
             final(self).attachments_made() == old(self).attachments_made(),
@@ -3823,7 +4316,6 @@ impl AllocationLogs {
             old(self).next_attachment == before.next_attachment,
             old(self).anchor == before.anchor,
             old(self).root == before.root,
-            old(self).turn == before.turn,
             old(self).first_attachment == before.first_attachment,
             old(self).sealed == before.sealed,
             old(self).ended_logs == before.ended_logs,
@@ -3841,7 +4333,6 @@ impl AllocationLogs {
             final(self).anchor == old(self).anchor,
             final(self).non_coherent == old(self).non_coherent,
             final(self).root == old(self).root,
-            final(self).turn == old(self).turn,
             final(self).first_attachment == old(self).first_attachment,
             final(self).sealed == old(self).sealed,
             final(writer).own@ == old(writer).own@.insert(
@@ -4303,7 +4794,6 @@ impl AllocationLogs {
             old(self).anchor == before.anchor,
             old(self).non_coherent == before.non_coherent,
             old(self).root == before.root,
-            old(self).turn == before.turn,
             old(self).first_attachment == before.first_attachment,
             old(self).sealed == before.sealed,
         ensures
@@ -4436,6 +4926,7 @@ impl AllocationLogs {
         requires
             old(self).is_kept(),
             writer.is_kept(),
+            turn_of(policy) matches Some(turn) ==> writer.relevant_turns().contains(turn),
             old(ownership).is_kept(),
             old(ownership).id() == old(self).id().ownership,
             has_exclusive_access_with(*writer, *old(ownership)),
@@ -4499,6 +4990,20 @@ impl AllocationLogs {
             policy,
             policy_starting_values: values_after(at, log, before),
         };
+        let facts = OwnershipFacts {
+            policy: data,
+            replacement: Some(
+                PolicyReplacement {
+                    address_space: writer.address_space(),
+                    destroyed: ownership.ended(),
+                },
+            ),
+        };
+        ownership.needed = RelevantTurn::new(
+            &writer.bundles.tracked_borrow(writer.home).piece,
+            turn_of(policy),
+        );
+        ownership.destroyed_before_policy = copy_destroyed(&ownership.ended, ownership.ended());
         // All of the ownership resource is in one hand for this step: the half of the logs and the caller's half.
         let tracked mut anchor = Resource::create_unit(self.anchor.loc());
         vstd::modes::tracked_swap(&mut self.anchor, &mut anchor);
@@ -4509,12 +5014,15 @@ impl AllocationLogs {
         let tracked whole = anchor.join(share);
         whole.validate();
         let joined = whole.value();
-        lemma_whole_may_change_data(joined, data);
+        assert(joined->names =~= given->names);
+        assert(joined->seen =~= given->seen);
+        lemma_whole_may_change_data(joined, facts.agreement());
         let changed = OwnershipShares::Value {
             fraction: joined->fraction,
             names: joined->names,
             known: joined->known,
-            data: Some(data),
+            data: Some(facts.agreement()),
+            seen: joined->seen,
             anchor: joined->anchor,
         };
         let tracked whole = whole.update(changed);
@@ -4522,19 +5030,22 @@ impl AllocationLogs {
             fraction: 0real,
             names: Set::empty(),
             known: kept->known,
-            data: Some(data),
+            data: Some(facts.agreement()),
+            seen: Set::empty(),
             anchor: true,
         };
         let given_after = OwnershipShares::Value {
             fraction: given->fraction,
             names: given->names,
             known: given->known,
-            data: Some(data),
+            data: Some(facts.agreement()),
+            seen: given->seen,
             anchor: given->anchor,
         };
         assert(kept_after.is_sound());
         assert(given_after.is_sound());
         assert(kept_after->names.disjoint(given_after->names));
+        assert(kept_after->seen.union(given_after->seen) =~= changed->seen);
         assert(changed == OwnershipShares::op(kept_after, given_after));
         let tracked (anchor, share) = whole.split(kept_after, given_after);
         self.anchor = anchor;
@@ -4767,7 +5278,10 @@ impl AllocationLogs {
         known.add_sealed_logs(self.sealed.only(log));
         assert(known@ =~= known_before.insert(log, self.sealed@.index(log)));
         writer.known.tracked_insert(allocation, known);
-        assert(writer.known_sealed_logs(allocation) == known_before.insert(log, self.sealed@.index(log)));
+        assert(writer.known_sealed_logs(allocation) == known_before.insert(
+            log,
+            self.sealed@.index(log),
+        ));
         if known_before.contains_key(log) {
             assert(known_before.index(log).is_sealed());
             assert(known_before.insert(log, self.sealed@.index(log)) =~= known_before);

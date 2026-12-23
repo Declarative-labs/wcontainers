@@ -352,7 +352,8 @@ proof fn lemma_current_is_after_checkpoint(
     let membership = writer_state.membership(address_space);
     assert(writer_state.memberships.insert(address_space, membership) =~= writer_state.memberships);
     if has_exclusive_access(writer_state, attachment) {
-        assert(membership.non_exclusive_checkpoints.remove(allocation) =~= membership.non_exclusive_checkpoints);
+        assert(membership.non_exclusive_checkpoints.remove(allocation)
+            =~= membership.non_exclusive_checkpoints);
     } else {
         assert(membership.non_exclusive_checkpoints.insert(allocation, attachment.identifier)
             =~= membership.non_exclusive_checkpoints);
@@ -647,6 +648,9 @@ proof fn lemma_loads_of_prefix(
             values.last(),
         ),
 {
+    hide(exclusive_read_is_possible);
+    hide(shared_read_is_allowed);
+    hide(after_reads);
     let shorter = values.drop_last();
     assert forall|index: int| #![trigger shorter[index]] 0 <= index < shorter.len() implies {
         &&& exclusive_read_is_possible(
@@ -924,6 +928,7 @@ proof fn record_reads(
         }),
     decreases values.len(),
 {
+    hide(loads_are_allowed);
     let att = attachment.attachment();
     let address_space = att.identifier.address_space;
     let allocation = att.ownership.allocation.identifier.location;
@@ -1555,9 +1560,7 @@ pub(crate) proof fn lemma_writes_stay_allowed(
         may_write(earlier, target, offset, values),
         later.identity == earlier.identity,
         later.memberships.dom() == earlier.memberships.dom(),
-        later.membership(target.attachment.identifier.address_space).turns == earlier.membership(
-            target.attachment.identifier.address_space,
-        ).turns,
+        later.owned_turns == earlier.owned_turns,
     ensures
         may_write(later, target, offset, values),
 {
@@ -1611,7 +1614,6 @@ pub(crate) proof fn attach_view(
     tracked proof: &mut PointerProof,
     tracked copy: &mut PointerProof,
     tracked logs: &mut MemoryWriteLogs,
-    tracked memory_writer: &MemoryWriter,
     tracked address_space: &AddressSpaceToken,
     ownership_fraction: real,
 )
@@ -1622,8 +1624,11 @@ pub(crate) proof fn attach_view(
         old(copy).attachment.attachment().owns_its_allocation(),
         old(proof).attachment.attachment().owns_its_allocation(),
         0real < ownership_fraction < old(copy).attachment.attachment().ownership.ownership_fraction,
-        old(proof).attachment.attachment().ownership.allocation.policy.access_ordering is Serial
-            ==> memory_writer.writer_state().has_all_membership(address_space.identity()),
+        old(
+            proof,
+        ).attachment.attachment().ownership.allocation.policy.access_ordering matches AccessOrdering::Serial {
+            turn,
+        } ==> address_space.relevant_turns().contains(turn@),
         old(logs).allocation_location() == old(
             proof,
         ).attachment.attachment().ownership.allocation.identifier.location,
@@ -1674,7 +1679,7 @@ pub(crate) proof fn attach_view(
         + piece.ownership().ownership_fraction > 1real {
         copy.attachment.borrow_ownership_mut().lemma_fractions_of_two_allocations(&piece);
     }
-    let tracked mut attached = memory_writer.attach_subsequent(
+    let tracked mut attached = MemoryWriter::attach_subsequent(
         logs,
         piece,
         address_space,
@@ -1745,6 +1750,10 @@ pub(crate) proof fn replace_view_policy(
         proof.attachment.attachment().attachment_fraction == 1real,
         proof.attachment.attachment().owns_its_allocation(),
         may_replace_policy(memory_writer.writer_state(), proof.attachment.attachment()),
+        policy.access_ordering matches AccessOrdering::Serial { turn }
+            ==> memory_writer.writer_state().membership(
+            proof.attachment.attachment().identifier.address_space,
+        ).relevant_turns.contains(turn@),
         old(logs).allocation_location()
             == proof.attachment.attachment().ownership.allocation.identifier.location,
     ensures
