@@ -139,7 +139,12 @@ fn a_clamped_sample_is_mirrored_and_biased() {
             lod_bias: 1 << S,
             ..key(1 << slot)
         });
-        let state = Value::Parts(alloc::vec![parts(u, &[4; 4]); 3]);
+        // The first axis alone is mirrored once.
+        let state = Value::Parts(alloc::vec![
+            parts(u, &[2, 2, 2, 4]),
+            parts(u, &[2, 2, 1, 0]),
+            parts(u, &[0; 4]),
+        ]);
         let (done, _) = asked(&program, |value| match value {
             HelperValue::MinLod { texture } if texture == slot => parts(u, &[0, 4]),
             HelperValue::LodBias { sampler: S } => f(0.5),
@@ -158,8 +163,8 @@ fn a_clamped_sample_is_mirrored_and_biased() {
             panic!("{done:?}")
         };
         let count = if slot == T { 2 } else { 3 };
-        let folded = first(&coordinate(), count).floats();
-        let folded: Vec<f32> = folded.into_iter().map(f32::abs).collect();
+        let mut folded = first(&coordinate(), count).floats();
+        folded[0] = folded[0].abs();
         assert_eq!(c.floats(), folded);
         assert_eq!(level, &Level::Exact(f(3.5)));
     }

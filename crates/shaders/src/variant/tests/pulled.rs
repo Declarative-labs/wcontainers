@@ -386,6 +386,19 @@ fn pulled_buffers_take_the_storage_bindings_left() {
     };
     let added = |at: u32| Some(AddedBinding::PulledStream(at));
     assert_eq!(bound(None), [(160, added(0)), (161, added(1))]);
+    // An added binding is no slot of the API's: one buffer of the vertex stage's set, its other numbers zero.
+    let program = beside(None).rewritten(&key(1));
+    let stream = ReflectedBinding {
+        kind: SlotKind::Storage,
+        space: 0,
+        register: 0,
+        count: 1,
+        set: 0,
+        binding: 160,
+        added: added(0),
+        stride: 0,
+    };
+    assert_eq!(program.reflection.bindings, [stream]);
     assert_eq!(
         bound(Some(163)),
         [(163, None), (164, added(0)), (165, added(1))]
@@ -400,4 +413,23 @@ fn pulled_buffers_take_the_storage_bindings_left() {
     assert_eq!(beside(Some(222)).refused(&key(2)), beyond);
     assert_eq!(beside(Some(222)).refused(&key(1)), None);
     assert_eq!(beside(Some(223)).refused(&key(1)), beyond);
+}
+
+/// A vertex input of 16-bit floats is not fetched in the program, and is refused by name.
+#[test]
+fn a_pulled_input_has_components_of_a_word() {
+    let refused = program(
+        ShaderStage::Vertex,
+        &[],
+        "enable f16;
+         @vertex fn main(@location(0) a: vec4<f16>) -> @builtin(position) vec4<f32> {
+             return vec4<f32>(a);
+         }",
+    )
+    .refused(&VariantKey {
+        pulled: alloc::vec![(0, V::Float16x4)],
+        ..Default::default()
+    });
+    let name = crate::refusal::PULLED_INPUT_WIDTH;
+    assert_eq!(refused, Some(ConvertError::Unsupported(name)));
 }

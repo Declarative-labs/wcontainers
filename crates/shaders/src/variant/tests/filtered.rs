@@ -664,3 +664,113 @@ fn an_anisotropic_sample_spreads_its_taps_along_the_longer_gradient() {
         }
     }
 }
+
+/// A resource's clamp past the view's last level leaves a filtered sample no level: it reads zero, and so does a
+/// gather, which reads level 0, under a clamp of one or more.
+#[test]
+fn a_filtered_sample_past_its_clamp_reads_zero() {
+    let at = |value: &str, clamp: f32| {
+        let state = State {
+            min_lod: clamp,
+            ..PLAIN
+        };
+        let key = VariantKey {
+            min_lod_clamped: 1 << T,
+            ..Default::default()
+        };
+        taken(value, T, false, &state, &key)
+    };
+    let sample = "textureSampleLevel(t, s, vec2<f32>(0.6, 0.7), 0.0)";
+    let gather = "textureGather(0, t, s, vec2<f32>(0.6, 0.7))";
+    let read = [9.0, 10.0, 10.0, 9.0];
+    // Five levels: the last is level 4.
+    assert_eq!(at(sample, 4.0)[3], 4.0);
+    assert_eq!(at(sample, 4.25), [0.0; 4]);
+    for (clamp, want) in [(0.0, read), (0.75, read), (1.0, [0.0; 4]), (4.25, [0.0; 4])] {
+        assert_eq!(at(gather, clamp), want, "{clamp}");
+    }
+}
+
+/// A sample that names level 0 without a value, as the DXBC route's are, is filtered at level 0, moved by the
+/// sampler's bias.
+#[test]
+fn a_sample_of_level_zero_is_filtered_there() {
+    for (bias, level) in [(0.0, 0.0), (2.0, 2.0)] {
+        let mut program = sampling(
+            "textureSampleLevel(t, s, vec2<f32>(0.6, 0.7), 3.0)",
+            true,
+            &[(T, S)],
+        );
+        each_function(&mut program.module, |f| {
+            for (_, e) in f.expressions.iter_mut() {
+                if let Expression::ImageSample { level, .. } = e {
+                    *level = SampleLevel::Zero;
+                }
+            }
+        });
+        let program = program.rewritten(&VariantKey {
+            filter_in_shader: 1 << T,
+            lod_bias: 1 << S,
+            ..Default::default()
+        });
+        let state = State { bias, ..PLAIN };
+        let mut machine = program
+            .machine(|value| helper_value(&state, T, value))
+            .textured(|t| match t {
+                Texture::Load { level, .. } => f_of(level.as_ref().expect("a level").bits()),
+                Texture::Size { .. } => parts(u, &SIZE[..2]),
+                Texture::Levels(_) => u(LEVELS),
+                other => panic!("{other:?}"),
+            });
+        let out = program.outputs(machine.enter(program.arguments(|_| coordinate())));
+        assert_eq!(located(&out, 0), &vec4([level; 4]));
+    }
+}
+
+/// Four times a whole number, as a colour.
+fn f_of(v: u32) -> Value {
+    vec4([v as f32; 4])
+}
+
+/// Two samples of textures of one shape share the library's functions: the second adds its own callee alone.
+#[test]
+fn samples_of_one_shape_share_the_library() {
+    let functions = |value: &str, pairs: &[(u32, u32)]| {
+        let program = sampling(value, true, pairs).rewritten(&VariantKey {
+            filter_in_shader: 1 << T,
+            ..Default::default()
+        });
+        let names = program.functions().into_iter().map(String::from);
+        names.collect::<Vec<String>>()
+    };
+    let one = "textureSampleLevel(t, s, v.xy, 0.0)";
+    let two = "textureSampleLevel(t, s, v.xy, 0.0) + textureSampleLevel(t, other, v.xy, 0.0)";
+    let mut alone = functions(one, &[(T, S)]);
+    let mut both = functions(two, &[(T, S), (T, OTHER)]);
+    alone.push(String::from("filter_9"));
+    alone.sort_unstable();
+    both.sort_unstable();
+    assert_eq!(both, alone);
+}
+
+/// A comparison through a sampler whose border the program would apply is refused by name: a device alone
+/// compares.
+#[test]
+fn a_comparison_has_no_border_in_the_program() {
+    let value = "vec4<f32>(textureSampleCompare(depth, compared, v.xy, 0.5))";
+    let refused = |key: &VariantKey| sampling(value, true, &[(DEPTH, 10)]).refused(key);
+    assert_eq!(
+        refused(&VariantKey {
+            border_in_shader: 1 << 10,
+            ..Default::default()
+        }),
+        Some(ConvertError::Unsupported("BorderInShaderOnComparison"))
+    );
+    assert_eq!(
+        refused(&VariantKey {
+            filter_in_shader: 1 << DEPTH,
+            ..Default::default()
+        }),
+        None
+    );
+}

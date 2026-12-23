@@ -220,7 +220,9 @@ fn every_formats_elements_load_from_their_words() {
         ];
         for (declared, atomic) in atomic {
             let program = view(format, declared, atomic, TexelPlace::Words, |b, m, r| {
-                b.load(m, r);
+                // Made once, however many loads there are.
+                let made = b.load(m, r);
+                assert_eq!(b.load(m, r), made);
             });
             let whole = stored(format).1.iter().all(|&(.., width)| width == 32);
             let (_, load) = program.module.functions.iter().next().expect("the load");
@@ -403,7 +405,8 @@ fn every_formats_elements_store_into_their_words() {
         ];
         for (declared, atomic) in words_of {
             let program = view(format, declared, atomic, TexelPlace::Words, |b, m, r| {
-                b.store(m, r);
+                let made = b.store(m, r);
+                assert_eq!(b.store(m, r), made);
             });
             let taken: Vec<u32> = match held {
                 Held::Uint | Held::Sint => {
@@ -479,7 +482,8 @@ fn atomics_change_their_own_element() {
                 let made = b.atomic(m, r, fun).expect("one 32-bit component");
                 // Made once.
                 assert_eq!(b.atomic(m, r, fun), Ok(made));
-                b.length(m, r);
+                let made = b.length(m, r);
+                assert_eq!(b.length(m, r), made);
             });
             let names = functions(&program);
             let [name, length] = &names[..] else {
@@ -553,7 +557,8 @@ fn a_storage_textures_texels_lie_as_its_layout_says() {
         TexelPlace::Image(5),
         |b, m, r| {
             b.at(m, r);
-            b.size(m, r);
+            let made = b.size(m, r);
+            assert_eq!(b.size(m, r), made);
             b.load(m, r);
         },
     );

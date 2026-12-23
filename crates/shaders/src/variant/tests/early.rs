@@ -73,6 +73,8 @@ fn kept(
     ]);
     let machine = program.machine(|value| match value {
         HelperValue::EarlyTests => tests.clone(),
+        // One unit of a step of 1/8, which no clamp holds.
+        HelperValue::DepthBias => vec4([1.0, 0.0, 0.0, 0.125]),
         other => panic!("{other:?}"),
     });
     let [stored, stencil] = ["early_depth", "early_stencil"].map(|name| machine.named(name));
@@ -242,4 +244,34 @@ fn early_tests_take_one_sample_or_four() {
         refused(4, true),
         name(crate::refusal::EARLY_TESTS_PER_SAMPLE)
     );
+}
+
+/// The depth tested early is the one the pixel's depth bias has been added to.
+#[test]
+fn early_tests_see_the_biased_depth() {
+    use CompareFn as C;
+    let (program, key) = tested(1, VariantFlags::DEPTH_BIAS);
+    let biased = program.rewritten(&key);
+    let (program, key) = tested(1, VariantFlags::empty());
+    let plain = program.rewritten(&key);
+    let pixel = |stored: f32| Pixel {
+        z: 0.5,
+        slopes: [0.0, 0.0],
+        front: true,
+        depths: [stored; 4],
+        stencils: [0; 4],
+        covered: 1,
+    };
+    let equal = |program: &Program, stored: f32| {
+        kept(
+            program,
+            [Some(C::Equal), None, None],
+            [0, 0xff],
+            &pixel(stored),
+        )
+    };
+    for (stored, with, without) in [(0.5, false, true), (0.625, true, false)] {
+        assert_eq!(equal(&biased, stored), with, "{stored}");
+        assert_eq!(equal(&plain, stored), without, "{stored}");
+    }
 }

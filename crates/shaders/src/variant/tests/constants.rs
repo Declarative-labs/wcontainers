@@ -120,6 +120,16 @@ fn each_constant_is_read_from_its_own_bytes() {
             ..Default::default()
         });
         assert_eq!(program.functions(), ["constants"], "{value}");
+        let bound = program.module.global_variables.iter();
+        let bound: Vec<_> = bound
+            .filter_map(|(_, g)| g.binding)
+            .map(|b| b.binding)
+            .collect();
+        assert_eq!(
+            bound,
+            [4, 32],
+            "{value}: the buffer read through a texture is gone"
+        );
         let mut machine = program.machine(|v| panic!("{v:?}")).textured(row);
         // The program keeps the variables it reads.
         for (name, held) in [("n", u(n)), ("k", i(k.cast_signed()))] {
@@ -165,6 +175,17 @@ fn a_value_not_in_one_known_row_is_refused() {
     assert_eq!(refused("block.m[1]", "vec4<f32>"), layout);
     assert_eq!(refused("block.inner[n].near", "vec4<f32>"), layout);
     assert_eq!(refused("block.inner[2].near", "vec4<f32>"), None);
+    let halves = program(
+        ShaderStage::Compute,
+        &[],
+        "enable f16; @group(0) @binding(3) var<uniform> block: vec4<f16>; var<workgroup> o: vec4<f16>;
+         @compute @workgroup_size(1) fn main() { o = block; }",
+    );
+    let refused = halves.refused(&VariantKey {
+        constants_as_texture: 1 << 3,
+        ..Default::default()
+    });
+    assert_eq!(refused, layout);
 }
 
 /// Each buffer read through a texture takes the texture binding past the highest the program uses, up
@@ -211,4 +232,34 @@ fn constant_textures_take_the_texture_bindings_left() {
             crate::refusal::BINDINGS_BEYOND_LIMIT
         ))
     );
+}
+
+/// A pixel program's constants, in the second binding set, are read through a texture there.
+#[test]
+fn a_pixel_programs_constants_become_a_texture_of_its_own_set() {
+    let program = program(
+        ShaderStage::Fragment,
+        &[],
+        "@group(1) @binding(3) var<uniform> a: array<vec4<f32>, 2>;
+         @fragment fn main() -> @location(0) vec4<f32> { return a[1]; }",
+    )
+    .rewritten(&VariantKey {
+        constants_as_texture: 1 << 3,
+        ..Default::default()
+    });
+    let bound: Vec<_> = program
+        .module
+        .global_variables
+        .iter()
+        .map(|(_, g)| g.binding)
+        .collect();
+    let binding = naga::ResourceBinding {
+        group: 1,
+        binding: 32,
+    };
+    assert_eq!(bound, [Some(binding)]);
+    let mut machine = program.machine(|v| panic!("{v:?}")).textured(row);
+    let out = program.outputs(machine.enter(Vec::new()));
+    let want = parts(|k| f((k + 1004) as f32), &[0, 1, 2, 3]);
+    assert_eq!(located(&out, 0), &want);
 }

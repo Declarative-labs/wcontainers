@@ -429,3 +429,76 @@ fn a_logic_operation_is_done_on_every_bit_of_a_field() {
         assert_eq!(got, parts(u, &want), "{op:?}");
     }
 }
+
+/// A target of one component is combined, and a normalised one alone is encoded, as one number.
+#[test]
+fn a_target_of_one_component_is_one_number() {
+    let sum = Codes {
+        color: (F::One, F::One, O::Add),
+        ..KEEP_NEW
+    };
+    let program = combining(0, Format::R32Float, "f32");
+    let old = vec4([0.25, 0.0, 0.0, 1.0]);
+    assert_eq!(ran(&program, 0, sum, [&f(0.5); 3], &old), f(0.75));
+    let program = combining(0, Format::R16Unorm, "f32");
+    let old = parts(u, &[13107, 0, 0, 1]);
+    // 0.2 and 0.4 of 65535.
+    assert_eq!(ran(&program, 0, sum, [&f(0.4); 3], &old), u(39321));
+    for (format, ty, value, want) in [
+        (Format::R8Unorm, "f32", "0.2", u(51)),
+        (Format::R16Snorm, "f32", "-1.0", i(-32767)),
+        (Format::R32Uint, "f32", "1.0", u(1.0f32.to_bits())),
+        (
+            Format::Rg8Unorm,
+            "vec2<f32>",
+            "vec2<f32>(0.2, 1.0)",
+            parts(u, &[51, 255]),
+        ),
+    ] {
+        let program = program_of(ty, value).rewritten(&VariantKey {
+            targets_in_shader: alloc::vec![TargetInShader {
+                target: 0,
+                format,
+                combine: false,
+            }],
+            ..Default::default()
+        });
+        let out = program.outputs(program.machine(|v| panic!("{v:?}")).enter(Vec::new()));
+        assert_eq!(located(&out, 0), &want, "{format:?}");
+    }
+}
+
+/// A pixel program writing `value` of the WGSL type `ty` to target 0.
+fn program_of(ty: &str, value: &str) -> Program {
+    program(
+        ShaderStage::Fragment,
+        &[],
+        &format!("@fragment fn main() -> @location(0) {ty} {{ return {value}; }}"),
+    )
+}
+
+/// An output combined with a target of another kind than its own is refused by name, as Direct3D blends floats
+/// and does logic on integers alone; one written over it keeps its bits.
+#[test]
+fn an_output_of_another_kind_is_not_combined() {
+    let key = |format: Format, combine: bool| VariantKey {
+        samples: 1,
+        targets_in_shader: alloc::vec![TargetInShader {
+            target: 0,
+            format,
+            combine,
+        }],
+        ..Default::default()
+    };
+    let name = Some(ConvertError::Unsupported(crate::refusal::TARGETS_IN_SHADER));
+    for (ty, format, same) in [
+        ("vec4<f32>", Format::Rgba32Uint, Format::Rgba32Float),
+        ("vec4<u32>", Format::Rgba32Float, Format::Rgba32Uint),
+        ("vec4<i32>", Format::Rgba16Float, Format::Rgba16Uint),
+    ] {
+        let of = |key: &VariantKey| program_of(ty, &format!("{ty}()")).refused(key);
+        assert_eq!(of(&key(format, true)), name, "{ty} into {format:?}");
+        assert_eq!(of(&key(format, false)), None, "{ty} into {format:?}");
+        assert_eq!(of(&key(same, true)), None, "{ty} into {same:?}");
+    }
+}

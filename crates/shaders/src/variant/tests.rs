@@ -10,8 +10,10 @@ use wcontainers_gpu::reflect::SourceStage;
 mod clamped;
 mod combined;
 mod constants;
+mod diamonds;
 mod early;
 mod filtered;
+mod outputs;
 mod passed;
 mod pulled;
 mod slots;
@@ -1129,9 +1131,16 @@ fn texture_counts_are_the_helpers_and_sizes_end_with_them() {
     assert_eq!(size.functions(), ["texture_size_3"]);
     for level in [-1, 0, 1, 2, 3] {
         for levels in 0..4 {
-            let mut machine = size
-                .machine(helpers(levels))
-                .textured(|_| parts(u, &[8, 4]));
+            let mut machine = size.machine(helpers(levels)).textured(|t| match t {
+                Texture::Size {
+                    level: Some(of), ..
+                } => {
+                    // Asked of a level the view has, whatever the program named.
+                    assert!(level < 0 || level as u32 >= levels || of == &i(level));
+                    parts(u, &[8, 4])
+                }
+                other => panic!("{other:?}"),
+            });
             let v = vec4([level as f32 / 8.0, 0.0, 0.0, 0.0]);
             let end = machine.enter(size.arguments(|_| v.clone()));
             let there = level >= 0 && (level as u32) < levels;
@@ -1304,7 +1313,7 @@ fn each_viewed_texture_takes_its_own_views_kind() {
         texel_formats: alloc::vec![
             (T, Format::Rgba32Uint),
             (LAYERED, Format::Rgba32Sint),
-            (VOLUME, Format::Rgba8Uint),
+            (VOLUME, Format::Rgba8Sint),
         ],
         decoded: alloc::vec![(VOLUME, Format::Rgba8Unorm)],
         ..Default::default()
@@ -1711,4 +1720,183 @@ fn a_multisampled_array_of_no_layers_is_refused() {
     let name = crate::refusal::MULTISAMPLED_ARRAY_TEXTURE;
     assert_eq!(refused(&[(T, 0)]), Some(ConvertError::Unsupported(name)));
     assert_eq!(refused(&[]), Some(ConvertError::Unsupported(name)));
+}
+
+/// Under a minimum level-of-detail clamp a multisampled texture, whose one level is level 0, loads zero where the
+/// clamp leaves that level out.
+#[test]
+fn a_clamped_multisampled_texture_loads_its_only_level() {
+    let program =
+        sampling("textureLoad(several, vec2<i32>(5, 6), 3)", true, &[]).rewritten(&VariantKey {
+            min_lod_clamped: 1 << 20,
+            ..Default::default()
+        });
+    for (clamp, want) in [
+        (0.0, [0.1, 0.2, 0.3, 0.4]),
+        (0.75, [0.0; 4]),
+        (1.0, [0.0; 4]),
+    ] {
+        let (done, out) = asked(&program, |value| match value {
+            HelperValue::MinLod { texture: 20 } => parts(u, &[f32::to_bits(clamp), 1]),
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(out, vec4(want), "{clamp}");
+        let load = Texture::Load {
+            image: bound_texture(&program, 20),
+            coordinate: parts(i, &[5, 6]),
+            layer: None,
+            sample: Some(i(3)),
+            level: None,
+        };
+        assert_eq!(done, [load]);
+    }
+}
+
+/// A sample whose level comes from slopes, in a program with none, is malformed, whatever changes it: a bias, a
+/// border or a filter.
+#[test]
+fn a_level_from_slopes_outside_a_pixel_program_is_malformed() {
+    let malformed = Some(ConvertError::Malformed(
+        "an implicit level outside a pixel shader".into(),
+    ));
+    for value in [
+        "textureSample(t, s, vec2<f32>())",
+        "textureSampleBias(t, s, vec2<f32>(), 1.0)",
+    ] {
+        let refused = |key: &VariantKey| {
+            program(
+                ShaderStage::Compute,
+                &[(T, S)],
+                &format!(
+                    "{TEXTURES} var<workgroup> o: vec4<f32>;
+                     @compute @workgroup_size(1) fn main() {{ o = {value}; }}"
+                ),
+            )
+            .refused(key)
+        };
+        assert_eq!(
+            refused(&VariantKey {
+                lod_bias: 1 << S,
+                ..Default::default()
+            }),
+            malformed
+        );
+        assert_eq!(
+            refused(&VariantKey {
+                border_in_shader: 1 << S,
+                ..Default::default()
+            }),
+            malformed
+        );
+        assert_eq!(
+            refused(&VariantKey {
+                filter_in_shader: 1 << T,
+                ..Default::default()
+            }),
+            malformed
+        );
+    }
+}
+
+/// A texture of one axis is mirrored along it by the sampler's first address mode.
+#[test]
+fn a_texture_of_one_axis_is_mirrored_along_it() {
+    let program = program(
+        ShaderStage::Fragment,
+        &[(T, S)],
+        "@group(1) @binding(35) var t: texture_1d<f32>;
+         @group(1) @binding(18) var s: sampler;
+         @fragment fn main(@location(0) v: vec4<f32>) -> @location(0) vec4<f32> {
+             return textureSampleLevel(t, s, v.x, 2.0);
+         }",
+    )
+    .rewritten(&VariantKey {
+        mirror_once_in_shader: 1 << S,
+        ..Default::default()
+    });
+    for (modes, want) in [([4, 2, 2], 0.25), ([2, 4, 4], -0.25)] {
+        let [x, y, z] = modes;
+        let (done, _) = asked(&program, |value| match value {
+            HelperValue::SamplerState { sampler: S } => Value::Parts(alloc::vec![
+                parts(u, &[4, 4, 4, x]),
+                parts(u, &[y, z, 4, 4]),
+                parts(u, &[4; 4]),
+            ]),
+            other => panic!("{other:?}"),
+        });
+        let [Texture::Sample { coordinate, .. }] = &done[..] else {
+            panic!("{done:?}")
+        };
+        assert_eq!(coordinate.floats(), [want], "{modes:?}");
+    }
+}
+
+/// A pixel program's constants, in the second binding set, are read as storage there, in rows of 16 bytes.
+#[test]
+fn a_pixel_programs_constants_become_storage_of_its_own_set() {
+    let program = program(
+        ShaderStage::Fragment,
+        &[],
+        "@group(1) @binding(3) var<uniform> a: array<vec4<f32>, 2>;
+         @fragment fn main() -> @location(0) vec4<f32> { return a[1]; }",
+    )
+    .rewritten(&VariantKey {
+        constants_as_storage: 1 << 3,
+        ..Default::default()
+    });
+    let m = &program.module;
+    let (_, a) = m.global_variables.iter().next().expect("the constants");
+    let binding = naga::ResourceBinding {
+        group: 1,
+        binding: SLOT_KINDS[SlotKind::Storage as usize].first_binding,
+    };
+    assert_eq!(a.binding, Some(binding));
+    let TypeInner::Array { size, stride, .. } = m.types[a.ty].inner else {
+        panic!("{:?}", m.types[a.ty])
+    };
+    assert_eq!((size, stride), (naga::ArraySize::Dynamic, 16));
+}
+
+/// Each layer past the first of a multisampled array is a texture of its own: an added binding of the array's set,
+/// no slot of the API's.
+#[test]
+fn each_layer_of_a_multisampled_array_is_a_binding_of_its_set() {
+    let mut program = program(
+        ShaderStage::Fragment,
+        &[],
+        "@group(1) @binding(35) var t: texture_2d<f32>;
+         @fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(0.5); }",
+    )
+    .arrayed_and_multisampled();
+    let own = program.reflection.bindings[0].clone();
+    let key = VariantKey {
+        texture_layers: alloc::vec![(T, 3)],
+        ..Default::default()
+    };
+    let done = apply(
+        &mut program.module,
+        program.stage,
+        &key,
+        &mut program.reflection,
+    );
+    done.unwrap_or_else(|e| panic!("{e}"));
+    let layer = |layer: u32, binding: u32| ReflectedBinding {
+        kind: SlotKind::Texture,
+        space: 0,
+        register: 0,
+        count: 1,
+        set: 1,
+        binding,
+        added: Some(AddedBinding::TextureLayer(T, layer)),
+        stride: 0,
+    };
+    assert_eq!(
+        program.reflection.bindings,
+        [own, layer(1, 36), layer(2, 37)]
+    );
+    let bound = program.module.global_variables.iter().map(|(_, g)| {
+        let at = g.binding.expect("a binding");
+        (at.group, at.binding)
+    });
+    assert_eq!(bound.collect::<Vec<_>>(), [(1, 35), (1, 36), (1, 37)]);
 }
