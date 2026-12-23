@@ -1,4 +1,4 @@
-//! The accesses a mask selects (plan 5.4): AVX's masked moves (`vmaskmovps`, `vmaskmovpd`) and AVX2's
+//! The accesses a mask selects: AVX's masked moves (`vmaskmovps`, `vmaskmovpd`) and AVX2's
 //! (`vpmaskmovd`, `vpmaskmovq`), and AVX2's gathers. Masked-off elements are never accessed, so they never
 //! fault. A masked move checks its selected elements before it moves any; a gather goes through
 //! its elements in order, each checked, loaded and its mask element cleared, so that a fault leaves the

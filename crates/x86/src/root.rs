@@ -1,4 +1,4 @@
-//! `fsqrt`'s root of a finite positive 80-bit value, rounded to odd in the wide semantics (plan 5.8): a first
+//! `fsqrt`'s root of a finite positive 80-bit value, rounded to odd in the wide semantics: a first
 //! guess from astro-float's correctly rounded root, then the exact square of its top bits decides them.
 
 use crate::x87::{BIAS, Extended, Wide};

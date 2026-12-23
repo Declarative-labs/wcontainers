@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The choice between the NIR route's two candidates (plan 15.3): the corpus through both routes and the
+# The choice between the NIR route's two candidates: the corpus through both routes and the
 # comparison, optimised, one shader and route at a time on the cores WC_NIR_TIMING_CORES names (a
 # taskset list), so that the times per shader are each route's alone. The last lines give each route's counts and its times on the shaders both match.
 #

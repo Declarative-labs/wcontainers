@@ -1,6 +1,6 @@
 //! Turns NIR, the shader form Mesa's OpenGL and Vulkan drivers receive, into the common form of
-//! `wcontainers-gpu` (a validated naga module). Two routes are measured against each other (plan
-//! 15.3): NIR to SPIR-V by Zink's compiler then naga's SPIR-V reader (`spirv`), and NIR read straight
+//! `wcontainers-gpu` (a validated naga module). Two routes are measured against each other:
+//! NIR to SPIR-V by Zink's compiler then naga's SPIR-V reader (`spirv`), and NIR read straight
 //! into naga (`direct`). The parts that read NIR link the pinned Mesa and are built when `WCONTAINERS_MESA`
 //! names its build (`mesa/build`).
 
@@ -25,12 +25,12 @@ pub enum ConvertError {
     Reader(String),
     /// The module failed naga's validation.
     Invalid(String),
-    /// The program's resources do not fit the common form's binding rule (plan 6.4), for the named
+    /// The program's resources do not fit the common form's binding rule, for the named
     /// reason.
     Bindings(&'static str),
     /// Candidate B does not take this part of NIR.
     Unsupported(String),
-    /// The shaders crate's rewrites (plan 15.4) refused route B's module, with their reason.
+    /// The shaders crate's rewrites refused route B's module, with their reason.
     Rewrite(String),
 }
 

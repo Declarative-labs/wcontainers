@@ -17,7 +17,7 @@ pub const DOUBLE: u8 = size_of::<f64>() as u8;
 /// Everything the translator needs that is true of one guest CPU only.
 pub trait Guest: Personality {
     // --- identity ---
-    /// Names the guest in the description section and the cache key.
+    /// Names the guest in the description section.
     const ID: GuestId;
 
     // --- the instruction unit ---
@@ -43,8 +43,6 @@ pub trait Guest: Personality {
     /// The register's bit; `None` for a hard zero register (ARM64 xzr, RISC-V x0).
     fn reg_bit(r: Self::Reg) -> Option<u32>;
     fn vector_bit(v: Self::Vector) -> u32;
-    /// The register a general-register bit names.
-    fn bit_reg(bit: u32) -> Self::Reg;
     /// The stack pointer's bit.
     const SP_BIT: u32;
     /// Registers passed into pieces as their first parameters, in order, and out of them as their results,
@@ -133,15 +131,13 @@ pub trait Guest: Personality {
     /// A module whose [`PROBE`] export, an i32 function, gives the answer `host_from_probe` reads.
     fn probe_module() -> Vec<u8>;
     fn host_from_probe(answer: i32) -> Self::Host;
-    /// The host answer as a number, for the cache key.
-    fn host_key(host: Self::Host) -> u32;
 
     // --- what the container offers beyond the default claims ---
     /// What a program is told its processor has, chosen per process when its program starts and given with
     /// every translation (`()` when the CPU has nothing to tell); its default is what a program is told when
     /// nothing narrower is chosen.
     type Offer: Copy + Eq + Hash + Debug + Default + Send + Sync;
-    /// The offer as a number, for the cache key and the description section (0 for `()`).
+    /// The offer as a number, for the description section (0 for `()`).
     fn offer_key(offer: Self::Offer) -> u64;
     /// The offer a key names, for runners that pass it as a number; `None` for a key no offer has. A guest
     /// with one offer has only its default's key.
@@ -201,8 +197,7 @@ pub trait Guest: Personality {
     fn plain(i: &Self::Instruction) -> bool;
     /// Whether a real CPU of this architecture may give a different result from the meaning's for this
     /// instruction: the meaning fixes what the architecture leaves open to what the reference CPU does
-    /// (undefined flags), answers by design (cpuid, the time stamp counter), or estimates. A native output may
-    /// copy an instruction through only where this is false.
+    /// (undefined flags), answers by design (cpuid, the time stamp counter), or estimates.
     fn may_vary(i: &Self::Instruction) -> bool;
 
     // --- calls, returns and the stack ---
@@ -245,7 +240,7 @@ pub trait Guest: Personality {
 /// The first number of a CPU's own slow paths (`Guest::REASONS`); the translator's are below it.
 pub const GUEST_REASONS: u32 = 64;
 
-/// Which guest CPU, in the description section and the cache key.
+/// Which guest CPU, in the description section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum GuestId {

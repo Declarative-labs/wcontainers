@@ -3,8 +3,7 @@
 //! back end. Each entry point is `wc_` and the API's name, which cannot clash with the system's
 //! imports this library links (it imports `CreateDXGIFactory1`); this library exports Direct3D 12's
 //! under their own names too, and `d3d12.dll` and `dxgi.dll` (examples/d3d12.rs, examples/dxgi.rs)
-//! forward here. It lives here until the family's own crate (`wcontainers-directx`, plan section
-//! 10) takes it over.
+//! forward here.
 
 #![cfg(windows)]
 #![allow(non_snake_case)]

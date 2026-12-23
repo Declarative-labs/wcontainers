@@ -131,7 +131,7 @@ bitflags! {
         /// [`crate::Format::Depth24Plus`] and [`crate::Format::Depth24PlusStencil8`] are stored as 24-bit
         /// unsigned normalised depth, so a constant depth bias moves depth by that many steps of 2^-24,
         /// as Direct3D defines it for its 24-bit formats. Neither browser API says how it stores them, so
-        /// a back end learns it with a probe draw when its device is made (plan section 4.11). Without it
+        /// a back end learns it with a probe draw when its device is made. Without it
         /// they are stored as 32-bit float, whose constant bias scales with each primitive's depth, and a
         /// front drawing into one with a constant bias applies the bias in the program (slow path
         /// [`crate::SlowPath::DepthBiasInShader`]).

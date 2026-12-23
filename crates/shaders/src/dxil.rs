@@ -1,5 +1,5 @@
 //! DXIL through dxil-spirv (C++, built by `build.rs`) to SPIR-V, read by naga's SPIR-V reader, then
-//! given the binding rule of plan section 6.4 and stripped of what WGSL cannot express.
+//! given the binding rule and stripped of what WGSL cannot express.
 
 pub(crate) mod arrays;
 mod buffer_arrays;
@@ -1737,7 +1737,7 @@ fn sampled_pairs(
     Ok(pairs)
 }
 
-/// Numbers every resource by Direct3D 12's rule (6.4): within the stage's set, each kind's slots are
+/// Numbers every resource by Direct3D 12's rule: within the stage's set, each kind's slots are
 /// the registers of that kind the DXIL's resource list declares (`declared`, used by the program or
 /// not, so the numbering is the one a front reads from the container) in (space, register) order,
 /// from the kind's first binding, so register spaces and registers of any size fit while the program has no more resources

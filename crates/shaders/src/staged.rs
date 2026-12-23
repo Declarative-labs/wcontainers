@@ -1,4 +1,4 @@
-//! The stage helper's forms (plan section 7) of geometry, hull and domain programs another route
+//! The stage helper's forms of geometry, hull and domain programs another route
 //! brought into the common form: the same passes the DXBC and DXIL routes run, fed from a naga module
 //! whose stage values are private variables, with the stage's declarations given beside it. What comes
 //! back is what [`crate::stage::Stages::new`] and [`crate::stage::Stages::tessellated`] read.
@@ -338,7 +338,7 @@ pub fn domain(
     )
 }
 
-/// The rewrites after a stage's form is made: 15.4's, then the variant's.
+/// The rewrites after a stage's form is made: those of [`crate::route_rewrites`], then the variant's.
 fn formed(
     mut module: Module,
     mut reflection: Reflection,

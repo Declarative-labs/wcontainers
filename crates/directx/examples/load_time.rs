@@ -1,4 +1,4 @@
-//! Measures how long a fresh process takes to load a library (plan section 10's load time): each
+//! Measures how long a fresh process takes to load a library (the load time): each
 //! argument is a library's path, loaded in turn; prints the microseconds each `LoadLibraryW` took.
 //! Usage: `load_time <library>...`, one process per sample.
 

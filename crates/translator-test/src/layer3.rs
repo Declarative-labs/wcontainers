@@ -8,13 +8,14 @@ use crate::programs::{
     NO_SANITIZERS, OUTPUT_FLAG, Ran, SIGNALLED, ZIG_TARGET_FLAG, flatten, native, native_program,
     out_directory, source_directory, unique, zig,
 };
-use crate::reference::{self, DOCKER, REFERENCE_CONTAINER, container_name, mount, mount_writable};
+use crate::reference::{
+    self, DOCKER, PLATFORM_OPTION, REFERENCE_CONTAINER, container_name, mount, mount_writable,
+};
 use linux_raw_sys::general::SIGALRM;
 use sha2::Digest;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use wcontainers_docker::PLATFORM_OPTION;
 
 /// Where a container sees a program's source folder, the include folder, the link script's folder and the
 /// folder of built programs.

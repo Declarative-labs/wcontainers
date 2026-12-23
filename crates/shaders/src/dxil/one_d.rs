@@ -1,4 +1,4 @@
-//! One-dimensional textures as 2D textures one texel high, as the fronts make them (plan 4.2) and as
+//! One-dimensional textures as 2D textures one texel high, as the fronts make them and as
 //! the DXBC route reads them: WebGPU has no 1D array textures and binds no 2D view where a program
 //! declares 1D. Each read takes its coordinate as (x, the row's centre), each load and store as (x,
 //! 0), each offset and gradient with a zero second component, and each size its first component.

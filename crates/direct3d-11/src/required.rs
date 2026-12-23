@@ -1,7 +1,7 @@
 //! What Microsoft's format support pages require of each format at feature levels 10_0, 10_1 and
 //! 11_0, in the bits `CheckFormatSupport` and its second word answer and the sample counts
 //! `CheckMultisampleQualityLevels` answers: a device reports no level whose every requirement it
-//! does not meet (plan section 9). Generated from the pages' tables
+//! does not meet. Generated from the pages' tables
 //! (learn.microsoft.com/windows/win32/direct3ddxgi/format-support-for-direct3d-feature-level-10-0-hardware
 //! and its 10_1 and 11_0 pages), every row the pages give a required ability.
 

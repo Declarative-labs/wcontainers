@@ -1,4 +1,4 @@
-//! The cache file of plan section 8 natively: one per program, in the directory the host names in
+//! The cache file natively: one per program, in the directory the host names in
 //! `WC_GPU_CACHE` (the name and place the Direct3D 11 library uses), opened before the first
 //! device. Without the variable conversions are kept for the process only.
 

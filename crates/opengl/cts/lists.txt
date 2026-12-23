@@ -1,4 +1,4 @@
-# The case lists G9 is measured on (plan 15.2), paths under the suite's
+# The case lists the OpenGL driver is measured on, paths under the suite's
 # external/openglcts/data/gl_cts/data/mustpass. Each runs with its mustpass.xml's first configuration.
 gles/aosp_mustpass/main/gles2-main.txt
 gles/aosp_mustpass/main/gles3-main.txt

@@ -1,4 +1,4 @@
-//! Placed resources that overlap in a default heap (plan 5.2). Each has storage of its own; before
+//! Placed resources that overlap in a default heap. Each has storage of its own; before
 //! a command uses one, the bytes that overlapping resources written since have put there are copied
 //! into it, oldest write first (`AliasCopied`), as Direct3D 12's data inheritance says: buffers
 //! inherit from overlapping buffers, and textures from identically described textures at the same

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The long runs to the plan's pass bars (section 9), in chunks, resumable. At 100 percent: layer 1 at 10,000
+# The long runs to their pass bars, in chunks, resumable. At 100 percent: layer 1 at 10,000
 # cases a form (100 a form in Chrome), layer 2 at one million programs (every one also on the real CPU, 200 in Chrome),
 # layer 3 at 100,000 Csmith programs compared with Linux (1,000 in Chrome; programs that do not end on Linux in
 # time are made but not compared, so it runs chunks until that many were compared). Each chunk is one test run;

@@ -1,4 +1,4 @@
-//! How `depth24plus` is stored (plan section 4.11): a triangle at depth 0.1 drawn with a constant
+//! How `depth24plus` is stored: a triangle at depth 0.1 drawn with a constant
 //! bias of one unit into a 1 by 1 target, its depth loaded into an `r32float` target and read back.
 //! One 24-bit step above 0.1 is 24-bit unorm storage (`DEPTH24_UNORM`); one float bit above (2^-27)
 //! is float storage.

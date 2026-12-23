@@ -1,6 +1,6 @@
-//! The shader cache of plan section 8 in this front: each shader is converted once per variant, and
+//! The shader cache in this front: each shader is converted once per variant, and
 //! each DXIL module's views read once, across the process's pipelines and, where the host gives a
-//! file, across runs. Pipelines are declared and built when created (plan 8: Direct3D 12 does not
+//! file, across runs. Pipelines are declared and built when created (Direct3D 12 does not
 //! have Direct3D 11's first-draw problem), so no state combinations are recorded.
 
 use std::io::Write;

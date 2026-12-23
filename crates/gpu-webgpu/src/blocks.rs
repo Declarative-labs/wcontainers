@@ -1,7 +1,7 @@
-//! Block-compressed (BC) textures on a device without `texture-compression-bc` (plan 4.12,
-//! `BlockDecoded`): the GPU texture holds the decoded texels, sampled and filtered as the blocks
-//! would be, and the back end keeps the blocks on the host, updated by every write and copy, to
-//! answer read backs and copies in blocks.
+//! Block-compressed (BC) textures on a device without `texture-compression-bc` (`BlockDecoded`):
+//! the GPU texture holds the decoded texels, sampled and filtered as the blocks would be, and the back
+//! end keeps the blocks on the host, updated by every write and copy, to answer read backs and copies in
+//! blocks.
 
 use wcontainers_gpu::{
     CopyBufferTexture, Extent, Format, ReadSource, SlowPath, TextureDesc, TextureDimension,

@@ -5734,7 +5734,7 @@ pub fn absent_features_are_refused<H: Host>() {
     use crate::kit;
     let mut b = H::make();
     let caps = b.caps().clone();
-    // Plan 4.11's absent list for WebGL 2.
+    // What WebGL 2 has no way to do.
     let never = Features::COMPUTE
         | Features::VERTEX_STORAGE_READ
         | Features::VERTEX_STORAGE_WRITE

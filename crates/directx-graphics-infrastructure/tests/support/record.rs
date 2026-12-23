@@ -1,6 +1,5 @@
 //! A test back end that draws nothing and records every base call as a line of text, so tests can
-//! check what a front asked for. Read backs answer zeros. Used until the interface track's recording
-//! back end is on the shared branch.
+//! check what a front asked for. Read backs answer zeros.
 
 use wcontainers_gpu::*;
 

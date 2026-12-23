@@ -745,7 +745,7 @@ mod web {
                 .map_or_else(Vec::new, |a| a.to_vec())
         }
 
-        /// Suspends the device thread until the browser's next task (plan section 4.8), through the
+        /// Suspends the device thread until the browser's next task, through the
         /// host's JSPI import `next_task` of module `wcontainers-device`: WebGL hands out query
         /// results only between tasks.
         pub fn next_task(&self) {

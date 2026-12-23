@@ -186,7 +186,7 @@ pub trait Backend: Sized {
 
     /// Writes bytes into a buffer, at any byte offset and length. `data` is read during the call and not
     /// after; fronts pass slices of blocks they own in guest memory, so nothing is copied before this
-    /// call (plan section 4.6 says which blocks). `mode` says what the caller promises about the bytes
+    /// call. `mode` says what the caller promises about the bytes
     /// already there.
     fn write_buffer(&mut self, buffer: &Self::Buffer, offset: u64, data: &[u8], mode: WriteMode);
     /// Writes texels into one region of a texture, read during the call as for
@@ -252,8 +252,7 @@ pub trait Backend: Sized {
     /// ([`crate::SlowPath::DepthWrittenByDraw`]): `r32float` for 32-bit float depth, and `r32uint`
     /// for 24-bit depth, whose buffer bytes are 24-bit unorm in the low bits of a 32-bit word, drawn as
     /// `(v & 0xffffff) / 16777215`; see [`CopyBufferTexture::row_pitch`] for pitches. Float depth so
-    /// drawn holds only what a draw can write: values outside 0 to 1, denormals and NaN are lost
-    /// (plan 4.12).
+    /// drawn holds only what a draw can write: values outside 0 to 1, denormals and NaN are lost.
     fn copy_buffer_to_texture(
         &mut self,
         src: &CopyBufferTexture<'_, Self>,
@@ -273,7 +272,7 @@ pub trait Backend: Sized {
     /// values of `format`: the source's stored format or its sRGB twin, so a texture made with
     /// [`TextureDesc::reinterpret`] resolves in linear light when `format` is sRGB (Direct3D's
     /// ResolveSubresource format). A back end that cannot read samples in the twin averages the stored
-    /// values ([`SlowPath::ResolveInStoredFormat`], a listed loss).
+    /// values instead ([`SlowPath::ResolveInStoredFormat`]).
     fn resolve(
         &mut self,
         src: &TextureRegion<'_, Self>,

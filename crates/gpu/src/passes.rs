@@ -1,5 +1,5 @@
 //! The pass tracker: the one place every front turns its targets, clears and draws into the
-//! interface's passes (plan 4.7). Implicit fronts (Direct3D 11, OpenGL, Direct3D 9) set targets,
+//! interface's passes. Implicit fronts (Direct3D 11, OpenGL, Direct3D 9) set targets,
 //! clear and draw, and the tracker opens a pass at the first draw, makes a clear that comes first the
 //! pass's `Clear` load, and closes the pass when the front copies or changes targets. Explicit fronts
 //! (Direct3D 12, Vulkan) begin and end their own passes through it. For both it fits attachments of
@@ -547,7 +547,7 @@ impl<B: Backend> PassTracker<B> {
 
     /// Copies the area `extent` of multisampled `src` into `dst` by a draw: each sample read and
     /// written where the back end reads samples in programs, otherwise the source resolved and drawn
-    /// into every sample ([`SlowPath::MultisampleCopyResolved`], a listed loss).
+    /// into every sample ([`SlowPath::MultisampleCopyResolved`]), which makes the samples of a pixel equal.
     fn copy_samples(
         &mut self,
         b: &mut B,

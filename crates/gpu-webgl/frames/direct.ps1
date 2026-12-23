@@ -20,7 +20,7 @@ if (Test-Path $Out) { cmd.exe /d /c "rd /s /q `"$Out`"" }
 New-Item -ItemType Directory -Force $bin, "$Out\appdata", "$Out\localappdata" | Out-Null
 Copy-Item "$(Split-Path "$root\$Exe")\*" $bin -Recurse -Exclude '*.pdb'
 foreach ($l in 'd3d11.dll', 'dxgi.dll', 'wcontainers_directx.dll') { Copy-Item "$Library\$l" "$bin\$l" }
-# An empty NVAPI library, so bgfx does not load NVIDIA's (as the Direct3D 11 track runs it).
+# An empty NVAPI library, so bgfx does not load NVIDIA's.
 New-Item -ItemType File -Force "$bin\nvapi64.dll" | Out-Null
 $info = New-Object Diagnostics.ProcessStartInfo "$bin\$(Split-Path -Leaf $Exe)", $Arguments
 $info.UseShellExecute = $false

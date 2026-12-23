@@ -39,7 +39,7 @@ const REFERENCE_CRASHED: &str = "the reference crashed";
 /// How many of a crashed child's last lines of errors its reason keeps.
 const CRASH_LINES: usize = 3;
 
-/// The candidate routes of plan 15.3, by name in the results.
+/// The candidate routes, by name in the results.
 pub const ROUTE_ZINK: &str = "zink-spirv-naga";
 pub const ROUTE_DIRECT: &str = "nir-naga";
 pub const ROUTES: [&str; 2] = [ROUTE_ZINK, ROUTE_DIRECT];
@@ -64,10 +64,10 @@ const DUMP: &str = "WC_NIR_DUMP";
 const DRIVER_THREADS_VARIABLE: &str = "LP_NUM_THREADS";
 const NO_DRIVER_THREADS: &str = "0";
 /// The folder of the Vulkan CTS's `alpha_to_one` programs (`corpus/cts-programs`): each fragment
-/// program goes through `Nir::alpha_to_one` before the routes, and is held by G10's CTS cases, not
+/// program goes through `Nir::alpha_to_one` before the routes, and is held by the Vulkan CTS itself, not
 /// by lavapipe, which does not run the `demote_samples` the step makes.
 const ALPHA_TO_ONE_FOLDER: &str = "alpha_to_one";
-const HELD_BY_CTS: &str = "held by G10's CTS cases: lavapipe does not run demote_samples";
+const HELD_BY_CTS: &str = "held by the Vulkan CTS: lavapipe does not run demote_samples";
 /// The argument that makes the process the child running one shader.
 const ONE: &str = "--one";
 
@@ -550,7 +550,7 @@ fn shader(file: &Path, route: &str) -> ShaderResult {
 }
 
 /// Candidate B: the common form's step, then NIR read straight into naga and validated; with the
-/// shaders crate's rewrites (15.4) where the module needs them, each storage image without a
+/// shaders crate's rewrites where the module needs them, each storage image without a
 /// format bound as a view of its kind (`bound_views`), as a driver names the bound view. The cache
 /// key, which both candidates take from the same NIR, is made outside the time measured, as
 /// candidate A's is.

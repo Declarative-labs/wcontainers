@@ -1,4 +1,4 @@
-//! How 24-bit depth is stored (the probe of plan 4.11), and a constant, slope-scaled and clamped
+//! How 24-bit depth is stored (the probe of `depth24plus`), and a constant, slope-scaled and clamped
 //! depth bias on `depth24plus-stencil8` against real Direct3D 11's picture of the rig's depth-bias
 //! scene.
 //!

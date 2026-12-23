@@ -1,5 +1,5 @@
 //! Multisampled array textures (`VariantKey::texture_layers`): WGSL has none, and the front holds
-//! one as a texture per layer (plan 4.2). The array's variable becomes layer 0, at the slot's own
+//! one as a texture per layer. The array's variable becomes layer 0, at the slot's own
 //! binding; the other layers are added bindings. A load becomes a call of a function switching on
 //! the layer (zero past the count, as Direct3D's out-of-range loads); the layer count is the key's.
 

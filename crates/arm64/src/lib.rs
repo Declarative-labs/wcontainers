@@ -10,15 +10,11 @@ use wcontainers_abi::{RegisterBlock, THREAD_BLOCK_SIZE};
 use wcontainers_guest_cpu::Personality;
 
 #[cfg(feature = "translate")]
-pub mod carry;
-#[cfg(feature = "translate")]
 mod decode;
 #[cfg(feature = "translate")]
 mod decode_forms;
 #[cfg(feature = "translate")]
 mod decode_simd;
-#[cfg(feature = "translate")]
-pub mod encode;
 #[cfg(feature = "translate")]
 pub mod exact;
 #[cfg(feature = "translate")]
@@ -39,13 +35,8 @@ mod instruction;
 mod meaning;
 #[cfg(feature = "translate")]
 mod memory;
-pub mod mirror;
-#[cfg(feature = "translate")]
-mod native;
 #[cfg(feature = "translate")]
 mod simd;
-pub mod thread_state;
-pub use thread_state::{FPCR_BITS, FPSR_BITS};
 #[cfg(feature = "translate")]
 mod vector;
 
@@ -58,10 +49,7 @@ pub use guest::Shape;
 #[cfg(feature = "translate")]
 pub use instruction::*;
 #[cfg(feature = "translate")]
-pub use meaning::{
-    Access, Carry, Control, Emitter, Flag, Flags, Hook, Host, Target, Trap, condition_direct,
-    condition_from_flags, emit, flag_value, untag,
-};
+pub use meaning::Host;
 
 /// ADRP's page, whatever the guest's page size: it clears the low 12 bits (Arm ARM C6.2, ADRP).
 pub const ADRP_PAGE_SHIFT: u32 = 12;
@@ -111,7 +99,7 @@ impl Personality for Arm64 {
 /// The bytes of every A64 instruction: one 32 bit word.
 pub const INSTRUCTION_BYTES: usize = size_of::<u32>();
 
-/// ARM64's words of the thread state after the block, which the kernel never sees.
+/// ARM64's words of the thread state after the block, which the translated code and the float hook keep.
 #[repr(C)]
 pub struct PrivateState {
     /// Not zero once FPSR's flags are kept exact: from the start for a program that reads FPSR

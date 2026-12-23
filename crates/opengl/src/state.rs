@@ -310,8 +310,8 @@ impl<B: Backend> Elements<B> {
     }
 }
 
-/// The alignment WebGPU requires of vertex strides and stream offsets (the interface does not
-/// report one; asked of the interface track), which an input's offset meets up to its size.
+/// The alignment WebGPU requires of vertex strides and stream offsets, which the interface does not
+/// report and which an input's offset meets up to its size.
 pub const VERTEX_ALIGNMENT: u32 = wgpu::VERTEX_ALIGNMENT as u32;
 
 /// Why the back end cannot read `element` from its stream itself, if it cannot.

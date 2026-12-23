@@ -1,4 +1,4 @@
-//! Hull and domain shaders (plan section 7): the shaders crate's stage helper runs the vertex stage
+//! Hull and domain shaders: the shaders crate's stage helper runs the vertex stage
 //! (every input fetched in the program), the hull stage and the tessellator as compute work before
 //! the draw (`TessellationAsCompute`); the domain program then draws the tessellated points with
 //! the pixel program, reading the patches and points from its helper set.

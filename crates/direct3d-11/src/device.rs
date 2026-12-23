@@ -262,7 +262,7 @@ const TYPED_STORAGE_BUFFERS_UNSERVED: &str =
 const GEOMETRY_STAGE_UNSERVED: &str = "geometry shaders and stream output without the back end's \
      compute programs or transform feedback";
 
-/// Whether `caps` serves every requirement of feature level `level` (plan section 9): its texture
+/// Whether `caps` serves every requirement of feature level `level`: its texture
 /// sizes and targets within the adapter's limits; from 10_0 `D32_FLOAT_S8X24_UINT` targets, float
 /// targets, and the geometry stage and stream output, which the stage helper serves through compute
 /// programs or, below 11_0, through transform feedback (its replay); from 10_1 cube arrays
@@ -545,7 +545,7 @@ impl<B: Backend> Device<B> {
         if let Some(twin) = as_integer.and_then(format::dxgi_of) {
             // Held as its integer twin: what the twin serves, sampled, gathered and its mips
             // generated through decoding, never blended (`BlendInShader` is not built), and not
-            // multisampled (plan 4.12).
+            // multisampled.
             // Buffers, and comparisons through views of depth textures, keep the format's own
             // uses (the twin's index buffers are not its).
             let buffers = IA_VERTEX_BUFFER
@@ -638,7 +638,7 @@ impl<B: Backend> Device<B> {
             BUFFER | SO_BUFFER | SHADER_SAMPLE_COMPARISON,
         );
         // A partial sample mask has no route without the back end's mask (`SampleMaskInShader`
-        // is not built), so no multisampling is reported there (plan section 9).
+        // is not built), so no multisampling is reported there.
         remove(
             !caps.has(Features::SAMPLE_MASK),
             MULTISAMPLE_RENDERTARGET | MULTISAMPLE_LOAD | MULTISAMPLE_RESOLVE,
@@ -782,7 +782,7 @@ impl<B: Backend> Device<B> {
             .all(|&f| self.format_support(f).support2 & crate::desc::support2::UAV_TYPED_LOAD != 0)
     }
 
-    /// Why the device is removed, if it is, polling the back end first (plan section 4.10).
+    /// Why the device is removed, if it is, polling the back end first.
     pub fn poll_removed(&mut self) -> Option<Removal> {
         if self.removed.is_none()
             && let DeviceStatus::Lost(reason) = self.backend.status()
@@ -1359,7 +1359,7 @@ impl<B: Backend> Device<B> {
             return Err(Error::InvalidArg(MULTISAMPLED_DEPTH_READ));
         }
         // The back ends' multisampled textures are one layer; holding an array as a texture per
-        // layer (plan 4.2) is not built here.
+        // layer is not built here.
         if d.sample_count > 1 && d.array_size > 1 {
             return not_implemented("a multisampled texture of more than one layer");
         }

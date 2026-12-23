@@ -1,5 +1,4 @@
-//! Blocks, binding sets, the pipeline and bind group caches, passes and draws (plan sections 4.4, 4.5
-//! and 4.7).
+//! Blocks, binding sets, the pipeline and bind group caches, passes and draws.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -104,7 +103,7 @@ impl<D: Hash + Eq + Copy> BlockTable<D> {
     }
 }
 
-/// The most dynamic offsets one bind group takes: the uniform buffer slots of one set (plan 6.4).
+/// The most dynamic offsets one bind group takes: the uniform buffer slots of one set.
 pub const MAX_GROUP_DYNAMIC: usize = 16;
 
 /// A binding set: its resources, its layout key, and its bind group for each group layout.
@@ -247,7 +246,7 @@ pub struct ProgramLayout {
     immediates: usize,
 }
 
-/// Everything a render pipeline is built from (plan section 4.4).
+/// Everything a render pipeline is built from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PipelineKey {
     program: u64,
@@ -1167,7 +1166,7 @@ impl WebGpu {
         self.pass = Some(pass);
     }
 
-    /// Builds the pipeline of a combination before its first draw, as that draw would (plan 4.4).
+    /// Builds the pipeline of a combination before its first draw, as that draw would.
     /// A strip's index format is not known ahead, so a strip is built for both.
     pub(crate) fn prepare_impl(&mut self, desc: &PrepareDesc<'_, Self>) {
         let Some(topology) = convert::topology(desc.topology) else {

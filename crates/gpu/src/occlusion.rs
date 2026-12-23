@@ -1,4 +1,4 @@
-//! The occlusion counter (plan 4.12): exact sample counts for the APIs that ask for them, on back ends
+//! The occlusion counter: exact sample counts for the APIs that ask for them, on back ends
 //! whose queries answer only "any" ([`SlowPath::OcclusionCountReplay`]). The query's draws run
 //! normally and are kept; before anything changes what they read or drew on, and at the query's end,
 //! they are drawn again into a counting target cleared to zero, each with its own depth-stencil and

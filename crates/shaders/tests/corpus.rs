@@ -4,12 +4,12 @@
 //! Each shader's verdict must equal the one recorded in `tests/expected/<corpus>.txt`.
 //!
 //! Corpora: the rig's compiled Direct3D shaders in `graphics-test/shaders/{dxbc,dxil}`, this
-//! crate's own in `tests/own`, and (an ignored test) the directory in `WCONTAINERS_SHADER_CORPUS` (the
-//! plan's 191 DXBC blobs from Wine's tests, kept outside the repository). `WCONTAINERS_SHADERS_OUT` names
+//! crate's own in `tests/own`, and (an ignored test) the directory in `WCONTAINERS_SHADER_CORPUS` (191
+//! DXBC blobs from Wine's tests, kept outside the repository). `WCONTAINERS_SHADERS_OUT` names
 //! a directory for the written files and a verdict per shader in the expected files' form
 //! (`verdicts.txt`); with it, `GLSLANG` names the glslangValidator to run.
 //!
-//! Every converted shader also goes through the cache's record (plan section 8) under each variant
+//! Every converted shader also goes through the cache's record under each variant
 //! key a front asks for today, and must come back to the same bytes; `cache.txt` lists each key and
 //! a hash of its record, so builds (native, WebAssembly) can be compared.
 
@@ -561,11 +561,11 @@ const CITED_FORMS: [(&str, &[&str]); 5] = [
 /// extension (wcontainers-gpu-webgl's caps.rs): a shader needing only these must be written.
 const WEBGL_DECLARABLE: [&str; 3] = ["DUAL_SOURCE_BLEND", "POINT_SIZE", "SAMPLE_SHADING"];
 
-/// Shaders whose recorded verdict is not a named one, each with its gap: their verdict must still
+/// Shaders whose recorded verdict is not a named one, each with the reason: their verdict must still
 /// equal the record.
 const KNOWN_UNNAMED: [(&str, &str); 1] = [(
     "hlsl+distance-4-ps.dxil",
-    "gap A1: dxc 10.0.26100 writes a PPC_FP128 constant, cast to the float the program stores, which dxil-spirv's reader does not know",
+    "dxc 10.0.26100 writes a PPC_FP128 constant, cast to the float the program stores, which dxil-spirv's reader does not know",
 )];
 
 /// A verdict's GLSL ES part as its `needs` words (with their space, empty where none) and the
@@ -732,7 +732,7 @@ fn rig_shaders_give_their_recorded_verdicts() {
 }
 
 #[test]
-#[ignore = "needs WCONTAINERS_SHADER_CORPUS, the plan's 191 shaders, kept outside the repository"]
+#[ignore = "needs WCONTAINERS_SHADER_CORPUS, 191 shaders from Wine's tests, kept outside the repository"]
 fn corpus_gives_its_recorded_verdicts() {
     let dir = std::env::var_os("WCONTAINERS_SHADER_CORPUS")
         .expect("WCONTAINERS_SHADER_CORPUS must name the corpus directory");
@@ -741,7 +741,7 @@ fn corpus_gives_its_recorded_verdicts() {
 }
 
 /// The shaders real programs carry (DXBC and DXIL found in the rig's real programs by
-/// `examples/containers.rs`), kept outside the repository like the plan's corpus.
+/// `examples/containers.rs`), kept outside the repository like Wine's.
 #[test]
 #[ignore = "needs WCONTAINERS_GAME_SHADERS, the real programs' shaders, kept outside the repository"]
 fn game_shaders_give_their_recorded_verdicts() {
@@ -758,7 +758,7 @@ fn game_shaders_give_their_recorded_verdicts() {
 }
 
 /// The shaders of vkd3d's shader tests (the Direct3D 12 front's shader runner), compiled by fxc and
-/// by dxc, kept outside the repository like the plan's corpus (LGPL test data).
+/// by dxc, kept outside the repository like Wine's (LGPL test data).
 #[test]
 #[ignore = "needs WCONTAINERS_RUNNER_SHADERS, vkd3d's shader tests compiled, kept outside the repository"]
 fn runner_shaders_give_their_recorded_verdicts() {

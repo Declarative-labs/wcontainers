@@ -112,7 +112,7 @@ fn memory<G: GuestTest>(paused: &mut Paused<'_, '_, G>, universe: &[Range<u64>])
 }
 
 /// The pages of running functions' frames: from the page of the red zone's foot below the stack pointer to
-/// the top of the stack. The plan lets a frame's check hold until the next function entry, so changes leave
+/// the top of the stack. A frame's check holds until the next function entry, so changes leave
 /// these alone.
 fn frames<G: GuestTest>(state: &State) -> Range<u64> {
     sp::<G>(state).saturating_sub(G::RED_ZONE) / PAGE_SIZE..STACK_TOP / PAGE_SIZE

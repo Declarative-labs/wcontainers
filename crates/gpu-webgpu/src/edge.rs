@@ -1,4 +1,4 @@
-//! Byte-granular buffer copies in command order (plan section 4.2): WebGPU copies, writes and clears
+//! Byte-granular buffer copies in command order: WebGPU copies, writes and clears
 //! buffers in whole 4-byte words, so the words a range only partly covers are merged by a small
 //! compute program (slow path `UnalignedBufferEdge`).
 

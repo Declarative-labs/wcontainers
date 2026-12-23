@@ -1,6 +1,6 @@
 //! Our Direct3D 11 front (also serving Direct3D 10): Direct3D's device and immediate context as plain
-//! Rust over the `wcontainers-gpu` interface, generic over the back end. The Windows library and the
-//! container module (crate `wcontainers-directx`) wrap it in COM objects.
+//! Rust over the `wcontainers-gpu` interface, generic over the back end. The Windows library
+//! (crate `wcontainers-directx`) wraps it in COM objects.
 
 mod ahead;
 pub mod cache;

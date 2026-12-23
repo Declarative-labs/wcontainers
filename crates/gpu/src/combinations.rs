@@ -1,4 +1,4 @@
-//! The combination tracker (plan 4.4): which state tuples each vertex shader is drawn with, so an
+//! The combination tracker: which state tuples each vertex shader is drawn with, so an
 //! implicit front can build a new program's pipelines ahead of its first draw with
 //! [`crate::Backend::prepare`], and how many of the combinations it prepared were drawn.
 //!

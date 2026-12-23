@@ -1,4 +1,4 @@
-//! Viewports at fractional positions (`FRACTIONAL_VIEWPORT`, plan 4.11) against real Direct3D 11's
+//! Viewports at fractional positions (`FRACTIONAL_VIEWPORT`) against real Direct3D 11's
 //! picture of the rig's eight-viewport scene (crates/graphics-test/src/d3d11/scenes/
 //! raster.rs): four of the eight viewports start half a pixel down. Wireframe filling
 //! (`POLYGON_MODE`) against the same scenes' fill picture.

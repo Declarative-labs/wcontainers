@@ -1,4 +1,4 @@
-//! Candidate B (plan 15.3): NIR read straight into a naga module, with no SPIR-V between. The bridge
+//! Candidate B: NIR read straight into a naga module, with no SPIR-V between. The bridge
 //! takes the shader out of SSA (every value used outside its block in a register) and flattens it
 //! (`bridge/flat.h`); this walks the flat form in order. NIR's values carry no type, so each value
 //! keeps the scalar kind its instruction gives it and every use converts its bits to the kind it
@@ -657,7 +657,7 @@ struct Staged {
     inputs: Vec<(StagedBuiltIn, Handle<Expression>)>,
 }
 
-/// What route B leaves for the shaders crate's rewrites (plan 15.4): each storage slot declared
+/// What route B leaves for the shaders crate's rewrites: each storage slot declared
 /// without a format (given a placeholder of its texel's kind until the variant names the bound
 /// view's), and whether a gather takes an offset known only at run time.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2660,7 +2660,7 @@ impl Builder<'_> {
     }
 
     /// The 16-bit integer operations of Mesa's alpha-to-coverage pass, carried in 32-bit words
-    /// holding the zero-extended value (plan 15.4): the same bits as 16-bit operations.
+    /// holding the zero-extended value: the same bits as 16-bit operations.
     fn narrow(&mut self, i: &FlatInstr) -> Result<(), ConvertError> {
         let n = i.components;
         let op = alu_op(i.op);
@@ -3784,7 +3784,7 @@ pub fn geometry(
 /// Why [`rewrite`] failed where the shaders crate gave no module.
 const NO_MODULE: &str = "the shaders crate's rewrite gave no module";
 
-/// The shaders crate's rewrites of plan 15.4 on route B's module: arrays of textures, storage
+/// The shaders crate's rewrites on route B's module: arrays of textures, storage
 /// textures and samplers split into a binding an element, gathers at offsets known only at run
 /// time moved into their coordinates, and each storage texture whose slot `variant` names given
 /// the bound view's format; vertex inputs fetched in the program (`VariantKey::pulled`), which

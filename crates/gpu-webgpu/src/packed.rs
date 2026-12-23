@@ -1,4 +1,4 @@
-//! Formats WebGPU lacks, held in an 8-bit RGBA format (plan 5.7, `FormatConverted`). Drawn into
+//! Formats WebGPU lacks, held in an 8-bit RGBA format (`FormatConverted`). Drawn into
 //! with only their own channels written: 8-bit alpha as (0, 0, 0, a), and BGRX as BGRA with alpha
 //! one. The 16-bit packed formats (`B5G6R5`, `B5G5R5A1`, `B4G4R4A4`) hold each channel widened to 8
 //! bits; the two 5-bit ones are drawn, blended and resolved at 8 bits, and each channel rounded to

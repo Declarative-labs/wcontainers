@@ -57,8 +57,8 @@ impl Recorder {
         self.buffers.get(&id).map(Vec::as_slice)
     }
 
-    /// A recorder declaring the abilities WebGPU in Chrome declares on the development desktop (plan
-    /// 4.11), with every format able to do everything at 1, 4 and 8 samples; `echo` also receives
+    /// A recorder declaring the abilities WebGPU in Chrome declares on the development desktop,
+    /// with every format able to do everything at 1, 4 and 8 samples; `echo` also receives
     /// each line.
     pub fn new(echo: Option<fn(&str)>) -> Self {
         let limits = Limits {

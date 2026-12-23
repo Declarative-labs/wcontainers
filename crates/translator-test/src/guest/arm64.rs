@@ -3,7 +3,6 @@
 
 mod assemble;
 mod corpora;
-pub mod words;
 
 use super::*;
 use crate::layout::{CODE, DATA, DATA_BYTES, DATA_WRITABLE};
@@ -290,7 +289,7 @@ impl GuestTest for Arm64 {
             SIGILL => Stop::Landed(pc),
             SIGBUS if signal.code == BUS_ADRALN => Stop::Alignment(signal.address),
             // Control reached an address that cannot be run because nothing is mapped there. Turning that
-            // into the right signal is the CPU side's job when it finds no code there.
+            // into the right signal is the runner's job when it finds no code there.
             SIGSEGV if signal.address == pc && pc != CODE => Stop::Landed(pc),
             SIGSEGV => Stop::MemoryFault(signal.address),
             SIGTRAP => Stop::Breakpoint(signal.code),

@@ -8,15 +8,14 @@
 //! its meanings give.
 
 use std::ops::Range;
-use std::sync::OnceLock;
 use wasm_encoder::{
     CodeSection, ExportKind, ExportSection, FunctionSection, InstructionSink, MemArg, MemArgTarget,
     TypeSection, ValType,
 };
 use wasmparser::{Validator, WasmFeatures};
 use wasmtime::{
-    AsContextMut, Caller, Config, Engine, Extern, Global, GlobalType, Instance, Linker, Memory,
-    MemoryType, Module, Mutability, SharedMemory, Store, Val,
+    AsContextMut, Caller, Extern, Global, GlobalType, Instance, Linker, Memory, MemoryType, Module,
+    Mutability, Store, Val,
 };
 use wcontainers_abi::{PAGE_SIZE, Permissions};
 use wcontainers_guest_cpu::{
@@ -29,6 +28,7 @@ use wcontainers_guest_cpu::{
 use wcontainers_translator::contract::{self, permission_byte};
 use wcontainers_translator::{LookAhead, Optimise, Sites, Translation, thread_module, translate};
 use wcontainers_translator_test::runner;
+use wcontainers_translator_test::state_memory::StateMemory;
 
 /// The test CPU, with flags or without.
 #[derive(Clone, Copy, Debug)]
@@ -448,10 +448,6 @@ impl<const F: bool> Guest for Test<F> {
         64
     }
 
-    fn bit_reg(bit: u32) -> u8 {
-        bit as u8
-    }
-
     const SP_BIT: u32 = SP as u32;
     const PASSED_IN: &'static [u32] = &[7, 6, 4];
     const PASSED_OUT: &'static [u32] = &[0, 4];
@@ -625,10 +621,6 @@ impl<const F: bool> Guest for Test<F> {
     }
 
     fn host_from_probe(_answer: i32) {}
-
-    fn host_key(_host: ()) -> u32 {
-        0
-    }
 
     type Offer = bool;
 
@@ -938,7 +930,7 @@ enum Event {
 }
 
 struct Host {
-    state: SharedMemory,
+    state: StateMemory,
     memory: Option<Memory>,
     thread: Option<Instance>,
     blob: Vec<u8>,
@@ -998,43 +990,12 @@ struct Start {
     memory: Vec<(u64, u64)>,
 }
 
-fn engine() -> Engine {
-    static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE
-        .get_or_init(|| {
-            let mut config = Config::new();
-            config
-                .wasm_tail_call(true)
-                .wasm_function_references(true)
-                .wasm_gc(true)
-                .wasm_exceptions(true)
-                .wasm_threads(true)
-                .wasm_memory64(true)
-                .wasm_multi_memory(true)
-                .shared_memory(true)
-                .memory_may_move(false);
-            Engine::new(&config).expect("engine")
-        })
-        .clone()
-}
-
-fn write_shared(memory: &SharedMemory, at: usize, bytes: &[u8]) {
-    for (cell, &byte) in memory.data()[at..at + bytes.len()].iter().zip(bytes) {
-        // SAFETY: the guest thread is not running, so nothing else touches the byte.
-        unsafe { *cell.get() = byte };
-    }
-}
-
-fn read_shared(memory: &SharedMemory, at: usize, into: &mut [u8]) {
-    for (byte, cell) in into.iter_mut().zip(&memory.data()[at..]) {
-        // SAFETY: as for `write_shared`.
-        *byte = unsafe { *cell.get() };
-    }
-}
-
 fn block(caller: &Caller<'_, Host>) -> Vec<u8> {
     let mut bytes = vec![0; STATE_SIZE];
-    read_shared(&caller.data().state, runner::BLOCK_AT as usize, &mut bytes);
+    caller
+        .data()
+        .state
+        .read(runner::BLOCK_AT as usize, &mut bytes);
     bytes
 }
 
@@ -1091,11 +1052,10 @@ fn hooks<const F: bool>(linker: &mut Linker<Host>) {
             HOOK_STOP,
             move |mut caller: Caller<'_, Host>| -> i32 {
                 let block = block(&caller);
-                write_shared(
-                    &caller.data().state,
-                    runner::BLOCK_AT as usize + STOP_FLAG,
-                    &[0; 4],
-                );
+                caller
+                    .data()
+                    .state
+                    .write(runner::BLOCK_AT as usize + STOP_FLAG, &[0; 4]);
                 let r0 = u64::from_le_bytes(block[..8].try_into().unwrap());
                 let pc = pc_of(&block);
                 record(&mut caller, Event::Stop { pc, r0 });
@@ -1174,14 +1134,14 @@ fn hooks<const F: bool>(linker: &mut Linker<Host>) {
             HOOKS,
             hook.name,
             move |caller: Caller<'_, Host>, argument: i64| -> i64 {
-                let mut bytes = block(&caller);
                 let range = hook.state.range();
-                let done = Test::<F>::run_hook(0, &[argument], &mut bytes[range.clone()]);
-                write_shared(
-                    &caller.data().state,
-                    runner::BLOCK_AT as usize + range.start,
-                    &bytes[range],
-                );
+                let block = runner::BLOCK_AT as usize;
+                let done = caller
+                    .data()
+                    .state
+                    .update(block + range.start..block + range.end, |bytes| {
+                        Test::<F>::run_hook(0, &[argument], bytes)
+                    });
                 done.results[0]
             },
         )
@@ -1221,7 +1181,7 @@ fn instantiate<const F: bool>(
         .define(&store, contract::ENV, contract::MEMORY, memory)
         .unwrap();
     linker
-        .define(&store, contract::ENV, contract::STATE, state.clone())
+        .define(&store, contract::ENV, contract::STATE, state.shared())
         .unwrap();
     let cover = store.data().blob.len() as i64 * Test::<F>::ALIGN as i64;
     for (name, value) in [
@@ -1264,7 +1224,7 @@ fn instantiate<const F: bool>(
         for &offset in &module.pieces {
             if !exact {
                 let at = SLOTS_AT + contract::slot_entry::<Test<F>>(offset) as usize;
-                write_shared(&state, at, &slot.to_le_bytes());
+                state.write(at, &slot.to_le_bytes());
             }
             slot += 1;
         }
@@ -1279,8 +1239,8 @@ fn run<const F: bool>(
     look_ahead: LookAhead,
     optimise: Optimise,
 ) -> Ran {
-    let engine = engine();
-    let state = SharedMemory::new(&engine, MemoryType::shared(1, 1)).unwrap();
+    let engine = runner::engine();
+    let state = StateMemory::new(1);
     let mut store = Store::new(
         &engine,
         Host {
@@ -1311,7 +1271,7 @@ fn run<const F: bool>(
             }
         })
         .collect();
-    write_shared(&state, runner::PERMISSIONS_AT as usize, &table);
+    state.write(runner::PERMISSIONS_AT as usize, &table);
     let mut block = vec![0; STATE_SIZE];
     block[..128].copy_from_slice(&Test::<F>::initial_block(LOAD + starts[0], STACK));
     for &(r, value) in &start.registers {
@@ -1319,12 +1279,12 @@ fn run<const F: bool>(
         block[at..at + 8].copy_from_slice(&value.to_le_bytes());
     }
     block[80..88].copy_from_slice(&start.fs.to_le_bytes());
-    write_shared(&state, runner::BLOCK_AT as usize, &block);
+    state.write(runner::BLOCK_AT as usize, &block);
 
     let mut linker = Linker::new(&engine);
     hooks::<F>(&mut linker);
     linker
-        .define(&store, contract::ENV, contract::STATE, state.clone())
+        .define(&store, contract::ENV, contract::STATE, state.shared())
         .unwrap();
     let cover = code.len() as i64 * Test::<F>::ALIGN as i64;
     for (name, value) in [
@@ -1370,7 +1330,7 @@ fn run<const F: bool>(
     run.call(&mut store, ()).expect("the thread runs");
 
     let mut block = vec![0; STATE_SIZE];
-    read_shared(&state, runner::BLOCK_AT as usize, &mut block);
+    state.read(runner::BLOCK_AT as usize, &mut block);
     Ran {
         block,
         memory: memory.data(&store).to_vec(),

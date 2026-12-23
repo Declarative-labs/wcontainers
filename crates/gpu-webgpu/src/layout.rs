@@ -1,12 +1,12 @@
 //! Bind group layouts derived from a program's own modules and the layout keys of the sets it is drawn
-//! with (plan section 4.5).
+//! with.
 
 use crate::ShaderObj;
 use naga::{AddressSpace, ImageClass, ImageDimension, ScalarKind, StorageAccess, TypeInner};
 use wcontainers_gpu::{BindingLayoutKey, MAX_BINDING_SETS};
 use wgpu::{BindGroupLayoutEntry, BindingType, ShaderStages};
 
-/// The texture bindings whose bit a layout key may set start here (plan section 6.4).
+/// The texture bindings whose bit a layout key may set start here.
 const FIRST_TEXTURE_BINDING: u32 = 32;
 
 /// The bit of a layout key that stands for texture `binding`, if it has one.

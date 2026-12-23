@@ -1,7 +1,7 @@
 # Runs the case lists of lists.txt (or those named) through deqp-runner on the Windows desktop, with
 # Mesa's opengl32.dll beside glcts and GALLIUM_DRIVER choosing the Gallium driver (or, with -Driver
 # system, the system's OpenGL), and prints for each
-# list the count of every result and the measure of plan 15.8: Pass and Warn over the cases run (all
+# list the count of every result and the share that passed: Pass and Warn over the cases run (all
 # but NotSupported, which deqp-runner reports as Skip). Every Nth case from the Kth is a shard. As a
 # GPU job, from a checkout on the Mac (glcts makes windows, so on the rig's desktop):
 #

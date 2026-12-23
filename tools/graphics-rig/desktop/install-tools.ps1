@@ -3,7 +3,7 @@
 # Tools feature (the Direct3D debug layers) and pueue. (Chrome for Testing: install-chrome.ps1.)
 # Versions are pinned here, except the Visual Studio bootstrapper, which always installs Microsoft's
 # current 17.x build tools; the versions present are printed at the end and written to
-# C:\wc\setup\versions.txt. The status file lists what each install changed.
+# C:\wc\setup\versions.txt.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 trap { [Console]::Error.WriteLine("install-tools: $_"); exit 1 }

@@ -1,4 +1,4 @@
-//! Textures written with `Discard` while recorded work uses them, renamed from a pool (plan 4.6),
+//! Textures written with `Discard` while recorded work uses them, renamed from a pool,
 //! and the small full-target draws the bind group tests use. Shared by tests/bindings.rs and the
 //! browser page.
 

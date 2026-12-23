@@ -1,8 +1,8 @@
 //! Programs of the back end's own: draws where WebGPU has no command for the job (integer colour
 //! clears the API would round through a float, `IntegerClearByDraw`; depth and stencil written from
 //! a texture, `DepthWrittenByDraw` and `StencilWrittenByDraw`; depth and stencil drawn into a colour
-//! texture to be copied out, `DepthReadByDraw`; plan section 4.2; a frame drawn into the window's
-//! format, `PresentConverted`, 4.9), and the empty fragment stage of programs without one.
+//! texture to be copied out, `DepthReadByDraw`; a frame drawn into the window's
+//! format, `PresentConverted`), and the empty fragment stage of programs without one.
 
 use std::{collections::HashMap, ops::Range};
 

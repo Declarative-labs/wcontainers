@@ -1,4 +1,4 @@
-//! A converted shader held to the reference (plan 15.3): the program as given, run by lavapipe, and
+//! A converted shader held to the reference: the program as given, run by lavapipe, and
 //! the route's module, written back to SPIR-V by naga and run by lavapipe the same way, on the same
 //! seeded inputs; their outputs compared, integers exactly and floats within a stated tolerance.
 

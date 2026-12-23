@@ -1,6 +1,6 @@
 // A domain shader reading one control point's array of rows at an index known only at run time and
 // at a constant one, different components of each, so fxc declares an index range whose component
-// mask has a gap (gap A23 of the shaders status: refused by name on DXBC).
+// mask has a gap, which the conversion of DXBC refuses by name.
 
 struct RowsPoint {
     float3 arr[3] : ARR;

@@ -7,8 +7,8 @@
 //! begins and ends, each stretch's count written into a buffer read back once the GPU has it.
 //! Timestamps, which the back ends do not write, are answered as Direct3D answers
 //! a timestamp counter that was not continuous: the disjoint query says so, and programs drop the
-//! stamps it covers. Pipeline statistics are counted by the front from the work it issues (plan
-//! 4.12): input assembler, vertex shader and clipper counts from the draws' arguments, as a GPU
+//! stamps it covers. Pipeline statistics are counted by the front from the work it issues:
+//! input assembler, vertex shader and clipper counts from the draws' arguments, as a GPU
 //! without vertex reuse or clipping splits counts them, compute invocations from the dispatches,
 //! and pixel shader invocations by a second occlusion counter replaying the draws with the depth
 //! and stencil tests off through a program counting one per pixel (one per sample where the pixel

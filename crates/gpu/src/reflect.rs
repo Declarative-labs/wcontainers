@@ -146,7 +146,7 @@ impl ReflectedBinding {
 }
 
 /// A binding a variant adds to a program. It lives in the set of the one stage that reads it (set 0 for
-/// vertex and compute programs, set 1 for fragment programs; plan section 6.4), numbered in its kind's
+/// vertex and compute programs, set 1 for fragment programs), numbered in its kind's
 /// range from the first binding past the highest one of that kind the stage's program already uses, so
 /// the stages of one draw, converted apart, never collide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -683,7 +683,7 @@ pub struct VariantKey {
     /// ([`crate::SlowPath::MinLodClamp`]).
     pub min_lod_clamped: u128,
     /// Multisampled array texture slots, by slot, with the bound view's layer count: the front holds
-    /// such a texture as a texture per layer (4.2), binds layer 0 at the slot's binding and layer n at
+    /// such a texture as a texture per layer, binds layer 0 at the slot's binding and layer n at
     /// the added binding [`AddedBinding::TextureLayer`]; a load from a layer past the count reads zero,
     /// as Direct3D's out-of-range loads do.
     pub texture_layers: Vec<(u32, u32)>,

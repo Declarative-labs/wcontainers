@@ -558,15 +558,15 @@ impl Nir {
         }
     }
 
-    /// Vulkan's `alphaToOne` and OpenGL's `GL_SAMPLE_ALPHA_TO_ONE` made in a fragment program (plan
-    /// 15.4, `AlphaToOneInShader`): Mesa's alpha to coverage demotes the samples alpha does not
-    /// cover, then every colour output's alpha is one. Nothing for another stage.
+    /// Vulkan's `alphaToOne` and OpenGL's `GL_SAMPLE_ALPHA_TO_ONE` made in a fragment
+    /// program: Mesa's alpha to coverage demotes the samples alpha does not cover, then every
+    /// colour output's alpha is one. Nothing for another stage.
     pub fn alpha_to_one(&mut self) {
         // SAFETY: self.0 is a live shader.
         unsafe { wc_nir_alpha_to_one(self.0) };
     }
 
-    /// The cache's key of what a route converts from this NIR (plan 15.3): BLAKE3 of NIR's serialised
+    /// The cache's key of what a route converts from this NIR: BLAKE3 of NIR's serialised
     /// bytes and the converter's version ([`CONVERTER_VERSION`]). Taken before the route changes the
     /// shader.
     pub fn key(&self) -> Result<[u8; blake3::OUT_LEN], ConvertError> {
@@ -578,7 +578,7 @@ impl Nir {
             .as_bytes())
     }
 
-    /// NIR's serialised bytes, the cache's key with the converter's version (plan 15.3).
+    /// NIR's serialised bytes, the cache's key with the converter's version.
     pub fn serialized(&self) -> Result<Vec<u8>, ConvertError> {
         let mut bytes = Bytes {
             data: std::ptr::null_mut(),
@@ -635,12 +635,12 @@ pub const CONVERTER_VERSION: &str = concat!(
 
 #[cfg(feature = "standalone")]
 /// Lavapipe, Mesa's Vulkan driver on the processor, built with the Mesa this crate links: the
-/// reference the corpus run holds the routes to (plan 15.3).
+/// reference the corpus run holds the routes to.
 pub const LAVAPIPE: &str = env!("WCONTAINERS_LAVAPIPE");
 
 #[cfg(feature = "standalone")]
 /// Mesa's EGL from the same build, through which llvmpipe, Mesa's OpenGL driver on the processor,
-/// is reached: the reference for GLSL programs (plan 15.3).
+/// is reached: the reference for GLSL programs.
 pub const EGL: &str = env!("WCONTAINERS_EGL");
 
 /// The steps named in `ConvertError::Mesa`.

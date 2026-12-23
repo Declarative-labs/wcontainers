@@ -415,7 +415,7 @@ fn group_textures_copy_into_part_of_depth_exactly() {
     }
 }
 
-/// Whether 32-bit float depth copied in holds what the loss plan 4.12 lists: a draw writes it, so
+/// Whether 32-bit float depth copied in holds what a draw can write: a draw makes the copy, so
 /// values in 0 to 1 keep their bits, values outside are clamped and NaN becomes zero; denormals and
 /// -0 are kept or become zero (the RTX 3080 keeps -0 and flushes denormals, Metal on Apple M5 the
 /// opposite). Direct3D's `CopyResource` keeps every bit.
@@ -432,7 +432,7 @@ fn drawable(word: u32, got: u32) -> bool {
 
 /// Float words a draw cannot write as depth (above 1, below 0, a denormal, NaN) beside ones it can,
 /// copied into `depth32float` from an `r32float` texture and from a buffer: each texel holds what
-/// the listed loss says.
+/// [`drawable`] says.
 #[test]
 fn float_depth_copies_keep_what_a_draw_can_write() {
     let mut b = device();

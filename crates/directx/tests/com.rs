@@ -858,7 +858,7 @@ fn capability_queries_claim_only_what_creation_serves() {
 /// draws through it directly, as the library does. A known failure: each draw after the first
 /// makes one either way, since the back end's uniform arena takes only buffers whose usage is
 /// uniform alone, and no buffer the interface lets a front write is (writes need `COPY_DST`), so
-/// each rewrite gives the buffer new storage and its bind group is made again (status, Gap list).
+/// each rewrite gives the buffer new storage and its bind group is made again.
 #[cfg(not(feature = "webgl"))]
 #[test]
 #[ignore]

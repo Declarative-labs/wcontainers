@@ -1,4 +1,4 @@
-//! The floating point instructions of SSE to SSE4.1 on xmm registers, and MXCSR's own (plan 5.8). Each has a
+//! The floating point instructions of SSE to SSE4.1 on xmm registers, and MXCSR's own. Each has a
 //! fast path of WebAssembly vector operations, for MXCSR's default mode with its flags not kept, and the exact
 //! path through the float hook (`crate::exact`) for the rest. The approximate reciprocals are one closed
 //! formula on every path.
@@ -341,7 +341,7 @@ fn demoted_nans(e: &mut (impl Emitter<X86_64> + ?Sized), source: u32, demoted: u
         .local_set(demoted);
 }
 
-/// Intel's `rcpps` (or `rsqrtps`) of the four single precision lanes on the stack, by plan 5.8's formula:
+/// Intel's `rcpps` (or `rsqrtps`) of the four single precision lanes on the stack, by a formula:
 /// the estimate at the middle of the operand's interval, rounded to 12 bits, in f64 arithmetic.
 pub fn reciprocal(s: &mut InstructionSink<'_>, x: u32, exponent: u32, wide: u32, sqrt: bool) {
     let index_bits = if sqrt {
@@ -1212,7 +1212,7 @@ fn mxcsr(e: &mut (impl Emitter<X86_64> + ?Sized), m: Mnemonic, at: u32) {
 }
 
 /// MXCSR into the i64 local `value`, its exception flags as last written: a counted slow path while they
-/// are not kept (plan 5.8).
+/// are not kept.
 pub(crate) fn read_mxcsr(e: &mut (impl Emitter<X86_64> + ?Sized), value: u32) {
     e.get_control(Control::MxcsrTracking);
     e.sink().i32_eqz().if_(BlockType::Empty);

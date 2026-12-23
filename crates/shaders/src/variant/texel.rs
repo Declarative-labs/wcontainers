@@ -1,6 +1,6 @@
 //! Typed buffers read and written through storage buffers of words (`TexelBufferRoute::Storage`),
-//! each element decoded from and encoded into the bound view's format as Direct3D converts (plan
-//! 4.12), or read through a 2D texture of the view's format (`TexelBufferRoute::Texture`). Both keep
+//! each element decoded from and encoded into the bound view's format as Direct3D converts,
+//! or read through a 2D texture of the view's format (`TexelBufferRoute::Texture`). Both keep
 //! to the view's place and length from [`HelperValue::TexelBufferView`]: elements at or past the
 //! length read zero (the defaults in components the format lacks) and take no writes, and atomic
 //! operations on them do nothing and return zero. Elements narrower than a word are written by

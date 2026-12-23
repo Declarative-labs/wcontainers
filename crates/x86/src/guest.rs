@@ -38,7 +38,7 @@ pub enum Control {
     /// i64s: the last x87 instruction's address, and its data address.
     X87InstructionPointer,
     X87DataPointer,
-    /// i32: the sign and exponent of R(n) and the two zero bytes after them (plan 5.8, MMX).
+    /// i32: the sign and exponent of R(n) and the two zero bytes after them (MMX).
     X87High(u8),
     /// i64s: the low and high half of the value the float hook takes as its destination's, then of a fused
     /// multiply-add's third operand.
@@ -262,11 +262,6 @@ impl Guest for X86_64 {
     #[inline]
     fn vector_bit(v: u8) -> u32 {
         FIRST_XMM + u32::from(v)
-    }
-
-    #[inline]
-    fn bit_reg(bit: u32) -> u8 {
-        bit as u8
     }
 
     const SP_BIT: u32 = RSP as u32;
@@ -509,7 +504,7 @@ impl Guest for X86_64 {
             &mut low_lane_flags,
         );
         state[low_lane].copy_from_slice(&low_lane_flags.to_le_bytes());
-        // In the default mode with its flags not kept, the hook keeps MXCSR as the fast path does (plan 5.8).
+        // In the default mode with its flags not kept, the hook keeps MXCSR as the fast path does.
         if !default_mode {
             state[word(MXCSR)].copy_from_slice(&mxcsr.to_le_bytes());
         }
@@ -631,10 +626,6 @@ impl Guest for X86_64 {
         Host::from_probe(answer)
     }
 
-    fn host_key(host: Host) -> u32 {
-        host.answer() as u32
-    }
-
     type Offer = crate::Offer;
 
     fn offer_key(offer: crate::Offer) -> u64 {
@@ -648,7 +639,7 @@ impl Guest for X86_64 {
     const STEPS: bool = true;
 
     /// The trap flag's single steps: an instruction that starts with TF set runs alone and stops the thread
-    /// once it is done, as section 5.1 of the plan says.
+    /// once it is done.
     fn step(state: &mut [u8], at: StepAt) -> Step {
         let word =
             |at: usize| u32::from_le_bytes(state[at..][..size_of::<u32>()].try_into().unwrap());
@@ -1264,7 +1255,7 @@ impl Guest for X86_64 {
             // Answered by design: the clock, not the CPU's own counter; the claims and designed leaves, not the
             // CPU's; AC held clear and TF not stepped.
             Rdtsc | Rdtscp | Cpuid | Popf | Popfq => true,
-            // Intel's approximations are its own (plan 5.8).
+            // Intel's approximations are its own.
             m if crate::float::estimates(m) => true,
             // Where an unmasked exception stops a dot product part way, the flags raised follow the
             // reference's micro-operations; maskmovdqu with an all-zero mask may fault or not (Intel's

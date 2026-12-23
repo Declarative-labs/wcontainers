@@ -1,4 +1,4 @@
-//! Vertex formats WebGPU lacks, read through shadow streams (plan 5.7, `VertexFormatConverted`):
+//! Vertex formats WebGPU lacks, read through shadow streams (`VertexFormatConverted`):
 //! every one of them, with a float beside it in the same stream, read by points at a stream offset
 //! and compared with the values the format means; the shadow is kept while its source is unwritten
 //! and made again after a write (examples/scenes/vertices.rs; the same runs in Chrome through

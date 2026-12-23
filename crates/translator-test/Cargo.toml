@@ -16,7 +16,6 @@ bitflags.workspace = true
 # x86-64's forms, cases and disassembly, from iced's own tables, and layer 2's assembler (MIT).
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "encoder", "code_asm", "op_code_info", "instr_info", "intel"] }
 wcontainers-translator = { path = "../translator", features = ["measure"] }
-wcontainers-docker = { path = "../docker" }
 wasmtime = { version = "50.0.1", default-features = false, features = ["anyhow", "cranelift", "runtime", "std", "gc", "gc-drc", "threads", "parallel-compilation"] }
 wasm-encoder = "0.263.0"
 proptest = "1.12.0"
@@ -32,8 +31,6 @@ blake3 = "1"
 # The reference runner's content hash, under which it is kept on an SSH reference and checked there by
 # `sha256sum`.
 sha2 = "0.10.9"
-# Reads a translated module's lookup table, to number its pieces' functions (src/bin/machine-code.rs).
-wasmparser = "0.263.0"
 rustc-hash = "2.1.3"
 # Linux's error and signal numbers (the same on every guest): the stand-in's errors, and the status of a
 # program a signal ended.
@@ -43,6 +40,12 @@ wait-timeout = "0.2.1"
 
 [dev-dependencies]
 flate2 = "1.1"
+# Validates every translated module (tests/valid.rs).
+wasmparser = "0.263.0"
+
+[target.'cfg(target_arch = "x86_64")'.dev-dependencies]
+# The CPU's own `rcpps` and `rsqrtps`, called without unsafe code (tests/reciprocals.rs).
+safe_arch = "0.7.4"
 
 [lints]
 workspace = true

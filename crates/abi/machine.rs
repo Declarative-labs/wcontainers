@@ -1,5 +1,4 @@
-//! What the guest is told about the CPU. The kernel reports it and the translator implements exactly it, so
-//! the two can never disagree.
+//! What the guest is told about the CPU, which is exactly what the translator implements.
 //!
 //! Told: the base instruction set, floating point, vectors, checksum instructions and single instruction
 //! atomics. Never told: the encryption extensions and scalable vectors. An instruction outside this set

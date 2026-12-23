@@ -1,6 +1,6 @@
 //! Integer operations route B carries in other operations, held to lavapipe running the same
 //! program natively and to Rust's arithmetic. Mesa's alpha-to-coverage pass's 16-bit operations,
-//! carried in 32-bit words (plan 15.4), over every 16-bit value and every 32-bit shift count below
+//! carried in 32-bit words, over every 16-bit value and every 32-bit shift count below
 //! 32: the second operand and the bits above each input's low 16 are seeded (`WC_NIR_SEED`), and
 //! every value and count is run, so there is no count of cases to choose. SPIR-V's extended
 //! multiplications, made of 32-bit ones by Mesa, on seeded operands (`WC_NIR_SEED`, and

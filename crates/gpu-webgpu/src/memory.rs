@@ -1,5 +1,4 @@
-//! Bytes in and out: writes in their three modes, renaming, copies, clears and read backs (plan
-//! section 4.6).
+//! Bytes in and out: writes in their three modes, renaming, copies, clears and read backs.
 
 use std::collections::HashMap;
 use std::num::NonZeroU64;
@@ -151,7 +150,7 @@ const FIRST_ARENA: u64 = 1 << 20;
 /// Slices of the size asked that an arena made for it holds at least.
 const ARENA_SLICES_AT_LEAST: u64 = 4;
 
-/// The uniform arena (plan sections 4.5 and 4.6): one large GPU buffer holding every uniform-only
+/// The uniform arena: one large GPU buffer holding every uniform-only
 /// buffer written often, each in a slice of its own. A `Discard` of such a buffer while recorded work
 /// uses it moves it to a free slice, so bind groups keep naming the arena and draws give the slice's
 /// offset as a dynamic offset.

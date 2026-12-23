@@ -596,7 +596,7 @@ impl Gl {
         kept
     }
 
-    /// The 24-bit depth probe (plan section 4.11): a triangle at depth 0.1 drawn into a 1 by 1
+    /// The 24-bit depth probe: a triangle at depth 0.1 drawn into a 1 by 1
     /// `depth24plus` texture without and with a constant bias of one unit, each depth then fetched as
     /// float bits. One 24-bit step between them means 24-bit unsigned normalised storage, one float
     /// step 32-bit float storage; anything else is a bug of the back end's.
@@ -954,8 +954,8 @@ impl Gl {
 
     /// A whole copy between multisampled textures of one format and sample count: GL ES 3.0 blits
     /// into no multisampled framebuffer and programs cannot read samples here, so the source is
-    /// resolved and drawn into every sample of the destination
-    /// ([`SlowPath::MultisampleCopyResolved`], a listed loss).
+    /// resolved and drawn into every sample of the destination, which makes the samples of a pixel
+    /// equal ([`SlowPath::MultisampleCopyResolved`]).
     fn copy_samples(&mut self, src: &TextureRegion<'_, Self>, dst: &TextureRegion<'_, Self>) {
         let (s, d) = (src.texture, dst.texture);
         if s.desc.samples != d.desc.samples

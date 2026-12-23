@@ -1,5 +1,5 @@
 // Where this back end's time goes in Chrome on a real program's frames: replays a recorded call
-// stream with the WebGL track's replay page (crates/gpu-webgl/browser/replay.html,
+// stream with the WebGL back end's replay page (crates/gpu-webgl/browser/replay.html,
 // built by its build.cmd) under V8's sampling profiler, and prints, for the samples taken inside
 // this back end, the time under each of its interface calls and the functions the time is spent in.
 //   node replay-profile.mjs <pkg-dir> <stream-file> <out-file>

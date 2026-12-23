@@ -1,4 +1,4 @@
-//! Building ahead (plan 4.4): the state tuples each vertex shader is drawn with, counted per draw, and
+//! Building ahead: the state tuples each vertex shader is drawn with, counted per draw, and
 //! the pipelines of a new pair of shaders prepared with them before the pair's first draw.
 
 use crate::error::WARNING_PREFIX;
@@ -352,7 +352,7 @@ impl<B: Backend> Device<B> {
 }
 
 impl<B: Backend> Device<B> {
-    /// Reports how the pipelines built ahead were used (plan 4.4), beside the combinations the
+    /// Reports how the pipelines built ahead were used, beside the combinations the
     /// back end built at their first draw, where these changed since the last report: at each
     /// present, since programs may end without releasing the device.
     pub(crate) fn report_ahead(&mut self) {

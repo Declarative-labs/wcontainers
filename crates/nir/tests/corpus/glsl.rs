@@ -1,4 +1,4 @@
-//! A GLSL program held to llvmpipe (plan 15.3): the program run by llvmpipe through OpenGL, and the
+//! A GLSL program held to llvmpipe: the program run by llvmpipe through OpenGL, and the
 //! route's modules, written to SPIR-V by naga and run by lavapipe, on the same seeded inputs. The
 //! inputs follow OpenGL's own reflection of the program: each default-block uniform set with
 //! `glUniform*` and written into uniform buffer 0 at the words the bridge names for it; each block

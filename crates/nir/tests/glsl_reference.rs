@@ -420,7 +420,7 @@ fn a_glsl_program_needing_the_shaders_crates_rewrites_matches_llvmpipe_on_route_
 }
 
 #[test]
-#[ignore = "known failure: llvmpipe's code for a constant element read beside a run-time index (status file)"]
+#[ignore = "known failure: llvmpipe's code for a constant element read beside a run-time index"]
 fn a_glsl_program_reading_an_array_at_run_time_and_constant_indices_matches_llvmpipe() {
     assert_eq!(rewritten_verdict(MIXED_INDICES).0, Verdict::Matched);
 }
@@ -431,7 +431,7 @@ fn a_glsl_program_comparing_nans_matches_llvmpipe_on_route_b() {
 }
 
 #[test]
-#[ignore = "known difference: Mesa's linker folds `!(x < y)` into `x >= y` for this driver's options, which GLSL allows on NaN; llvmpipe's compile keeps both (status file)"]
+#[ignore = "known difference: Mesa's linker folds `!(x < y)` into `x >= y` for this driver's options, which GLSL allows on NaN; llvmpipe's compile keeps both"]
 fn a_glsl_program_negating_both_comparisons_of_a_nan_matches_llvmpipe_on_route_b() {
     assert_eq!(compute_verdict(NEGATED_PAIR), Verdict::Matched);
 }

@@ -21,7 +21,7 @@ zerocopy = { version = "0.8", default-features = false, features = ["derive"] }
 naga = { version = "30.0.2", default-features = false }
 itertools = { version = "0.14", default-features = false, features = ["use_alloc"] }
 
-# naga 30.0.2 as published, plus our changes (listed in docs/status-graphics-shaders.md), until upstream has them.
+# naga 30.0.2 as published, plus our changes, until upstream has them.
 [patch.crates-io]
 naga = { path = "third_party/naga" }
 # wgpu 30.0.2 with its browser back end passing a render pass's occlusion query set to WebGPU.
@@ -39,7 +39,7 @@ unsafe_op_in_unsafe_fn = "deny"
 [workspace.lints.clippy]
 type_complexity = "allow"
 
-# Tests run real programs through the translator and the kernel, so unoptimized builds are too slow to be useful.
+# Tests run real programs through the translator, so unoptimized builds are too slow to be useful.
 [profile.dev]
 opt-level = 1
 
@@ -51,7 +51,6 @@ debug = false
 # What only proc macros and build scripts use runs during a build and never in a test, so it stays unoptimized.
 # Cargo lets "*" win over its build-override setting, so each such package is named: all that `cargo build --unit-graph` lists.
 [profile.dev.package]
-arm-targets.opt-level = 0
 async-trait.opt-level = 0
 autocfg.opt-level = 0
 bindgen.opt-level = 0

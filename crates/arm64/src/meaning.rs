@@ -65,8 +65,8 @@ pub enum Hook {
     CodeChanged,
 }
 
-/// What the host's engine does where WebAssembly leaves the result open, found by `crate::host::probe`.
-/// It changes what is translated, so it is part of a translation's cache key.
+/// What the host's engine does where WebAssembly leaves the result open, found by the start-up
+/// probe ([`crate::host::probe_module`]). It changes what is translated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Host {
     /// The relaxed fused multiply-add really fuses.

@@ -111,7 +111,7 @@ fn slot(value: u64, bytes: usize) -> Vec<u8> {
 
 /// Draw what the case's segment registers start with and what the instruction of `length` bytes reads; the
 /// bytes placed over the data, or `None` for a case this layer leaves out: one whose far transfer would go to
-/// 32-bit code (answered by design, plan 5.3), into the reference runner or into its own bytes.
+/// 32-bit code (answered by design), into the reference runner or into its own bytes.
 pub fn draw(
     draw: &mut Draw,
     instruction: &Instruction,
@@ -275,8 +275,8 @@ pub fn draw(
     Some(placed)
 }
 
-/// Far transfers to Linux's 32-bit user code, which this phase does not provide: general protection at the
-/// instruction, nothing changed (plan 5.3). Each reads its pointer or frame at rsp, placed there.
+/// Far transfers to Linux's 32-bit user code, which the translator does not provide: general protection at the
+/// instruction, nothing changed. Each reads its pointer or frame at rsp, placed there.
 pub fn far_to_32_bit_cases() -> Vec<Designed> {
     let slots = |values: &[u64], bytes: usize| -> Vec<u8> {
         values.iter().flat_map(|&v| slot(v, bytes)).collect()

@@ -1,4 +1,4 @@
-# What is installed and set on the desktop, for comparing with what the rig's status file lists:
+# What is installed and set on the desktop:
 # installed programs, scheduled tasks at the root, services, the Graphics Tools feature, the
 # machine's and the user's PATH and the user's Rust variables, and what is in C:\wc.
 $ProgressPreference = 'SilentlyContinue'

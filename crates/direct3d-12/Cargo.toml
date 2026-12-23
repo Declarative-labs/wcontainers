@@ -41,7 +41,7 @@ windows = { version = "0.62.2", features = [
 ] }
 windows-core = "0.62.2"
 
-# The Windows library and its two forwarders (examples/directx/main.rs says why they are examples).
+# The Windows library and its two forwarders. They are examples because a package has one library, and this one's is the front.
 [[example]]
 name = "wcontainers_d3d12"
 path = "examples/directx/main.rs"

@@ -1,10 +1,10 @@
 //! The interface between graphics fronts and back ends.
 //!
-//! A **front** implements an API a guest program calls (Direct3D 11 and 12 now; OpenGL, Vulkan and
-//! Direct3D 9 later). A **back end** drives a GPU API the host offers (WebGPU and WebGL 2 now). Fronts and
-//! back ends never meet: both depend only on this crate.
+//! A **front** implements an API a guest program calls (Direct3D 11, Direct3D 12 and OpenGL). A **back
+//! end** drives a GPU API the host offers (WebGPU and WebGL 2). Fronts and back ends never meet: both
+//! depend only on this crate.
 //!
-//! The shape, in brief (the plan, `docs/phase-2-graphics.md`, has the reasons):
+//! The shape, in brief:
 //!
 //! - [`Backend`] holds the **base**: what every back end provides. Create and destroy buffers, textures,
 //!   views and samplers; write bytes into them straight from guest memory; take a shader in the common form
@@ -24,7 +24,7 @@
 //!   only the blocks that changed).
 //! - Everything is generic: a front is written as `Front<B: Backend>` and each call is one ordinary
 //!   function call, resolved when the front is compiled for a back end.
-//! - One thread owns a back end. Nothing here is `Send`; guest threads reach it through the call channel.
+//! - One thread owns a back end: nothing here is `Send`.
 
 #![no_std]
 
@@ -91,7 +91,7 @@ pub const MAX_COLOR_TARGETS: usize = 8;
 /// The most vertex streams a draw can read (Direct3D 11's input slots). Streams beyond the back end's
 /// [`Limits::vertex_streams`] are fetched by the program ([`SlowPath::VertexPulledInShader`]).
 pub const MAX_VERTEX_STREAMS: usize = 32;
-/// The most binding sets a draw names, by the binding rule (plan section 6.4): what the vertex (or
+/// The most binding sets a draw names, by the binding rule: what the vertex (or
 /// compute) stage reads alone, what the fragment stage reads alone, what every stage reads (Direct3D 12
 /// ranges visible to all stages), and the helper constants ([`HELPER_SET`]).
 pub const MAX_BINDING_SETS: usize = 4;

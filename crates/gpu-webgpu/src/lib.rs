@@ -4,7 +4,7 @@
 //! Made from the `wgpu` device it drives ([`WebGpu::new`]), so the features the device was made with
 //! decide what it declares. Blocks are plain data; a draw's combination of blocks, target formats,
 //! topology and layout keys names a cached pipeline, and binding sets become cached bind groups whose
-//! uniform buffers take dynamic offsets (plan sections 4.4 and 4.5).
+//! uniform buffers take dynamic offsets.
 
 mod blocks;
 mod convert;
@@ -668,8 +668,8 @@ impl WebGpu {
         self.next_id
     }
 
-    /// Records a rule the back end could not carry out: the device is lost with `Error`, as plan
-    /// section 4.10 says of recording calls.
+    /// Records a rule the back end could not carry out: the device is lost with `Error`, as for
+    /// every recording call.
     fn fail(&self, why: &str) {
         eprintln!("webgpu: {why}");
         self.lost.lock().unwrap().get_or_insert(LossReason::Error);
@@ -733,7 +733,7 @@ fn raw_views(
     Some((whole, read))
 }
 
-/// What the device can do, in the interface's words (plan section 4.11). Only what this back end
+/// What the device can do, in the interface's words. Only what this back end
 /// carries out is declared.
 fn caps(
     adapter: &wgpu::Adapter,
@@ -1321,7 +1321,7 @@ impl Backend for WebGpu {
             .iter()
             .position(|e| e.name == module.entry_point && e.stage == stage)
             .ok_or(GpuError::Invalid("the module has no such entry point"))?;
-        // Checked against what WebGPU's core language and this device's features allow (plan 6.3),
+        // Checked against what WebGPU's core language and this device's features allow,
         // so a program the browser would refuse is refused here too, natively as well.
         let info = wgpu_naga_bridge::create_validator(
             self.device.features(),
@@ -2055,7 +2055,7 @@ impl Backend for WebGpu {
 }
 
 impl WebGpu {
-    /// Pauses the device thread until `done` holds or the device is lost (plan section 4.8).
+    /// Pauses the device thread until `done` holds or the device is lost.
     fn block_until(&mut self, done: impl Fn() -> bool, index: Option<wgpu::SubmissionIndex>) {
         let lost = self.lost.clone();
         wait::until(&self.device, index, || {

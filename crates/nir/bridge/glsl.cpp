@@ -22,7 +22,7 @@
 #include "util/ralloc.h"
 #include "util/u_math.h"
 
-/* What the OpenGL driver reports (G9 reports the same): OpenGL 4.6 in the compatibility profile with
+/* What the OpenGL driver reports: OpenGL 4.6 in the compatibility profile with
  * the ES compatibility extensions, so that one context takes desktop and ES sources alike. */
 #define WC_GL_VERSION 46
 #define WC_GLSL_VERSION 460

@@ -1,5 +1,5 @@
 //! The x87 unit's transcendental instructions against correctly rounded values worked out with mpmath at 600
-//! bits and more, with the reference's own rules of plan 5.8 (`transcendental.txt`: instruction, rounding
+//! bits and more, with the reference's own rules (`transcendental.txt`: instruction, rounding
 //! control, ST(0), ST(1), the result, its C1 and precision flags, and for `fsincos` the sine, in hex), the
 //! trigonometric ones with the argument reduced by Intel's 66-bit π.
 
