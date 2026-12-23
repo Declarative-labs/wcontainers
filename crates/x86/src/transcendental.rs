@@ -1,4 +1,4 @@
-//! The exact values of the x87 unit's transcendental instructions (plan 5.8), worked out with astro-float
+//! The exact values of the x87 unit's transcendental instructions, worked out with astro-float
 //! well past the wide semantics' precision and rounded to odd there, for the unit to round once more as the
 //! rounding control says. Each takes finite, non-zero operands inside the instruction's range.
 

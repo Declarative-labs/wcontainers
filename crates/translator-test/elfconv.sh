@@ -1,5 +1,5 @@
 #!/bin/sh
-# The benchmark set against elfconv (plan section 10): each workload of programs/bench.c built as an ordinary
+# The benchmark set against elfconv: each workload of programs/bench.c built as an ordinary
 # static glibc program with clang 16 inside elfconv's published image and converted by it to WASI WebAssembly,
 # then run in wasmtime (compiled ahead, best of WC_BENCH_RUNS) and natively in Docker (best of the same), each
 # printed as times its own native build; then ours, the same workloads in wasmtime at full look-ahead with every

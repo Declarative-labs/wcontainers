@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-directx"
-description = "The Direct3D family as one Windows library (and later one container module): COM shells around our fronts."
+description = "Direct3D 10 and 11 and DXGI as one Windows library: COM shells around our fronts."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# The library drawing through the WebGL 2 back end on ANGLE in place of WebGPU (plan section 10).
+# The library drawing through the WebGL 2 back end on ANGLE in place of WebGPU.
 webgl = ["dep:wcontainers-gpu-webgl"]
 
 [target.'cfg(windows)'.dependencies]

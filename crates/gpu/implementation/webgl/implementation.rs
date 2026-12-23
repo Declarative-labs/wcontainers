@@ -1139,7 +1139,7 @@ fn blit_keeps<O: OpenGlEs>(gpu: &mut Gl<O>, format: Format, twin: Format, bytes:
     kept
 }
 
-/// The 24-bit depth probe (plan section 4.11): a triangle at depth 0.1 drawn into a 1 by 1
+/// The 24-bit depth probe: a triangle at depth 0.1 drawn into a 1 by 1
 /// `depth24plus` texture without and with a constant bias of one unit, each depth then fetched as
 /// float bits. One 24-bit step between them means 24-bit unsigned normalised storage, one float
 /// step 32-bit float storage; anything else is a bug of the back end's.

@@ -3,9 +3,9 @@
 //! end (on ANGLE) on the same GPU. Each picture must equal Direct3D's of the same bytecode texel for
 //! texel, which checks that the converted programs mean what the bytecode means.
 //!
-//! Windows only, and needs a GPU: run as a GPU job (docs/status-graphics-shaders.md). The WebGL 2 back
-//! end loads ANGLE from `WCONTAINERS_ANGLE` (default C:\wc\tools\angle-mozangle-0.7.1, which the WebGL
-//! track's angle\build.cmd makes).
+//! Windows only, and needs a GPU: run as a GPU job. The WebGL 2 back
+//! end loads ANGLE from `WCONTAINERS_ANGLE` (default C:\wc\tools\angle-mozangle-0.7.1, which
+//! crates\gpu-webgl\angle\build.cmd makes).
 
 #![cfg(windows)]
 
@@ -221,7 +221,7 @@ const CASES: [Case; 30] = [
         not_on_webgl: [
             Some(
                 "ANGLE's translation to Direct3D 11 refuses fxc's continue inside a switch \
-                 (X3708), losing the device at the draw (the WebGL 2 track's)",
+                 (X3708), losing the device at the draw",
             ),
             None,
         ],
@@ -326,7 +326,7 @@ const CASES: [Case; 30] = [
         not_on_webgl: [None, None],
         known_on_webgl: Some(
             "the back end's gathers by samples floor the texel position at full precision, where \
-             Direct3D rounds it to 8 bits of subtexel first (gap A31)",
+             Direct3D rounds it to 8 bits of subtexel first",
         ),
         dxil: true,
         dxil_against_11: false,

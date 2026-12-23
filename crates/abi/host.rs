@@ -1,22 +1,7 @@
-//! What the kernel asks of the host for everything that is not running instructions.
-//!
-//! Nothing here waits. A request whose answer takes time returns at once and the answer arrives later as an
-//! [`Event`], which the driver hands to the kernel.
+//! What is reported of the slow paths a thread took.
 
 /// The host's clocks count nanoseconds: how many make a second.
 pub const NANOSECONDS_PER_SECOND: u64 = core::time::Duration::from_secs(1).as_nanos() as u64;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HostError {
-    /// This host cannot do this at all.
-    NotSupported,
-    /// Nothing to give or no room to take right now. An [`Event`] will say when to try again.
-    WouldBlock,
-    /// The other end is gone.
-    Closed,
-    /// Any other failure, as a Linux error number.
-    Errno(i32),
-}
 
 /// One slow path that was taken, reported so that it is never silent.
 #[derive(Clone, Copy, Debug)]
@@ -37,21 +22,4 @@ pub struct CounterReading {
     pub detail: u64,
     pub count: u64,
     pub nanoseconds: u64,
-}
-
-/// Something that happened outside, handed to the kernel by the driver. If a guest thread is running when
-/// one arrives, the driver raises that thread's stop flag first and delivers the event once it comes back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event<'a> {
-    /// The time given in [`crate::Next::Idle`] has come.
-    Timer,
-    /// The backend sent a FUSE notice that was not asked for, such as "this file changed".
-    BackendNotice { notice: &'a [u8] },
-    /// The terminal of the first process's standard streams changed size.
-    TerminalResized { columns: u16, rows: u16 },
-}
-
-/// What the kernel tells the host: its warnings.
-pub trait Host: Sync {
-    fn warn(&self, warning: Warning<'_>);
 }

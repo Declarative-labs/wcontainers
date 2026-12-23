@@ -191,7 +191,7 @@ fn aligned_move(m: Mnemonic) -> bool {
 
 /// The immediate bits of a legacy form whose immediate names elements, which the upper lane of a 256-bit
 /// form takes from above the lower lane's: `blendps` one a single, `blendpd` and `shufpd` one a double,
-/// `mpsadbw` the two offsets of section 4.1 of its description (two bits and one).
+/// `mpsadbw` the offsets of the blocks it compares (two bits and one).
 fn lane_immediate_bits(legacy: Mnemonic) -> u32 {
     use Mnemonic::*;
     match legacy {

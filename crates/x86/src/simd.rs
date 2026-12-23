@@ -167,7 +167,7 @@ fn mmx_as(m: Mnemonic) -> Mnemonic {
     }
 }
 
-/// An MMX instruction's x87 side (plan 5.8): TOP 0 and every register valid, and `emms` every one empty.
+/// An MMX instruction's x87 side: TOP 0 and every register valid, and `emms` every one empty.
 pub(crate) fn mmx_transition(e: &mut (impl Emitter<X86_64> + ?Sized), empty: bool) {
     e.get_control(Control::X87StatusTag);
     let tags = if empty {

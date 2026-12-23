@@ -1,10 +1,10 @@
-//! x86's `rcpss` and `rsqrtss` as the meanings work them out (plan 5.8's formula, the WebAssembly the
+//! x86's `rcpss` and `rsqrtss` as the meanings work them out (a formula, the WebAssembly the
 //! translator emits, run in wasmtime) against the CPU running this test, on every input: all 2^32 by
 //! default, the first `WC_RECIPROCAL_INPUTS` otherwise. Only on an x86-64 host, which is the reference.
 
 #![cfg(target_arch = "x86_64")]
 
-use core::arch::x86_64::{__m128i, _mm_castps_si128, _mm_castsi128_ps, _mm_rcp_ps, _mm_rsqrt_ps};
+use safe_arch::{m128, reciprocal_m128, reciprocal_sqrt_m128};
 use std::sync::atomic::{AtomicU64, Ordering};
 use wasm_encoder::{
     CodeSection, ExportKind, ExportSection, Function, FunctionSection, MemArg, MemorySection,
@@ -90,12 +90,13 @@ fn module() -> Vec<u8> {
 
 /// The CPU's answer for four inputs.
 fn native(inputs: [u32; 4], sqrt: bool) -> [u32; 4] {
-    // SAFETY: SSE is part of x86-64; the conversions only reinterpret 128 bits.
-    unsafe {
-        let v = _mm_castsi128_ps(core::mem::transmute::<[u32; 4], __m128i>(inputs));
-        let r = if sqrt { _mm_rsqrt_ps(v) } else { _mm_rcp_ps(v) };
-        core::mem::transmute::<__m128i, [u32; 4]>(_mm_castps_si128(r))
-    }
+    let v = m128::from_array(inputs.map(f32::from_bits));
+    let r = if sqrt {
+        reciprocal_sqrt_m128(v)
+    } else {
+        reciprocal_m128(v)
+    };
+    r.to_array().map(f32::to_bits)
 }
 
 #[test]

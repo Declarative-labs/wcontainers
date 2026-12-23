@@ -196,15 +196,6 @@ impl Guest for Arm64 {
         64 + u32::from(v)
     }
 
-    #[inline]
-    fn bit_reg(bit: u32) -> Reg {
-        match bit {
-            0..=30 => Reg::X(bit as u8),
-            31 => Reg::Sp,
-            _ => panic!("bit {bit} is no general register"),
-        }
-    }
-
     const SP_BIT: u32 = 31;
     const PASSED_IN: &'static [u32] = &[0, 1, 31];
     const PASSED_OUT: &'static [u32] = &[0, 1, 31];
@@ -531,10 +522,6 @@ impl Guest for Arm64 {
 
     fn host_from_probe(answer: i32) -> Host {
         Host::from_probe(answer)
-    }
-
-    fn host_key(host: Host) -> u32 {
-        host.answer() as u32
     }
 
     type Offer = ();

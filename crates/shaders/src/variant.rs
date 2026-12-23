@@ -1,4 +1,4 @@
-//! The rewrites a variant key asks for (plan 6.4), made on the common form after either route, so a
+//! The rewrites a variant key asks for, made on the common form after either route, so a
 //! DXBC and a DXIL program get the same rewrite.
 
 use alloc::format;

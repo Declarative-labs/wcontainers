@@ -1,6 +1,6 @@
 [package]
 name = "wcontainers-abi"
-description = "What the wcontainers translator and kernel must agree on: register layout, why a thread stops, and the hooks."
+description = "What the translator and the code that runs its output must agree on: register layout, pages and why a thread stops."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

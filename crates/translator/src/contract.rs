@@ -25,7 +25,7 @@
 //! process's page permissions must first bring every other running thread of that process to a stop (raise
 //! its stop flag and wait until its hook runs or it has left `run`), as a real kernel interrupts the other processors before it changes a page table. The
 //! thread making the change is already stopped, in its system call or hook. With one host thread this
-//! happens by itself, because only a stopped thread lets the kernel run.
+//! happens by itself, because only a stopped thread lets anything else run.
 
 use wcontainers_guest_cpu::Guest;
 pub use wcontainers_guest_cpu::{Reason, TrapKind};
@@ -42,7 +42,7 @@ pub const THREAD: &str = "thread";
 /// wasmtime the engine needs `Config::memory_may_move(false)` and a memory reservation that covers the
 /// memory (V8 keeps them in registers either way).
 pub const MEMORY: &str = "memory";
-/// The runtime's own memory, which the guest cannot reach: thread blocks and the page permission table.
+/// The runner's own memory, which the guest cannot reach: thread blocks and the page permission table.
 /// A shared 32 bit memory, at most 4 GiB.
 pub const STATE: &str = "state";
 /// i64: the guest address where the blob's first byte sits.
@@ -152,7 +152,7 @@ pub const fn progress_count_offset<G: Guest>() -> usize {
 }
 
 /// Bytes a runner gives each thread at its block's place: the block (registers, then the stop flag), then
-/// words of the CPU side's own, which start zero when the thread is made and which the kernel never sees.
+/// the CPU crate's own words, which start zero when the thread is made.
 pub const fn thread_state_size<G: Guest>() -> usize {
     G::BLOCK_SIZE + G::PRIVATE_BYTES
 }

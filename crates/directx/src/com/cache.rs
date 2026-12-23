@@ -1,4 +1,4 @@
-//! The cache file of plan section 8 natively: one per program, in the directory the host names in
+//! The cache file natively: one per program, in the directory the host names in
 //! `WC_GPU_CACHE`, opened by the process's first device.
 
 use std::fs::OpenOptions;

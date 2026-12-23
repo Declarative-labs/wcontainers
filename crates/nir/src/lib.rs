@@ -1,6 +1,6 @@
 //! Turns NIR, the shader form Mesa's OpenGL and Vulkan drivers receive, into the common form of
-//! `wcontainers-gpu` (a validated naga module): NIR read straight into naga (`direct`, route B of
-//! plan 15.3). The parts that read NIR link the pinned Mesa and are built when `WCONTAINERS_MESA`
+//! `wcontainers-gpu` (a validated naga module): NIR read straight into naga (`direct`, route
+//! B). The parts that read NIR link the pinned Mesa and are built when `WCONTAINERS_MESA`
 //! names its build (`mesa/build`).
 
 pub mod bind;
@@ -22,14 +22,14 @@ pub enum ConvertError {
     /// The module failed naga's validation.
     #[error("the module failed naga's validation: {0}")]
     Invalid(String),
-    /// The program's resources do not fit the common form's binding rule (plan 6.4), for the named
+    /// The program's resources do not fit the common form's binding rule, for the named
     /// reason.
     #[error("the program's resources do not fit the binding rule: {0}")]
     Bindings(&'static str),
     /// Candidate B does not take this part of NIR.
     #[error("not taken: {0}")]
     Unsupported(String),
-    /// The shaders crate's rewrites (plan 15.4) refused route B's module, with their reason.
+    /// The shaders crate's rewrites refused route B's module, with their reason.
     #[error("the shaders crate's rewrites refused the module: {0}")]
     Rewrite(String),
     /// Mesa's compiler gave a number outside the named enumeration of its bridge.

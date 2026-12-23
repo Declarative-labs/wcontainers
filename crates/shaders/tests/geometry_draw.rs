@@ -460,7 +460,7 @@ fn compared_clipped(case: &Case, reference: &[u8], picture: &[u8]) -> (usize, u3
     let (count, largest) = differ(reference, picture, Format::Rgba8Unorm);
     // A line clipped in the pixel program keeps the pixels whose centres the distance keeps, where
     // Direct3D clips the line and rasterises what is left by its diamond rule: a line's clipped end
-    // may differ by a pixel (Known gaps). Those texels are listed apart; any other difference
+    // may differ by a pixel. Those texels are listed apart; any other difference
     // counts.
     let (ends, largest) = if clipped_in_pixels(case) && lines(case.topology) {
         let mut ends = 0;
@@ -820,7 +820,7 @@ fn stream_counts(words: &[u32], stream: usize) -> [u64; 2] {
 
 /// Units in the last place of its operands a float dxc's build computes may differ by from Direct3D
 /// 12's: Direct3D and the back ends' compilers alike may contract a multiply and an add and divide
-/// by a constant's reciprocal, each its own way (gap A21), and each rounds at its operands' scale.
+/// by a constant's reciprocal, each its own way, and each rounds at its operands' scale.
 const CONTRACTED_ULPS: f32 = 4.0;
 
 /// The largest magnitude of the operands the tests' floats are made from: positions in the clip
@@ -2800,7 +2800,7 @@ fn position_words(so: &StreamOutput, slot: u8) -> Vec<usize> {
 /// Real Direct3D's stream output of a case of `streams` streams, as [`reference_streamed`] gives
 /// it, and the words of it taken from Direct3D 11. Direct3D 12 on the RTX 3080 writes zeros for the
 /// position of a geometry shader of several streams, whichever compiler built it and whichever
-/// stream holds it (gap A22), so for dxc's build each such zero comes from Direct3D 11 running fxc's
+/// stream holds it, so for dxc's build each such zero comes from Direct3D 11 running fxc's
 /// build of the same program.
 fn reference_of_streams(
     gpus: &References,
@@ -2847,7 +2847,7 @@ fn reference_of_streams(
 /// every word that differs: every word (by [`word_apart`]) and every count, but for a stream whose
 /// buffers are all unbound only the primitives made. The RTX 3080 counts some of such a stream's
 /// primitives as written (25 of 54, 0 of 84, the same on every seed and on a new device), by no rule
-/// found (gap A15); ours counts none written, as Wine's test_so_statistics_query has Windows do with
+/// found; ours counts none written, as Wine's test_so_statistics_query has Windows do with
 /// nothing bound.
 fn streams_alike(
     name: &str,
@@ -2942,7 +2942,7 @@ fn streams_past_the_first_match_direct3d() {
                 if !alike {
                     failures.push(name.clone());
                 } else if taken > 0 {
-                    eprintln!("{name}: known, {taken} position words from direct3d 11 (A22)");
+                    eprintln!("{name}: known, {taken} position words from direct3d 11");
                     known.push(name.clone());
                 }
                 let name = format!("{name}, replayed");
@@ -2959,7 +2959,7 @@ fn streams_past_the_first_match_direct3d() {
         }
     }
     eprintln!(
-        "{compared} comparisons, {} failed, {} known (direct3d 12's zero positions, A22)",
+        "{compared} comparisons, {} failed, {} known (direct3d 12's zero positions)",
         failures.len(),
         known.len()
     );
@@ -3167,7 +3167,7 @@ fn geometry_shaders_with_rows_stream_as_direct3d_does() {
             if !streams_alike(&name, case, output, reference, (&streamed, &words)) {
                 failures.push(name.clone());
             } else if taken > 0 {
-                eprintln!("{name}: known, {taken} position words from direct3d 11 (A22)");
+                eprintln!("{name}: known, {taken} position words from direct3d 11");
                 known.push(name.clone());
             }
             let name = format!("{name}, replayed");
@@ -3189,7 +3189,7 @@ fn geometry_shaders_with_rows_stream_as_direct3d_does() {
         }
     }
     eprintln!(
-        "{compared} comparisons, {} failed, {} known (direct3d 12's zero positions, A22)",
+        "{compared} comparisons, {} failed, {} known (direct3d 12's zero positions)",
         failures.len(),
         known.len()
     );

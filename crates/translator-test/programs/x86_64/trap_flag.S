@@ -1,5 +1,5 @@
 // The trap flag set by the program: the instruction CASE picks runs with TF set and the thread stops after
-// it with SIGTRAP (TRAP_TRACE), as section 5.1 of the plan says. Every register holds a value of its own.
+// it with SIGTRAP (TRAP_TRACE). Every register holds a value of its own.
 // From the build: CASE, TF (the trap flag's bit in rflags), SYS_write and SYS_exit.
 // Bytes below the stack pointer the cases push into and copy within.
 #define SCRATCH 256

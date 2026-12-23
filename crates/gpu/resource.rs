@@ -11,7 +11,7 @@ bitflags! {
     /// keeps a buffer that is both `INDEX` and anything but `COPY_SRC`, `COPY_DST` and `READ_BACK` as two
     /// GL buffers, each made when first used its way, every write from the host made to both and every
     /// GPU write to the one it can reach (slow paths [`crate::slow::SlowPath::IndexBufferTwin`],
-    /// [`crate::slow::SlowPath::IndexTwinReadBack`]; plan section 4.6).
+    /// [`crate::slow::SlowPath::IndexTwinReadBack`]).
     ///
     /// What each use needs: `COPY_DST` to be written ([`crate::Gpu::write_buffer`], a copy's
     /// destination, [`crate::Gpu::clear_buffer`], [`crate::Gpu::resolve_queries`]); `COPY_SRC` to
@@ -310,7 +310,7 @@ pub enum BindingResource<'a, B: Gpu> {
 /// What a pipeline must know of a binding set beyond its program: which sampled textures (bit = binding
 /// number minus 32) cannot be filtered on this back end. The zero key means every texture can be.
 ///
-/// WebGPU builds layouts from it with the program (plan section 4.5): a float texture the program only
+/// WebGPU builds layouts from it with the program: a float texture the program only
 /// loads from, never pairing it with a sampler, is `"unfilterable-float"` whatever its view (which
 /// every float view binds to, so such textures need no bit, wherever their binding number lies); a
 /// texture whose bit is set is `"unfilterable-float"`, and a sampler is `"comparison"` where the program
@@ -333,7 +333,7 @@ pub struct BindingLayoutKey {
 /// exactly where the program's block is.
 #[derive(Debug)]
 pub struct BindingEntry<'a, B: Gpu> {
-    /// The binding number the shader converter gave this slot (see the plan, section 6). A texture the
+    /// The binding number the shader converter gave this slot. A texture the
     /// program pairs with a sampler lies in [`crate::reflect::SlotKind::Texture`]'s range, 32 to 159, so that
     /// [`BindingLayoutKey`] has its bit; the other kinds' ranges are the fronts' numbering, which no
     /// back end relies on (the helper set's own bindings lie outside them).
@@ -422,7 +422,7 @@ pub enum QueryKind {
     OcclusionAny,
     /// The exact number of samples that passed every per-fragment test. Needs
     /// [`crate::caps::Features::OCCLUSION_COUNT`]; without it fronts count by replaying the query's draws into
-    /// a counting target (plan section 4.12, slow path [`crate::slow::SlowPath::OcclusionCountReplay`]).
+    /// a counting target (slow path [`crate::slow::SlowPath::OcclusionCountReplay`]).
     Occlusion,
     /// GPU time in nanoseconds, where [`crate::caps::Features::TIMESTAMPS`] is present;
     /// [`crate::Gpu::timestamps_disjoint`] says when a stretch of them is meaningless.

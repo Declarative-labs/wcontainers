@@ -225,8 +225,8 @@ fn csmith_programs_match_linux<G: GuestTest>() {
     assert!(failures.is_empty());
 }
 
-/// The hand-picked programs `names` with the C library (number printing, sorting and, for ARM64, the
-/// differences of section 8), with both compilers, every level and both positions.
+/// The hand-picked programs `names` with the C library (number printing, sorting and, for ARM64, where ARM64
+/// and WebAssembly differ), with both compilers, every level and both positions.
 fn hand_picked_programs_match_linux<G: GuestTest>(names: &[&str]) {
     let mut failures = Vec::new();
     for &name in names {

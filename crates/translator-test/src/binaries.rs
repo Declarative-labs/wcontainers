@@ -2,7 +2,7 @@
 //! the file offers.
 
 use crate::guest::{GuestTest, Relocation};
-use crate::reference::{DOCKER, target_folder};
+use crate::reference::{DOCKER, PLATFORM_OPTION, target_folder};
 use object::elf;
 use object::read::elf::{Dyn, ElfFile64, FileHeader, ProgramHeader, Rela, SectionHeader, Sym};
 use object::{Endianness, Object, ObjectSection, ObjectSymbol, SectionKind, SymbolKind};
@@ -86,10 +86,7 @@ impl Source {
         std::fs::create_dir_all(&directory).unwrap();
         let container = crate::reference::container_name(&format!("binary-{}", self.name));
         let mut create = Command::new(DOCKER);
-        let platform = [
-            wcontainers_docker::PLATFORM_OPTION,
-            G::REFERENCE.docker_platform,
-        ];
+        let platform = [PLATFORM_OPTION, G::REFERENCE.docker_platform];
         if self.packages.is_empty() {
             create.args(["create"]).args(platform);
             create.args(["--name", &container, self.image, "true"]);

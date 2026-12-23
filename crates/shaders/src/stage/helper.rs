@@ -291,7 +291,7 @@ impl<B: Gpu> Cull<B> {
     }
 }
 
-/// The cull program's values (`cull.wgsl`'s `Values`), read through its layout.
+/// The cull program's values (the `Values` of `CULL_PROGRAM` in stage.rs), read through its layout.
 #[repr(C)]
 #[allow(dead_code, reason = "read through its layout")]
 struct CullValues {

@@ -1,4 +1,4 @@
-//! Each rule of the interface (plan section 4) broken once on the recording back end, which refuses
+//! Each rule of the interface broken once on the recording back end, which refuses
 //! it: as a violation that loses the device for recording calls, as `GpuError::Invalid` or
 //! `GpuError::Absent` for calls that make objects. The rules `tests/recorder.rs` breaks (attachments
 //! of different sizes, depth aspects, copies and read backs inside a pass, a read finished before it

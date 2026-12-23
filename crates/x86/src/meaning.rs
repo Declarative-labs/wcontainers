@@ -985,7 +985,7 @@ fn int(e: &mut (impl Emitter<X86_64> + ?Sized), vector: u8) {
         crate::BREAKPOINT_VECTOR => e.trap(Trap::Int3),
         crate::OVERFLOW_VECTOR => e.trap(Trap::Overflow),
         crate::LINUX_32_BIT_SYSTEM_CALL => {
-            // Linux's 32-bit system call gate: this phase has no 32-bit system calls, as a kernel built
+            // Linux's 32-bit system call gate: this crate has no 32-bit system calls, as a kernel built
             // without 32-bit emulation, where the gate is the kernel's own.
             e.warn(Reason::ThirtyTwoBitSystemCall);
             e.trap(Trap::GeneralProtection);
@@ -3545,7 +3545,7 @@ fn time_stamp(e: &mut (impl Emitter<X86_64> + ?Sized), processor: bool) {
 }
 
 /// The bits outside the six flags that `popf` writes at CPL 3; it leaves IOPL, IF, RF, VIF and VIP, and AC
-/// is never held (section 5.1 of the plan).
+/// is never held.
 const POPPED_CONTROL: u64 = TF | DF | NT | ID;
 
 /// `popf`: the six flags and TF, DF, NT and ID from the stack, of them only the low 16 bits with 66.

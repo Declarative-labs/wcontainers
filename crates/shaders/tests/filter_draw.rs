@@ -18,7 +18,7 @@
 //!
 //! Each case is a seeded sampler state: filters, address modes, border colour, bias, level range and
 //! anisotropy (`WCONTAINERS_FILTER_SEED`, default 1; `WCONTAINERS_FILTER_CASES` draws that many seeds
-//! from it, default 8). Windows only, and needs a GPU: run as a GPU job (docs/status-graphics-shaders.md).
+//! from it, default 8). Windows only, and needs a GPU: run as a GPU job.
 
 #![cfg(windows)]
 
@@ -744,7 +744,7 @@ fn samples_match_direct3d(pixel: &str, modes: &[&str], formats: &[Format]) {
                             let what = format!("{case_seed} {format:?} {name} {route} {back_end}");
                             // Known failure: the anisotropic footprint is the implementation's own
                             // (the GPU's and warp's differ from each other), and the program's
-                            // taps along the major axis are a third (docs/status-graphics-shaders.md).
+                            // taps along the major axis are a third.
                             // It is the cause only where the footprint matters; an explicit level
                             // or a gather takes no footprint and must match.
                             let elsewhere = neither.iter().filter(|&&n| !footprint[n]).count();

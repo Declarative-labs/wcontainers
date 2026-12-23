@@ -30,11 +30,11 @@ enum wc_bind_result wc_nir_to_common_form(struct nir_shader *nir, uint32_t set,
  * (gl_PerVertex) split a member each first. Nothing where the IO is lowered already. */
 void wc_nir_lower_io(struct nir_shader *nir);
 
-/* Vulkan's alphaToOne in a fragment program (plan 15.4): Mesa's alpha to coverage, which demotes
+/* Vulkan's alphaToOne in a fragment program: Mesa's alpha to coverage, which demotes
  * the samples alpha does not cover, then alpha one on every colour output; IO lowered first. */
 void wc_nir_alpha_to_one(struct nir_shader *nir);
 
-/* NIR's own serialised form, the cache's key (plan 15.3). */
+/* NIR's own serialised form, the cache's key. */
 bool wc_nir_serialize(const struct nir_shader *nir, struct wc_bytes *out);
 
 /* Candidate B's preparation (out of SSA, values used outside their block in registers) and the

@@ -32,20 +32,6 @@ impl Scene {
     pub fn from_name(name: &str) -> Option<Scene> {
         Scene::ALL.into_iter().find(|s| s.name() == name)
     }
-
-    /// The scenes a command line names: one by name, or all of them.
-    pub fn parse_list(arg: &str) -> anyhow::Result<Vec<Scene>> {
-        if arg == "all" {
-            return Ok(Scene::ALL.to_vec());
-        }
-        Scene::from_name(arg).map(|s| vec![s]).ok_or_else(|| {
-            let names: Vec<_> = Scene::ALL.iter().map(|s| s.name()).collect();
-            anyhow::anyhow!(
-                "unknown scene {arg}; scenes are {} or all",
-                names.join(", ")
-            )
-        })
-    }
 }
 
 /// Triangle vertices: position x, y and colour r, g, b.
@@ -95,7 +81,7 @@ pub const INSTANCE_SHAPE: [[f32; 2]; 3] = [[0.0, 0.1], [0.09, -0.07], [-0.09, -0
 
 pub const INSTANCES: u32 = 16;
 
-/// The instanced scene's constant buffer, laid out as `INSTANCED_HLSL`'s `Scene`: sixteen
+/// The instanced scene's constant buffer, laid out as shaders/instanced.hlsl's `Scene`: sixteen
 /// placements, sixteen colours and a scale, each a float4.
 pub fn instance_constants() -> Vec<[f32; 4]> {
     let mut placement = Vec::new();

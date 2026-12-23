@@ -1856,8 +1856,8 @@ impl Device {
                         ..Default::default()
                     };
             }
-            // Every field of these blocks is an ability the front does not have (plan section
-            // 9: 16-bit shader operations, ray tracing, variable rate shading, mesh shaders,
+            // Every field of these blocks is an ability the front does not have
+            // (16-bit shader operations, ray tracing, variable rate shading, mesh shaders,
             // sampler feedback), and zero says absent.
             D3D12_FEATURE_D3D12_OPTIONS4 => {
                 *unsafe { fill::<D3D12_FEATURE_DATA_D3D12_OPTIONS4>(data, size)? } =
@@ -3180,7 +3180,7 @@ impl List {
         self.constants(true, index, offset, values);
     }
 
-    /// Both back ends order their own work; plan section 5.2.
+    /// Both back ends order their own work.
     /// Barriers order nothing here (the device runs work in submission order); transitions are
     /// checked as Direct3D 12 checks them at `Close`.
     pub fn ResourceBarrier(&self, count: u32, barriers: *const D3D12_RESOURCE_BARRIER) {

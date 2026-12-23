@@ -3,7 +3,7 @@
 # laptop, a CPU-only machine for everything that needs no GPU, and runs a command there in that
 # branch's copy, ~/wcontainers-graphics/src/<branch>, with cargo building into
 # ~/wcontainers-graphics/target/<branch>. Cargo gets 5 jobs, 2 when the laptop's load average is
-# 8 or more (another track has priority there), at nice 10. The command keeps its quoting. Output
+# 8 or more (other work has priority there), at nice 10. The command keeps its quoting. Output
 # and exit code come back.
 #   tools/graphics-rig/linux cargo test -p wcontainers-gpu -p wcontainers-gpu-recording
 #   tools/graphics-rig/linux sh -c 'cargo clippy -p wcontainers-gpu --all-targets -- -D warnings'

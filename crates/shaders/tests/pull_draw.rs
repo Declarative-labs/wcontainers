@@ -8,8 +8,7 @@
 //! OpenGL allows, against Direct3D 11 reading the same elements where it requires them.
 //!
 //! The streams' bytes are seeded (`WCONTAINERS_PULL_SEED`, default 1; `WCONTAINERS_PULL_CASES` draws
-//! that many seeds from it, default 1). Windows only, and needs a GPU: run as a GPU job
-//! (docs/status-graphics-shaders.md).
+//! that many seeds from it, default 1). Windows only, and needs a GPU: run as a GPU job.
 
 #![cfg(windows)]
 

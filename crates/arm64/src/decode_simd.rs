@@ -340,22 +340,6 @@ impl SimdOp {
                 | S::FloatNarrow { .. }
         )
     }
-
-    pub fn is_across(self) -> bool {
-        use SimdOp as S;
-        matches!(
-            self,
-            S::AddAcross
-                | S::AddLongAcross { .. }
-                | S::MaxAcross { .. }
-                | S::MinAcross { .. }
-                | S::FloatMaxAcross
-                | S::FloatMinAcross
-                | S::FloatMaxNumberAcross
-                | S::FloatMinNumberAcross
-                | S::FloatAddAcross
-        )
-    }
 }
 
 /// Whether Arm's decode allows this element size for the operation; reserved sizes are undefined.

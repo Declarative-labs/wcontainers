@@ -1,4 +1,4 @@
-//! The pass bar's cases of G5, each a small Direct3D 12 program printing one line of results, run
+//! The cases of `check_d3d12`, each a small Direct3D 12 program printing one line of results, run
 //! with real Direct3D 12 and through ours and compared line by line: placed resources that alias
 //! (buffers written by a copy, a storage view and the CPU; identical textures at one offset), copy
 //! and compute queues waiting on each other and on a late CPU signal, binary occlusion resolved,
@@ -3298,8 +3298,8 @@ unsafe fn early_per_primitive(c: &Ctx) -> Result<String> {
 /// to 62) at depth 0.5, each drawn by a pipeline of its topology type, the first of each pair
 /// unbiased and the second with a `DepthBias` of 100000 (0.006 at that depth), into D32 depth
 /// cleared to 0.503 and tested `LESS_EQUAL`. Prints whether each band has lit pixels: a biased
-/// primitive fails the test. (How
-/// many a line lights is the rasteriser's: a listed loss.)
+/// primitive fails the test. How many pixels a line lights is the rasteriser's choice and is not
+/// printed.
 unsafe fn line_bias(c: &Ctx) -> Result<String> {
     unsafe {
         const BIAS: i32 = 100_000;
@@ -3935,7 +3935,7 @@ unsafe fn video_footprints(
     (placed.collect(), total)
 }
 
-/// The video formats plan 4.12 stores as ordinary textures: what creating them answers, their
+/// The video formats stored as ordinary textures: what creating them answers, their
 /// footprints, `NV12`'s two planes and `YUY2` written from a buffer, copied whole and by region,
 /// cleared through target views of each `NV12` plane, read by a compute shader through views of
 /// each plane (of two textures, as one is written) and of `YUY2` as `R8G8B8A8`, written through an

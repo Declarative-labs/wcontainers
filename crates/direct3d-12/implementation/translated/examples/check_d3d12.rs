@@ -1,4 +1,4 @@
-//! A small Direct3D 12 program of this track's own, for checking the front against real Direct3D 12:
+//! A small Direct3D 12 program for checking the front against real Direct3D 12:
 //! an indexed quad from two vertex streams copied from an upload buffer into a default buffer, one
 //! triangle of it culled, a whole clear and a rectangle clear (beside the scissor, which clears
 //! ignore), a scissor, and a read back of a box; and every answer of `CheckFeatureSupport` the front
@@ -12,7 +12,7 @@
 //!   compare-features)
 //!   check_d3d12 fence-wait [rounds]   (time from a queue's signal to its fence event, waited for)
 //!   check_d3d12 answers <out.txt>   (results of calls at the edges of the API, for compare-features)
-//!   check_d3d12 cases <out.txt>   (the pass bar's cases, each in a process of its own; check/cases.rs)
+//!   check_d3d12 cases <out.txt>   (the cases of check/cases.rs, each in a process of its own)
 //!   check_d3d12 compare-cases <real.txt> <ours.txt>
 //!   check_d3d12 compare-case-pictures <real dir> <ours dir> [<case>]   (the pictures cases write)
 //! It draws with the rig's triangle shaders.

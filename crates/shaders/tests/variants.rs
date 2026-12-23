@@ -1462,7 +1462,7 @@ fn storage_texture_arrays_are_a_storage_texture_per_element() {
 }
 
 /// `cs_buffer_array`'s arrays as declared (kind, register, elements), the unbounded ones sized
-/// by [`BUFFER_ARRAY_RANGES`].
+/// by [`buffer_array_ranges`].
 const BUFFER_ARRAYS: [(SlotKind, u32, u32); 5] = [
     (SlotKind::Uniform, 0, 2),
     (SlotKind::Texture, 0, 3),

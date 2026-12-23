@@ -1,4 +1,4 @@
-//! A geometry shader as a compute program (plan section 7): one invocation per input primitive and
+//! A geometry shader as a compute program: one invocation per input primitive and
 //! geometry instance, reading its input vertices from the vertex stage's records and writing the
 //! vertices it emits, with the strip indices that join them, at slots of its own, so the output keeps
 //! Direct3D's order without counting across invocations. The layout is `crate::stage`'s. Both routes
@@ -410,7 +410,7 @@ impl GeometryPass<'_> {
     }
 
     /// The layer and viewport outputs' variables, if declared: each vertex record then ends with a
-    /// slot holding them (`stage::SELECTION_SLOT`).
+    /// slot holding them.
     fn selection(&self) -> Result<Option<[Option<Handle<naga::GlobalVariable>>; 2]>> {
         let mut found = [None, None];
         for io in self.built_ins(Side::Output) {

@@ -1,5 +1,5 @@
 //! Draws whose targets blend differently where the back end has one blend for all targets
-//! (`TargetsSplit`, plan 4.12): the draw runs once per group of bound targets that agree, each run
+//! (`TargetsSplit`): the draw runs once per group of bound targets that agree, each run
 //! drawing only its group's targets, every run after the first starting from a saved copy of depth
 //! and stencil so that each sees the tests the first saw.
 

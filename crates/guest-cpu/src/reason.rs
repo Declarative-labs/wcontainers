@@ -1,10 +1,7 @@
-//! Names of slow paths that every output counts alike.
+//! The names of slow paths that the runners and the tests use without the [`crate::Reason`] they belong to.
 
-/// Code already translated was announced changed, so its translations were dropped.
-pub const CODE_CHANGED_AFTER_IT_RAN: &str = "code changed after it ran";
-
-/// A read of the float status while its flags are not kept.
+/// A floating point operation, or a read of the float flags while they are not kept, done exactly in software.
 pub const EXACT_FLOATING_POINT_REQUESTED: &str = "exact floating point requested";
 
-/// A guest access the page tables refuse, which the kernel turns into the guest's signal.
+/// An access the page permissions do not allow.
 pub const MEMORY_FAULT: &str = "memory fault";

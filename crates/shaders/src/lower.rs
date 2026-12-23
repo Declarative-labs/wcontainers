@@ -383,7 +383,7 @@ impl<'a> Lowering<'a> {
 
     /// The slot of a resource of `kind` at `space` and `register`: the register under Direct3D 11's
     /// numbering, which knows one space, and its place among its kind's in (space, register) order
-    /// under Direct3D 12's (6.4), as the DXIL route numbers them.
+    /// under Direct3D 12's, as the DXIL route numbers them.
     fn slot(&self, kind: SlotKind, space: u32, register: u32) -> Result<u32> {
         let Some(order) = &self.spaces else {
             return match space {

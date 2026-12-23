@@ -1,5 +1,5 @@
-//! What `D3D12CreateDevice` and `CheckFeatureSupport` answer, from the back end's `Caps` (plan
-//! section 9): feature level 11_0 on a back end with compute, storage writes in fragment programs,
+//! What `D3D12CreateDevice` and `CheckFeatureSupport` answer, from the back end's `Caps`:
+//! feature level 11_0 on a back end with compute, storage writes in fragment programs,
 //! the 11_0 sizes and the raster and blend abilities of `LEVEL_11_0_FIXED_FUNCTION`, resource binding
 //! tier 3 only with big resource tables; ray tracing, mesh shaders, variable rate shading,
 //! sampler feedback, tiled resources, rasterizer ordered views, conservative rasterisation and 64-bit
@@ -179,11 +179,11 @@ const NV12_ABILITIES: FormatSupport = FormatSupport {
     support2: support2::UAV_TYPED_STORE,
 };
 
-/// `D3D12_FEATURE_FORMAT_SUPPORT` of the video formats plan 4.12 stores as ordinary textures:
+/// `D3D12_FEATURE_FORMAT_SUPPORT` of the video formats stored as ordinary textures:
 /// `NV12` has what both its planes' formats (`R8_UNORM`, `R8G8_UNORM`) have of `NV12_ABILITIES`,
 /// `YUY2` what `R8G8B8A8_UNORM` has of them but targets, and `420_OPAQUE`, which only video
 /// decoders and processors use, is a 2D texture; and `R10G10B10_XR_BIAS_A2_UNORM`'s, of no plane.
-/// None for other formats; the video abilities themselves are absent (section 9).
+/// None for other formats; the video abilities themselves are absent.
 fn video_format_support(caps: &Caps, value: u32) -> Option<FormatSupport> {
     let of = |format: u32| shared_format_support(caps, format);
     let (views, abilities) = match value {
@@ -361,7 +361,7 @@ pub fn options1(caps: &Caps) -> Options1 {
         wave_lane_count_max: if waves { 128 } else { 0 },
         total_lane_count: 0,
         expanded_compute_resource_states: true,
-        // 64-bit integers are absent for Direct3D 12 (plan section 9).
+        // 64-bit integers are absent for Direct3D 12.
         int64_shader_ops: false,
     }
 }
@@ -405,7 +405,7 @@ pub struct Architecture {
 /// sampler feedback (OPTIONS7).
 pub const ABSENT_TIER: u32 = 0;
 
-/// `D3D12_FEATURE_DATA_D3D12_OPTIONS2::DepthBoundsTestSupported`: absent (plan section 9), as the
+/// `D3D12_FEATURE_DATA_D3D12_OPTIONS2::DepthBoundsTestSupported`: absent, as the
 /// front refuses depth bounds whatever the back end has.
 pub const DEPTH_BOUNDS: bool = false;
 

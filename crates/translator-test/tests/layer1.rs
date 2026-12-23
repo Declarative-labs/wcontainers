@@ -334,7 +334,7 @@ fn offered_features_are_the_ones_programs_are_told_x86_64() {
 }
 
 /// `rdtsc` and `rdtscp` give the clock's nanoseconds as edx:eax with the upper halves cleared, and `rdtscp`
-/// ecx 0, the processor (plan 5.10): answered by design, so checked here and not against the CPU.
+/// ecx 0, the processor: answered by design, so checked here and not against the CPU.
 #[test]
 fn the_time_stamp_is_the_clock_x86_64() {
     use wcontainers_translator_test::guest::x86_64::plain;

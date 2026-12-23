@@ -1,4 +1,4 @@
-//! `ExecuteIndirect` (plan 5.2). A signature of only a draw, indexed draw or dispatch becomes one
+//! `ExecuteIndirect`. A signature of only a draw, indexed draw or dispatch becomes one
 //! indirect call per command at the signature's stride; with a count buffer, the commands are
 //! copied and a compute program zeroes those past the count, then all are called
 //! (`IndirectCountExpanded`, nothing waits). Signatures that also change vertex or index buffers or

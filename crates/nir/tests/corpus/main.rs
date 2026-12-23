@@ -1,4 +1,4 @@
-//! The NIR route's corpus run (plan 15.3): every SPIR-V shader under `WC_NIR_CORPUS` through route
+//! The NIR route's corpus run: every SPIR-V shader under `WC_NIR_CORPUS` through route
 //! B, each shader in a child process of its own (Mesa aborts on some inputs), one JSON
 //! line a shader into `WC_NIR_RESULTS`. Each converted shader is held to lavapipe running the
 //! program as given (`compare`). Knobs: `WC_NIR_SHADERS` (how many, a sample drawn with

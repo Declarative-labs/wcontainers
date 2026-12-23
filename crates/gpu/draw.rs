@@ -35,7 +35,7 @@ pub enum StoreOp {
 pub struct ColorAttachment<'a, B: Gpu> {
     pub view: &'a B::TextureView,
     /// The slice drawn into when `view` is a 3D view (Direct3D's render target of a volume slice); zero
-    /// otherwise. Layered drawing through a program's layer output is plan section 7's stage work.
+    /// otherwise. Layered drawing through a program's layer output is the shared stage helper's work.
     pub depth_slice: u32,
     /// Where a multisampled target is resolved to when the pass ends.
     pub resolve: Option<&'a B::TextureView>,
@@ -82,7 +82,7 @@ pub struct EmptyPass {
 /// `FRAMEBUFFER_INCOMPLETE_DIMENSIONS`). A front whose API draws into attachments of different sizes,
 /// limited to their common area (Direct3D 9 to 11 with a larger depth buffer, OpenGL, Vulkan), passes
 /// them through the shared pass tracker, which puts temporaries of one size in their place (slow path
-/// [`crate::slow::SlowPath::AttachmentsFitted`], plan section 4.7). Every attachment has the same sample
+/// [`crate::slow::SlowPath::AttachmentsFitted`]). Every attachment has the same sample
 /// count; a resolve target is a single-sampled view of its attachment's format. No subresource (or 3D
 /// slice) is attached or resolved into twice, and colour attachments stay within
 /// `Limits::color_targets` and `Limits::color_bytes_per_sample`.

@@ -1,4 +1,4 @@
-//! Bind groups are made as seldom as they can be: constants rewritten before every draw make no bind group
+//! Bind groups are made only when they must be: constants rewritten before every draw make no bind group
 //! per draw, sets differing only in a dynamic offset share one, and blending into float targets is
 //! done or refused, never dropped. Every picture is checked.
 //!
@@ -843,7 +843,7 @@ fn halfway(v: f32) -> bool {
     (v - 0.5).abs() < 1.0 / 256.0
 }
 
-/// Layouts follow the views bound: a filterable view takes a filtering sampler slot, which also takes a
+/// Layouts follow what a view can be: a filterable view takes a filtering sampler slot, which also takes a
 /// point sampler, so one program bound with a point and then a linear sampler is one pipeline; a
 /// depth view and an `r32float` view on a device made without `float32-filterable` take
 /// unfilterable slots and are sampled at points, and refuse a linear sampler loudly; with

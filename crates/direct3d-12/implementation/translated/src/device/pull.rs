@@ -1,5 +1,5 @@
 //! Vertex programs and their helper blocks: the draw's bases, where an indirect draw's arguments
-//! lie, and vertex inputs fetched in the program (plan 5.7): streams whose strides or offsets
+//! lie, and vertex inputs fetched in the program: streams whose strides or offsets
 //! WebGPU's vertex fetch refuses (`VertexPulledInShader`) and steps of several instances on a
 //! back end without them (`InstanceRateInShader`).
 

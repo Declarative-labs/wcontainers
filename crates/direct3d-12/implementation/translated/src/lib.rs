@@ -1,6 +1,6 @@
 //! The Direct3D 12 front: Direct3D 12's rules, answered on the graphics interface. Plain Rust
-//! methods named after the API's; the Windows library and the container module are thin shells
-//! around them (plan section 10).
+//! methods named after the API's; the Windows library (examples/directx) is a thin shell around
+//! them.
 
 // The package waits on its Windows library and tests to inherit the workspace's ban; the front
 // itself is held to it now.

@@ -1,14 +1,14 @@
 //! Shaders in the common form, and programs made from them.
 //!
-//! The common form is a validated [`naga::Module`]. Fronts get one from `wcontainers-shaders` (which
-//! converts DXBC, DXIL and later SPIR-V into it) and hand it to the back end, which writes its own language
-//! from it (WGSL for WebGPU, GLSL ES 3.00 for WebGL 2).
+//! The common form is a validated [`naga::Module`]. The Direct3D fronts get one from `wcontainers-shaders`,
+//! which converts DXBC and DXIL into it, and the OpenGL front from `wcontainers-nir`. Each hands it to the
+//! back end, which writes its own language from it (WGSL for WebGPU, GLSL ES 3.00 for WebGL 2).
 
 use alloc::string::String;
 use bitflags::bitflags;
 
 /// Pipeline stages a back end runs. Geometry, hull and domain stages never reach a back end: the shared
-/// stage helper lowers them to compute and vertex programs first (see the plan, section 7).
+/// stage helper lowers them to compute and vertex programs first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ShaderStage {
     Vertex,

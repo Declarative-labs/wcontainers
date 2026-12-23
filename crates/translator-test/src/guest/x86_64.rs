@@ -138,8 +138,8 @@ impl GuestTest for X86_64 {
         offered
     }
 
-    /// The features of the bits `cpuid` sets by default, read through the kernel interface's list, and those
-    /// every x86-64 CPU has with no bit.
+    /// The features of the bits `cpuid` sets by default, by the names of `X86_64Features`, and those every
+    /// x86-64 CPU has with no bit.
     fn told() -> Vec<&'static str> {
         use iced_x86::CpuidFeature::{self, *};
         use wcontainers_x86::claims::LAHF_SAHF_FAMILY;
@@ -153,7 +153,7 @@ impl GuestTest for X86_64 {
         let offer = wcontainers_x86::Offer::default();
         let [leaf1, leaf7, extended_leaf] =
             [FEATURES_LEAF, EXTENDED_FEATURES_LEAF, EXTENDED_FEATURES].map(|l| answer(offer, l, 0));
-        // The names of the list's bits that are set, and below the bits the list has no field for, as iced's
+        // The names of its bits that are set, and below the bits it has no field for, as iced's
         // feature (`None` for one that names no instructions).
         fn named<F: bitflags::Flags>(word: u32) -> impl Iterator<Item = &'static str>
         where
@@ -367,7 +367,7 @@ impl GuestTest for X86_64 {
     }
 
     /// Intel documents its transcendental instructions' results as within one unit in the last place, not as
-    /// correctly rounded, which ours are (plan 5.8). A case of one of them is a known failure where, and only
+    /// correctly rounded, which ours are. A case of one of them is a known failure where, and only
     /// where, either a register the reference wrote is one unit from ours, with C1 and the precision flag (the
     /// underflow flag where that register is a denormal; the summary and busy bits where one of those is
     /// unmasked) as its rounding left them; or every register is ours and only C1 differs, ours telling the side
@@ -445,7 +445,7 @@ impl GuestTest for X86_64 {
             DecoderOptions::NONE,
         )
         .decode();
-        // AC is never held (plan 5.1): a popped AC reads back clear by design.
+        // AC is never held: a popped AC reads back clear by design.
         if matches!(
             instruction.mnemonic(),
             Mnemonic::Popf | Mnemonic::Popfq | Mnemonic::Iret | Mnemonic::Iretd | Mnemonic::Iretq
@@ -475,7 +475,7 @@ impl GuestTest for X86_64 {
             };
             expected.stop = Stop::FloatException(raised);
         }
-        // In MXCSR's default mode, with its flags not kept, they keep what they had (plan 5.8).
+        // In MXCSR's default mode, with its flags not kept, they keep what they had.
         let mode = u128::from(wcontainers_x86::MXCSR_MODE);
         let flags = u128::from(wcontainers_x86::MXCSR_FLAGS);
         if !case.tracking
@@ -573,8 +573,8 @@ impl GuestTest for X86_64 {
         if detail == 1 { TRAP_BRKPT } else { SI_KERNEL }
     }
 
-    /// `int 0x80` and `sysenter` run Linux's 32-bit system calls on the reference, which this phase does
-    /// not provide (plan 5.2); the designed-answers cases check what we give.
+    /// `int 0x80` and `sysenter` run Linux's 32-bit system calls on the reference, which the translator does
+    /// not provide; the designed-answers cases check what we give.
     fn excluded(code: &[u8]) -> Option<&'static str> {
         let instruction =
             Decoder::with_ip(wcontainers_x86::MODE_BITS, code, CODE, DecoderOptions::NONE).decode();
@@ -664,7 +664,7 @@ impl GuestTest for X86_64 {
     }
 }
 
-/// The forms: every default code (plan 7.4) and every code of a told feature beyond the default list with a case
+/// The forms: every default code and every code of a told feature beyond the default list with a case
 /// the translator decodes as that code, written or not.
 fn forms() -> Vec<Form> {
     default_codes()
@@ -679,7 +679,7 @@ fn forms() -> Vec<Form> {
         .collect()
 }
 
-/// Every `Code` valid in 64-bit mode of every encoding but MVEX (plan 7.4) whose claim group is offered: the
+/// Every `Code` valid in 64-bit mode of every encoding but MVEX whose claim group is offered: the
 /// default claims and the kernel-only instructions.
 fn default_codes() -> impl Iterator<Item = Code> {
     Code::values().filter(|&code| {
@@ -781,7 +781,7 @@ fn decoded_as(bytes: &[u8], code: Code) -> Option<wcontainers_x86::Instruction> 
     (usize::from(length) == bytes.len() && i.iced.code() == code).then_some(i)
 }
 
-/// The features of unoffered forms the reference CPU has, besides the told features (plan 7.4): its runs of
+/// The features of unoffered forms the reference CPU has, besides the told features: its runs of
 /// them are recorded, not compared. `invpcid` and `xsaves` are kernel only there (general protection), where
 /// a CPU without them, the one presented, has no such instruction.
 const REFERENCE_HAS: &[&str] = &[
@@ -804,7 +804,7 @@ fn is_unoffered(code: Code) -> bool {
             .is_some_and(|at| !wcontainers_x86::Offer::default().tells(at))
 }
 
-/// Every `Code` valid in 64-bit mode of every encoding but MVEX (plan 7.4) whose claim group is not offered.
+/// Every `Code` valid in 64-bit mode of every encoding but MVEX whose claim group is not offered.
 fn unoffered_codes() -> impl Iterator<Item = Code> {
     Code::values().filter(|&code| {
         let info = code.op_code();
@@ -1364,12 +1364,12 @@ const CPUID_BY_DESIGN: &str = "cpuid: the claims and designed leaves, not the CP
 const XGETBV_BY_DESIGN: &str = "xgetbv: the state the program's list enables, not the CPU's";
 /// Why layer 1 leaves out `xsave` and `xrstor`: the reference enables MPX's components too, and reports in
 /// XSTATE_BV the components it tracked in use since the runner's `xrstor` loaded them, where ours reports those
-/// out of their initial configuration (plan 5.10); the x87, SSE and AVX state they move and XSTATE_BV after
+/// out of their initial configuration; the x87, SSE and AVX state they move and XSTATE_BV after
 /// each kind of instruction are compared by a program (`programs/x86_64/xstate.c`).
 const XSTATE_BY_DESIGN: &str = "xsave and xrstor: XCR0 and XSTATE_BV by design";
 /// Why layer 1 leaves out `sgdt` and `sidt`.
 const TABLES_BY_DESIGN: &str = "sgdt and sidt: designed answers, not the kernel's addresses";
-/// Why layer 1 leaves out the VMX instructions (plan 5.2).
+/// Why layer 1 leaves out the VMX instructions.
 const VMX_BY_HOST: &str = "VMX: the reference's answer depends on its KVM setting";
 /// Why layer 1 leaves out `rdtsc` and `rdtscp`.
 const TIME_STAMP_BY_DESIGN: &str = "the time stamp counter: answered by design";
@@ -2486,8 +2486,8 @@ fn movbe_with_operand_size(code: Code) -> Vec<u8> {
     bytes
 }
 
-/// The hand-made cases: the 32-bit system call gates, which this phase answers by design with general
-/// protection at the instruction (plan 5.2), and a few stops compared with the reference.
+/// The hand-made cases: the 32-bit system call gates, which the translator answers by design with general
+/// protection at the instruction, and a few stops compared with the reference.
 fn hand_cases() -> Vec<Designed> {
     let designed = |name, code: &[u8], stop, compared| Designed {
         name,
@@ -2576,7 +2576,7 @@ fn encoded(instruction: Instruction) -> Case {
     plain(&encoder.take_buffer())
 }
 
-/// MXCSR's rules (plan 5.8): `ldmxcsr` turns tracking on; a float instruction takes the exact path, which
+/// MXCSR's rules: `ldmxcsr` turns tracking on; a float instruction takes the exact path, which
 /// keeps the flags, when tracking is on or the mode is not the default, and the fast path, which leaves them,
 /// otherwise; `stmxcsr` counts while the flags are not kept; an unmasked exception stops with its flag set.
 fn mxcsr_cases() -> Vec<Designed> {
@@ -2689,7 +2689,7 @@ fn mxcsr_cases() -> Vec<Designed> {
 }
 
 /// `rep stos` of words, doublewords and quadwords whose value is not one byte repeated, from an unaligned
-/// start, over whole vectors and a shorter tail (plan 5.6's bulk pass).
+/// start, over whole vectors and a shorter tail (the bulk pass).
 fn store_string_cases() -> Vec<Designed> {
     use wcontainers_x86::{RAX, RCX, RDI};
     const VALUE: u64 = 0xfedc_ba98_7654_3210;
@@ -2730,7 +2730,7 @@ fn store_string_cases() -> Vec<Designed> {
         .collect()
 }
 
-/// The answers given by design where the reference's depend on the processor (plan 5.10): `lsl` of the
+/// The answers given by design where the reference's depend on the processor: `lsl` of the
 /// per-CPU segment gives processor 0 on node 0, and `sgdt` and `sidt` land with their store made.
 fn table_cases() -> Vec<Designed> {
     let name = |code: Code| -> &'static str { Box::leak(format!("{code:?}").into_boxed_str()) };
@@ -2770,7 +2770,7 @@ fn table_cases() -> Vec<Designed> {
 /// The name of [`gather_cases`]' case.
 pub const GATHER_UNDER_THE_TRAP_FLAG: &str = "a gather faulting part way with the trap flag set";
 
-/// A gather that faults part way with the trap flag set (plan 5.1's known difference): the reference first
+/// A gather that faults part way with the trap flag set (a known difference): the reference first
 /// stops with a single step after the elements before the faulting one, and faults when run again; the
 /// translated gather faults at once, with the same elements gathered and their mask elements clear.
 fn gather_cases() -> Vec<Designed> {
@@ -2815,7 +2815,7 @@ fn gather_cases() -> Vec<Designed> {
 const HIGH: u128 = 0x5a5a_5a5a << u32::BITS;
 
 /// `xgetbv` gives XCR0 for ecx 0, the state components the x86-64-v3 list enables, the upper halves cleared,
-/// and general protection for any other ecx (plan 5.10); the reference's XCR0 is its own, so none is compared.
+/// and general protection for any other ecx; the reference's XCR0 is its own, so none is compared.
 fn xgetbv_cases() -> Vec<Designed> {
     const XGETBV: [u8; 3] = [0x0f, 0x01, 0xd0];
     let v3 = wcontainers_x86::Offer::new(wcontainers_x86::V3).expect("a built list");
@@ -2856,7 +2856,7 @@ fn xgetbv_cases() -> Vec<Designed> {
 }
 
 /// `cpuid` gives the table's answer for its leaf and sub-leaf, read from the low halves of rax and rcx, with
-/// the upper halves of all four registers cleared (plan 5.10).
+/// the upper halves of all four registers cleared.
 fn cpuid_cases() -> Vec<Designed> {
     use wcontainers_x86::cpuid::{EXTENDED, MAX_BASIC, MAX_EXTENDED, answer, leaves, sub_leaves};
     const CPUID: [u8; 2] = [0x0f, 0xa2];

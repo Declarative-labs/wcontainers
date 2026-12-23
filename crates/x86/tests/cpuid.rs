@@ -1,4 +1,4 @@
-//! `cpuid`'s designed answers (plan 5.10), read back through raw-cpuid, a parser that knows nothing of ours.
+//! `cpuid`'s designed answers, read back through raw-cpuid, a parser that knows nothing of ours.
 
 use raw_cpuid::{CacheType, CpuId, CpuIdResult, TopologyType};
 use wcontainers_x86::cpuid::{
@@ -19,7 +19,7 @@ fn cpu(features: X86_64Features) -> CpuId<impl raw_cpuid::CpuIdReader> {
     })
 }
 
-/// The full-speed list: x86-64-v2 and the rest of plan 5.10's list, nothing of x86-64-v3 or beyond.
+/// The full-speed list: x86-64-v2 and the features told beside it, nothing of x86-64-v3 or beyond.
 #[test]
 fn the_full_speed_list() {
     let cpu = cpu(FULL_SPEED);
@@ -306,7 +306,7 @@ fn a_list_without_a_prerequisite_is_refused() {
     assert_eq!(Offer::new(avx_without_xsave), refused("AVX", "XSAVE"));
 }
 
-/// The cache key tells apart lists that differ in one feature or in the signature.
+/// The offer's key tells apart lists that differ in one feature or in the signature.
 #[test]
 fn the_key_tells_lists_apart() {
     let v2 = Offer::default().key();

@@ -12,7 +12,7 @@ CRATE egl: methods 15 (+0 composed), inside 2, marks 39
   return Success: 10
   return Text: 1
   return Value: 1
-  NOT OFFERED eglCreateWindowSurface: the native window is a loan the surface keeps: its shape is the owner's question (docs/status-graphics-implementations.md, a window given through the interface)
+  NOT OFFERED eglCreateWindowSurface: the native window is a loan the surface keeps: no form of the interface gives one yet
   NOT OFFERED eglTerminate: the display is the process's, shared by every context; terminating it would end every other user's objects
   NOT OFFERED eglGetProcAddress: loads the OpenGL ES entry points inside the OpenGL ES crate's glue; no pointer reaches safe code
   NOT OFFERED eglGetCurrentContext: tells the OpenGL ES glue whether its context is current on the thread before each call

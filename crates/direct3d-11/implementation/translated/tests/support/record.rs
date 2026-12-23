@@ -66,8 +66,8 @@ impl Recorder {
         self.buffers.get(&id).map(Vec::as_slice)
     }
 
-    /// A recorder declaring the abilities WebGPU in Chrome declares on the development desktop (plan
-    /// 4.11), with the vertex, inter-stage and sampled texture limits wgpu gives on Direct3D 12 there
+    /// A recorder declaring the abilities WebGPU in Chrome declares on the development desktop,
+    /// with the vertex, inter-stage and sampled texture limits wgpu gives on Direct3D 12 there
     /// (Chrome gives 48 sampled textures a stage) and every format
     /// able to do everything at 1, 2, 4 and 8 samples; `echo` also receives each line.
     pub fn new(echo: Option<fn(&str)>) -> Self {

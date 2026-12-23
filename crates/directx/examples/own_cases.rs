@@ -3848,7 +3848,7 @@ fn main() -> windows::core::Result<()> {
             for (name, format, bytes) in formats {
                 for (i, &value) in values.iter().enumerate() {
                     for how in ["cleared", "viewed", "viewed rects"] {
-                        // ClearView of float depth outside 0 to 1 is refused by ours (the gap list).
+                        // ClearView of float depth outside 0 to 1 is refused by ours.
                         let float = matches!(name, "d32" | "d32s8");
                         if how != "cleared" && float && !(0.0..=1.0).contains(&value) {
                             continue;

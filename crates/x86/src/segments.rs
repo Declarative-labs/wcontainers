@@ -129,7 +129,7 @@ pub fn far_call_push(i: &Instruction) -> u32 {
 
 /// Whether a real CPU may answer otherwise: a null selector with a privilege level reads back 0 once an
 /// interrupt or signal has returned to user mode; an AMD CPU keeps fs' or gs' base on a null selector where
-/// Intel clears it; a selector of 32-bit code switches a real CPU to 32-bit mode, which this phase does not
+/// Intel clears it; a selector of 32-bit code switches a real CPU to 32-bit mode, which this crate does not
 /// have; Intel leaves the upper half of a 32-bit far call's pushed cs either zero or unwritten; and AMD reads
 /// `lss`'s operand with REX.W as m16:32 where Intel reads m16:64.
 pub fn may_vary(i: &Instruction) -> bool {
@@ -338,7 +338,7 @@ pub fn reads_pointer(i: &Instruction) -> bool {
 }
 
 /// Stop with general protection unless the selector in `value` names 64-bit code a transfer of this kind may
-/// go to; a selector of Linux's 32-bit user code is counted as what this phase does not provide.
+/// go to; a selector of Linux's 32-bit user code is counted as what this crate does not provide.
 fn far_selector<E: Emitter<X86_64> + ?Sized>(e: &mut E, value: u32, transfer: Transfer) {
     let ignored = match transfer {
         Transfer::Branch => SELECTOR_PRIVILEGE,

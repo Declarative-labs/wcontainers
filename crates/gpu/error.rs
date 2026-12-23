@@ -39,7 +39,7 @@ pub enum LossReason {
     /// A command was invalid on the back end's own API. A bug, here or in a front.
     Error,
     /// Making an object ran out of memory after the guest had been told it was made (object creation
-    /// does not wait for the device thread; plan section 4.8). Direct3D fronts answer
+    /// does not wait for the device thread). Direct3D fronts answer
     /// `DXGI_ERROR_DEVICE_REMOVED` with the reason `DXGI_ERROR_DRIVER_INTERNAL_ERROR` (Direct3D 11 lists
     /// no memory reason).
     OutOfMemory,

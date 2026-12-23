@@ -1,4 +1,4 @@
-//! Geometry shaders and stream output (plan section 7): the shaders crate's stage helper runs the
+//! Geometry shaders and stream output: the shaders crate's stage helper runs the
 //! vertex stage, every input fetched in the program, and the geometry stage as compute work before
 //! the draw (`GeometryAsCompute`), and writes the last stage's output into the bound stream output
 //! targets (`StreamOutAsCompute`). A pass-through vertex program draws what a geometry stage made

@@ -230,7 +230,7 @@ pub const EGL: Set = Set {
     composed: &[],
     draws: &[],
     left_out: &[
-        ("eglCreateWindowSurface", "the native window is a loan the surface keeps: its shape is the owner's question (docs/status-graphics-implementations.md, a window given through the interface)"),
+        ("eglCreateWindowSurface", "the native window is a loan the surface keeps: no form of the interface gives one yet"),
         ("eglTerminate", "the display is the process's, shared by every context; terminating it would end every other user's objects"),
     ],
 };

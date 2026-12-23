@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
-use wcontainers_docker::{PLATFORM_OPTION, READ_ONLY, START_CONTAINER};
 
 /// What the harness needs to reach a guest's reference.
 #[derive(Clone, Copy, Debug)]
@@ -38,18 +37,23 @@ const RECONNECTS: u32 = 5;
 pub const RUNNER_EXECUTABLE: &str = "wcontainers-reference";
 /// The runner's command that answers requests on its standard input.
 const SERVE: &str = "serve";
+/// Docker's command that creates and starts a container.
+const START_CONTAINER: &str = "run";
 /// Docker's command line program, and `docker run`'s arguments for every container here: removed at its end,
 /// with no network, and named by the argument that follows.
 pub const DOCKER: &str = "docker";
 pub const REFERENCE_CONTAINER: [&str; 5] = [START_CONTAINER, "--rm", "--network", "none", "--name"];
 /// `docker run`'s flag that keeps the container's stdin open, for a runner that takes requests.
 const DOCKER_INPUT: &str = "-i";
+/// Docker's flag that names the platform of an image or a container.
+pub const PLATFORM_OPTION: &str = "--platform";
 /// `docker run`'s flag that mounts a host folder, as `host:inside:ro`, and the parts of its value.
 pub const DOCKER_MOUNT: &str = "-v";
 const MOUNT_SEPARATOR: &str = ":";
-/// Where a container sees the reference runner's folder and the programs' folder.
+/// The part of a mount's value that makes it read-only.
+const READ_ONLY: &str = "ro";
+/// Where a container sees the reference runner's folder.
 pub const RUNNER_FOLDER: &str = "/r";
-pub const PROGRAMS_FOLDER: &str = "/p";
 /// The reference runner's package folder beside this crate's manifest, also its folder under `target`.
 const RUNNER_PACKAGE: &str = "reference";
 /// Where each process keeps its own copy of the reference runner, under the runner's target folder.
