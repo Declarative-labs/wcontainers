@@ -1,7 +1,8 @@
-//! Writes the Mesa compiler's crates from the C bridge's headers (crates/mesa-compiler/implementation/direct/bridge's bridge.h and flat.h): the trait
-//! `MesaCompiler` in `crates/mesa-compiler/interface.rs`, owned plain data for every structure, and the
-//! `implementation/direct` crate, which calls the bridge's functions with every pointer made from its own memory or
-//! the caller's slices, copies the bridge's memory out whole into owned values and gives it back once.
+//! Writes the Mesa compiler's crates from the C bridge's headers (crates/mesa-compiler/implementation/direct/bridge's bridge.h and flat.h).
+//!
+//! The trait `MesaCompiler` in `crates/mesa-compiler/interface.rs`, owned plain data for every structure, and the
+//! `implementation/direct` crate, which calls the bridge's functions with every pointer made from its own memory or the
+//! caller's slices, copies the bridge's memory out whole into owned values and gives it back once.
 //!
 //!   api-crate-generator mesa-compiler <flat.h> <bridge.h> <output folder>
 //!
@@ -27,16 +28,18 @@ const NOT_OFFERED: &[(&str, &str)] = &[
     ("wc_compiler_options", "the address of Mesa's options for a Gallium screen, which only Mesa reads: AC8's Gallium trait (NEEDED B1)"),
 ];
 
-/// Shaders whose stage is part of their type, so that a shader of one stage cannot be written where another is taken:
-/// the trait has one type of each per stage of `enum wc_stage`, and a function taking or making one is offered once
-/// per stage it takes. What the glue relies on for it is `STAGE_FACT`.
+/// Shaders whose stage is part of their type, so that a shader of one stage cannot be written where another is taken.
+///
+/// The trait has one type of each per stage of `enum wc_stage`, and a function taking or making one is offered once per
+/// stage it takes. What the glue relies on for it is `STAGE_FACT`.
 const BY_STAGE: &[&str] = &["wc_received", "wc_prepared"];
 
 /// The bridge's facts a shader's stage type rests on (glsl.cpp, wc_glsl_to_nir; bridge.c, wc_received_prepare).
 const STAGE_FACT: &str = "of the stage its type names (wc_glsl_to_nir fills stages[s] with a shader of stage s, and wc_received_prepare keeps the stage of the shader it takes)";
 
-/// Functions of a shader by stage that take only some stages: each stage taken, with the method offered for it. Every
-/// other function of a shader by stage is offered for every stage.
+/// Functions of a shader by stage that take only some stages: each stage taken, with the method offered for it.
+///
+/// Every other function of a shader by stage is offered for every stage.
 const STAGES_TAKEN: &[(&str, &[(&str, &str)])] = &[
     (
         "wc_prepared_points_as_squares",
@@ -292,8 +295,9 @@ fn generic(name: &str, header: &Header) -> bool {
     !handles(name, header).is_empty()
 }
 
-/// Returns `SpirvCommonForm<Self::SpirvCommon>` (with `prefix` "Self::"), the owned type of a structure; with a prefix,
-/// a shader by stage carries `STAGE_MARK`.
+/// Returns `SpirvCommonForm<Self::SpirvCommon>` (with `prefix` "Self::"), the owned type of a structure.
+///
+/// With a prefix, a shader by stage carries `STAGE_MARK`.
 fn owned_structure(name: &str, header: &Header, prefix: &str) -> String {
     let params: Vec<String> = handles(name, header)
         .iter()

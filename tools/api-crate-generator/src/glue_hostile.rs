@@ -1,11 +1,13 @@
-//! The hostile implementation set, for tests only: `implementation/hostile`. For every safe trait src/trust.rs lists, an
-//! implementation that lies in each way: the API's traits (every method may panic, re-enter the glue or never return at
-//! a chosen call), the objects' `Drop` (the same), their `Clone` (it panics: the glue never asks it), their `PartialEq`
-//! and `Hash` (answered by the object's identity; in the crate carrying the lies tests, also the three ways, equal always
-//! and one hash for all), the bytes Map lends (lengths that change on every call, other bytes on every read, more bytes than the
-//! length, and the two ways that do not unwind), and the caller's bytes (`LyingBytes`, the same lies on the calling glue's side). A
-//! generated driver calls every method the calling glue carries, of every kind of object it can make, through both glues
-//! (`served`): the hostile tests run it under each lie.
+//! The hostile implementation set, for tests only: `implementation/hostile`.
+//!
+//! For every safe trait src/trust.rs lists, an implementation that lies in each way: the API's traits (every method may
+//! panic, re-enter the glue or never return at a chosen call), the objects' `Drop` (the same), their `Clone` (it
+//! panics: the glue never asks it), their `PartialEq` and `Hash` (answered by the object's identity; in the crate
+//! carrying the lies tests, also the three ways, equal always and one hash for all), the bytes Map lends (lengths that
+//! change on every call, other bytes on every read, more bytes than the length, and the two ways that do not unwind),
+//! and the caller's bytes (`LyingBytes`, the same lies on the calling glue's side). A generated driver calls every
+//! method the calling glue carries, of every kind of object it can make, through both glues (`served`): the hostile
+//! tests run it under each lie.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,9 +21,11 @@ use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND,
 use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, DEFAULT_VALUE, INDENT, LIST_START, NONE_TEXT, OPTION_START, RESULT_START, SLICE_START, STRUCTURES_MODULE, UNIT};
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, TESTS_FOLDER};
 
-/// A call of the conformance suite's limit drive: its label, the method's place, the lines it needs, the call, the limit's
-/// number (src/glue.rs `MOST_ELEMENTS` or `MOST_BYTES`, or a header's range, src/api.rs `CountRange`), the answer a
-/// glue's refusal gives, and whether the implementation is asked how many first.
+/// A call of the conformance suite's limit drive.
+///
+/// Its label, the method's place, the lines it needs, the call, the limit's number (src/glue.rs `MOST_ELEMENTS` or
+/// `MOST_BYTES`, or a header's range, src/api.rs `CountRange`), the answer a glue's refusal gives, and whether the
+/// implementation is asked how many first.
 type LimitCall = (String, String, String, String, u64, Option<String>, bool);
 
 /// A structure of structures.rs being read: its path, its fields (name and type), and whether it is a C union.
@@ -610,10 +614,12 @@ mod when_tests {
 }
 "#;
 
-/// The bytes the hostile implementation lends for a Map: a length that changes on every call, other bytes on every
-/// read, the plan's lie of bytes (`plan_bytes`), and the plan's lie at `Drop` when they drop.
-/// The count of calls of the API's methods asked of the implementation on each thread, in a crate whose API has an entry
-/// the C caller's null sweep reads it for (src/glue_c_caller.rs `asked_apis`).
+/// The bytes the hostile implementation lends for a Map.
+///
+/// A length that changes on every call, other bytes on every read, the plan's lie of bytes (`plan_bytes`), and the
+/// plan's lie at `Drop` when they drop. The count of calls of the API's methods asked of the implementation on each
+/// thread, in a crate whose API has an entry the C caller's null sweep reads it for (src/glue_c_caller.rs
+/// `asked_apis`).
 pub(super) const HOSTILE_ASKED: &str = r#"
 std::thread_local! {
     /// How many calls of the API's methods reached the implementation on this thread.
@@ -638,9 +644,10 @@ pub(super) const HOSTILE_NOT_ASKED: &str = r#"
 fn count_asked() {}
 "#;
 
-/// Returns whether the hostile crate of the API in `folder` carries the lies tests (tests/lies.rs): only that crate's
-/// objects lie in their `PartialEq` and `Hash` (HOSTILE_IDENTITY), whose every branch those tests reach; every other
-/// hostile crate's objects answer the truth.
+/// Returns whether the hostile crate of the API in `folder` carries the lies tests (tests/lies.rs).
+///
+/// Only that crate's objects lie in their `PartialEq` and `Hash` (HOSTILE_IDENTITY), whose every branch those tests
+/// reach; every other hostile crate's objects answer the truth.
 pub(super) fn lies_tested(folder: &str) -> bool {
     folder == "direct3d-11"
 }
@@ -880,8 +887,9 @@ fn heap_field(heap_type: i32, visible: bool) -> String {
 }
 
 impl Writer<'_, '_> {
-    /// Returns the heaps the descriptor line's methods of API `api` take (src/api.rs `DescriptorOf`), each once, in
-    /// order, as (type, shader visible): the suite and the driver hold a heap of each (`heap_field`).
+    /// Returns the heaps the descriptor line's methods of API `api` take (src/api.rs `DescriptorOf`), each once, in order, as (type, shader visible).
+    ///
+    /// The suite and the driver hold a heap of each (`heap_field`).
     fn descriptor_heap_types(&self, api: usize) -> Vec<(i32, bool)> {
         if self.descriptor_kinds(api).is_none() {
             return Vec::new();
@@ -893,8 +901,9 @@ impl Writer<'_, '_> {
         types.into_iter().collect()
     }
 
-    /// Returns the heap (type, shader visible) argument `name` of `place` takes, if it is a descriptor (the descriptor
-    /// line): a GPU descriptor's is shader visible.
+    /// Returns the heap (type, shader visible) argument `name` of `place` takes, if it is a descriptor (the descriptor line).
+    ///
+    /// A GPU descriptor's is shader visible.
     fn descriptor_argument_type(&self, place: &str, name: &str) -> Option<(i32, bool)> {
         self.g.exceptions().find_map(|e| match e {
             Exception::DescriptorOf { method, param, heap_type, gpu, .. } if *method == place && crate::names::value_name(param) == name => Some((*heap_type, *gpu)),
@@ -916,8 +925,9 @@ impl Writer<'_, '_> {
         (fields, empty)
     }
 
-    /// Returns the lines of a `make_all` that make a heap of each type the descriptor line's methods of API `api` take:
-    /// by the line's making method on the device held, a description of two descriptors of that type (src/api.rs
+    /// Returns the lines of a `make_all` that make a heap of each type the descriptor line's methods of API `api` take.
+    ///
+    /// By the line's making method on the device held, a description of two descriptors of that type (src/api.rs
     /// `SUITE_HEAP`).
     fn descriptor_heaps_made(&self, api: usize) -> String {
         let Some((device_kind, heap_kind)) = self.descriptor_kinds(api) else { return String::new() };
@@ -973,8 +983,10 @@ impl Writer<'_, '_> {
         (fields, buffers.iter().map(|buffer| format!("            {buffer}: None,\n")).collect())
     }
 
-    /// Returns the lines of a `make_all` that make the buffers `buffers` whose GPU addresses the calls pass: each by the line's
-    /// making method on the device held, with src/api.rs `SUITE_BUFFER` and no clear value (a buffer has none).
+    /// Returns the lines of a `make_all` that make the buffers `buffers` whose GPU addresses the calls pass.
+    ///
+    /// Each by the line's making method on the device held, with src/api.rs `SUITE_BUFFER` and no clear value (a buffer
+    /// has none).
     fn address_buffers_made(&self, api: usize, buffers: &[&str]) -> String {
         let Some((device_kind, resource_kind)) = self.address_kinds(api) else { return String::new() };
         let Some(Exception::Addresses { made_by, .. }) = self.g.addresses_line() else { return String::new() };
@@ -997,9 +1009,11 @@ impl Writer<'_, '_> {
         self.coded.borrow().values().flatten().find(|coded| !coded.addresses.is_empty() && coded.path.trim_end_matches("<u64>") == path).cloned()
     }
 
-    /// Returns an argument holding GPU addresses (the GPU address line) of type `ty`: one, a structure holding them (an
-    /// optional one, or a list of one), each address of `buffer` at the offset `offset` gives; the size a field states
-    /// for an address `size`, and every other field what `other` gives for its type and name.
+    /// Returns an argument holding GPU addresses (the GPU address line) of type `ty`.
+    ///
+    /// One, a structure holding them (an optional one, or a list of one), each address of `buffer` at the offset
+    /// `offset` gives; the size a field states for an address `size`, and every other field what `other` gives for its
+    /// type and name.
     ///
     /// None for a type holding no address, or a field `other` cannot make.
     fn address_value(&self, ty: &str, buffer: &str, offset: &mut dyn FnMut(usize) -> String, size: &mut dyn FnMut() -> String, other: &mut dyn FnMut(&str, &str) -> Option<String>) -> Option<String> {
@@ -1042,8 +1056,9 @@ impl Writer<'_, '_> {
         Some(wrap(format!("{path} {{ {} }}", fields.join(NAME_LIST_SEPARATOR))))
     }
 
-    /// Returns a descriptor argument the suite or the driver passes: index 1 of the heap of the type the method takes,
-    /// bound in `prelude` (`bind_held`); one, an optional one or a list of one, by `ty`.
+    /// Returns a descriptor argument the suite or the driver passes: index 1 of the heap of the type the method takes, bound in `prelude` (`bind_held`).
+    ///
+    /// One, an optional one or a list of one, by `ty`.
     fn descriptor_argument(&self, place: &str, name: &str, ty: &str, prelude: &mut String, counter: &mut usize) -> Option<String> {
         let (heap_type, visible) = self.descriptor_argument_type(place, name)?;
         let field = heap_field(heap_type, visible);
@@ -1055,8 +1070,9 @@ impl Writer<'_, '_> {
         Some(if ty.starts_with(SLICE_START) { format!("&[{one}]") } else if ty.starts_with(OPTION_START) { format!("Some({one})") } else { one })
     }
 
-    /// Returns a random descriptor argument of the fuzzer, of type `ty` (one, an optional one, or a list of `count`): a
-    /// heap of any type held and a random index; none for a type that is no descriptor.
+    /// Returns a random descriptor argument of the fuzzer, of type `ty` (one, an optional one, or a list of `count`).
+    ///
+    /// A heap of any type held and a random index; none for a type that is no descriptor.
     fn descriptor_random(&self, ty: &str, scope: &[usize], prelude: &mut String, counter: &mut usize) -> Option<String> {
         let api = self.g.descriptor_api()?;
         let path = format!("{}::Descriptor", alias(self.g.apis[api]));
@@ -1128,8 +1144,10 @@ impl Writer<'_, '_> {
         Shape::Other
     }
 
-    /// Returns the object of kind `kind` a call names: the suite's first of that kind, or (the kind named before in the
-    /// call the suite writes) its second where it has one.
+    /// Returns the object of kind `kind` a call names.
+    ///
+    /// The suite's first of that kind, or (the kind named before in the call the suite writes) its second where it has
+    /// one.
     fn object_of(&self, kind: usize) -> String {
         let mut seconds = self.seconds.borrow_mut();
         match seconds.as_mut() {
@@ -1147,9 +1165,10 @@ impl Writer<'_, '_> {
         kinds.iter().map(|&k| format!("o.k{k}.as_ref().map({path}::{})", self.g.kinds[k].name)).collect()
     }
 
-    /// Returns the arms choosing an object of one of `kinds` for a reference of several kinds (`path`): the first held,
-    /// in order; in a call the suite writes whose earlier arguments named every one of the kinds, a second object of
-    /// any of them first, then an object of another kind than the first such reference took (the kinds turned by one).
+    /// Returns the arms choosing an object of one of `kinds` for a reference of several kinds (`path`): the first held, in order.
+    ///
+    /// In a call the suite writes whose earlier arguments named every one of the kinds, a second object of any of them
+    /// first, then an object of another kind than the first such reference took (the kinds turned by one).
     fn ref_arms(&self, path: &str, kinds: &[usize]) -> Vec<String> {
         let arm = |object: &str, k: usize| format!("if let Some(x) = {object} {{ Some({path}::{}(x)) }}", self.g.kinds[k].name);
         let mut seconds = self.seconds.borrow_mut();
@@ -1363,9 +1382,10 @@ impl Writer<'_, '_> {
         Some(format!("{reference}Default::default()"))
     }
 
-    /// Returns a known value of the structure or selected-union enum `ty` that holds objects (src/api.rs `Selected`),
-    /// made of the objects the suite holds: each object field the held object of its kind (none where the suite holds
-    /// none), each enum its first variant, every other field a known value; none for any other type.
+    /// Returns a known value of the structure or selected-union enum `ty` that holds objects (src/api.rs `Selected`), made of the objects the suite holds.
+    ///
+    /// Each object field the held object of its kind (none where the suite holds none), each enum its first variant,
+    /// every other field a known value; none for any other type.
     ///
     /// It takes no salt: a field holding a C union (whose known bytes are folded from a salt) fails generation
     /// (`held_union_failure`).
@@ -1404,8 +1424,9 @@ impl Writer<'_, '_> {
         self.kind_named(top, name, scope)
     }
 
-    /// Returns the expression of one random argument, with the lines that bind what it needs (each leaving the call
-    /// with `false` when an object is missing); none when the fuzzer cannot make it.
+    /// Returns the expression of one random argument, with the lines that bind what it needs (each leaving the call with `false` when an object is missing).
+    ///
+    /// None when the fuzzer cannot make it.
     ///
     /// Slices of one call share the length `count`.
     fn argument_random(&self, t: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
@@ -1534,8 +1555,10 @@ impl Writer<'_, '_> {
         Some(format!("{reference}{module}::decode_{ident}(&r.words({size}))"))
     }
 
-    /// Returns the structure `bare`, of the fields `fields`, made field by field at random: each list a few random
-    /// elements, each text one of two, each object the one held or none; none where a field cannot be made in place.
+    /// Returns the structure `bare`, of the fields `fields`, made field by field at random.
+    ///
+    /// Each list a few random elements, each text one of two, each object the one held or none; none where a field
+    /// cannot be made in place.
     fn structure_random(&self, bare: &str, fields: &[(String, String)], scope: &[usize], codecs: &Codecs, counter: &mut usize) -> Option<String> {
         // One value made in place: none where it needs a line bound before the call.
         let mut in_place = |ty: &str| {
@@ -1570,8 +1593,9 @@ impl Writer<'_, '_> {
         (0..self.g.kinds.len()).filter(|k| apis.contains(&self.g.kinds[*k].api)).collect()
     }
 
-    /// Returns every method the calling glue carries on a kind's objects: the interface it is of, its trait path, its
-    /// slot and the API its signature is rendered for.
+    /// Returns every method the calling glue carries on a kind's objects.
+    ///
+    /// The interface it is of, its trait path, its slot and the API its signature is rendered for.
     fn kind_methods(&self, kind: usize) -> Vec<(crate::emit::Key, String, usize, &crate::metadata::Method, Option<super::Glued>)> {
         let g = self.g;
         let k = &g.kinds[kind];
@@ -1638,8 +1662,9 @@ impl Writer<'_, '_> {
         Some((with_known(prelude, &call), call))
     }
 
-    /// Returns one fuzzed call: the receiver bound as `driven_call` binds it, every argument random; or (`suited`) each
-    /// of src/api.rs `SUITE_ARGUMENTS` at times one of its valid values (`suited_argument`).
+    /// Returns one fuzzed call: the receiver bound as `driven_call` binds it, every argument random.
+    ///
+    /// Or (`suited`) each of src/api.rs `SUITE_ARGUMENTS` at times one of its valid values (`suited_argument`).
     fn fuzzed_call(&self, call: &DrivenCall<'_>, receiver_type: &str, suited: bool, codecs: &Codecs) -> Option<(String, String)> {
         let DrivenCall { place, bind, trait_path, rust_name, inputs, scope, .. } = *call;
         let mut prelude = String::new();
@@ -1730,9 +1755,9 @@ impl Writer<'_, '_> {
         makers
     }
 
-    /// Returns the methods the rows of the APIs `in_reach` keep from the system (src/api.rs `not_called`), each once,
-    /// in the rows' order: those the set carries only, a row of a method a slice cut keeping nothing from this set's
-    /// system.
+    /// Returns the methods the rows of the APIs `in_reach` keep from the system (src/api.rs `not_called`), each once, in the rows' order.
+    ///
+    /// Those the set carries only, a row of a method a slice cut keeping nothing from this set's system.
     fn never_reached(&self, in_reach: &BTreeSet<usize>) -> Vec<&'static str> {
         let mut never: Vec<&'static str> = Vec::new();
         for &a in in_reach {
@@ -1745,8 +1770,10 @@ impl Writer<'_, '_> {
         never
     }
 
-    /// Adds one method of a kind, or one export, to the driver: its driven call and its fuzzed call where every argument
-    /// can be made, and the makers of what it hands out over that same driven call (`makers_of`).
+    /// Adds one method of a kind, or one export, to the driver.
+    ///
+    /// Its driven call and its fuzzed call where every argument can be made, and the makers of what it hands out over
+    /// that same driven call (`makers_of`).
     #[allow(clippy::too_many_arguments, reason = "the call's own parts and where they go")]
     fn drive_one(&self, label: String, call: &DrivenCall<'_>, receiver_type: &str, result: &str, glued: &super::Glued, codecs: &Codecs, driving: &mut Driving) {
         let driven = self.driven_call(call, codecs);
@@ -1900,13 +1927,16 @@ impl Writer<'_, '_> {
     }
 }
 
-/// The fields of the driver's and the suite's `Objects` holding the buffers whose GPU addresses their calls pass (the GPU
-/// address line): the driver's two, so that a fuzz passes an address of another buffer than the last.
+/// The fields of the driver's and the suite's `Objects` holding the buffers whose GPU addresses their calls pass (the GPU address line).
+///
+/// The driver's two, so that a fuzz passes an address of another buffer than the last.
 const DRIVER_BUFFERS: [&str; 2] = ["b0", "b1"];
 const SUITE_BUFFERS: [&str; 1] = ["b0"];
 
-/// What the driver calls (src/glue_hostile.rs `drive_one`): each driven call and each fuzzed call (its label, the lines it
-/// needs, the call; a fuzzed one's method first), and the makers.
+/// What the driver calls (src/glue_hostile.rs `drive_one`).
+///
+/// Each driven call and each fuzzed call (its label, the lines it needs, the call; a fuzzed one's method first), and
+/// the makers.
 #[derive(Default)]
 struct Driving {
     calls: Vec<(String, String, String)>,
@@ -1971,9 +2001,11 @@ fn bind_held(prelude: &mut String, var: &str, held: &str) {
     let _ = writeln!(prelude, "        let Some({var}) = {held} else {{ return Default::default(); }};");
 }
 
-/// One call the driver, a maker or the suite writes: its method's place, the kind it is called on (none for an export),
-/// its trait's path and the method's name, its arguments (name, type), the kinds in reach, and the interface id it asks
-/// for (the argument's name and the id), if any.
+/// One call the driver, a maker or the suite writes.
+///
+/// Its method's place, the kind it is called on (none for an export), its trait's path and the method's name, its
+/// arguments (name, type), the kinds in reach, and the interface id it asks for (the argument's name and the id), if
+/// any.
 #[derive(Clone, Copy)]
 struct DrivenCall<'c> {
     place: &'c str,
@@ -1995,9 +2027,10 @@ pub(super) struct Codecs {
     pub(super) shapes: Shapes,
 }
 
-/// The structures (their fields, and whether each is a C union) and the enumerations (their values) of the set, read
-/// from the interface crates' text: what known values are made of, so that neither the recorder's known answers nor
-/// the suite's known arguments share any code with the glue they check.
+/// The structures (their fields, and whether each is a C union) and the enumerations (their values) of the set, read from the interface crates' text.
+///
+/// What known values are made of, so that neither the recorder's known answers nor the suite's known arguments share
+/// any code with the glue they check.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Shapes {
     /// Each structure's fields (name, type), by path; and whether it is a C union.
@@ -2022,8 +2055,9 @@ fn argument_union_failure(place: &str, name: &str, why: &str) -> String {
     format!("SUITE ARGUMENT {place}({name}): {why}, and this form of argument takes no salt")
 }
 
-/// Returns the generator's failure where a suite's structure of objects `ty` holds a C union (`why`,
-/// `Shapes::known_without_union`): its known bytes are folded from a salt, and such a structure's fields take none.
+/// Returns the generator's failure where a suite's structure of objects `ty` holds a C union (`why`, `Shapes::known_without_union`).
+///
+/// Its known bytes are folded from a salt, and such a structure's fields take none.
 fn held_union_failure(ty: &str, why: &str) -> String {
     format!("HELD VALUE {ty}: {why}, and a structure of objects takes no salt")
 }
@@ -2136,8 +2170,9 @@ impl Shapes {
         self.enums.get(path).cloned()
     }
 
-    /// Returns the fields (name, type) of the structure or C union `path` (its generic parameters left out): a union's
-    /// Rust form is a structure of every member.
+    /// Returns the fields (name, type) of the structure or C union `path` (its generic parameters left out).
+    ///
+    /// A union's Rust form is a structure of every member.
     pub(super) fn members_of(&self, path: &str) -> Option<Vec<(String, String)>> {
         let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
         self.structs.get(path).map(|(fields, _)| fields.clone())
@@ -2172,14 +2207,16 @@ impl Shapes {
         self.known(ty, salt, false)
     }
 
-    /// Returns `known_argument`'s value where `ty` holds no C union, which takes no salt; an error naming the union
-    /// where it holds one (its known bytes are folded from a salt this form has none of).
+    /// Returns `known_argument`'s value where `ty` holds no C union, which takes no salt.
+    ///
+    /// An error naming the union where it holds one (its known bytes are folded from a salt this form has none of).
     pub(super) fn known_argument_without_union(&self, ty: &str) -> Result<Option<String>, String> {
         self.known_in(ty, None, true)
     }
 
-    /// Returns `known_answer`'s value where `ty` holds no C union, which takes no salt (a recorder's list: each element
-    /// the same expression); an error naming the union where it holds one.
+    /// Returns `known_answer`'s value where `ty` holds no C union, which takes no salt (a recorder's list: each element the same expression).
+    ///
+    /// An error naming the union where it holds one.
     pub(super) fn known_answer_without_union(&self, ty: &str) -> Result<Option<String>, String> {
         self.known_in(ty, None, false)
     }
@@ -2250,9 +2287,10 @@ impl Shapes {
         }
     }
 
-    /// Returns a known value of the C union `ty` the same in every member: bytes of 1 to 126 (salted; no `f32` or `f64`
-    /// of them is a NaN or an infinity), the widest member read from them, the bytes it does not read (its padding)
-    /// made zero, and every member read from those bytes as C lays it out.
+    /// Returns a known value of the C union `ty` the same in every member.
+    ///
+    /// Bytes of 1 to 126 (salted; no `f32` or `f64` of them is a NaN or an infinity), the widest member read from them,
+    /// the bytes it does not read (its padding) made zero, and every member read from those bytes as C lays it out.
     ///
     /// None where a member's layout is not known here (a `bool`, whose C type the Rust form does not say).
     fn union_known(&self, ty: &str, salt: usize) -> Option<String> {
@@ -2310,8 +2348,9 @@ impl Shapes {
         Some((element.trim(), length))
     }
 
-    /// Returns a Rust expression of the value of type `ty` that C reads from `bytes` at `at` (little-endian), marking
-    /// each byte read in `read`; none where the layout is not known here.
+    /// Returns a Rust expression of the value of type `ty` that C reads from `bytes` at `at` (little-endian), marking each byte read in `read`.
+    ///
+    /// None where the layout is not known here.
     fn read_value(&self, ty: &str, bytes: &[u8], at: usize, read: &mut [bool]) -> Option<String> {
         let ty = ty.trim();
         let integer = |size: usize, read: &mut [bool]| -> Option<u64> {
@@ -2707,6 +2746,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
 }
 
 /// The conformance suite's fixed part: what a drive counted, makers that may panic, and honest bytes for the caller's.
+///
 /// The rest of `every_limit_holds_through_both_glues` after its report: what it found, then each finding asserted none.
 ///
 /// `@FOLDER@` is the API's folder.
@@ -3239,9 +3279,11 @@ impl Answers {
 "#;
 
 impl Writer<'_, '_> {
-    /// Returns the conformance suite of API `api`: generic over any implementation of its top trait, it makes an object
-    /// of every kind it can and calls every method of every kind and every export on them, checking each answer as the
-    /// interface promises (a failure negative, an object equal to its clone).
+    /// Returns the conformance suite of API `api`.
+    ///
+    /// Generic over any implementation of its top trait, it makes an object of every kind it can and calls every method
+    /// of every kind and every export on them, checking each answer as the interface promises (a failure negative, an
+    /// object equal to its clone).
     fn suite(&self, api: usize, codecs: &Codecs) -> Option<(String, String)> {
         let g = self.g;
         let spec = g.apis[api];
@@ -3616,9 +3658,10 @@ impl Writer<'_, '_> {
 }
 
 /// Writes API `api`'s conformance crate, and has each of its implementations written in this set run it.
-/// Writes the tests of every method of the bytes a crate lends (templates/bytes_tests.rs) into `folder`: `bytes` names their
-/// type, `make` the expression that makes them from `bytes: &[u8]`. Returns the lines that make it a test module of the
-/// library.
+///
+/// Writes the tests of every method of the bytes a crate lends (templates/bytes_tests.rs) into `folder`: `bytes` names
+/// their type, `make` the expression that makes them from `bytes: &[u8]`. Returns the lines that make it a test module
+/// of the library.
 pub(super) fn write_bytes_tests(folder: &Path, bytes: &str, make: &str) -> Result<&'static str, String> {
     let text = include_str!("../templates/bytes_tests.rs").replace("BYTES", bytes).replace("MAKE", make);
     std::fs::write(folder.join("bytes_tests.rs"), format!("//! {}\n//!\n{text}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
@@ -3638,8 +3681,9 @@ const SUITE_MEMORY_WRITE_LOGS_DEPENDENCY: &str = "wcontainers-memory-write-logs 
 /// The manifest line of the crate of the memory writer the suite's bytes take, for a suite.
 const SUITE_ATOMIC_INVARIANT_DEPENDENCY: &str = "wcontainers-memory-write-logs-atomic-invariant = { path = \"../../memory-write-logs/implementation/atomic-invariant\" }";
 
-/// Writes the checks every suite makes on its own results, and their tests, as component-object-model's conformance crate
-/// under `crates`: one source for every COM API's suite.
+/// Writes the checks every suite makes on its own results, and their tests, as component-object-model's conformance crate under `crates`.
+///
+/// One source for every COM API's suite.
 fn write_suite_checks(crates: &Path) -> Result<(), String> {
     let folder = crates.join(SUITE_CHECKS_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
@@ -3857,9 +3901,10 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
     std::fs::write(&manifest_path, manifest).map_err(|error| error.to_string())
 }
 
-/// Returns a Rust expression of a `String` that shows every value in an answer of type `ty` held by reference at
-/// `expr`: plain data by `Debug`, every field; an object (or a structure holding one) as `an object`, its identity
-/// being no value; a result, option, list or tuple by its parts.
+/// Returns a Rust expression of a `String` that shows every value in an answer of type `ty` held by reference at `expr`.
+///
+/// Plain data by `Debug`, every field; an object (or a structure holding one) as `an object`, its identity being no
+/// value; a result, option, list or tuple by its parts.
 ///
 /// With what the answer holds, for the report. The answer line's text (`answer_summary`'s form) of a call a glue
 /// refuses for its arguments: the calling glue's refusal (E_INVALIDARG, no result, or a value that holds nothing),
@@ -4080,8 +4125,9 @@ fn random_held(held: &[String]) -> Option<String> {
     (!arms.is_empty()).then(|| format!("match r.below({}) {{ {}, _ => None }}", held.len() + 1, arms.join(NAME_LIST_SEPARATOR)))
 }
 
-/// Returns the block choosing one held of `held` (each an `Option` of one kind's object) at random, leaving the call
-/// (`false`) when none is held; none when there is no kind.
+/// Returns the block choosing one held of `held` (each an `Option` of one kind's object) at random, leaving the call (`false`) when none is held.
+///
+/// None when there is no kind.
 fn chosen_held(held: &[String]) -> Option<String> {
     let pushes: String = held.iter().map(|one| format!(" if let Some(x) = {one} {{ choices.push(x); }}")).collect();
     (!held.is_empty()).then(|| format!("{{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }}"))
@@ -4361,9 +4407,10 @@ mod maker_tests {
         });
     }
 
-    /// Checks that a row keeps from the system only a method the set carries, each once: the whole set's DXGI and
-    /// Direct3D 11 rows are all listed, and with Direct3D 11 cut to one method, its rows are left out while DXGI's
-    /// stay.
+    /// Checks that a row keeps from the system only a method the set carries, each once.
+    ///
+    /// The whole set's DXGI and Direct3D 11 rows are all listed, and with Direct3D 11 cut to one method, its rows are
+    /// left out while DXGI's stay.
     ///
     /// Made up: Direct3D 11 cut to `ID3D11Buffer::GetDesc` (src/api.rs `only`); DXGI with one row twice.
     #[test]
@@ -4485,9 +4532,10 @@ mod answer_text_tests {
         assert_eq!(shapes.known_text("a::structures::Unknown", &mut 0), None);
     }
 
-    /// Checks that a recorder's known value takes no salt: where no C union is held it is the source's draws and
-    /// literals (the same as `known`'s at any salt), and a union held anywhere (itself, a list's element, an array's)
-    /// is an error naming it.
+    /// Checks that a recorder's known value takes no salt.
+    ///
+    /// Where no C union is held it is the source's draws and literals (the same as `known`'s at any salt), and a union
+    /// held anywhere (itself, a list's element, an array's) is an error naming it.
     #[test]
     fn a_known_value_without_a_salt_is_the_salted_one_or_names_the_union_held() {
         let shapes = shapes();
@@ -4520,9 +4568,9 @@ mod answer_text_tests {
         );
     }
 
-    /// Checks that a salted known value folds a union's bytes from the salt: 1 to 126 from salt + offset, read
-    /// little-endian by each member; a list's or an array's element takes the list's salt, a structure's field the salt
-    /// 7 further per field.
+    /// Checks that a salted known value folds a union's bytes from the salt: 1 to 126 from salt + offset, read little-endian by each member.
+    ///
+    /// A list's or an array's element takes the list's salt, a structure's field the salt 7 further per field.
     #[test]
     fn a_salted_union_is_its_salts_bytes_read_by_each_member() {
         let shapes = shapes();

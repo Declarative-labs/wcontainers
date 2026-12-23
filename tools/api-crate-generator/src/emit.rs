@@ -313,8 +313,9 @@ mod helper_tests {
     }
 }
 
-/// Returns the lifetime a structure holding an object borrows it for: its own (`'a`) inside a structure, which is
-/// written over the API as `A`; the call's (`'_`) in a signature.
+/// Returns the lifetime a structure holding an object borrows it for: its own (`'a`) inside a structure, which is written over the API as `A`.
+///
+/// The call's (`'_`) in a signature.
 fn lifetime(at: At<'_>) -> &'static str {
     if at.api_type == "A" { "'a" } else { "'_" }
 }
@@ -386,8 +387,9 @@ fn named_interface(ty: &Type, read: &metadata::Namespaces) -> Option<Key> {
     named(inner).filter(|k| read.interfaces.contains_key(k))
 }
 
-/// Cuts each sliced API down to the methods and exports it names, and the interfaces those need: the interfaces
-/// that hold them, the ones their parameters name, and every base of those.
+/// Cuts each sliced API down to the methods and exports it names, and the interfaces those need.
+///
+/// The interfaces that hold them, the ones their parameters name, and every base of those.
 fn slice(apis: &[&Api], read: &mut metadata::Namespaces, interface_api: &mut BTreeMap<Key, usize>) {
     if apis.iter().all(|api| api.only.is_empty()) {
         return;
@@ -525,8 +527,9 @@ fn top_names_of(apis: &[&Api], supertraits: &[Vec<usize>], interface_api: &BTree
     Ok(names)
 }
 
-/// The selected-union line of a structure (src/api.rs `Exception::Selected`): its picking field, its union field, and each
-/// value with the member it picks.
+/// The selected-union line of a structure (src/api.rs `Exception::Selected`).
+///
+/// Its picking field, its union field, and each value with the member it picks.
 pub(crate) type SelectedLine = (&'static str, &'static str, &'static [(i32, &'static str)]);
 
 impl<'a> Generator<'a> {
@@ -608,8 +611,9 @@ impl<'a> Generator<'a> {
         current
     }
 
-    /// Returns the interfaces of other kinds an object of `kind` answers (src/api.rs `faces_of`), each by its key, in
-    /// that order: a face naming no interface of the set's crates (one a slice left out) is not answered.
+    /// Returns the interfaces of other kinds an object of `kind` answers (src/api.rs `faces_of`), each by its key, in that order.
+    ///
+    /// A face naming no interface of the set's crates (one a slice left out) is not answered.
     fn face_keys(&self, kind: &Kind) -> Vec<Key> {
         self.apis[kind.api].faces_of(&kind.root.1).into_iter().filter_map(|face| self.interface_api.keys().find(|key| key.1 == face).cloned()).collect()
     }
@@ -802,8 +806,9 @@ impl<'a> Generator<'a> {
         self.exceptions().any(|e| matches!(e, Exception::TextOrNull { record: r, field: f } if (*r, *f) == (record, field)))
     }
 
-    /// Returns the selected-union line of `record` (src/api.rs `Exception::Selected`): its picking field, its union
-    /// field, and each value with the member it picks.
+    /// Returns the selected-union line of `record` (src/api.rs `Exception::Selected`).
+    ///
+    /// Its picking field, its union field, and each value with the member it picks.
     pub(crate) fn selected(&self, record: &str) -> Option<SelectedLine> {
         self.exceptions().find_map(|e| match e {
             Exception::Selected { record: r, selector, union, members } if *r == record => Some((*selector, *union, *members)),
@@ -811,8 +816,10 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Returns whether `record`'s field `field` is left out of its Rust form: the length of a bytes field (an exception
-    /// line), or the count of exactly one array field (its `NativeArrayInfo` names it), which the `Vec`'s length is.
+    /// Returns whether `record`'s field `field` is left out of its Rust form.
+    ///
+    /// The length of a bytes field (an exception line), or the count of exactly one array field (its `NativeArrayInfo`
+    /// names it), which the `Vec`'s length is.
     fn dropped_field(&self, record: &Record, field: &str) -> bool {
         if self.exceptions().any(|e| matches!(e, Exception::BytesField { record: r, length, .. } if *r == record.name && *length == field)) {
             return true;
@@ -891,8 +898,9 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Returns the path, named from outside the crates, of the constant of the descriptor line's heap type `heap_type`:
-    /// the value of the enumeration its making method's description's `Type` field is of; none when no constant has it.
+    /// Returns the path, named from outside the crates, of the constant of the descriptor line's heap type `heap_type`.
+    ///
+    /// The value of the enumeration its making method's description's `Type` field is of; none when no constant has it.
     fn heap_type_constant(&self, heap_type: i32) -> Option<String> {
         let Some(Exception::Descriptors { made_by, desc, .. }) = self.descriptors_line() else { return None };
         let (interface, method) = made_by.split_once(PATH_SEPARATOR)?;
@@ -940,9 +948,10 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Returns whether the structure `record` holds GPU addresses of the line: it is then generic over the type its
-    /// addresses are (`u64` as C lays it out, the trait's `GpuAddress` as the call holds it), and the field whose zero
-    /// leaves them unused, if any.
+    /// Returns whether the structure `record` holds GPU addresses of the line.
+    ///
+    /// It is then generic over the type its addresses are (`u64` as C lays it out, the trait's `GpuAddress` as the call
+    /// holds it), and the field whose zero leaves them unused, if any.
     fn address_record(&self, record: &str) -> Option<Option<&'static str>> {
         self.exceptions().find_map(|e| match e {
             Exception::AddressOf { owner, unused_when, .. } if *owner == record => Some(*unused_when),
@@ -950,8 +959,9 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Returns the type a GPU address of the line is in the trait, inside the API typed `api_type`: `GpuAddress`, or an
-    /// `Option` of one where a field of its structure leaves it unused.
+    /// Returns the type a GPU address of the line is in the trait, inside the API typed `api_type`.
+    ///
+    /// `GpuAddress`, or an `Option` of one where a field of its structure leaves it unused.
     fn address_type(&self, api_type: &str, unused_when: Option<&str>) -> String {
         // The line's methods and structures are its own API's, so the path is the crate's own.
         let one = format!("crate::GpuAddress<'_, {api_type}>");
@@ -1192,10 +1202,11 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Returns an object handed out of the interface `interface_key`, owned, and its row: its kind's type where the
-    /// interface's one deriving kind is its own (ObjectOut), else the enum of the kinds deriving it, or of every kind
-    /// and a foreign object for IUnknown (BaseObjectOut); none where no kind derives it (counted Unmapped and listed,
-    /// the parameter a base's).
+    /// Returns an object handed out of the interface `interface_key`, owned, and its row.
+    ///
+    /// Its kind's type where the interface's one deriving kind is its own (ObjectOut), else the enum of the kinds
+    /// deriving it, or of every kind and a foreign object for IUnknown (BaseObjectOut); none where no kind derives it
+    /// (counted Unmapped and listed, the parameter a base's).
     fn object_owned(&self, interface_key: &Key, at: At<'_>, place: &str) -> (String, Row) {
         if *interface_key == key(UNKNOWN.0, UNKNOWN.1) {
             self.needs_unknown.borrow_mut().insert(at.api);
@@ -1235,8 +1246,9 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Returns an object a structure holds, as the call that passes the structure holds it: borrowed for the
-    /// structure's lifetime (`'a` in the structure, `'_` in a signature).
+    /// Returns an object a structure holds, as the call that passes the structure holds it.
+    ///
+    /// Borrowed for the structure's lifetime (`'a` in the structure, `'_` in a signature).
     fn object_held(&self, interface_key: &Key, at: At<'_>, place: &str) -> String {
         let (borrowed, _) = self.object_borrowed(interface_key, at, place);
         let lifetime = lifetime(at);
@@ -2656,8 +2668,9 @@ mod dependency_tests {
         assert!(!names_word("", "wcontainers_a"));
     }
 
-    /// Checks that only a dependency nothing names goes, and one only the tests name moves to the end of the
-    /// dev-dependencies: the package's own lines, other sections and the library's dependencies stay, in order.
+    /// Checks that only a dependency nothing names goes, and one only the tests name moves to the end of the dev-dependencies.
+    ///
+    /// The package's own lines, other sections and the library's dependencies stay, in order.
     #[test]
     fn a_dependency_stays_moves_to_the_tests_or_goes_by_who_names_it() {
         let head = "[package]\nname = \"wcontainers-x\"\n\n[lib]\npath = \"x.rs\"\n\n[[test]]\nname = \"t\"\npath = \"t.rs\"\n\n";
@@ -2692,9 +2705,10 @@ mod dependency_tests {
         );
     }
 
-    /// Checks, over a package's folder: a dependency its library's Rust files (one taken in by path from outside the
-    /// folder too) name stays, one only a test file names moves to the dev-dependencies, and one only a file that is
-    /// not Rust names goes.
+    /// Checks, over a package's folder.
+    ///
+    /// A dependency its library's Rust files (one taken in by path from outside the folder too) name stays, one only a
+    /// test file names moves to the dev-dependencies, and one only a file that is not Rust names goes.
     #[test]
     fn a_packages_dependencies_are_judged_by_its_rust_files() {
         let root = std::env::temp_dir().join(format!("gac-dependencies-{}-{:?}", std::process::id(), std::thread::current().id()));
@@ -2723,9 +2737,10 @@ mod dependency_tests {
         assert_eq!(test_paths(manifest).collect::<Vec<_>>(), vec!["t.rs", "u.rs"]);
     }
 
-    /// Checks that a package that cannot be read fails, naming the path and the system's own reason: its manifest
-    /// missing, a folder it may not list, a file its library or a test takes in by path missing, and a file taken in
-    /// that is a folder.
+    /// Checks that a package that cannot be read fails, naming the path and the system's own reason.
+    ///
+    /// Its manifest missing, a folder it may not list, a file its library or a test takes in by path missing, and a
+    /// file taken in that is a folder.
     #[test]
     fn a_package_that_cannot_be_read_fails_naming_the_path_and_why() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -3295,8 +3310,9 @@ mod direction_tests {
         }
     }
 
-    /// Checks that an array's count given in is kept only where the array is out alone (ArrayOut: how many to write);
-    /// where the array is read, or read and written, the count is dropped (CountDropped: the slice's length).
+    /// Checks that an array's count given in is kept only where the array is out alone (ArrayOut: how many to write).
+    ///
+    /// Where the array is read, or read and written, the count is dropped (CountDropped: the slice's length).
     ///
     /// Made up: `p` a pointer to UINTs counted by `n` (position 1), of each direction.
     #[test]

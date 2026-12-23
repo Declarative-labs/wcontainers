@@ -1,4 +1,5 @@
 //! The calling glue: the C side's objects, each held by one counted reference, as an implementation of the traits.
+//!
 //! Checked first, one call out per block, and an answer adopted only after a success.
 
 use std::collections::BTreeSet;
@@ -9,8 +10,9 @@ use crate::api::{Exception, Hold};
 use crate::emit::{At, HEADER, HELD_BYTES_TYPE, Key, alias};
 use crate::metadata::Method;
 
-/// Marks, in a call's arguments, an array the system is asked for twice (how many, then that many), until the two
-/// calls are written: null in the first, the room in the second.
+/// Marks, in a call's arguments, an array the system is asked for twice (how many, then that many), until the two calls are written.
+///
+/// Null in the first, the room in the second.
 const ASKED_ARRAY: &str = "@ASKED@";
 
 impl Writer<'_, '_> {
@@ -50,14 +52,16 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Returns whether an object argument of `kinds` passes only to a call of its own device: every one of them a kind
-    /// the device line judges (none for no kinds).
+    /// Returns whether an object argument of `kinds` passes only to a call of its own device.
+    ///
+    /// Every one of them a kind the device line judges (none for no kinds).
     fn judged_argument(&self, kinds: &[usize]) -> bool {
         super::all_judged(kinds, &self.descriptor_device_kinds(self.current.get()))
     }
 
-    /// Returns the device a call of the calling glue is of, as a `Raw` of an `Option` (the descriptor line): the object
-    /// itself for a method of the device, else the device that made the object, if any.
+    /// Returns the device a call of the calling glue is of, as a `Raw` of an `Option` (the descriptor line).
+    ///
+    /// The object itself for a method of the device, else the device that made the object, if any.
     fn call_device(&self, place: &str) -> String {
         let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
         let device_kind = self.descriptor_kinds(self.current.get()).map(|(device, _)| device);
@@ -73,9 +77,9 @@ impl Writer<'_, '_> {
         Some(format!("{}_{}", snake(&trait_name), snake(method)))
     }
 
-    /// Returns the kinds of the GPU address line in this API, when its crate holds the line (src/api.rs
-    /// `Exception::Addresses`): the descriptor line's device kind, whose rule of owners it shares, and the resource
-    /// kind.
+    /// Returns the kinds of the GPU address line in this API, when its crate holds the line (src/api.rs `Exception::Addresses`).
+    ///
+    /// The descriptor line's device kind, whose rule of owners it shares, and the resource kind.
     pub(super) fn address_kinds(&self, api: usize) -> Option<(usize, usize)> {
         let Some(Exception::Addresses { resource, .. }) = self.g.addresses_line() else { return None };
         if self.g.address_api() != Some(api) {
@@ -177,8 +181,9 @@ impl Writer<'_, '_> {
         format!("{}Table", self.g.trait_names[&k.newest])
     }
 
-    /// Returns the kinds whose objects the device line judges by the device that made them: every kind of the API
-    /// holding the descriptor line but the device's.
+    /// Returns the kinds whose objects the device line judges by the device that made them.
+    ///
+    /// Every kind of the API holding the descriptor line but the device's.
     ///
     /// Each such object is recorded with the device whose method made it, and passes as an argument, a field of a
     /// description or an element of a list only to a call of that device (d3d12.h's objects are each of one device:
@@ -188,8 +193,9 @@ impl Writer<'_, '_> {
         (0..self.g.kinds.len()).filter(|&kind| self.g.kinds[kind].api == api && kind != device_kind).collect()
     }
 
-    /// Returns the calling glue's own fields of a kind's object type beyond its object, each with its type: the
-    /// descriptor line's device that made the object (`descriptor_device_kinds`), and a heap's record.
+    /// Returns the calling glue's own fields of a kind's object type beyond its object, each with its type.
+    ///
+    /// The descriptor line's device that made the object (`descriptor_device_kinds`), and a heap's record.
     fn kind_fields(&self, kind: usize) -> Vec<(&'static str, String)> {
         let Some((device_kind, heap_kind)) = self.descriptor_kinds(self.g.kinds[kind].api) else { return Vec::new() };
         let mut fields = Vec::new();
@@ -210,8 +216,10 @@ impl Writer<'_, '_> {
         self.kind_fields(kind).iter().map(|(field, _)| format!(", {field}: None")).collect()
     }
 
-    /// Returns an export's method on the top-level trait of its API `api`: its name (the API's function prefix
-    /// stripped, in snake case), its arguments and its result, as the trait states them.
+    /// Returns an export's method on the top-level trait of its API `api`.
+    ///
+    /// Its name (the API's function prefix stripped, in snake case), its arguments and its result, as the trait states
+    /// them.
     pub(super) fn export_signature(&self, function: &Method, api: usize) -> (String, Vec<(String, String)>, String) {
         let stripped = crate::names::strip_first(&function.name, self.g.apis[api].function_prefixes);
         let (inputs, result) = self.trait_signature(function, api, API_ITSELF, &function.name);
@@ -230,8 +238,9 @@ impl Writer<'_, '_> {
         (inputs.into_iter().map(|(name, ty)| (name, fix(ty))).collect(), fix(result))
     }
 
-    /// Returns a value of the trait type `ty` that holds nothing, which a refused method with no status answers: no
-    /// list, no object, zeros (a structure decoded from zero bytes); none for a type of which no such value can be
+    /// Returns a value of the trait type `ty` that holds nothing, which a refused method with no status answers.
+    ///
+    /// No list, no object, zeros (a structure decoded from zero bytes); none for a type of which no such value can be
     /// written, which fails the generator rather than write a panic.
     pub(super) fn nothing_of(&self, ty: &str) -> Option<String> {
         rust_types::holding_nothing(ty, &|ty| self.nothing_of_one(ty))
@@ -270,8 +279,9 @@ impl Writer<'_, '_> {
         self.outcomes.borrow_mut().entry(place.to_string()).or_default().calling.insert(what);
     }
 
-    /// Returns one export of another API's library (`other`) on this API's System, which never loads that library: each
-    /// argument unused, and the refusal its result can hold (`refused_answer`, naming the export where none can be
+    /// Returns one export of another API's library (`other`) on this API's System, which never loads that library.
+    ///
+    /// Each argument unused, and the refusal its result can hold (`refused_answer`, naming the export where none can be
     /// written).
     fn other_export_text(&self, function: &Method, other: usize) -> String {
         let (rust_name, inputs, result) = self.export_signature(function, other);
@@ -287,9 +297,10 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// Returns what a method of the calling glue answers when it does nothing, and that answer in words: the API's
-    /// refusal (E_NOTIMPL) for a result with a status, nothing for no result, no object for an optional one, else a
-    /// value that holds nothing; never a panic (a type of which none can be written fails the generator, naming
+    /// Returns what a method of the calling glue answers when it does nothing, and that answer in words.
+    ///
+    /// The API's refusal (E_NOTIMPL) for a result with a status, nothing for no result, no object for an optional one,
+    /// else a value that holds nothing; never a panic (a type of which none can be written fails the generator, naming
     /// `place`).
     fn refused_answer(&self, result: &str, place: &str) -> (String, String) {
         if result.starts_with(RESULT_START) {
@@ -1075,9 +1086,10 @@ impl Writer<'_, '_> {
         (format!("match &{value} {{ {} }}", raw.join(NAME_LIST_SEPARATOR)), format!("match &{value} {{ {} }}", keep.join(NAME_LIST_SEPARATOR)))
     }
 
-    /// Returns the interface a `<Interface>Ref` enum is of, by its path: two APIs may each have a trait of that name
-    /// (Direct3D 11's and DXGI's `Resource`), so the crate alias the path starts with picks the API, and the smallest
-    /// key decides any tie, never a hash map's order.
+    /// Returns the interface a `<Interface>Ref` enum is of, by its path.
+    ///
+    /// Two APIs may each have a trait of that name (Direct3D 11's and DXGI's `Resource`), so the crate alias the path
+    /// starts with picks the API, and the smallest key decides any tie, never a hash map's order.
     pub(super) fn enum_interface(&self, enum_path: &str) -> Key {
         let (prefix, last) = enum_path.rsplit_once(PATH_SEPARATOR).unwrap_or(("", enum_path));
         let name = last.trim_end_matches(REFERENCE_SUFFIX);
@@ -1091,8 +1103,9 @@ impl Writer<'_, '_> {
             .unwrap_or_default()
     }
 
-    /// Returns the calling glue's function adopting an object of the interface `interface_key`, which several kinds
-    /// are: of the API that owns the interface, named from the current one.
+    /// Returns the calling glue's function adopting an object of the interface `interface_key`, which several kinds are.
+    ///
+    /// Of the API that owns the interface, named from the current one.
     fn several_of(&self, interface_key: &Key) -> String {
         let owner = self.g.interface_api.get(interface_key).copied().unwrap_or(self.current.get());
         let name = format!("{}_object_of", snake(&self.g.trait_names[interface_key]));
@@ -1522,8 +1535,9 @@ fn end_foreign_lent(key: (usize, usize, u32)) -> Option<ForeignLent> {
 
 "#;
 
-/// Returns whether the count at `count` keeps its argument (an exception line's keep value, src/api.rs `CountRange`):
-/// the list it counts is then optional, none passed as null.
+/// Returns whether the count at `count` keeps its argument (an exception line's keep value, src/api.rs `CountRange`).
+///
+/// The list it counts is then optional, none passed as null.
 fn count_kept(glued: &Glued, count: usize) -> bool {
     glued.ranges.iter().any(|(c, _, _, keep, _)| *c == count && keep.is_some())
 }
@@ -1558,8 +1572,9 @@ mod calling_rule_tests {
         assert_eq!(["kind", "count", "list", "other"].map(|name| newtype_value(&glued, name)), [true, false, false, false]);
     }
 
-    /// Checks that a list whose count's range keeps its argument is optional: none passed as null, and the list read as
-    /// empty; a list whose count has no such range is passed as it is.
+    /// Checks that a list whose count's range keeps its argument is optional: none passed as null, and the list read as empty.
+    ///
+    /// A list whose count has no such range is passed as it is.
     ///
     /// That holds for a list of values and a list of objects.
     ///
@@ -1618,8 +1633,9 @@ mod calling_rule_tests {
         assert_eq!(keyword.as_deref(), Some("type_"), "CreateType with the prefix Create");
     }
 
-    /// Checks that another library's export on this API's System answers the refusal its result can hold, each argument
-    /// unused; one handing out an object, which no value can hold nothing of, fails generation naming the export.
+    /// Checks that another library's export on this API's System answers the refusal its result can hold, each argument unused.
+    ///
+    /// One handing out an object, which no value can hold nothing of, fails generation naming the export.
     ///
     /// Made up: DXGI's export `MakeOutput`, of IDXGISwapChain::GetContainingOutput's one parameter (an IDXGIOutput out),
     /// returning nothing; then of no parameter, returning HRESULT, then nothing.

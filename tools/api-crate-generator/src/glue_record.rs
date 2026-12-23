@@ -1,7 +1,9 @@
-//! A recording implementation of every trait of one API, for tests only: `implementation/recorder`. Every call is logged
-//! by its place (with the values passed by value); an object asked for is made, one of each kind's type; a structure,
-//! a bound object or a list asked for is not (E_NOTIMPL). Served by the serving glue and called through the calling
-//! glue, it stands for the system on any machine, so that a hostile test can see what reached the system.
+//! A recording implementation of every trait of one API, for tests only: `implementation/recorder`.
+//!
+//! Every call is logged by its place (with the values passed by value); an object asked for is made, one of each kind's
+//! type; a structure, a bound object or a list asked for is not (E_NOTIMPL). Served by the serving glue and called
+//! through the calling glue, it stands for the system on any machine, so that a hostile test can see what reached the
+//! system.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -114,8 +116,9 @@ pub(super) const MAPPED: (u32, u32, u32) = (1 << 16, 1 << 12, 1 << 16);
 /// The value the hostile implementation answers where an exception line says the answer is one of a list (src/api.rs
 /// `Exception::OneOf`) and two or more are asked: no D3D_FEATURE_LEVEL is 1.
 const NOT_ASKED: i32 = 1;
-/// How far past the defaults' largest value the hostile implementation's answer to an empty list is: one minor feature
-/// level (11_0 0xb000 to 11_1 0xb100), so that it names a value the defaults leave out.
+/// How far past the defaults' largest value the hostile implementation's answer to an empty list is.
+///
+/// One minor feature level (11_0 0xb000 to 11_1 0xb100), so that it names a value the defaults leave out.
 const PAST_DEFAULTS: i32 = 0x100;
 /// What a known answer's salt moves by from one part of an answer to the next.
 const KNOWN_STEP: usize = 7;
@@ -138,9 +141,10 @@ pub(super) fn salt_of(place: &str) -> usize {
     usize::try_from(folded % 1_000_003).unwrap_or(0)
 }
 
-/// Returns an expression of how many objects an array of objects (`&[&T]`, none of them left out) holds; none for any
-/// other form (an object, an optional one, a reference of several kinds or a list of optional objects is named by its
-/// identities, `identity_of`; bytes and plain data hold no object).
+/// Returns an expression of how many objects an array of objects (`&[&T]`, none of them left out) holds.
+///
+/// None for any other form (an object, an optional one, a reference of several kinds or a list of optional objects is
+/// named by its identities, `identity_of`; bytes and plain data hold no object).
 fn presence_of(name: &str, ty: &str) -> Option<String> {
     let ty = ty.trim();
     if !ty.contains(API_ITSELF) {
@@ -493,8 +497,10 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
 }
 "#;
 
-/// Returns the recorder's bytes (`RECORDED_BYTES`); `counted` (an API whose serving glue shadows an implementation's
-/// bytes, a Lent line, which its lending tests read) has them count every read and write that reaches past their end.
+/// Returns the recorder's bytes (`RECORDED_BYTES`).
+///
+/// `counted` (an API whose serving glue shadows an implementation's bytes, a Lent line, which its lending tests read)
+/// has them count every read and write that reaches past their end.
 fn recorded_bytes(counted: bool) -> String {
     let counter = "/// Reads and writes that reached past the end of the bytes they asked, in this program (`requests_past_the_end`).\nstatic PAST_THE_END: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);\n\nimpl RecordedBytes {\n    /// Returns how many reads and writes of this program reached past the end of the bytes they asked, which the owner's\n    /// requirement rules out (the glue reads and writes an implementation's bytes, and copies none of them).\n    pub fn requests_past_the_end() -> usize {\n        PAST_THE_END.load(std::sync::atomic::Ordering::Relaxed)\n    }\n\n    /// Counts a request of `length` bytes from `offset` of bytes `held` long when any of them lies past the end.\n    fn asked(held: usize, offset: u64, length: usize) {\n        let inside = usize::try_from(offset).ok().and_then(|offset| offset.checked_add(length)).is_some_and(|end| end <= held);\n        if !inside {\n            PAST_THE_END.fetch_add(1, std::sync::atomic::Ordering::Relaxed);\n        }\n    }\n}\n\n";
     let (counter, counted_words, counted_write, read, write) = if counted {
@@ -538,8 +544,9 @@ fn live_for() -> Arc<Live> {
 "#;
 
 impl Writer<'_, '_> {
-    /// Returns a value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default;
-    /// none for an object or a structure it cannot make.
+    /// Returns a value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default.
+    ///
+    /// None for an object or a structure it cannot make.
     pub(super) fn made_value(&self, ty: &str) -> Option<String> {
         rust_types::holding_nothing(ty, &|ty| {
             if let Some(value) = self.struct_values.borrow().get(ty) {
@@ -665,9 +672,10 @@ impl Writer<'_, '_> {
         Some(format!("match &{name} {{ {} }}", arms.join(NAME_LIST_SEPARATOR)))
     }
 
-    /// Returns an argument holding GPU addresses (the GPU address line's `GpuAddress<'_, ...>`), each named by its
-    /// buffer's identity and its offset: one by value, a structure holding them (by its fields, each address so named),
-    /// an optional one or a list of them; none for any other type.
+    /// Returns an argument holding GPU addresses (the GPU address line's `GpuAddress<'_, ...>`), each named by its buffer's identity and its offset.
+    ///
+    /// One by value, a structure holding them (by its fields, each address so named), an optional one or a list of
+    /// them; none for any other type.
     pub(super) fn address_identity(&self, name: &str, ty: &str) -> Option<String> {
         let api = self.g.address_api()?;
         let address = format!("{}::GpuAddress<", alias(self.g.apis[api]));
@@ -704,9 +712,9 @@ impl Writer<'_, '_> {
         structure(name, &path_of(ty)?)
     }
 
-    /// Returns a structure generic over the API (it holds an object: a pipeline state's description and its root
-    /// signature), passed by reference: every field by `Debug`, each object field by its object's identity (`none` for
-    /// none); none for any other type.
+    /// Returns a structure generic over the API (it holds an object: a pipeline state's description and its root signature), passed by reference.
+    ///
+    /// Every field by `Debug`, each object field by its object's identity (`none` for none); none for any other type.
     fn held_identity(&self, name: &str, ty: &str) -> Option<String> {
         let (pattern, values) = self.held_shown(name, ty, "")?;
         Some(format!("format!(\"{pattern}\", {})", values.join(NAME_LIST_SEPARATOR)))
@@ -1191,8 +1199,9 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// Returns what the API value's maker of a bound object of `kind` answers: the recorder's, one when a test asked
-    /// for one (`answer_bound`); the hostile implementation's, none (its getters of a bound object answer as before).
+    /// Returns what the API value's maker of a bound object of `kind` answers: the recorder's, one when a test asked for one (`answer_bound`).
+    ///
+    /// The hostile implementation's, none (its getters of a bound object answer as before).
     fn bound_made(hostile: bool, kind: &str) -> String {
         if hostile { NONE_TEXT.to_string() } else { format!("answering_bound().then(Recorded{kind}::new)") }
     }

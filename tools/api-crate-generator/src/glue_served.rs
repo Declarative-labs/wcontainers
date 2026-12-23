@@ -1,9 +1,11 @@
-//! The served form of one API's traits: `implementation/served`. An implementation of our own (a `translated` front)
-//! serves the API by implementing one trait, `Serve`: a type per object kind (`Infallible` for a kind it never makes), and
-//! one function per method of every kind and export, each of which it may leave out. A function left out refuses as
-//! the API lets a method refuse (src/glue_served.rs `refusal`): E_NOTIMPL, no result, no object, or a value that holds
-//! nothing. `Served<S>` and one wrapper per kind implement every trait of the API (and of the APIs it extends) by
-//! calling those functions, so that an implementation writes only what it serves.
+//! The served form of one API's traits: `implementation/served`.
+//!
+//! An implementation of our own (a `translated` front) serves the API by implementing one trait, `Serve`: a type per
+//! object kind (`Infallible` for a kind it never makes), and one function per method of every kind and export, each of
+//! which it may leave out. A function left out refuses as the API lets a method refuse (src/glue_served.rs `refusal`):
+//! E_NOTIMPL, no result, no object, or a value that holds nothing. `Served<S>` and one wrapper per kind implement every
+//! trait of the API (and of the APIs it extends) by calling those functions, so that an implementation writes only what
+//! it serves.
 
 use std::fmt::Write as _;
 use std::path::Path;

@@ -1323,8 +1323,9 @@ impl Writer<'_, '_> {
         (heap, format!("{}::Descriptor", alias(self.g.apis[api])))
     }
 
-    /// Binds `call_device`, the device a serving entry's call is of, once per entry (the descriptor and GPU address lines):
-    /// the object itself for a method of the device, else the device that made it (its record's relation).
+    /// Binds `call_device`, the device a serving entry's call is of, once per entry (the descriptor and GPU address lines).
+    ///
+    /// The object itself for a method of the device, else the device that made it (its record's relation).
     fn bind_call_device(&self, inner: &mut String, place: &str, bound: &mut bool) {
         if *bound {
             return;
@@ -1370,8 +1371,9 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Returns the statement keeping one text of an element the serving glue read (`text`, none for null or an unended
-    /// text): `read` refuses the call for none.
+    /// Returns the statement keeping one text of an element the serving glue read (`text`, none for null or an unended text).
+    ///
+    /// `read` refuses the call for none.
     ///
     /// A text that may be null (src/api.rs `Exception::TextOrNull`) is none for a null address, and only an unended one
     /// refuses the call.
@@ -1467,9 +1469,10 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Returns an expression judging each GPU address of the structure `value` (its C form, `<u64>`) the serving glue
-    /// decoded: an `Option` of a tuple holding, per address, the buffer found and the offset (an `Option` of them for
-    /// an address a field leaves unused, none when unused); none when any is refused.
+    /// Returns an expression judging each GPU address of the structure `value` (its C form, `<u64>`) the serving glue decoded.
+    ///
+    /// An `Option` of a tuple holding, per address, the buffer found and the offset (an `Option` of them for an address
+    /// a field leaves unused, none when unused); none when any is refused.
     fn addresses_judged(&self, coded: &super::Coded, api_type: &str, value: &str) -> String {
         let resource = self.address_resource_type(api_type);
         let each: Vec<String> = coded
@@ -2128,8 +2131,10 @@ pub(crate) fn serialized(text: &str) -> String {
 /// The count of calls that reached an entry the serving glue refuses by its form, and how a test reads it.
 const REFUSAL_COUNT: &str = "/// How many calls reached an entry this serving glue refuses by its form, in the whole program.\nstatic REFUSALS_REACHED: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);\n\n/// Returns how many calls reached an entry this serving glue refuses by its form, in the whole program: none, where\n/// every caller is the calling glue, which refuses each such call itself.\npub fn refusals_reached() -> usize {\n    REFUSALS_REACHED.load(core::sync::atomic::Ordering::Relaxed)\n}\n\n";
 
-/// Returns the entry of a method no form of the glue carries (`refusal`): it reads nothing, calls nothing, writes COM's
-/// null through each out-pointer and zeros through each value out of a fixed size, and answers the API's refusal.
+/// Returns the entry of a method no form of the glue carries (`refusal`).
+///
+/// It reads nothing, calls nothing, writes COM's null through each out-pointer and zeros through each value out of a
+/// fixed size, and answers the API's refusal.
 fn refusal_entry(fn_name: &str, place: &str, refusal: &super::Refusal) -> String {
     let mut text = String::new();
     let writes: Vec<&(String, String, Writes)> = refusal.params.iter().filter(|(_, _, writes)| *writes != Writes::Nothing).collect();
@@ -2160,9 +2165,10 @@ fn refusal_entry(fn_name: &str, place: &str, refusal: &super::Refusal) -> String
 }
 
 impl Writer<'_, '_> {
-    /// Returns the serving entry of the Mapped line's Map or Unmap (src/api.rs `Exception::Mapped`), in the C signature
-    /// both glues share: it reads nothing and asks nothing of the implementation; Map writes null through the address
-    /// it would lend (COM's null on failure) and answers E_NOTIMPL, Unmap does nothing.
+    /// Returns the serving entry of the Mapped line's Map or Unmap (src/api.rs `Exception::Mapped`), in the C signature both glues share.
+    ///
+    /// It reads nothing and asks nothing of the implementation; Map writes null through the address it would lend
+    /// (COM's null on failure) and answers E_NOTIMPL, Unmap does nothing.
     ///
     /// Not counted as a refusal by form: the calling glue calls it, as it calls the system's.
     fn mapped_refusal_entry(&self, fn_name: &str, place: &str, glued: &Glued, method: &Method) -> String {
@@ -2188,13 +2194,14 @@ impl Writer<'_, '_> {
     }
 }
 
-/// The system's own library on Windows, linked by name (`dll`, e.g. `d3d11.dll`), and the safe constructor of the
-/// calling glue over it: each entry (C name, field name, C parameters and result) is declared with the parameters the
-/// metadata gives and taken as that field of `Library`, so the promise `new` asks for is kept here, not by its caller.
-/// Exports a library's import library on the MinGW toolchain does not carry (each newer than it): `system()` cannot
-/// link them by name, so a function of ours looks each up by name in the loaded library when called and calls it, and
-/// answers E_NOTIMPL, as a system without the export would, when the library has none. MEASURED 2026-11-27 (the check of
-/// 63badaa79): MinGW's libdxgi.a holds dxgi.dll's other five exports and not this one.
+/// The system's own library on Windows, linked by name (`dll`, e.g. `d3d11.dll`), and the safe constructor of the calling glue over it.
+///
+/// Each entry (C name, field name, C parameters and result) is declared with the parameters the metadata gives and
+/// taken as that field of `Library`, so the promise `new` asks for is kept here, not by its caller. Exports a library's
+/// import library on the MinGW toolchain does not carry (each newer than it): `system()` cannot link them by name, so a
+/// function of ours looks each up by name in the loaded library when called and calls it, and answers E_NOTIMPL, as a
+/// system without the export would, when the library has none. MEASURED 2026-11-27 (the check of 63badaa79): MinGW's
+/// libdxgi.a holds dxgi.dll's other five exports and not this one.
 const NOT_LINKED: &[(&str, &str)] = &[("dxgi.dll", "DXGIDisableVBlankVirtualization")];
 
 /// The end of the system API's summary when an export of `NOT_LINKED` is among its entries.
@@ -2224,11 +2231,12 @@ fn may_be_absent(part: &Part) -> bool {
     }
 }
 
-/// Returns the test of `exports`' promise, "A module of a type already served is not replaced", made through `exports`
-/// itself: two modules of one type (the calling glue over two libraries of stand-ins, which answer two failures no glue
-/// makes of its own), the second served after the first, and every export that answers an HRESULT called with the
-/// metadata's parameters (null for an interface and for an input C may leave out, zeroed memory of ours for any other
-/// pointer, zero for a value): each answer is the first module's.
+/// Returns the test of `exports`' promise, "A module of a type already served is not replaced", made through `exports` itself.
+///
+/// Two modules of one type (the calling glue over two libraries of stand-ins, which answer two failures no glue makes
+/// of its own), the second served after the first, and every export that answers an HRESULT called with the metadata's
+/// parameters (null for an interface and for an input C may leave out, zeroed memory of ours for any other pointer,
+/// zero for a value): each answer is the first module's.
 ///
 /// The test of `exports`'s promise, the whole of a test binary of the direct crate `crate_name`: no other test of the
 /// binary serves a module of the type before it does.
@@ -2338,8 +2346,9 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
     text
 }
 
-/// Returns `data` without the codecs (`encode_*`, `decode_*`, each with its doc comment) that nothing reaches: a codec
-/// is reached when `users`, the rest of `data`, or the body of a reached codec names it.
+/// Returns `data` without the codecs (`encode_*`, `decode_*`, each with its doc comment) that nothing reaches.
+///
+/// A codec is reached when `users`, the rest of `data`, or the body of a reached codec names it.
 fn without_unused_codecs(data: &str, users: &str) -> String {
     fn words(text: &str) -> BTreeSet<String> {
         text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map(str::to_string).collect()
@@ -2419,8 +2428,10 @@ const LINE_END: char = '\n';
 mod alias_tests {
     use super::with_aliases;
 
-    /// Checks that a crate named by its alias in code gains its line after the file's comment and attributes; one named
-    /// only in a comment, in an import or as a part of no path gains none, and a file naming none is left as it is.
+    /// Checks that a crate named by its alias in code gains its line after the file's comment and attributes.
+    ///
+    /// One named only in a comment, in an import or as a part of no path gains none, and a file naming none is left as
+    /// it is.
     #[test]
     fn a_crate_named_in_code_is_imported_after_the_files_head() {
         let crates = ["a", "b", "c", "d"].map(|alias| (alias.to_string(), format!("crate_{alias}")));
@@ -2431,8 +2442,9 @@ mod alias_tests {
     }
 }
 
-/// Returns the test of every kind's answers to QueryInterface (serve.rs `*_interfaces`), run on the recorder's types:
-/// each branch's interfaces answer a table, IUnknown too, and every other interface of the set, and one nobody
+/// Returns the test of every kind's answers to QueryInterface (serve.rs `*_interfaces`), run on the recorder's types.
+///
+/// Each branch's interfaces answer a table, IUnknown too, and every other interface of the set, and one nobody
 /// declares, answer none.
 ///
 /// None for an API that serves no kind.
@@ -2504,8 +2516,9 @@ mod serialized_tests {
         assert_eq!(serialized(text), expected);
     }
 
-    /// Checks that a test is a `#[test]` line alone at the line's start, then its attributes, then its `fn` line: a
-    /// commented `#[test]` and a test inside a module are not opened.
+    /// Checks that a test is a `#[test]` line alone at the line's start, then its attributes, then its `fn` line.
+    ///
+    /// A commented `#[test]` and a test inside a module are not opened.
     #[test]
     fn every_test_and_only_a_test_is_opened_by_the_guard() {
         let text = "fn helper() {\n}\n#[test]\nfn first() {\n    one();\n}\n#[test]\n#[expect(unsafe_code, reason = \"r\")]\nfn second() {\n}\nfn after() {\n}\n// #[test]\nfn commented() {\n}\nmod inner {\n    #[test]\n    fn indented() {\n    }\n}\nfn last() {\n}\n";
@@ -2600,8 +2613,9 @@ mod checked_tests {
         });
     }
 
-    /// Checks that an out-parameter of a method that also returns a value is written from the answer's second field:
-    /// the returned value is the first (`offset`).
+    /// Checks that an out-parameter of a method that also returns a value is written from the answer's second field.
+    ///
+    /// The returned value is the first (`offset`).
     ///
     /// Made up: `IA::Get` returns a number and writes one through `pValue`.
     #[test]

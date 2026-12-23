@@ -1,9 +1,11 @@
-//! Each API's `implementation/direct` crate: the C tables, the serving glue (raw C calls in, any implementation of
-//! the traits out) and the calling glue (a raw foreign object wrapped as an implementation), method by method from
-//! the metadata, by the same rows of MAPPING.md the traits were written by. A method with a parameter of a form the
-//! glue does not carry gets an entry that refuses it (src/glue.rs `refusal`: nothing read, COM's null and zeros written
-//! through its out-parameters, E_NOTIMPL or no result answered), never a null entry; its calling form answers the same
-//! refusal, never a panic. The report lists each such method with what each glue wrote, from the same record.
+//! Each API's `implementation/direct` crate.
+//!
+//! The C tables, the serving glue (raw C calls in, any implementation of the traits out) and the calling glue (a raw
+//! foreign object wrapped as an implementation), method by method from the metadata, by the same rows of MAPPING.md the
+//! traits were written by. A method with a parameter of a form the glue does not carry gets an entry that refuses it
+//! (src/glue.rs `refusal`: nothing read, COM's null and zeros written through its out-parameters, E_NOTIMPL or no
+//! result answered), never a null entry; its calling form answers the same refusal, never a panic. The report lists
+//! each such method with what each glue wrote, from the same record.
 //!
 //! The glue trusts neither side (SPIKE.md's invariants): every structure is copied once at the size C's layout
 //! gives; every implementation call runs under `guarded` and no lock; every out-parameter is written on every path;
@@ -23,8 +25,9 @@ use crate::metadata::{Method, Param, Record, RecordKind, attribute_named};
 use crate::names::{self, NAME_LIST_SEPARATOR, REFERENCE_SUFFIX};
 use crate::rust_types::{self, DEFAULT_VALUE, EMPTY_LIST, NONE_TEXT, UNIT};
 
-/// The most elements an array parameter may hold before the glue refuses it, so that no count C passes can make
-/// it allocate without bound: the generated code names COM's bookkeeping crate's constant
+/// The most elements an array parameter may hold before the glue refuses it, so that no count C passes can make it allocate without bound.
+///
+/// The generated code names COM's bookkeeping crate's constant
 /// (templates/component-object-model-direct/implementation.rs), never the number.
 const MOST_ELEMENTS: &str = "wcontainers_component_object_model_direct::MOST_ELEMENTS";
 /// The written crates' import of the trait whose `new` makes a memory writer of the type a call infers.
@@ -34,10 +37,11 @@ const MEMORY_WRITE_LOGS_DEPENDENCY: &str = "wcontainers-memory-write-logs = { pa
 /// The manifest line of the crate of the memory writer the written implementations' own bytes take, for a crate under `implementation/`.
 const ATOMIC_INVARIANT_DEPENDENCY: &str = "wcontainers-memory-write-logs-atomic-invariant = { path = \"../../../memory-write-logs/implementation/atomic-invariant\" }";
 
-/// The most bytes a structure's field of bytes (src/api.rs `Exception::BytesField`: a shader, a cached state) may hold
-/// before either glue refuses it: a limit of its own, as such bytes are not elements, so that no length C passes can make
-/// the serving glue allocate without bound. (d3d12.h states no limit; a shader or a cached state past 16 MiB is refused.)
-/// Named as `MOST_ELEMENTS` is.
+/// The most bytes a structure's field of bytes (src/api.rs `Exception::BytesField`: a shader, a cached state) may hold before either glue refuses it.
+///
+/// A limit of its own, as such bytes are not elements, so that no length C passes can make the serving glue allocate
+/// without bound. (d3d12.h states no limit; a shader or a cached state past 16 MiB is refused.) Named as
+/// `MOST_ELEMENTS` is.
 const MOST_BYTES: &str = "wcontainers_component_object_model_direct::MOST_BYTES";
 
 /// `MOST_ELEMENTS` as a number, for the generator's own judgments and the C caller (a test checks the two agree).
@@ -56,10 +60,12 @@ fn most_of(what: &Pointed) -> &'static str {
     if matches!(what, Pointed::Bytes) { MOST_BYTES } else { MOST_ELEMENTS }
 }
 
-/// Returns the glue's limit on the count at `count` of a glued entry's parts, in both glues: `MOST_BYTES` when every
-/// array it counts is of bytes (a shader, private data: bytes, not elements, as a structure's field of bytes),
-/// `MOST_ELEMENTS` for any other array; none when it counts no array, or counts only arrays in whose count the header's
-/// range (an exception line, which the serving glue judges first) already bounds under `MOST_ELEMENTS`.
+/// Returns the glue's limit on the count at `count` of a glued entry's parts, in both glues.
+///
+/// `MOST_BYTES` when every array it counts is of bytes (a shader, private data: bytes, not elements, as a structure's
+/// field of bytes), `MOST_ELEMENTS` for any other array; none when it counts no array, or counts only arrays in whose
+/// count the header's range (an exception line, which the serving glue judges first) already bounds under
+/// `MOST_ELEMENTS`.
 fn count_limit(glued: &Glued, count: usize) -> Option<&'static str> {
     let counted: Vec<(bool, bool)> = glued
         .parts
@@ -127,18 +133,21 @@ struct Coded {
     texts: Vec<(String, String, u64, bool)>,
     /// Each field's name in the record's Rust form, in order.
     fields: Vec<String>,
-    /// The record's GPU addresses (the line of src/api.rs, `AddressOf`): each field's name, what the system reads from it,
-    /// the field whose zero leaves it unused, its offset, and whether the size field it reads (`Need::Field`) is already a
-    /// UINT64. A record holding any is generic over its addresses: it crosses as
-    /// `<u64>`, and each glue maps its addresses to or from the trait's `GpuAddress`.
+    /// The record's GPU addresses (the line of src/api.rs, `AddressOf`).
+    ///
+    /// Each field's name, what the system reads from it, the field whose zero leaves it unused, its offset, and whether
+    /// the size field it reads (`Need::Field`) is already a UINT64. A record holding any is generic over its addresses:
+    /// it crosses as `<u64>`, and each glue maps its addresses to or from the trait's `GpuAddress`.
     addresses: Vec<(String, crate::api::Need, Option<String>, u64, bool)>,
-    /// The fields, at any depth of the structures it holds by value, that point at memory of their own or are an object
-    /// (`Indirect`): a structure holding any crosses only as a structure passed in, each such field followed by the
-    /// serving glue and pointed at a copy of the calling glue's own.
+    /// The fields, at any depth of the structures it holds by value, that point at memory of their own or are an object (`Indirect`).
+    ///
+    /// A structure holding any crosses only as a structure passed in, each such field followed by the serving glue and
+    /// pointed at a copy of the calling glue's own.
     indirect: Vec<Indirect>,
-    /// For a structure whose union's member a field picks (src/api.rs `Selected`): its decoder answers none for a value
-    /// that picks no member, each object of the member left none; `objects_of_<ident>` gives a value's objects with their
-    /// offsets in C's bytes, and `fill_<ident>` sets them.
+    /// For a structure whose union's member a field picks (src/api.rs `Selected`).
+    ///
+    /// Its decoder answers none for a value that picks no member, each object of the member left none;
+    /// `objects_of_<ident>` gives a value's objects with their offsets in C's bytes, and `fill_<ident>` sets them.
     selected: Option<Selected>,
 }
 
@@ -162,8 +171,10 @@ enum Limited {
     Count,
     /// A structure whose field at this Rust path (`vs.shader_bytecode`) points at elements: the elements the suite puts there, repeated to `at`.
     Field(String),
-    /// An argument the drive sets to this expression: the start of a count a header's range bounds with its start (zero,
-    /// so that the count alone reaches the range's end).
+    /// An argument the drive sets to this expression.
+    ///
+    /// The start of a count a header's range bounds with its start (zero, so that the count alone reaches the range's
+    /// end).
     Value(String),
 }
 
@@ -204,8 +215,10 @@ enum Part {
     ObjectIn { optional: bool, kinds: Vec<usize>, enum_path: Option<String> },
     /// An array of values and the index of its count; `as_option` when the trait takes it as an `Option` (bytes `_opt_`).
     ValuesIn { count: usize, element: Box<Part>, size: u64, optional: bool, as_option: bool },
-    /// An array of objects, each may be null, and the index of its count; of one kind, or (with `enum_path`, the trait's
-    /// `<Interface>Ref`) of any of several kinds that derive the interface.
+    /// An array of objects, each may be null, and the index of its count.
+    ///
+    /// Of one kind, or (with `enum_path`, the trait's `<Interface>Ref`) of any of several kinds that derive the
+    /// interface.
     ObjectsIn { count: usize, kinds: Vec<usize>, enum_path: Option<String>, optional: bool },
     /// A count another parameter names, dropped from the trait: C's type of it as Rust names it, `c`.
     Count { c: String },
@@ -214,14 +227,18 @@ enum Part {
     StructOut { coded: Coded },
     /// `void*` written by the callee, with the index of its byte count; the trait passes `&impl VolatileBytes`.
     BytesOut { count: usize, optional: bool },
-    /// Initial data (an exception line): one record, or one per subresource, of the description at index `desc`;
-    /// each record's bytes field is read-only, of the length the shape's rule gives.
+    /// Initial data (an exception line): one record, or one per subresource, of the description at index `desc`.
+    ///
+    /// Each record's bytes field is read-only, of the length the shape's rule gives.
     InitialData { desc: usize, shape: Shape, per_subresource: bool, size: u64, bytes_at: u64, pitch_at: u64, slice_at: u64, path: String, fields: [String; 3] },
-    /// Memory lent until a later call (an exception line): Map's record out, with the indices of the resource and the
-    /// subresource, and the names of the record's three fields.
+    /// Memory lent until a later call (an exception line).
+    ///
+    /// Map's record out, with the indices of the resource and the subresource, and the names of the record's three
+    /// fields.
     LentOut { coded: Coded, resource: usize, subresource: usize, fields: [String; 3] },
-    /// Memory lent until a later call (the Mapped line): the `void**` the system writes the memory's address through, with
-    /// the index of the subresource; the trait returns the top trait's `Mapped`.
+    /// Memory lent until a later call (the Mapped line): the `void**` the system writes the memory's address through, with the index of the subresource.
+    ///
+    /// The trait returns the top trait's `Mapped`.
     MappedOut { subresource: usize },
     /// An `IUnknown*` in: one of the API's kinds, or any other COM object.
     UnknownIn { optional: bool },
@@ -235,8 +252,9 @@ enum Part {
     FixedIn { element: Box<Part>, length: u64, size: u64, optional: bool },
     /// A fixed array out (`CountConst`): `length` elements of `size` bytes each.
     FixedOut { element: Box<Part>, length: u64, size: u64 },
-    /// An array of values the callee writes, and the index of its count: passed by value (kept in the trait), or by
-    /// pointer (in, the room C gave; out, how many were written).
+    /// An array of values the callee writes, and the index of its count.
+    ///
+    /// Passed by value (kept in the trait), or by pointer (in, the room C gave; out, how many were written).
     ValuesOut { count: usize, element: Box<Part>, size: u64, by_pointer: bool },
     /// An array of objects the callee writes, each one reference handed over or null, and the index of its count, passed by value.
     ObjectsOut { count: usize, kind: usize },
@@ -244,21 +262,26 @@ enum Part {
     CountByPointer,
     /// A text in (`PSTR` or `PWSTR` by value, `In`): units ending at the first zero unit, copied once by the serving glue; the trait's `&CStr` or `&[u16]`.
     TextIn { wide: bool, optional: bool },
-    /// Bytes uploaded into a subresource (an exception line): the indices of the resource, the subresource, the box and
-    /// the two pitches their length follows from; the trait's `&[u8]`.
+    /// Bytes uploaded into a subresource (an exception line).
+    ///
+    /// The indices of the resource, the subresource, the box and the two pitches their length follows from; the trait's
+    /// `&[u8]`.
     Upload { resource: usize, subresource: usize, region: usize, row_pitch: usize, depth_pitch: usize },
-    /// A descriptor (the descriptor line of src/api.rs): C's handle by value (the address, a `u64`), or by pointer to one
-    /// (`optional`: null for none); of a heap of type `heap_type`, or with `gpu` a GPU descriptor handle, of a shader-visible
-    /// heap of any type. The trait's `Descriptor { heap, index }`.
+    /// A descriptor (the descriptor line of src/api.rs): C's handle by value (the address, a `u64`), or by pointer to one (`optional`: null for none).
+    ///
+    /// Of a heap of type `heap_type`, or with `gpu` a GPU descriptor handle, of a shader-visible heap of any type. The
+    /// trait's `Descriptor { heap, index }`.
     Descriptor { heap_type: i32, by_pointer: bool, optional: bool, gpu: bool },
-    /// A list of descriptors (the descriptor line): the indices of its count and of its range flag, at most `most` (the
-    /// path of the API's constant), of a heap
-    /// of type `heap_type`. The trait's `&[Descriptor]`.
+    /// A list of descriptors (the descriptor line).
+    ///
+    /// The indices of its count and of its range flag, at most `most` (the path of the API's constant), of a heap of
+    /// type `heap_type`. The trait's `&[Descriptor]`.
     Descriptors { count: usize, range: usize, heap_type: i32, most: String },
     /// A list of descriptors' range flag (a BOOL): whether the list is that many from the one given; dropped from the trait.
     RangeFlag,
-    /// A GPU address by value (the GPU address line of src/api.rs): C's `u64`, the trait's `GpuAddress { resource, offset }`,
-    /// from which the system reads what `need` says.
+    /// A GPU address by value (the GPU address line of src/api.rs).
+    ///
+    /// C's `u64`, the trait's `GpuAddress { resource, offset }`, from which the system reads what `need` says.
     Address { need: crate::api::Need },
 }
 
@@ -293,8 +316,10 @@ impl Writes {
     }
 }
 
-/// The entry of a method no form of the glue carries: its C types by calling convention only, what it writes through
-/// each parameter (out-pointers nulled, values out zeroed, nothing read), and the refusal it answers.
+/// The entry of a method no form of the glue carries.
+///
+/// Its C types by calling convention only, what it writes through each parameter (out-pointers nulled, values out
+/// zeroed, nothing read), and the refusal it answers.
 #[derive(Clone)]
 pub(super) struct Refusal {
     /// Each parameter after `this`: its name in the metadata, its C type, and what the entry writes through it.
@@ -307,8 +332,9 @@ pub(super) struct Refusal {
     pub(super) stated: String,
 }
 
-/// What each glue does with one method, recorded when its text is written: the report is printed from this, so that
-/// the report and the glue cannot disagree.
+/// What each glue does with one method, recorded when its text is written.
+///
+/// The report is printed from this, so that the report and the glue cannot disagree.
 #[derive(Clone, Default)]
 pub(super) struct Outcome {
     /// Why no form of the glue carries it, if none does.
@@ -332,6 +358,7 @@ enum ValueForm {
 const GUID_ABI: &str = "component_object_model_direct::GuidAbi";
 
 /// What the glue writes for one method.
+///
 /// A count with a range: the count's index, the most, the start's index, the keep value, and the indices the keep value
 /// leaves unread.
 type CountRange = (usize, u32, Option<usize>, Option<u32>, Vec<usize>);
@@ -345,8 +372,10 @@ struct Glued {
     returned: Option<Part>,
     /// The status of success that means not yet ready, nothing written (a not-yet exception line).
     not_yet: Option<i32>,
-    /// A structure returned by value: in the C form of a COM method (d3d12.h's `RetVal`) the caller passes a pointer to
-    /// it after `this`, which the method fills and returns; it is the first part, a structure out.
+    /// A structure returned by value.
+    ///
+    /// In the C form of a COM method (d3d12.h's `RetVal`) the caller passes a pointer to it after `this`, which the
+    /// method fills and returns; it is the first part, a structure out.
     returns_pointer: bool,
 }
 
@@ -371,8 +400,10 @@ pub(super) struct Writer<'g, 'a> {
     struct_values: RefCell<BTreeMap<String, String>>,
     /// For the recorder's known answers: the set's structures and enumerations, read from the interface crates.
     shapes: RefCell<hostile::Shapes>,
-    /// While the conformance suite writes one call: the kinds its arguments (and receiver) named so far, so that a kind
-    /// named again takes the suite's second object of it (none while any other writer writes a call).
+    /// While the conformance suite writes one call.
+    ///
+    /// The kinds its arguments (and receiver) named so far, so that a kind named again takes the suite's second object
+    /// of it (none while any other writer writes a call).
     seconds: RefCell<Option<Vec<usize>>>,
     /// Whether the codecs also write, per crate, a test of each mirror's offsets and size against the generator's own
     /// (the mirror-check build, never the crates the repository keeps).
@@ -393,8 +424,10 @@ pub(super) struct Writer<'g, 'a> {
     listed_paths: RefCell<Vec<(String, String)>>,
     /// Every random choice the arguments of the methods of the hostile crate being written have, by the method's place (`CHOICES`).
     listed_choices: RefCell<Vec<(String, choices::Choice)>>,
-    /// While the conformance suite is written: each method it compares no answer of, with the kind it is called on (none
-    /// for an export), in the order met (src/glue_hostile.rs `compared`).
+    /// While the conformance suite is written.
+    ///
+    /// Each method it compares no answer of, with the kind it is called on (none for an export), in the order met
+    /// (src/glue_hostile.rs `compared`).
     pub(super) not_compared: RefCell<Vec<(String, Option<usize>)>>,
     /// While the conformance suite writes the calls of a kind: that kind (none for the exports).
     suite_kind: std::cell::Cell<Option<usize>>,
@@ -827,10 +860,10 @@ impl<'g, 'a> Writer<'g, 'a> {
         let _ = writeln!(self.codecs.borrow_mut(), "/// The offsets in `{}` of {}, each with its count's or length's (zero for an object).\npub(crate) const POINTED_{}: [(usize, usize); {}] = [{}];\n", coded.mirror, labels.join(NAME_LIST_SEPARATOR), coded.ident.to_ascii_uppercase(), offsets.len(), offsets.join(NAME_LIST_SEPARATOR));
     }
 
-    /// Returns what a field of `record` points at, when it points at memory of its own or is an object (an `Indirect`):
-    /// an object of one kind of the set; bytes of the length an exception line names (src/api.rs
-    /// `Exception::BytesField`); or an array of primitives or of structures C lays out, its count the field its
-    /// `NativeArrayInfo` names, which counts it alone.
+    /// Returns what a field of `record` points at, when it points at memory of its own or is an object (an `Indirect`): an object of one kind of the set.
+    ///
+    /// Bytes of the length an exception line names (src/api.rs `Exception::BytesField`); or an array of primitives or
+    /// of structures C lays out, its count the field its `NativeArrayInfo` names, which counts it alone.
     ///
     /// With the name of the count or length field. An error for a pointer of any other form (the record is then no form
     /// the glues carry); none for a field that is neither.
@@ -880,8 +913,9 @@ impl<'g, 'a> Writer<'g, 'a> {
         self.codec_of(&named_key)
     }
 
-    /// Returns the byte form of the record nested in `outer` (whose Rust name is `outer_name`) named `name`, named
-    /// after `outer`; none where `outer` nests no such record or the glues carry no form of it.
+    /// Returns the byte form of the record nested in `outer` (whose Rust name is `outer_name`) named `name`, named after `outer`.
+    ///
+    /// None where `outer` nests no such record or the glues carry no form of it.
     fn nested_codec(&self, outer: &Record, outer_name: &str, name: &str) -> Option<Coded> {
         let nested = outer.nested.iter().find(|nested| nested.name == name)?;
         let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
@@ -891,8 +925,9 @@ impl<'g, 'a> Writer<'g, 'a> {
         self.codec(nested, &path, &ident, &rust)
     }
 
-    /// Returns the type a field of `ty` has in a record's `#[repr(C)]` mirror: C's primitive, the mirror of a record,
-    /// an array of those; none where the byte forms have no reading either.
+    /// Returns the type a field of `ty` has in a record's `#[repr(C)]` mirror: C's primitive, the mirror of a record, an array of those.
+    ///
+    /// None where the byte forms have no reading either.
     fn mirror_type(&self, ty: &Type, outer: &Record, outer_name: &str) -> Option<String> {
         if let Some(p) = primitive(ty) {
             return (p != rust_types::BOOL).then(|| p.to_string());
@@ -1072,14 +1107,17 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
     }
 
-    /// Returns a heap type of the descriptor line as the glue writes it: its enumeration's constant's value
-    /// (`...RTV.0`), or the number where no constant has it.
+    /// Returns a heap type of the descriptor line as the glue writes it.
+    ///
+    /// Its enumeration's constant's value (`...RTV.0`), or the number where no constant has it.
     fn heap_type_value(&self, heap_type: i32) -> String {
         self.g.heap_type_constant(heap_type).map_or(heap_type.to_string(), |constant| format!("{constant}.0"))
     }
 
-    /// Returns the kinds an interface pointer may be, and the path of its `Ref` enum when there are several; an error
-    /// for an interface no kind of the set is (one left out to another API), which the trait does not carry either.
+    /// Returns the kinds an interface pointer may be, and the path of its `Ref` enum when there are several.
+    ///
+    /// An error for an interface no kind of the set is (one left out to another API), which the trait does not carry
+    /// either.
     fn object_kinds(&self, interface_key: &Key) -> Result<(Vec<usize>, Option<String>), String> {
         let kinds = self.g.kinds_deriving(interface_key);
         if kinds.is_empty() || !self.g.interface_api.contains_key(interface_key) {
@@ -1090,8 +1128,9 @@ impl<'g, 'a> Writer<'g, 'a> {
         Ok((kinds, enum_path))
     }
 
-    /// Returns whether a record holds only integers (no float, at any depth): passed by value as one integer of its
-    /// size by both x64 calling conventions when it is 1, 2, 4 or 8 bytes.
+    /// Returns whether a record holds only integers (no float, at any depth).
+    ///
+    /// Passed by value as one integer of its size by both x64 calling conventions when it is 1, 2, 4 or 8 bytes.
     fn integer_record(&self, record: &Record) -> bool {
         record.fields.iter().all(|field| match primitive(&field.ty) {
             Some(p) => !p.starts_with('f'),
@@ -1135,9 +1174,10 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
     }
 
-    /// Returns the entry of a method a form of the glue does not carry: every parameter by its calling convention only,
-    /// and what it writes: COM's null through each out-pointer to one object or pointer, zero bytes through each value
-    /// out of a fixed size, nothing through arrays and bytes (no count of them is trusted) or anything else.
+    /// Returns the entry of a method a form of the glue does not carry: every parameter by its calling convention only, and what it writes.
+    ///
+    /// COM's null through each out-pointer to one object or pointer, zero bytes through each value out of a fixed size,
+    /// nothing through arrays and bytes (no count of them is trusted) or anything else.
     ///
     /// An error names a parameter or return whose calling convention the glue does not know; the generator fails on it,
     /// for a table never holds a null entry.
@@ -1566,9 +1606,11 @@ fn times(count: &str, size: &str) -> String {
     if size == "1" { count.to_string() } else { format!("{count} * {size}") }
 }
 
-/// Returns the size of one element of `size` bytes as the generated text names it: `size_of` of the type it is read and
-/// written as (a value's Rust primitive, COM's GUID mirror, a structure's `#[repr(C)]` mirror), so that the size comes
-/// from a type and no number stands alone; the number for an element of no such type.
+/// Returns the size of one element of `size` bytes as the generated text names it.
+///
+/// `size_of` of the type it is read and written as (a value's Rust primitive, COM's GUID mirror, a structure's
+/// `#[repr(C)]` mirror), so that the size comes from a type and no number stands alone; the number for an element of no
+/// such type.
 fn size_text(element: &Part, size: u64) -> String {
     match element {
         Part::Value { c, .. } if primitive_size(c) == Some(size) || c == GUID_ABI => format!("size_of::<{c}>()"),
@@ -1583,8 +1625,9 @@ fn size_argument(element: &Part, size: u64) -> String {
     if text.starts_with("size_of") { format!("{{ {text} }}") } else { text }
 }
 
-/// Returns the size in bytes of the Rust primitive named `c`, as the generated code (on a 64-bit target, the
-/// metadata's) lays it out; none for any other name.
+/// Returns the size in bytes of the Rust primitive named `c`, as the generated code (on a 64-bit target, the metadata's) lays it out.
+///
+/// None for any other name.
 fn primitive_size(c: &str) -> Option<u64> {
     let (size, _) = rust_types::number_layout(c)?;
     u64::try_from(size).ok()
@@ -1757,9 +1800,10 @@ fn uint64_refusals(found: Vec<(String, String)>, judged: &[(&str, &str, crate::a
         .collect()
 }
 
-/// Finds every UINT64 `ty` reaches among `records`, as (method or structure, parameter or field): the type itself (a
-/// parameter of `owner` named `name`), what it points at, each element of a fixed array, and the fields of each
-/// structure or union it holds, once per structure (`seen`).
+/// Finds every UINT64 `ty` reaches among `records`, as (method or structure, parameter or field).
+///
+/// The type itself (a parameter of `owner` named `name`), what it points at, each element of a fixed array, and the
+/// fields of each structure or union it holds, once per structure (`seen`).
 fn uint64s(records: &BTreeMap<Key, Record>, owner: &str, name: &str, ty: &Type, seen: &mut BTreeSet<String>, found: &mut Vec<(String, String)>) {
     match ty {
         Type::U64 | Type::I64 | Type::USize | Type::ISize => found.push((owner.to_string(), name.to_string())),
@@ -1787,8 +1831,9 @@ fn same_present(one: Option<usize>, other: Option<usize>) -> bool {
     one.is_some() && one == other
 }
 
-/// Returns whether an object argument of `kinds` is judged by its device: some kind, and every one of them in `judged`
-/// (an argument of no kind is judged by nothing).
+/// Returns whether an object argument of `kinds` is judged by its device.
+///
+/// Some kind, and every one of them in `judged` (an argument of no kind is judged by nothing).
 fn all_judged(kinds: &[usize], judged: &BTreeSet<usize>) -> bool {
     !kinds.is_empty() && kinds.iter().all(|kind| judged.contains(kind))
 }
@@ -2088,9 +2133,11 @@ mod by_value_tests {
         }
     }
 
-    /// Checks that a value passed by its calling convention alone: a record of integers only (in arrays, nested
-    /// records, records it names, and typedefs of a number) as the unsigned integer of its 1, 2, 4 or 8 bytes; a record
-    /// holding a float, or of another size, fails; a text typedef is a pointer to bytes; COM's status by value fails.
+    /// Checks that a value passed by its calling convention alone.
+    ///
+    /// A record of integers only (in arrays, nested records, records it names, and typedefs of a number) as the
+    /// unsigned integer of its 1, 2, 4 or 8 bytes; a record holding a float, or of another size, fails; a text typedef
+    /// is a pointer to bytes; COM's status by value fails.
     ///
     /// Made up: records of the namespace `Made`, and the Foundation typedefs PSTR and HRESULT as the header declares them.
     #[test]
@@ -2432,8 +2479,9 @@ mod made_up_tests {
         });
     }
 
-    /// Checks that a GUID by pointer, in or out, is COM's `Guid` laid out in its 16 bytes, holding no text, field, GPU
-    /// address, pointer or picked member; a GUID by value is COM's `Guid` crossing as its C form.
+    /// Checks that a GUID by pointer, in or out, is COM's `Guid` laid out in its 16 bytes, holding no text, field, GPU address, pointer or picked member.
+    ///
+    /// A GUID by value is COM's `Guid` crossing as its C form.
     ///
     /// Made up: a method `M` taking a `const GUID*` in and a `GUID*` out, and one taking a GUID by value.
     #[test]
@@ -2530,9 +2578,10 @@ mod made_up_tests {
         Method { name: name.to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() }
     }
 
-    /// Checks that a refusing entry writes through each pointer out only and not counted: null for an object of the set
-    /// or not, or for an address (a pointer to a pointer); zeros of a value's size; nothing through a pointer to void,
-    /// one in, or one counted.
+    /// Checks that a refusing entry writes through each pointer out only and not counted.
+    ///
+    /// Null for an object of the set or not, or for an address (a pointer to a pointer); zeros of a value's size;
+    /// nothing through a pointer to void, one in, or one counted.
     ///
     /// Made up: in COM's set, a method out-pointing at IStream (an interface of IUnknown's namespace outside the set), at
     /// IUnknown, at a pointer, at a `u32` and at void, and in-pointing and counted-pointing at a `u32`.
@@ -2586,8 +2635,9 @@ mod made_up_tests {
         });
     }
 
-    /// Checks that a pointer the callee writes through is one out only, or in and out to memory that is not const: an
-    /// array it writes is an array out, any other an array in, and an array of void is bytes in or refused out; a
+    /// Checks that a pointer the callee writes through is one out only, or in and out to memory that is not const.
+    ///
+    /// An array it writes is an array out, any other an array in, and an array of void is bytes in or refused out; a
     /// structure both in and out is refused.
     ///
     /// Made up: in COM's set, a method counting `u32` arrays by its first parameter: in to memory that is not const, out
@@ -2625,10 +2675,11 @@ mod made_up_tests {
         });
     }
 
-    /// Checks that the counting rules of a method's parameters, each refusing what it does not carry: a count of an
-    /// array in and out is dropped from the trait; a count by pointer is a UINT; an interface out takes the nearest
-    /// GUID by pointer before it as its id; an array out counted by pointer is carried only as the method's one out; a
-    /// not-yet line needs a status and no out.
+    /// Checks that the counting rules of a method's parameters, each refusing what it does not carry.
+    ///
+    /// A count of an array in and out is dropped from the trait; a count by pointer is a UINT; an interface out takes
+    /// the nearest GUID by pointer before it as its id; an array out counted by pointer is carried only as the method's
+    /// one out; a not-yet line needs a status and no out.
     ///
     /// Made up: in the Direct3D 11 set, methods `M` of COM's set of each shape, and a method `GetData` returning nothing
     /// at Direct3D 11's not-yet line (`ID3D11DeviceContext::GetData`).

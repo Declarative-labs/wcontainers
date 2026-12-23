@@ -1,5 +1,7 @@
-//! The hostile C caller (AC3): a C program, written from the same tables the serving glue fills, that calls every
-//! entry of every table and every export with raw pointers and counts of its own choosing, as any C program may.
+//! The hostile C caller (AC3).
+//!
+//! A C program, written from the same tables the serving glue fills, that calls every entry of every table and every
+//! export with raw pointers and counts of its own choosing, as any C program may.
 //!
 //! What it passes stays inside the C contract the serving glue's marks rest on (each pointer null or covering what
 //! the metadata says it covers, for the count C chose), and is hostile everywhere else: `this` null, released
@@ -34,8 +36,10 @@ const MOST_BYTES: u64 = super::MOST_BYTES_NUMBER;
 /// The serving glue's limit on a text, its zero unit included (component-object-model's pointers.rs `MOST_TEXT_UNITS`; a test checks the two agree).
 const MOST_TEXT_UNITS: u64 = 1 << 16;
 
-/// A count or a text a call of the C caller draws, in the order it draws them: the serving glue's limit on it (the most
-/// elements, bytes or units it takes; none when it keeps none), and what it is, for the report.
+/// A count or a text a call of the C caller draws, in the order it draws them.
+///
+/// The serving glue's limit on it (the most elements, bytes or units it takes; none when it keeps none), and what it
+/// is, for the report.
 struct Pick {
     most: Option<u64>,
     what: String,
@@ -57,8 +61,9 @@ const COUNTED: [&str; 33] = [
     "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped", "addresses_passed", "failed_outs", "failed_out_wrong", "null_riids", "null_riid_accepted",
 ];
 
-/// The bit of a case's word in `answered` (caller.c) that says the case was called with its checked description zeroed;
-/// the bits below it are its out-pointers' (bit n: a call with out-pointer n null succeeded).
+/// The bit of a case's word in `answered` (caller.c) that says the case was called with its checked description zeroed.
+///
+/// The bits below it are its out-pointers' (bit n: a call with out-pointer n null succeeded).
 const CHECKED_BIT: u32 = 32;
 /// The bit of a word of `answered` set when a case or export reached its answer with its interface id passed null.
 const NULL_RIID_BIT: u32 = 33;
@@ -81,8 +86,9 @@ fn takes_riid(glued: &Glued) -> bool {
     glued.parts.iter().any(|(_, part)| matches!(part, Part::Riid | Part::InterfaceOut { .. }))
 }
 
-/// What the C caller can come to hold, worked out from what each entry and export it calls hands out: the cases of an
-/// interface no object it can hold answers are never reached, whatever the run.
+/// What the C caller can come to hold, worked out from what each entry and export it calls hands out.
+///
+/// The cases of an interface no object it can hold answers are never reached, whatever the run.
 struct Reach {
     /// Per case, whether some object the caller can hold answers its interface.
     reachable: Vec<bool>,
@@ -130,8 +136,9 @@ struct Caller {
     limits: Vec<Limit>,
 }
 
-/// A limit of the serving glue on a count or a text a case (or an export, numbered after the cases) draws: the case, its
-/// name, the pick's number in its call, the limit, and what is drawn.
+/// A limit of the serving glue on a count or a text a case (or an export, numbered after the cases) draws.
+///
+/// The case, its name, the pick's number in its call, the limit, and what is drawn.
 struct Limit {
     which: usize,
     name: String,
@@ -147,8 +154,10 @@ struct Plan {
 }
 
 impl Writer<'_, '_> {
-    /// Returns one call of a table entry or an export, as C code inside a `case`: the arguments chosen, the call
-    /// through the function read from the table (or the export's address), and what it handed out kept.
+    /// Returns one call of a table entry or an export, as C code inside a `case`.
+    ///
+    /// The arguments chosen, the call through the function read from the table (or the export's address), and what it
+    /// handed out kept.
     fn c_call(&self, plan: &Plan, glued: &Glued, method: &Method, place: &str, function: &str, this: Option<&str>) -> Result<(String, Vec<Pick>), String> {
         let (parameters, returned) = self.c_signature(glued);
         let mut types: Vec<String> = Vec::new();
@@ -681,8 +690,10 @@ impl Writer<'_, '_> {
         glued.parts.iter().zip(&method.params).any(|((_, part), param)| matches!(part, Part::StructIn { .. }) && self.checked_param(place, &param.name))
     }
 
-    /// Returns the kinds of object a glued entry or export of `api` can hand out: its objects out, and for an interface
-    /// asked by its id any kind of the API (the API's `UnknownObject`, asked for that id).
+    /// Returns the kinds of object a glued entry or export of `api` can hand out.
+    ///
+    /// Its objects out, and for an interface asked by its id any kind of the API (the API's `UnknownObject`, asked for
+    /// that id).
     fn kinds_made(&self, glued: &Glued, api: usize) -> Vec<usize> {
         let mut made = Vec::new();
         for (_, part) in &glued.parts {
@@ -724,8 +735,10 @@ impl Writer<'_, '_> {
         keys.iter().filter_map(|key| plan.index.get(key).copied()).collect()
     }
 
-    /// Returns, from the exports, what the caller can come to hold: every interface of every kind made, and what the
-    /// entries of those interfaces make in turn, until nothing more is made.
+    /// Returns, from the exports, what the caller can come to hold.
+    ///
+    /// Every interface of every kind made, and what the entries of those interfaces make in turn, until nothing more is
+    /// made.
     fn reach(&self, plan: &Plan, case_interface: &[usize], case_makes: &[Vec<usize>], export_makes: &[usize]) -> Reach {
         let g = self.g;
         let is_a = |have: usize, want: usize| g.bases_of(&plan.interfaces[have]).iter().any(|base| plan.index.get(base) == Some(&want));
@@ -750,9 +763,10 @@ impl Writer<'_, '_> {
         Reach { reachable, unreachable_interfaces }
     }
 
-    /// Returns the APIs whose hostile crates count the calls they are asked (src/glue_hostile.rs HOSTILE_ASKED): the
-    /// API of each case and export of the C caller with an out-pointer through which, passed null, the call goes on and
-    /// hands out nothing, whose null sweep reads that count.
+    /// Returns the APIs whose hostile crates count the calls they are asked (src/glue_hostile.rs HOSTILE_ASKED).
+    ///
+    /// The API of each case and export of the C caller with an out-pointer through which, passed null, the call goes on
+    /// and hands out nothing, whose null sweep reads that count.
     ///
     /// Worked out once from the C caller itself.
     pub(super) fn asked_apis(&self) -> Result<BTreeSet<usize>, String> {
@@ -794,12 +808,12 @@ impl Writer<'_, '_> {
     }
 }
 
-/// The four kinds of out-pointer the header's annotation gives, read from the metadata's flags and attributes alone (no
-/// part of the glue): in and out (`_Inout_`); an array whose length another parameter holds (`_Out_writes_(n)`,
-/// `_Out_writes_bytes_(n)`: `NativeArrayInfo`'s `CountParamIndex`, or `MemorySize`; no parameter of the sets is counted by a
-/// field, `CountFieldName`, which only fields are); an array of a
-/// fixed length (`NativeArrayInfo`'s `CountConst`); else a single one (`_Out_`). Checked in that order: the first that
-/// holds is the kind.
+/// The four kinds of out-pointer the header's annotation gives, read from the metadata's flags and attributes alone (no part of the glue).
+///
+/// In and out (`_Inout_`); an array whose length another parameter holds (`_Out_writes_(n)`, `_Out_writes_bytes_(n)`:
+/// `NativeArrayInfo`'s `CountParamIndex`, or `MemorySize`; no parameter of the sets is counted by a field,
+/// `CountFieldName`, which only fields are); an array of a fixed length (`NativeArrayInfo`'s `CountConst`); else a
+/// single one (`_Out_`). Checked in that order: the first that holds is the kind.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum OutKind {
     Single,
@@ -890,8 +904,9 @@ fn optional_outs(method: &Method) -> Vec<(u32, OutKind)> {
         .collect()
 }
 
-/// Returns the bytes a value out of a fixed size writes (a value, a structure, a fixed array), which the comparing
-/// sweep compares; none for any other part.
+/// Returns the bytes a value out of a fixed size writes (a value, a structure, a fixed array), which the comparing sweep compares.
+///
+/// None for any other part.
 fn fixed_out_size(part: &Part) -> Option<u64> {
     match part {
         Part::ValueOut { size, .. } => Some(*size),
@@ -915,9 +930,10 @@ fn is_out_pointer(part: &Part) -> bool {
     matches!(part, Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::MappedOut { .. } | Part::FixedOut { .. } | Part::BytesOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } | Part::CountByPointer)
 }
 
-/// Returns a call of an entry that refuses its method: arguments of the right types and any values where it reads and
-/// writes nothing, an out-buffer of exactly the size it writes where it writes (null now and then), its answer checked
-/// and what it wrote checked to be COM's null or zeros.
+/// Returns a call of an entry that refuses its method.
+///
+/// Arguments of the right types and any values where it reads and writes nothing, an out-buffer of exactly the size it
+/// writes where it writes (null now and then), its answer checked and what it wrote checked to be COM's null or zeros.
 fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Result<String, String> {
     let mut c_types = vec!["void *".to_string()];
     let mut args = vec!["this".to_string()];
@@ -962,8 +978,9 @@ fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Resul
 }
 
 impl Writer<'_, '_> {
-    /// Returns a case of an entry the serving glue answers itself (the descriptor line's start or increment): the call,
-    /// its answer kept (a start, for descriptors to come) and checked against what the line promises.
+    /// Returns a case of an entry the serving glue answers itself (the descriptor line's start or increment).
+    ///
+    /// The call, its answer kept (a start, for descriptors to come) and checked against what the line promises.
     fn answered_call(&self, place: &str, refusal: &super::Refusal, function: &str) -> Result<String, String> {
         let mut text = String::new();
         if self.answers_address(place) {
@@ -1218,12 +1235,13 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     Ok(line)
 }
 
-/// The self-test's stand-in entries (`hostile_c_self_test`), cases of `call_slot` past every real case and export: each
-/// writes a value through its out-pointer 1, and through its out-pointer 0 when given. `SELF_HONEST` asks its
+/// The self-test's stand-in entries (`hostile_c_self_test`), cases of `call_slot` past every real case and export.
+///
+/// Each writes a value through its out-pointer 1, and through its out-pointer 0 when given. `SELF_HONEST` asks its
 /// implementation (a count of C's own) on every call and succeeds; `SELF_SKIPS` skips it when out-pointer 0 is null;
 /// `SELF_FAILS` fails when out-pointer 0 is null; `SELF_ZEROES` writes zero through out-pointer 1 when out-pointer 0 is
-/// null; `SELF_ODD` asks its implementation only when out-pointer 0 is null; `SELF_ALONE` has no out-pointer 1; `SELF_LATE`
-/// writes out-pointer 1 only when out-pointer 0 is null.
+/// null; `SELF_ODD` asks its implementation only when out-pointer 0 is null; `SELF_ALONE` has no out-pointer 1;
+/// `SELF_LATE` writes out-pointer 1 only when out-pointer 0 is null.
 const SELF_CASES: &str = r#"    case SELF_HONEST:
     case SELF_SKIPS:
     case SELF_FAILS:
@@ -2242,8 +2260,10 @@ mod tests {
         assert_eq!(null_answered(&glued(vec![value(); 33]), &method(thirty_three_in), "I::M"), Ok(0), "a value past 32 bits is no out-pointer");
     }
 
-    /// Checks that the kinds a call's parts make: an array of objects out its one kind, a bound object out the kind its
-    /// API's line binds, and nothing for a name or an API no line binds.
+    /// Checks that the kinds a call's parts make.
+    ///
+    /// An array of objects out its one kind, a bound object out the kind its API's line binds, and nothing for a name
+    /// or an API no line binds.
     ///
     /// Made up: parts over the Direct3D 11 set (with DXGI). Its one Binds line (src/api.rs) binds DXGI's `Buffer` to
     /// ID3D11Texture2D.

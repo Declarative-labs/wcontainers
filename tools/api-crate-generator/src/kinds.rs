@@ -416,8 +416,10 @@ impl Classifier<'_, '_> {
         kind
     }
 
-    /// Finds what in `kind` the calling glue cannot pass by its rule: a trusted part, memory lent until later with no
-    /// line, or an enumeration in memory passed in whose judgment the glue checks only on a parameter by value.
+    /// Finds what in `kind` the calling glue cannot pass by its rule.
+    ///
+    /// A trusted part, memory lent until later with no line, or an enumeration in memory passed in whose judgment the
+    /// glue checks only on a parameter by value.
     fn refusals(&self, kind: &Kind, in_memory: bool, seen: &mut BTreeSet<String>, found: &mut Vec<String>) {
         match kind {
             Kind::Trusted(what) => found.push(what.clone()),
@@ -529,8 +531,9 @@ fn counts_of(method: &Method) -> BTreeSet<usize> {
     counts
 }
 
-/// Classifies every method the set carries; a type of no kind, an enumeration not judged, an interface whose effects
-/// are not judged, or a stale row fails.
+/// Classifies every method the set carries.
+///
+/// A type of no kind, an enumeration not judged, an interface whose effects are not judged, or a stale row fails.
 pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
     let classifier = Classifier { g, structures: RefCell::new(BTreeMap::new()), enumerations: RefCell::new(BTreeMap::new()), unlinked: RefCell::new(BTreeSet::new()), failures: RefCell::new(Vec::new()) };
     let places = carried(g);
@@ -769,8 +772,9 @@ fn test_sources(out: &Path) -> String {
     text
 }
 
-/// Returns whether every function of the API's calling glue named for `method` holds no `unsafe` (no call out), and
-/// there is one; none when no calling glue was written.
+/// Returns whether every function of the API's calling glue named for `method` holds no `unsafe` (no call out), and there is one.
+///
+/// None when no calling glue was written.
 fn never_calls_out(out: &Path, folder: &str, method: &str) -> Option<bool> {
     let path = out.join(CRATES_FOLDER).join(folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("call.rs");
     let text = std::fs::read_to_string(path).ok()?;
@@ -1318,9 +1322,10 @@ mod failure_tests {
         ty
     }
 
-    /// Checks that what a pointer points at is classified with the pointer's own facts and place: its size attribute,
-    /// whether the system writes it, the structure whose nested type it names, and the place a failure names; as a
-    /// value, in a structure's field, and as a parameter.
+    /// Checks that what a pointer points at is classified with the pointer's own facts and place.
+    ///
+    /// Its size attribute, whether the system writes it, the structure whose nested type it names, and the place a
+    /// failure names; as a value, in a structure's field, and as a parameter.
     ///
     /// Made up: a structure `S` with a nested `INNER`, pointers to bytes of a stated size, to `INNER` and to an array of
     /// `void` (no kind), a `void` field, and parameters of those types.
@@ -1376,8 +1381,9 @@ mod failure_tests {
         assert_eq!(classifier.failures.into_inner(), vec![failed("A::V(p)"), failed("A::F(p)/S.bad"), failed("A::F(p)/S.nothing"), failed("A::M(p0)"), failed("A::M(p1)"), failed("ID3D11Device::CreateBuffer(pInitialData)")]);
     }
 
-    /// Checks that the lent structure of a Lent line is classified at the parameter's place, its field by the line; a
-    /// parameter pointing at another structure, or at one of the line's name the metadata read does not hold, is
+    /// Checks that the lent structure of a Lent line is classified at the parameter's place, its field by the line.
+    ///
+    /// A parameter pointing at another structure, or at one of the line's name the metadata read does not hold, is
     /// classified as any other.
     ///
     /// Made up: Direct3D 11's D3D11_MAPPED_SUBRESOURCE with one more field, of no kind; Map's parameter pointing at

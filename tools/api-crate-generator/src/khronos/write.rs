@@ -1,6 +1,8 @@
-//! Writes a Khronos API's crates from its classified commands: `crates/<api>/interface.rs` with its values, the
-//! `implementation/direct` crate (the calls into the C library through the entry points EGL gives, every check of
-//! src/khronos/classify.rs's kinds before them), and `conformance/` (a suite generic over the traits).
+//! Writes a Khronos API's crates from its classified commands.
+//!
+//! `crates/<api>/interface.rs` with its values, the `implementation/direct` crate (the calls into the C library through
+//! the entry points EGL gives, every check of src/khronos/classify.rs's kinds before them), and `conformance/` (a suite
+//! generic over the traits).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -509,8 +511,9 @@ fn gl_body(set: &Set, method: &Method) -> Body {
     body
 }
 
-/// Returns a form of the other registry's commands at parameter `index` (an EGL form in an OpenGL ES command, or the
-/// reverse): classify.rs gives none, and a body holding one does not compile.
+/// Returns a form of the other registry's commands at parameter `index` (an EGL form in an OpenGL ES command, or the reverse).
+///
+/// Classify.rs gives none, and a body holding one does not compile.
 fn unreachable_form(index: usize) -> String {
     format!("compile_error!(\"a form of the other registry at parameter {index}\")")
 }
@@ -1258,8 +1261,9 @@ mod body_tests {
         assert_eq!(body.arguments, ["u32::from(p0)", "p1"]);
     }
 
-    /// Checks that only the handle an `eglDestroy` command destroys ends after a call that succeeds: a display or a
-    /// config passed with it lives on, and nothing ends after a command of another name.
+    /// Checks that only the handle an `eglDestroy` command destroys ends after a call that succeeds.
+    ///
+    /// A display or a config passed with it lives on, and nothing ends after a command of another name.
     ///
     /// Made up: commands of one handle of each kind.
     #[test]
@@ -1280,8 +1284,9 @@ mod body_tests {
         assert_eq!(returned(crate::rust_types::U8), "result");
     }
 
-    /// Checks that the C type of a command the glue calls itself: a scalar as itself, EGLDisplay and any pointer as an
-    /// address, a void return as none; any other parameter type fails naming the command and the type.
+    /// Checks that the C type of a command the glue calls itself: a scalar as itself, EGLDisplay and any pointer as an address, a void return as none.
+    ///
+    /// Any other parameter type fails naming the command and the type.
     #[test]
     fn an_inside_commands_type_takes_its_scalars_and_addresses_and_fails_on_any_other() {
         let param = |ptype: &str, pointers| Param { name: "p".to_string(), ptype: ptype.to_string(), pointers, ..Param::default() };

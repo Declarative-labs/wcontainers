@@ -1,8 +1,9 @@
-//! Writes Gallium's trait layer (AC8) from the plan (gallium.rs) and the pinned Mesa's headers: `crates/gallium/
-//! interface.rs`, with the trait `Gallium` (the screen: the library, holding every kind of object as an associated
-//! type, the shader kinds made from mesa-compiler's received program of their stage) and `GalliumContext` (a rendering
-//! context), one method per planned pointer (a pointer taking objects of several kinds is one method per kind), and
-//! every plain structure a pointer reads as owned data, each handle in it a reference of its kind.
+//! Writes Gallium's trait layer (AC8) from the plan (gallium.rs) and the pinned Mesa's headers.
+//!
+//! `crates/gallium/ interface.rs`, with the trait `Gallium` (the screen: the library, holding every kind of object as
+//! an associated type, the shader kinds made from mesa-compiler's received program of their stage) and `GalliumContext`
+//! (a rendering context), one method per planned pointer (a pointer taking objects of several kinds is one method per
+//! kind), and every plain structure a pointer reads as owned data, each handle in it a reference of its kind.
 //!
 //!   api-crate-generator gallium <in-scope list> <headers...> <output folder>
 //!

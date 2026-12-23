@@ -1,18 +1,21 @@
-//! What each Khronos API crate carries (hand-written: the commands of the census, the rule's exception lines and
-//! the reasons). Every command of a set is classified by src/khronos/classify.rs; a parameter that no rule and no
-//! line here maps fails the generator.
+//! What each Khronos API crate carries (hand-written: the commands of the census, the rule's exception lines and the reasons).
+//!
+//! Every command of a set is classified by src/khronos/classify.rs; a parameter that no rule and no line here maps
+//! fails the generator.
 
 /// How a parameter that the registry's own attributes do not make safe is carried, by an exception line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
-    /// An out-array whose length the registry gives as `COMPSIZE(pname)`: the glue passes a zeroed buffer of
-    /// `guard` values of its own, refuses the listed values of `by`, and copies out as many as the caller's slice
-    /// holds.
+    /// An out-array whose length the registry gives as `COMPSIZE(pname)`.
+    ///
+    /// The glue passes a zeroed buffer of `guard` values of its own, refuses the listed values of `by`, and copies out
+    /// as many as the caller's slice holds.
     GuardedOut { by: &'static str, guard: usize, refused: &'static [&'static str] },
     /// An in-array whose length is `COMPSIZE(..)`: the glue copies at most `most` values into a zeroed array of `most` and passes that.
     BoundedIn { most: usize },
-    /// Pixels read by the call: bytes of the caller's, sized by the unpack state, or an offset into the bound
-    /// pixel unpack buffer. `depth` names the third dimension's parameter when there is one.
+    /// Pixels read by the call: bytes of the caller's, sized by the unpack state, or an offset into the bound pixel unpack buffer.
+    ///
+    /// `depth` names the third dimension's parameter when there is one.
     PixelUnpack { depth: bool },
     /// Pixels written by the call: bytes of the caller's, sized by the pack state, or an offset into the bound pixel pack buffer.
     PixelPack,
@@ -86,8 +89,10 @@ pub struct Set {
 /// The value lists a `Get` refuses: their length is another query's answer, so no fixed room holds them.
 const VARIABLE_LISTS: &[&str] = &["GL_COMPRESSED_TEXTURE_FORMATS", "GL_PROGRAM_BINARY_FORMATS", "GL_SHADER_BINARY_FORMATS"];
 
-/// The room a `Get` of a fixed count writes into: no value of OpenGL ES 3.2's state tables (chapter 21) is longer
-/// than 16 values (a 4x4 matrix), so 64 leaves room for any extension's.
+/// The room a `Get` of a fixed count writes into.
+///
+/// No value of OpenGL ES 3.2's state tables (chapter 21) is longer than 16 values (a 4x4 matrix), so 64 leaves room for
+/// any extension's.
 const GET_GUARD: usize = 64;
 
 pub const OPENGL_ES: Set = Set {
