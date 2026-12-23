@@ -201,8 +201,9 @@ fn read(b: &mut Device, t: &Target<Device>) -> Vec<u8> {
     bytes
 }
 
-/// Passes fitting a target into ever other sizes keep no more temporaries than one pass can need, and each still clears
-/// the target through its own: one of a size kept long ago as one of a size just used.
+/// Passes fitting a target into ever other sizes keep no more temporaries than one pass can need, eight colour targets and
+/// what each resolves into, those last used; and each still clears the target through its own: one of a size kept long
+/// ago as one of a size just used, and two of one pass where the pool is full.
 #[test]
 fn fitted_passes_of_many_sizes_keep_a_few_temporaries() {
     let mut b = device(|_| {});
@@ -210,6 +211,7 @@ fn fitted_passes_of_many_sizes_keep_a_few_temporaries() {
     let small = target(&mut b, (2, 2), Format::Rgba8Unorm, 1);
     let own = b.held();
     let most = PassTracker::<Device>::MOST_POOLED;
+    assert_eq!(most, 8 + 8);
     let sizes: Vec<u32> = (3..3 + 3 * most as u32).collect();
     for (n, &width) in sizes.iter().chain(&[sizes[sizes.len() - 1], 3]).enumerate() {
         let large = target(&mut b, (width, 3), Format::Rgba8Unorm, 1);
@@ -226,6 +228,24 @@ fn fitted_passes_of_many_sizes_keep_a_few_temporaries() {
         assert_eq!(passes.pool.len(), (n + 1).min(most), "pass {n}");
         assert_eq!(b.held(), own + 2 * passes.pool.len(), "pass {n}");
     }
+    let mut kept: Vec<u32> = passes.pool.iter().map(|t| t.key.0).collect();
+    kept.sort_unstable();
+    let last = &sizes[sizes.len() + 1 - most..];
+    assert_eq!(kept, [&[3], last].concat());
+    // One temporary of the pool, the next to go, and a new one of another format.
+    let other = target(&mut b, (2, 2), Format::Bgra8Unorm, 1);
+    let next = passes.pool[passes.oldest % most].key.0;
+    let large = target(&mut b, (next, 3), Format::Rgba8Unorm, 1);
+    let all = targets(&[&large, &small, &other], None);
+    passes.set_targets(&mut b, all).expect("the targets");
+    let red = [1.0, 0.0, 0.0, 1.0].map(f32::to_bits);
+    for index in [1, 2] {
+        passes.clear_color(&mut b, index, red).expect("a clear");
+    }
+    passes.close(&mut b).expect("the pass");
+    assert_eq!(read(&mut b, &small), [255, 0, 0, 255].repeat(4));
+    assert_eq!(read(&mut b, &other), [0, 0, 255, 255].repeat(4));
+    assert_eq!(passes.pool.len(), most);
     healthy(b);
 }
 
@@ -325,9 +345,23 @@ fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
     let mut passes = PassTracker::default();
     let mut counter = OcclusionCounter::default();
     let most = OcclusionCounter::<Device>::MOST_TARGETS as u32;
-    let sizes: Vec<u32> = (1..=3 * most).collect();
-    for (n, &width) in sizes.iter().chain(&[3 * most, 1]).enumerate() {
-        let samples = [1, 4][n % 2];
+    // Each size once, by turns of one sample and of four, the last again and the first; then a size of one sample and of
+    // four, whose targets lie side by side, six more, and that of four again, once its resolve's target alone is gone.
+    let each = (1..=3 * most)
+        .chain([3 * most, 1])
+        .zip([1, 4].into_iter().cycle());
+    let after = [
+        (90, 1),
+        (90, 4),
+        (91, 1),
+        (92, 1),
+        (93, 1),
+        (94, 1),
+        (95, 1),
+        (96, 1),
+    ];
+    let each = each.chain(after).chain([(97, 1), (90, 4)]);
+    for (n, (width, samples)) in each.enumerate() {
         let color = target(&mut b, (width, 2), Format::Rgba8Unorm, samples);
         let depth = target(&mut b, (width, 2), Format::Depth32Float, samples);
         passes
@@ -395,6 +429,10 @@ fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
             "{what}"
         );
     }
-    assert_eq!(counter.targets.len(), most as usize);
+    let mut kept: Vec<(u32, u32)> = counter.targets.iter().map(|t| (t.key.0, t.key.3)).collect();
+    kept.sort_unstable();
+    let singles = [90, 93, 94, 95, 96, 97].map(|width| (width, 1));
+    let want = [&singles[..1], &[(90, 4)], &[(92, 1)], &singles[1..]].concat();
+    assert_eq!(kept, want);
     healthy(b);
 }

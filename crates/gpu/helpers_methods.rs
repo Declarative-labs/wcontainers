@@ -298,10 +298,9 @@ impl<'a, B: Gpu> Making<'a, B> {
     }
 }
 
-/// The last made goes first: a view before its texture.
 impl<B: Gpu> Drop for Making<'_, B> {
     fn drop(&mut self) {
-        while let Some(object) = self.made.pop() {
+        for object in self.made.drain(..) {
             self.backend.destroy(object);
         }
     }
