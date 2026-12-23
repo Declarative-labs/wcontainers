@@ -19,6 +19,10 @@ path = "conformance_run.rs"
 name = "recorded"
 path = "recorded.rs"
 
+[[test]]
+name = "released"
+path = "released.rs"
+
 # A recorded stream replayed in the browser on the WebGL 2 and WebGPU back ends, which times its frames.
 [[example]]
 name = "replay"

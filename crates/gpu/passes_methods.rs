@@ -6,7 +6,7 @@ use crate::draw::{
 };
 use crate::error::GpuError;
 use crate::format::{Format, FormatKind};
-use crate::helpers::{Builtin, Builtins, Helpers};
+use crate::helpers::{Builtin, Builtins, Helpers, Making};
 use crate::passes::*;
 use crate::resource::{
     BindingEntry, BindingResource, Extent, Origin, TextureDesc, TextureDimension, TextureRegion,
@@ -94,13 +94,53 @@ impl<B: Gpu> Default for PassTracker<B> {
             ops: PassOps::LOAD_STORE,
             open: None,
             pool: Vec::new(),
+            oldest: 0,
             queries: None,
             generation: 0,
         }
     }
 }
 
+/// A single-level 2D texture of the width, height, format and samples `key` says, and its view.
+pub(crate) fn pooled_texture<B: Gpu>(
+    b: &mut B,
+    key: (u32, u32, Format, u32),
+    usage: TextureUsage,
+) -> Result<(B::Texture, B::TextureView), GpuError> {
+    let (width, height, format, samples) = key;
+    let texture = TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width,
+        height,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples,
+        usage,
+        cube: false,
+        reinterpret: false,
+    };
+    let view = TextureViewDesc {
+        format,
+        dimension: ViewDimension::D2,
+        base_mip: 0,
+        mip_count: 1,
+        base_layer: 0,
+        layer_count: 1,
+        stencil: false,
+    };
+    let mut making = Making::new(b);
+    let texture = making.make(|b| b.create_texture(&texture), Object::Texture)?;
+    let view = making.make(|b| b.create_view(&texture, &view), Object::TextureView)?;
+    making.keep();
+    Ok((texture, view))
+}
+
 impl<B: Gpu> PassTracker<B> {
+    /// The temporaries kept for later passes: as many as one pass with every colour and resolve target fitted takes.
+    /// Past them a guest changing sizes gives up the oldest for each new one.
+    pub const MOST_POOLED: usize = 2 * MAX_COLOR_TARGETS;
+
     /// The targets set, if any.
     pub fn targets(&self) -> Option<&PassTargets<B>> {
         self.targets.as_ref()
@@ -281,9 +321,6 @@ impl<B: Gpu> PassTracker<B> {
                 }
             }
         }
-        for t in &mut self.pool {
-            t.in_use = false;
-        }
         // What the pass stored is what the next one loads.
         self.ops = PassOps::LOAD_STORE;
         Ok(())
@@ -399,41 +436,34 @@ impl<B: Gpu> PassTracker<B> {
             self.pool[i].in_use = true;
             return Ok(i);
         }
-        let (width, height, format, samples) = key;
-        let texture = b.create_texture(&TextureDesc {
-            dimension: TextureDimension::D2,
-            format,
-            width,
-            height,
-            depth_or_layers: 1,
-            mip_levels: 1,
-            samples,
-            usage: TextureUsage::RENDER
-                | TextureUsage::COPY_SRC
-                | TextureUsage::COPY_DST
-                | TextureUsage::SAMPLE,
-            cube: false,
-            reinterpret: false,
-        })?;
-        let view = b.create_view(
-            &texture,
-            &TextureViewDesc {
-                format,
-                dimension: ViewDimension::D2,
-                base_mip: 0,
-                mip_count: 1,
-                base_layer: 0,
-                layer_count: 1,
-                stencil: false,
-            },
-        )?;
-        self.pool.push(TemporaryTarget {
+        let usage = TextureUsage::RENDER
+            | TextureUsage::COPY_SRC
+            | TextureUsage::COPY_DST
+            | TextureUsage::SAMPLE;
+        let (texture, view) = pooled_texture(b, key, usage)?;
+        let made = TemporaryTarget {
             key,
             texture,
             view,
             in_use: true,
-        });
-        Ok(self.pool.len() - 1)
+        };
+        let held = self.pool.len();
+        let free = (0..held)
+            .map(|k| (self.oldest + k) % held)
+            .find(|&i| !self.pool[i].in_use);
+        match free.filter(|_| held >= Self::MOST_POOLED) {
+            Some(i) => {
+                let old = core::mem::replace(&mut self.pool[i], made);
+                b.destroy(Object::TextureView(old.view));
+                b.destroy(Object::Texture(old.texture));
+                self.oldest = i + 1;
+                Ok(i)
+            }
+            None => {
+                self.pool.push(made);
+                Ok(held)
+            }
+        }
     }
 
     /// Copies the area `extent` of multisampled `src` into `dst` by a draw: each sample read and
@@ -505,6 +535,10 @@ impl<B: Gpu> PassTracker<B> {
     }
 
     fn open_pass(&mut self, b: &mut B) -> Result<(), GpuError> {
+        // None is in use while no pass is open, a pass that was refused half made included.
+        for t in &mut self.pool {
+            t.in_use = false;
+        }
         let targets = self
             .targets
             .clone()

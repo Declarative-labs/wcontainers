@@ -109,7 +109,10 @@ pub struct PassTracker<B: Gpu> {
     pub targets: Option<PassTargets<B>>,
     pub ops: PassOps,
     pub open: Option<OpenPass>,
+    /// The temporaries, no more than [`PassTracker::MOST_POOLED`] while no pass needs more at once, and the place the
+    /// next one to go is looked for from.
     pub pool: Vec<TemporaryTarget<B>>,
+    pub oldest: usize,
     pub queries: Option<PassQueries<B>>,
     pub generation: u64,
 }

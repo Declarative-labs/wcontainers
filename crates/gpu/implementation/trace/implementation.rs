@@ -48,6 +48,7 @@ fn traced<B: Gpu>(inner: B, file: Option<std::fs::File>) -> Traced<B> {
         next: 0,
         held: 0,
         workgroups: 0,
+        allowed: None,
         scratch: Vec::new(),
         helpers: Helpers::default(),
     }
@@ -62,6 +63,8 @@ pub struct Traced<B: Gpu> {
     next: u32,
     held: usize,
     workgroups: u64,
+    /// The fallible calls still let through, where the later ones are refused.
+    allowed: Option<u32>,
     scratch: Vec<u8>,
     helpers: Helpers<Traced<B>>,
 }
@@ -75,6 +78,13 @@ impl<B: Gpu> Traced<B> {
     /// The objects made and not yet destroyed.
     pub fn held(&self) -> usize {
         self.held
+    }
+
+    /// Refuses as a device out of memory would every object, ring write, dispatch, capture and read back asked for past
+    /// the next `calls`, until `None` lets all through again: what a caller leaves when any one of its calls is refused
+    /// is then seen. Gives how many the call before still let through.
+    pub fn refuse_after(&mut self, calls: Option<u32>) -> Option<u32> {
+        core::mem::replace(&mut self.allowed, calls)
     }
 
     /// The workgroups every direct dispatch so far has run, together.
@@ -130,6 +140,18 @@ fn id<B: Gpu>(t: &mut Traced<B>) -> H {
     H(t.next)
 }
 
+/// Lets a fallible call through, or refuses it ([`Traced::refuse_after`]).
+fn let_through<B: Gpu>(t: &mut Traced<B>) -> Result<(), GpuError> {
+    match &mut t.allowed {
+        None => Ok(()),
+        Some(0) => Err(GpuError::OutOfMemory),
+        Some(calls) => {
+            *calls -= 1;
+            Ok(())
+        }
+    }
+}
+
 /// Records the call and runs it.
 fn run<B: Gpu>(t: &mut Traced<B>, call: Call) -> Result<Answer, GpuError> {
     t.out.write(&call);
@@ -148,6 +170,7 @@ fn run<B: Gpu>(t: &mut Traced<B>, call: Call) -> Result<Answer, GpuError> {
 
 /// Records a call whose answer the stream numbers, and gives its number.
 fn numbered<B: Gpu>(t: &mut Traced<B>, f: impl FnOnce(H) -> Call) -> Result<H, GpuError> {
+    let_through(t)?;
     let h = id(t);
     run(t, f(h)).map(|_| h)
 }
@@ -319,6 +342,7 @@ impl<B: Gpu> Gpu for Traced<B> {
     }
 
     fn create_shader(&mut self, module: &ShaderModule) -> Result<H, GpuError> {
+        let_through(self)?;
         let h = id(self);
         self.out
             .write(&Call::CreateShader(h, Box::new(Shader::of(module))));
@@ -593,6 +617,7 @@ impl<B: Gpu> Gpu for Traced<B> {
         src: &ReadSource<'_, Self>,
         dst: &mut [u8],
     ) -> Result<(), GpuError> {
+        let_through(self)?;
         let s = source(src);
         self.out.write(&Call::ReadBackNow(s, dst.len() as u64));
         let s = self.table.source(&s)?;
@@ -707,6 +732,7 @@ impl<B: Gpu> Gpu for Traced<B> {
         align: u32,
         offsets: &mut [u64],
     ) -> Result<H, GpuError> {
+        let_through(self)?;
         let h = id(self);
         let owned = parts.iter().map(|p| p.to_vec()).collect();
         self.out
@@ -732,6 +758,7 @@ impl<B: Gpu> Gpu for Traced<B> {
     }
 
     fn dispatch(&mut self, call: &DispatchCall<'_, Self>) -> Result<(), GpuError> {
+        let_through(self)?;
         if let DispatchGroups::Direct(groups) = call.groups {
             self.workgroups += groups.iter().map(|&n| u64::from(n)).product::<u64>();
         }
@@ -756,6 +783,7 @@ impl<B: Gpu> Gpu for Traced<B> {
         targets: CaptureTargets<'_, Self>,
         rasterize: bool,
     ) -> Result<(), GpuError> {
+        let_through(self)?;
         let targets = targets
             .iter()
             .map(|r| (*r.buffer, r.offset, r.size))

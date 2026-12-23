@@ -10,10 +10,10 @@ use crate::error::GpuError;
 use crate::format::Format;
 use crate::occlusion::*;
 use crate::passes::{PassTargets, PassTracker};
+use crate::passes_methods::pooled_texture;
 use crate::resource::{
     BindingEntry, BindingResource, BufferDesc, BufferRange, BufferUsage, Extent, MapIntent, Origin,
-    ReadSource, TextureDesc, TextureDimension, TextureRegion, TextureUsage, TextureViewDesc,
-    ViewDimension, WriteMode,
+    ReadSource, TextureRegion, TextureUsage, WriteMode,
 };
 use crate::shader::{Program, ShaderModule, ShaderStage};
 use crate::slow::SlowPath;
@@ -158,6 +158,7 @@ impl<B: Gpu> Default for OcclusionCounter<B> {
             copied: false,
             saved: None,
             targets: Vec::new(),
+            oldest: 0,
             blends: [None, None],
             summing: [None, None],
             sum_buffer: None,
@@ -167,6 +168,10 @@ impl<B: Gpu> Default for OcclusionCounter<B> {
 }
 
 impl<B: Gpu> OcclusionCounter<B> {
+    /// The counting targets kept for later counts: four sizes of multisampled targets with the single-sampled ones they
+    /// resolve into. Past them a guest changing sizes gives up the oldest for each new one.
+    pub const MOST_TARGETS: usize = 8;
+
     /// Begins a counted query: the open pass ends, so the count starts from the targets as they are.
     pub fn begin(&mut self, b: &mut B, passes: &mut PassTracker<B>) -> Result<(), GpuError> {
         if self.running {
@@ -422,10 +427,8 @@ impl<B: Gpu> OcclusionCounter<B> {
             return Ok(());
         };
         let key = (d.width, d.height, d.format, d.samples);
-        if self.depth_copy.as_ref().is_none_or(|c| c.key != key) {
-            let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-            self.depth_copy = Some(Self::pooled(b, key, usage)?);
-        }
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+        Self::remade(b, &mut self.depth_copy, key, usage)?;
         let copy = self
             .depth_copy
             .as_ref()
@@ -493,15 +496,11 @@ impl<B: Gpu> OcclusionCounter<B> {
         };
         let t = match self.targets.iter().position(|t| same(t, key.3)) {
             Some(i) => i,
-            None => {
-                self.targets.push(Self::pooled(b, key, usage)?);
-                self.targets.len() - 1
-            }
+            None => self.counting_target(b, key, usage, None)?,
         };
         // A single-sampled target of the size: `t` itself where the targets have one sample.
         if !self.targets.iter().any(|t| same(t, 1)) {
-            self.targets
-                .push(Self::pooled(b, (key.0, key.1, format, 1), usage)?);
+            self.counting_target(b, (key.0, key.1, format, 1), usage, Some(t))?;
         }
         for (i, slot) in self.blends.iter_mut().enumerate() {
             if slot.is_none() {
@@ -545,10 +544,8 @@ impl<B: Gpu> OcclusionCounter<B> {
                 .depth_copy
                 .as_ref()
                 .ok_or(GpuError::Invalid("no depth copy"))?;
-            if self.saved.as_ref().is_none_or(|s| s.key != copy.key) {
-                let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-                self.saved = Some(Self::pooled(b, copy.key, usage)?);
-            }
+            let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+            Self::remade(b, &mut self.saved, copy.key, usage)?;
             let saved = self
                 .saved
                 .as_ref()
@@ -867,31 +864,50 @@ impl<B: Gpu> OcclusionCounter<B> {
         key: (u32, u32, Format, u32),
         usage: TextureUsage,
     ) -> Result<PooledTexture<B>, GpuError> {
-        let (width, height, format, samples) = key;
-        let texture = b.create_texture(&TextureDesc {
-            dimension: TextureDimension::D2,
-            format,
-            width,
-            height,
-            depth_or_layers: 1,
-            mip_levels: 1,
-            samples,
-            usage,
-            cube: false,
-            reinterpret: false,
-        })?;
-        let view = b.create_view(
-            &texture,
-            &TextureViewDesc {
-                format,
-                dimension: ViewDimension::D2,
-                base_mip: 0,
-                mip_count: 1,
-                base_layer: 0,
-                layer_count: 1,
-                stencil: false,
-            },
-        )?;
+        let (texture, view) = pooled_texture(b, key, usage)?;
         Ok(PooledTexture { key, texture, view })
+    }
+
+    fn release(b: &mut B, old: PooledTexture<B>) {
+        b.destroy(Object::TextureView(old.view));
+        b.destroy(Object::Texture(old.texture));
+    }
+
+    /// Makes `slot` hold a texture of `key`, the one of another key it held released.
+    fn remade(
+        b: &mut B,
+        slot: &mut Option<PooledTexture<B>>,
+        key: (u32, u32, Format, u32),
+        usage: TextureUsage,
+    ) -> Result<(), GpuError> {
+        if slot.as_ref().is_some_and(|t| t.key == key) {
+            return Ok(());
+        }
+        if let Some(old) = slot.replace(Self::pooled(b, key, usage)?) {
+            Self::release(b, old);
+        }
+        Ok(())
+    }
+
+    /// Makes a counting target of `key`, in the place of the oldest but `kept` where the pool is full. Gives its place.
+    fn counting_target(
+        &mut self,
+        b: &mut B,
+        key: (u32, u32, Format, u32),
+        usage: TextureUsage,
+        kept: Option<usize>,
+    ) -> Result<usize, GpuError> {
+        let made = Self::pooled(b, key, usage)?;
+        if self.targets.len() < Self::MOST_TARGETS {
+            self.targets.push(made);
+            return Ok(self.targets.len() - 1);
+        }
+        let mut at = self.oldest;
+        if Some(at) == kept {
+            at = (at + 1) % Self::MOST_TARGETS;
+        }
+        self.oldest = (at + 1) % Self::MOST_TARGETS;
+        Self::release(b, core::mem::replace(&mut self.targets[at], made));
+        Ok(at)
     }
 }

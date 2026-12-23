@@ -1,6 +1,5 @@
 //! Methods of the types [`crate::helpers`] declares.
 
-use crate::Gpu;
 use crate::error::GpuError;
 use crate::format::FormatKind;
 use crate::helpers::*;
@@ -10,6 +9,7 @@ use crate::state::{
     BlendDesc, ColorWrites, CullMode, DepthStencilDesc, FillMode, FrontFace, ProvokingVertex,
     RasterDesc, RenderTargetBlend, VertexLayoutDesc,
 };
+use crate::{Gpu, Object};
 use crate::{MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, caps::Features};
 use alloc::format;
 use alloc::string::String;
@@ -268,6 +268,45 @@ impl<B: Gpu> Default for Helpers<B> {
     }
 }
 
+impl<'a, B: Gpu> Making<'a, B> {
+    pub fn new(backend: &'a mut B) -> Self {
+        Making {
+            backend,
+            made: Vec::new(),
+        }
+    }
+
+    /// The object `make` gives, released with the others.
+    pub fn make<T: Clone>(
+        &mut self,
+        make: impl FnOnce(&mut B) -> Result<T, GpuError>,
+        object: fn(T) -> Object<B>,
+    ) -> Result<T, GpuError> {
+        let made = make(self.backend)?;
+        self.made.push(object(made.clone()));
+        Ok(made)
+    }
+
+    /// The back end, for calls that make nothing.
+    pub fn backend(&mut self) -> &mut B {
+        self.backend
+    }
+
+    /// Leaves every object made to its maker.
+    pub fn keep(mut self) {
+        self.made.clear();
+    }
+}
+
+/// The last made goes first: a view before its texture.
+impl<B: Gpu> Drop for Making<'_, B> {
+    fn drop(&mut self) {
+        while let Some(object) = self.made.pop() {
+            self.backend.destroy(object);
+        }
+    }
+}
+
 impl<B: Gpu> Builtins<B> {
     /// The raster block every built-in draw uses.
     const RASTER: RasterDesc = RasterDesc {
@@ -290,7 +329,7 @@ impl<B: Gpu> Builtins<B> {
         if let Some(b) = &backend.helpers().builtins {
             return Ok(b.clone());
         }
-        let blend = backend.create_blend(&BlendDesc {
+        let blend = BlendDesc {
             targets: [RenderTargetBlend {
                 blend: None,
                 writes: ColorWrites::all(),
@@ -298,11 +337,11 @@ impl<B: Gpu> Builtins<B> {
             same_for_all: true,
             alpha_to_coverage: false,
             logic_op: None,
-        })?;
+        };
         // Built-in programs write clip z 0, inside both clip depth conventions, and pass no flat values, so
         // either provoking vertex serves: take the ones the back end has.
         let features = backend.caps().features;
-        let raster = backend.create_raster(&RasterDesc {
+        let raster = RasterDesc {
             depth_minus_one: !features.contains(Features::CLIP_DEPTH_ZERO_ONE),
             provoking: if features.contains(Features::PROVOKING_VERTEX_FIRST) {
                 ProvokingVertex::First
@@ -310,17 +349,11 @@ impl<B: Gpu> Builtins<B> {
                 ProvokingVertex::Last
             },
             ..Self::RASTER
-        })?;
-        let vertex_layout = backend.create_vertex_layout(&VertexLayoutDesc {
+        };
+        let vertex_layout = VertexLayoutDesc {
             streams: [None; MAX_VERTEX_STREAMS],
             attributes: [None; MAX_VERTEX_STREAMS],
-        })?;
-        let no_depth = backend.create_depth_stencil(&Self::depth_stencil(false, false))?;
-        let write_depth_stencil = [
-            backend.create_depth_stencil(&Self::depth_stencil(true, false))?,
-            backend.create_depth_stencil(&Self::depth_stencil(false, true))?,
-            backend.create_depth_stencil(&Self::depth_stencil(true, true))?,
-        ];
+        };
         let sampler = |filter| SamplerDesc {
             min: filter,
             mag: filter,
@@ -331,17 +364,35 @@ impl<B: Gpu> Builtins<B> {
             compare: None,
             border: BorderColor::TransparentBlack,
         };
-        let linear = backend.create_sampler(&sampler(Filter::Linear))?;
-        let nearest = backend.create_sampler(&sampler(Filter::Nearest))?;
+        let mut making = Making::new(backend);
+        let mut writes = |depth, stencil| {
+            let desc = Self::depth_stencil(depth, stencil);
+            making.make(|b| b.create_depth_stencil(&desc), Object::DepthStencil)
+        };
+        let no_depth = writes(false, false)?;
+        let write_depth_stencil = [
+            writes(true, false)?,
+            writes(false, true)?,
+            writes(true, true)?,
+        ];
+        let mut sampled = |filter| {
+            let desc = sampler(filter);
+            making.make(|b| b.create_sampler(&desc), Object::Sampler)
+        };
+        let (linear, nearest) = (sampled(Filter::Linear)?, sampled(Filter::Nearest)?);
         let b = Builtins {
-            blend,
-            raster,
-            vertex_layout,
+            blend: making.make(|b| b.create_blend(&blend), Object::Blend)?,
+            raster: making.make(|b| b.create_raster(&raster), Object::Raster)?,
+            vertex_layout: making.make(
+                |b| b.create_vertex_layout(&vertex_layout),
+                Object::VertexLayout,
+            )?,
             no_depth,
             write_depth_stencil,
             linear,
             nearest,
         };
+        making.keep();
         backend.helpers().builtins = Some(b.clone());
         Ok(b)
     }
@@ -375,7 +426,9 @@ impl<B: Gpu> Helpers<B> {
         }
         let source = which.source();
         let (module, info) = which.module()?;
-        let shader = |backend: &mut B, entry: &str, stage: ShaderStage| {
+        // The shaders go once the program is made, or where one of them or it is refused.
+        let mut shaders = Making::new(backend);
+        let mut shader = |entry: &str, stage: ShaderStage| {
             // The content key, made as every converted shader's is: BLAKE3 of what the module comes from,
             // here the built-in's WGSL and the entry point.
             let k = *blake3::Hasher::new()
@@ -383,28 +436,26 @@ impl<B: Gpu> Helpers<B> {
                 .update(entry.as_bytes())
                 .finalize()
                 .as_bytes();
-            backend.create_shader(&ShaderModule {
+            let made = ShaderModule {
                 module: module.clone(),
                 info: info.clone(),
                 entry_point: String::from(entry),
                 stage,
                 key: k,
-            })
+            };
+            shaders.make(|b| b.create_shader(&made), Object::Shader)
         };
-        let vertex = shader(backend, "vs_full", ShaderStage::Vertex)?;
+        let vertex = shader("vs_full", ShaderStage::Vertex)?;
         let fragment = if which.has_fragment() {
-            Some(shader(backend, "fs", ShaderStage::Fragment)?)
+            Some(shader("fs", ShaderStage::Fragment)?)
         } else {
             None
         };
-        let program = backend.create_program(&Program::Render {
+        let program = shaders.backend().create_program(&Program::Render {
             vertex: &vertex,
             fragment: fragment.as_ref(),
         })?;
-        if let Some(fragment) = fragment {
-            backend.destroy(crate::Object::Shader(fragment));
-        }
-        backend.destroy(crate::Object::Shader(vertex));
+        drop(shaders);
         backend.helpers().programs.push((which, program.clone()));
         Ok(program)
     }

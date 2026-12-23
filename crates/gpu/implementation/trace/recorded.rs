@@ -449,11 +449,12 @@ fn a_traced_device_answers_as_the_one_it_wraps() {
 }
 
 /// A traced device holds each object from its making to its destruction: a shader, the program made of it, a buffer
-/// and a set, not a read back, a fence or the helpers' ring; destroying an object again changes nothing. Its workgroups are those every dispatch ran.
+/// and a set, a query set and a surface, not a read back, a fence, a frame or the helpers' ring; destroying an object again changes nothing. Its workgroups are those every dispatch ran.
 #[test]
 fn a_traced_device_counts_what_it_holds_and_the_workgroups_it_ran() {
     use wcontainers_gpu::draw::{DispatchCall, DispatchGroups};
-    use wcontainers_gpu::resource::{BindingEntry, BindingResource, BufferRange};
+    use wcontainers_gpu::format::Format;
+    use wcontainers_gpu::resource::{BindingEntry, BindingResource, BufferRange, QueryKind};
     use wcontainers_gpu::shader::{Program, ShaderModule, ShaderStage, StageSet};
     use wcontainers_gpu::{Object, RingKind};
     let mut b = unrecorded(None);
@@ -512,6 +513,20 @@ fn a_traced_device_counts_what_it_holds_and_the_workgroups_it_ran() {
     b.write_buffer_ring(RingKind::Data, &[&[0; 4]], 4, &mut [0])
         .expect("the ring");
     b.submit();
+    assert_eq!(b.held(), 3);
+    // Queries and a surface are held; what is read of them, and the frame a surface gives, are not.
+    let queries = b.create_query_set(QueryKind::Timestamp, 2);
+    let queries = queries.expect("a query set");
+    let surface = b.create_surface(1).expect("a surface");
+    assert_eq!(b.held(), 5);
+    b.read_queries(&queries, 0, 2).expect("the queries read");
+    b.configure_surface(&surface, Format::Rgba8Unorm, 2, 2, false)
+        .expect("a configured surface");
+    b.current_texture(&surface).expect("a frame");
+    b.submit();
+    assert_eq!(b.held(), 5);
+    b.destroy(Object::QuerySet(queries));
+    b.destroy(Object::Surface(surface));
     assert_eq!(b.held(), 3);
     b.destroy(Object::BindingSet(set));
     b.destroy(Object::Buffer(buffer));

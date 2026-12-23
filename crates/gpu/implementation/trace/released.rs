@@ -1,0 +1,400 @@
+//! What the interface's shared helpers leave on a device whose calls are refused one after another, and what they keep
+//! while a front changes sizes: a traced device counts the objects held on it.
+
+use wcontainers_gpu::caps::{Caps, Features};
+use wcontainers_gpu::draw::{DrawCall, DrawRange, Viewport};
+use wcontainers_gpu::error::{DeviceStatus, GpuError};
+use wcontainers_gpu::format::Format;
+use wcontainers_gpu::helpers::Helpers;
+use wcontainers_gpu::occlusion::{CountedDraw, OcclusionCounter};
+use wcontainers_gpu::passes::{ColorTarget, PassTargets, PassTracker, Target};
+use wcontainers_gpu::resource::{
+    CompareFn, Extent, Origin, ReadSource, TextureDesc, TextureDimension, TextureRegion,
+    TextureUsage, TextureViewDesc, ViewDimension,
+};
+use wcontainers_gpu::shader::{Program, ShaderModule, ShaderStage};
+use wcontainers_gpu::state::{
+    BlendDesc, ColorWrites, CullMode, DepthStencilDesc, FillMode, FrontFace, ProvokingVertex,
+    RasterDesc, RenderTargetBlend, Topology, VertexLayoutDesc,
+};
+use wcontainers_gpu::{Gpu, MAX_COLOR_TARGETS, MAX_VERTEX_STREAMS, StandaloneGpu};
+use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+use wcontainers_gpu_trace::{Traced, TracedConfig};
+
+type Device = Traced<Recorder>;
+
+/// A traced device with `change` made to what the recording back end declares.
+fn device(change: impl FnOnce(&mut Caps)) -> Device {
+    let make = |caps| {
+        let inner = RecorderConfig { caps };
+        <Device as StandaloneGpu>::new(TracedConfig { inner, file: None }).expect("a device")
+    };
+    let mut caps = make(None).caps().clone();
+    change(&mut caps);
+    make(Some(caps))
+}
+
+fn healthy(mut b: Device) {
+    assert_eq!(b.inner().violations(), [""; 0]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Runs `work` with each of its fallible calls refused in turn, as a device out of memory would, until it needs no more;
+/// `left` is told after each run, with `state`, which both see. What a refused run made and kept the next one does not ask
+/// for again, so the next refusal comes sooner by the two calls each such object takes at the most. Gives how many
+/// refusals there were.
+fn each_call_refused<S>(
+    b: &mut Device,
+    state: &mut S,
+    work: impl Fn(&mut Device, &mut S) -> Result<(), GpuError>,
+    left: impl Fn(&mut Device, &mut S, &str),
+) -> u32 {
+    let (mut calls, mut refused) = (0u32, 0);
+    loop {
+        let before = b.held();
+        b.refuse_after(Some(calls));
+        let done = work(b, state);
+        b.refuse_after(None);
+        left(b, state, &format!("call {calls} refused"));
+        match done {
+            Ok(()) => return refused,
+            Err(e) => assert_eq!(e, GpuError::OutOfMemory, "call {calls}"),
+        }
+        refused += 1;
+        let kept = b.held().saturating_sub(before) as u32;
+        calls = (calls + 1).saturating_sub(2 * kept);
+    }
+}
+
+/// Filling mip levels by draws leaves nothing but the built-in blocks and programs the device keeps, whichever call is
+/// refused: from a 2D array's levels, a 3D texture's slices, and a cube read through copies of its levels.
+#[test]
+fn mips_refused_at_any_call_leave_the_built_in_programs_alone() {
+    let texture = |format, dimension, layers, cube| TextureDesc {
+        dimension,
+        format,
+        width: 4,
+        height: 4,
+        depth_or_layers: layers,
+        mip_levels: 3,
+        samples: 1,
+        usage: TextureUsage::RENDER
+            | TextureUsage::SAMPLE
+            | TextureUsage::COPY_SRC
+            | TextureUsage::COPY_DST,
+        cube,
+        reinterpret: false,
+    };
+    for (desc, values) in [
+        (
+            texture(Format::Rgba8Unorm, TextureDimension::D2, 2, false),
+            Format::Rgba8Unorm,
+        ),
+        (
+            texture(Format::Rgba8Unorm, TextureDimension::D3, 4, false),
+            Format::Rgba8Unorm,
+        ),
+        (
+            texture(Format::Rgba16Uint, TextureDimension::D2, 6, true),
+            Format::Rgba16Unorm,
+        ),
+    ] {
+        let mut b = device(|caps| caps.features.remove(Features::TEXTURE_VIEWS));
+        let t = b.create_texture(&desc).expect("a texture");
+        let layers = 0..desc.depth_or_layers;
+        let refused = each_call_refused(
+            &mut b,
+            &mut (),
+            |b, ()| Helpers::generate_mips_by_draws(b, &t, &desc, values, 1..3, layers.clone()),
+            |b, (), when| {
+                // The blend, raster and vertex layout blocks, four of depth and stencil, and two samplers.
+                let kept = b.helpers();
+                let kept = 9 * usize::from(kept.builtins.is_some()) + kept.programs.len();
+                assert_eq!(b.held(), 1 + kept, "{desc:?}: {when}");
+            },
+        );
+        // The blocks, two shaders and their program, then two views and a set a level at the least.
+        assert!(refused >= 9 + 3 + 6, "{desc:?}: {refused}");
+        assert_eq!(b.held(), 1 + 9 + 1, "{desc:?}");
+        healthy(b);
+    }
+}
+
+fn target(b: &mut Device, size: (u32, u32), format: Format, samples: u32) -> Target<Device> {
+    let (width, height) = size;
+    let texture = b.create_texture(&TextureDesc {
+        dimension: TextureDimension::D2,
+        format,
+        width,
+        height,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples,
+        usage: TextureUsage::RENDER
+            | TextureUsage::COPY_SRC
+            | TextureUsage::COPY_DST
+            | TextureUsage::SAMPLE,
+        cube: false,
+        reinterpret: false,
+    });
+    let texture = texture.expect("a texture");
+    let view = b.create_view(
+        &texture,
+        &TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: 0,
+            layer_count: 1,
+            stencil: false,
+        },
+    );
+    Target {
+        view: view.expect("a view"),
+        texture,
+        format,
+        mip: 0,
+        layer: 0,
+        depth_slice: 0,
+        width,
+        height,
+        samples,
+    }
+}
+
+fn released(b: &mut Device, t: Target<Device>) {
+    b.destroy(wcontainers_gpu::Object::TextureView(t.view));
+    b.destroy(wcontainers_gpu::Object::Texture(t.texture));
+}
+
+fn targets(colors: &[&Target<Device>], depth: Option<&Target<Device>>) -> PassTargets<Device> {
+    PassTargets {
+        colors: std::array::from_fn(|i| {
+            colors.get(i).map(|t| ColorTarget {
+                target: (*t).clone(),
+                resolve: None,
+            })
+        }),
+        depth: depth.cloned(),
+        empty: None,
+    }
+}
+
+fn read(b: &mut Device, t: &Target<Device>) -> Vec<u8> {
+    let mut bytes = vec![0; (t.width * t.height * 4) as usize];
+    let source = ReadSource::Texture {
+        region: TextureRegion {
+            texture: &t.texture,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        extent: Extent {
+            width: t.width,
+            height: t.height,
+            depth_or_layers: 1,
+        },
+    };
+    b.read_back_now(&source, &mut bytes).expect("read back");
+    bytes
+}
+
+/// Passes fitting a target into ever other sizes keep no more temporaries than one pass can need, and each still clears
+/// the target through its own: one of a size kept long ago as one of a size just used.
+#[test]
+fn fitted_passes_of_many_sizes_keep_a_few_temporaries() {
+    let mut b = device(|_| {});
+    let mut passes = PassTracker::default();
+    let small = target(&mut b, (2, 2), Format::Rgba8Unorm, 1);
+    let own = b.held();
+    let most = PassTracker::<Device>::MOST_POOLED;
+    let sizes: Vec<u32> = (3..3 + 3 * most as u32).collect();
+    for (n, &width) in sizes.iter().chain(&[sizes[sizes.len() - 1], 3]).enumerate() {
+        let large = target(&mut b, (width, 3), Format::Rgba8Unorm, 1);
+        passes
+            .set_targets(&mut b, targets(&[&large, &small], None))
+            .expect("the targets");
+        let green = (n % 251) as f32 / 255.0;
+        let colour = [0.0, green, 1.0, 1.0].map(f32::to_bits);
+        passes.clear_color(&mut b, 1, colour).expect("a clear");
+        passes.close(&mut b).expect("the pass");
+        let want = [0, (n % 251) as u8, 255, 255].repeat(4);
+        assert_eq!(read(&mut b, &small), want, "pass {n}, {width} wide");
+        released(&mut b, large);
+        assert_eq!(passes.pool.len(), (n + 1).min(most), "pass {n}");
+        assert_eq!(b.held(), own + 2 * passes.pool.len(), "pass {n}");
+    }
+    healthy(b);
+}
+
+/// A fitted pass refused at any call leaves only temporaries in the pool, none of them taken.
+#[test]
+fn a_fitted_pass_refused_at_any_call_leaves_its_temporaries_free() {
+    let mut b = device(|_| {});
+    let small = target(&mut b, (2, 2), Format::Rgba8Unorm, 1);
+    let other = target(&mut b, (2, 4), Format::Rgba8Unorm, 1);
+    let large = target(&mut b, (4, 4), Format::Rgba8Unorm, 1);
+    let own = b.held();
+    let refused = each_call_refused(
+        &mut b,
+        &mut PassTracker::default(),
+        |b, passes| {
+            let all = targets(&[&large, &small, &other], None);
+            passes.set_targets(b, all)?;
+            passes.clear_color(b, 1, [1.0f32.to_bits(); 4])?;
+            passes.close(b)
+        },
+        |b, passes, when| {
+            // A refused pass left its clear pending: the front gives the targets up.
+            *passes = PassTracker {
+                targets: None,
+                ..core::mem::take(passes)
+            };
+            assert_eq!(b.held(), own + 2 * passes.pool.len(), "{when}");
+            assert!(passes.pool.len() <= 2, "{when}");
+        },
+    );
+    // A texture and a view of each temporary at the least.
+    assert!(refused >= 4, "{refused}");
+    assert_eq!(read(&mut b, &small), [255; 16]);
+    healthy(b);
+}
+
+/// Counted queries over targets of ever other sizes and sample counts keep no more counting targets than their pool
+/// holds and one copy of a depth target, and count each sample drawn.
+#[test]
+fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
+    let mut b = device(|_| {});
+    let text = "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+            return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.25, 1.0);
+        }
+        @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }";
+    let mut shader = |entry, stage| {
+        let module = ShaderModule::from_wgsl(text, entry, stage).expect("a module");
+        b.create_shader(&module).expect("a shader")
+    };
+    let vertex = shader("vs", ShaderStage::Vertex);
+    let fragment = shader("fs", ShaderStage::Fragment);
+    let program = b.create_program(&Program::Render {
+        vertex: &vertex,
+        fragment: Some(&fragment),
+    });
+    let program = program.expect("a program");
+    let blend = b.create_blend(&BlendDesc {
+        targets: [RenderTargetBlend {
+            blend: None,
+            writes: ColorWrites::all(),
+        }; MAX_COLOR_TARGETS],
+        same_for_all: true,
+        alpha_to_coverage: false,
+        logic_op: None,
+    });
+    let blend = blend.expect("a blend");
+    let depth_stencil = b.create_depth_stencil(&DepthStencilDesc {
+        depth_compare: Some(CompareFn::Less),
+        depth_write: true,
+        stencil: None,
+        stencil_read_mask: [0xff; 2],
+        stencil_write_mask: [0xff; 2],
+        depth_bounds: None,
+    });
+    let depth_stencil = depth_stencil.expect("a depth state");
+    let raster = b.create_raster(&RasterDesc {
+        fill: FillMode::Solid,
+        cull: CullMode::None,
+        front: FrontFace::CounterClockwise,
+        depth_bias: 0,
+        depth_bias_slope: 0,
+        depth_bias_clamp: 0,
+        depth_clip: true,
+        scissor: false,
+        line_width: 1.0f32.to_bits(),
+        provoking: ProvokingVertex::First,
+        depth_minus_one: false,
+        sample_mask: !0,
+    });
+    let raster = raster.expect("a raster state");
+    let vertex_layout = b.create_vertex_layout(&VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    });
+    let vertex_layout = vertex_layout.expect("a layout");
+    let own = b.held();
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let most = OcclusionCounter::<Device>::MOST_TARGETS as u32;
+    let sizes: Vec<u32> = (1..=3 * most).collect();
+    for (n, &width) in sizes.iter().chain(&[3 * most, 1]).enumerate() {
+        let samples = [1, 4][n % 2];
+        let color = target(&mut b, (width, 2), Format::Rgba8Unorm, samples);
+        let depth = target(&mut b, (width, 2), Format::Depth32Float, samples);
+        passes
+            .set_targets(&mut b, targets(&[&color], Some(&depth)))
+            .expect("the targets");
+        passes
+            .clear_depth_stencil(&mut b, Some(0.5f32.to_bits()), None)
+            .expect("a clear");
+        counter.begin(&mut b, &mut passes).expect("a query");
+        let viewports = [Viewport {
+            x: 0,
+            y: 0,
+            width: (width as f32).to_bits(),
+            height: 2.0f32.to_bits(),
+            min_depth: 0,
+            max_depth: 1.0f32.to_bits(),
+        }];
+        let call = DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &vertex_layout,
+            bindings: [None; 4],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &viewports,
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 3,
+                first_instance: 0,
+                instances: 1,
+            },
+        };
+        let counted = CountedDraw {
+            counting: &program,
+            alpha_to_coverage: false,
+            writes_depth_stencil: true,
+            instances_step_by_one: true,
+        };
+        // The second of two alike is behind what the first wrote.
+        for _ in 0..2 {
+            let kept = counter.draw(&mut b, &mut passes, &call, &counted);
+            kept.expect("a kept draw");
+            passes.before_draw(&mut b, &[]).expect("a pass");
+            b.draw(&call);
+        }
+        let count = counter.end(&mut b, &mut passes).expect("a count");
+        let what = format!("query {n}, {width} wide, {samples} samples");
+        assert_eq!(count, u64::from(width * 2 * samples), "{what}");
+        for t in [color, depth] {
+            released(&mut b, t);
+        }
+        assert!(counter.targets.len() <= most as usize, "{what}");
+        // A texture and a view of each, and of the depth copy, and the two blends.
+        assert_eq!(
+            b.held(),
+            own + 2 * (counter.targets.len() + 1) + 2,
+            "{what}"
+        );
+    }
+    assert_eq!(counter.targets.len(), most as usize);
+    healthy(b);
+}
