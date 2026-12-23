@@ -147,9 +147,6 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Inner<Memo
                 &&& identifier.accounting == accounting
                 &&& self.memberships@.contains_key(start)
                 &&& crate::common::is_membership_of(self.memberships@.index(start), &*storage)
-                &&& self.memberships@.index(start).serial().subset_of(
-                    wcontainers_address_space::serial_allocations::<Memory, _>(address_space),
-                )
                 &&& self.memberships@.index(start).identity() == own.identity.0
                 &&& self.memberships@.index(start).fraction() == own.fraction
                 &&& (self.memberships@.index(start).phase() is AtRest || (self.memberships@.index(
@@ -393,20 +390,6 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
         &&& config.machine() == self.table.machine@
         &&& config.account().accounting() == self.table.accounting@
         &&& config.is_accounted_for()
-        &&& self.state().contains_key(identifier) && self.configs().index(identifier).fraction
-            + self.unowned_fraction(self.configs().index(identifier).identity) < 1real
-            ==> wcontainers_address_space::serial_allocations::<Memory, _>(config).subset_of(
-            wcontainers_address_space::serial_allocations::<Memory, _>(
-                self.configs().index(identifier).config,
-            ),
-        )
-    }
-
-    /// A change that another table may see gains no Serial allocation, since that table's own config would lack it.
-    closed spec fn shared_change_requirements(after: Space, before: Space) -> bool {
-        wcontainers_address_space::serial_allocations::<Memory, _>(after).subset_of(
-            wcontainers_address_space::serial_allocations::<Memory, _>(before),
-        )
     }
 
     closed spec fn duplicate_from_requirements(&self, other: &Self) -> bool {
@@ -878,19 +861,6 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
                         Some(inner) => inner,
                         None => vstd::pervasive::unreached(),
                     };
-                    proof {
-                        // A change that gains a Serial allocation is made only by a table that has all of the address space with what it dropped.
-                        let membership = inner.memberships@.index(*identifier);
-                        assert(membership.serial()
-                            == wcontainers_address_space::serial_allocations::<Memory, _>(before));
-                        if !wcontainers_address_space::serial_allocations::<Memory, _>(
-                            after,
-                        ).subset_of(membership.serial()) {
-                            assert(!Self::shared_change_requirements(after, before));
-                            assert(own.fraction + old(self).unowned_fraction(own.identity)
-                                == 1real);
-                        }
-                    }
                     match inner.entries.get(identifier) {
                         Some(entry) => match entry.address_space.borrow(
                             Tracked(inner.permissions.borrow().tracked_borrow(*identifier)),
@@ -901,7 +871,6 @@ impl<Memory: wcontainers_memory::Memory, Space: AddressSpace<Memory>> Capability
                                     inner.memberships.borrow_mut().tracked_borrow_mut(*identifier),
                                 ),
                                 Tracked(permission),
-                                Tracked(self.table.dropped.borrow()),
                             ),
                             Kept::Inside(_) => vstd::pervasive::unreached(),
                         },

@@ -84,13 +84,14 @@ pub(crate) proof fn lemma_accesses_keep_evidence(
         ),
     ensures
         after.identity == before.identity,
+        after.owned_turns == before.owned_turns,
         after.memberships.dom() == before.memberships.dom(),
         forall|address_space: AddressSpaceLoc|
             #![trigger after.membership(address_space)]
             before.belongs_to(address_space) ==> after.membership(address_space).membership_fraction
                 == before.membership(address_space).membership_fraction && after.membership(
                 address_space,
-            ).turns == before.membership(address_space).turns,
+            ).relevant_turns == before.membership(address_space).relevant_turns,
         forall|other: AllocationAttachmentFraction, position: nat|
             #![trigger last_exclusive_value(after, other, position)]
             other.ownership.allocation.identifier.location
@@ -133,11 +134,15 @@ pub(crate) proof fn lemma_accesses_keep_evidence(
                 before.belongs_to(address_space) implies after.membership(
                 address_space,
             ).membership_fraction == before.membership(address_space).membership_fraction
-                && after.membership(address_space).turns == before.membership(address_space).turns by {
+                && after.membership(address_space).relevant_turns == before.membership(
+                address_space,
+            ).relevant_turns by {
                 assert(middle.membership(address_space).membership_fraction == before.membership(
                     address_space,
                 ).membership_fraction);
-                assert(middle.membership(address_space).turns == before.membership(address_space).turns);
+                assert(middle.membership(address_space).relevant_turns == before.membership(
+                    address_space,
+                ).relevant_turns);
                 if address_space != home {
                     assert(checkpointed.membership(address_space) == middle.membership(
                         address_space,
@@ -202,11 +207,15 @@ pub(crate) proof fn lemma_accesses_keep_evidence(
                 before.belongs_to(address_space) implies after.membership(
                 address_space,
             ).membership_fraction == before.membership(address_space).membership_fraction
-                && after.membership(address_space).turns == before.membership(address_space).turns by {
+                && after.membership(address_space).relevant_turns == before.membership(
+                address_space,
+            ).relevant_turns by {
                 assert(middle.membership(address_space).membership_fraction == before.membership(
                     address_space,
                 ).membership_fraction);
-                assert(middle.membership(address_space).turns == before.membership(address_space).turns);
+                assert(middle.membership(address_space).relevant_turns == before.membership(
+                    address_space,
+                ).relevant_turns);
                 if address_space != home {
                     assert(checkpointed.membership(address_space) == middle.membership(
                         address_space,

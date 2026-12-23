@@ -15,6 +15,9 @@ pub trait AddressSpaceToken: Sized {
     /// The identity that the attachments to the address space and the memberships of its memory writers name.
     spec fn identity(&self) -> AddressSpaceLoc;
 
+    /// The turns that a memory writer needs to access every allocation in the address space.
+    spec fn relevant_turns(&self) -> Set<AccessTurnLoc>;
+
     /// Shows that another address space has a different identity.
     proof fn lemma_identity_is_unique(tracked &mut self, tracked other: &Self)
         ensures

@@ -29,9 +29,6 @@ pub trait CapabilityTable<
     /// What the table needs of a config under the identifier, when it places the config and after each change of it.
     spec fn create_requirements(&self, identifier: Identifier, config: CapabilityConfig) -> bool;
 
-    /// What the table needs of a change to a config whose ownership is shared with other tables.
-    spec fn shared_change_requirements(after: CapabilityConfig, before: CapabilityConfig) -> bool;
-
     /// What the table needs of another table to copy a capability from it.
     spec fn duplicate_from_requirements(&self, other: &Self) -> bool;
 
@@ -167,11 +164,7 @@ pub trait CapabilityTable<
                 ).fraction == 1real ==> *config == old(self).configs().index(*identifier).config)
                     && #[trigger] work.ensures((table, config), output) ==> final(config).describes(
                     old(self).state().index(*identifier),
-                ) && old(self).create_requirements(*identifier, *final(config)) && (old(
-                    self,
-                ).configs().index(*identifier).fraction + old(self).unowned_fraction(
-                    old(self).configs().index(*identifier).identity,
-                ) < 1real ==> Self::shared_change_requirements(*final(config), *config)),
+                ) && old(self).create_requirements(*identifier, *final(config)),
         ensures
             old(self).ensures_on_change(final(self)),
             final(self).state() == old(self).state(),
@@ -188,10 +181,6 @@ pub trait CapabilityTable<
                     &&& old(self).configs().index(*identifier).fraction == 1real ==> *config == old(
                         self,
                     ).configs().index(*identifier).config
-                    &&& Self::shared_change_requirements(
-                        *config,
-                        old(self).configs().index(*identifier).config,
-                    )
                     &&& #[trigger] work.ensures((table, config), output)
                     &&& final(self).configs() == old(self).configs().insert(
                         *identifier,

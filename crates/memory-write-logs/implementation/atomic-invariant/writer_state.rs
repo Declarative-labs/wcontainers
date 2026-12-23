@@ -12,6 +12,7 @@ use wcontainers_memory_write_logs::memory_writer::*;
 use wcontainers_memory_write_logs::writer_policy::WriterPolicy;
 use wcontainers_memory_write_logs::*;
 
+use crate::allocation_logs::{AddressSpaceAnchor, RelevantTurn};
 use crate::allocation_tokens::{
     AllocationRecord, AttachmentToken, EndedState, MemberState, OwnershipToken, TurnToken,
 };
@@ -27,6 +28,8 @@ pub(crate) tracked struct WriterState {
     pub(crate) tracked identity: GhostPointsTo<(), ()>,
     pub(crate) tracked members: Map<AddressSpaceLoc, MemberState>,
     pub(crate) ghost writes: Seq<ByteValue>,
+    /// The memory writer's fraction of each turn, under the turn's identity.
+    pub(crate) tracked turns: Map<AccessTurnLoc, TurnToken>,
 }
 
 impl WriterState {
@@ -37,6 +40,7 @@ impl WriterState {
             self.members.contains_key(address_space) ==> self.members.index(
                 address_space,
             ).address_space() == address_space
+        &&& crate::allocation_tokens::turns_are_kept(self.turns)
     }
 
     #[verifier::type_invariant]
@@ -53,6 +57,10 @@ impl WriterState {
                 self.members.dom(),
                 |address_space: AddressSpaceLoc| self.members.index(address_space)@,
             ),
+            owned_turns: Map::new(
+                self.turns.dom(),
+                |turn: AccessTurnLoc| self.turns.index(turn).fraction(),
+            ),
         }
     }
 
@@ -65,6 +73,7 @@ impl WriterState {
             ),
             self.writes == before.writes,
             self.identity == before.identity,
+            self.turns == before.turns,
         ensures
             self@ == (MemoryWriterState {
                 memberships: before@.memberships.insert(
@@ -85,6 +94,7 @@ impl WriterState {
         ensures
             state@.write_log_sequence == Seq::<ByteValue>::empty(),
             state@.memberships == Map::<AddressSpaceLoc, AddressSpaceMembership>::empty(),
+            state@.owned_turns == Map::<AccessTurnLoc, real>::empty(),
     {
         let tracked (mut map, _) = GhostMapAuth::<(), ()>::new(Map::empty());
         let tracked identity = map.insert((), ());
@@ -92,7 +102,9 @@ impl WriterState {
             identity,
             members: Map::tracked_empty(),
             writes: Seq::empty(),
+            turns: Map::tracked_empty(),
         };
+        assert(state@.owned_turns =~= Map::<AccessTurnLoc, real>::empty());
         assert(state@.memberships =~= Map::<AddressSpaceLoc, AddressSpaceMembership>::empty());
         state
     }
@@ -219,68 +231,150 @@ impl WriterState {
         }
     }
 
-    /// Gives the memory writer the turn through its membership of the address space.
-    pub(crate) proof fn accept_turn(
+    /// Adds a turn to those needed in the address space whose whole membership the memory writer has.
+    pub(crate) proof fn add_relevant_turn(
         tracked &mut self,
-        address_space: AddressSpaceLoc,
-        tracked turn: TurnToken,
+        tracked anchor: &mut AddressSpaceAnchor,
+        turn: AccessTurnLoc,
     )
         requires
-            old(self)@.belongs_to(address_space),
+            old(anchor).is_kept(),
+            old(self)@.has_all_membership(AddressSpaceLoc(old(anchor).address_space())),
         ensures
-            final(self)@ == old(self)@.with_turns(
-                address_space,
-                old(self)@.membership(address_space).turns.insert(turn.allocation()),
+            final(anchor).is_kept(),
+            final(anchor).address_space() == old(anchor).address_space(),
+            final(anchor).relevant_turns() == old(anchor).relevant_turns().insert(turn),
+            is_relevant_turn_added(
+                final(self)@,
+                old(self)@,
+                AddressSpaceLoc(old(anchor).address_space()),
+                turn,
             ),
     {
         use_type_invariant(&*self);
+        let address_space = AddressSpaceLoc(anchor.address_space());
         let tracked mut member = self.members.tracked_remove(address_space);
-        member.accept_turn(turn);
+        member.add_relevant_turn(anchor, turn);
         self.members.tracked_insert(address_space, member);
         self.lemma_view_with_member(*old(self), address_space);
     }
 
-    /// Takes the turn of the allocation from the memory writer's membership of the address space.
+    /// Shows that the memory writer and the anchor of an address space it belongs to agree on the relevant turns.
+    pub(crate) proof fn lemma_relevant_turns_agree(
+        tracked &self,
+        tracked anchor: &AddressSpaceAnchor,
+    )
+        requires
+            anchor.is_kept(),
+            self@.belongs_to(AddressSpaceLoc(anchor.address_space())),
+        ensures
+            self@.membership(AddressSpaceLoc(anchor.address_space())).relevant_turns
+                == anchor.relevant_turns(),
+    {
+        use_type_invariant(self);
+        self.members.tracked_borrow(
+            AddressSpaceLoc(anchor.address_space()),
+        ).lemma_relevant_turns_agree(anchor);
+    }
+
+    /// Adds a fraction of a turn to what the memory writer owns of that turn.
+    pub(crate) proof fn receive_turn(tracked &mut self, tracked token: TurnToken)
+        ensures
+            0real < token.fraction(),
+            final(self)@ == (MemoryWriterState {
+                owned_turns: old(self)@.owned_turns.insert(
+                    token.turn(),
+                    token.fraction() + if old(self)@.owned_turns.contains_key(token.turn()) {
+                        old(self)@.owned_turns.index(token.turn())
+                    } else {
+                        0real
+                    },
+                ),
+                ..old(self)@
+            }),
+    {
+        use_type_invariant(&*self);
+        let turn = token.turn();
+        let given = token.fraction();
+        token.lemma_is_bounded();
+        if self.turns.contains_key(turn) {
+            let tracked mut own = self.turns.tracked_remove(turn);
+            own.combine(token);
+            self.turns.tracked_insert(turn, own);
+            assert(self@.owned_turns =~= old(self)@.owned_turns.insert(
+                turn,
+                given + old(self)@.owned_turns.index(turn),
+            ));
+        } else {
+            self.turns.tracked_insert(turn, token);
+            assert(self@.owned_turns =~= old(self)@.owned_turns.insert(turn, given));
+        }
+    }
+
+    /// Takes a fraction of a turn that the memory writer owns.
     pub(crate) proof fn give_turn(
         tracked &mut self,
-        address_space: AddressSpaceLoc,
-        allocation: MemoryAllocationLoc,
-    ) -> (tracked turn: TurnToken)
+        turn: AccessTurnLoc,
+        fraction: real,
+    ) -> (tracked given: TurnToken)
         requires
-            old(self)@.has_turn(address_space, allocation),
+            old(self)@.owned_turns.contains_key(turn),
+            0real < fraction < old(self)@.owned_turns.index(turn) || fraction == old(
+                self,
+            )@.owned_turns.index(turn),
         ensures
-            turn.allocation() == allocation,
-            final(self)@ == old(self)@.with_turns(
-                address_space,
-                old(self)@.membership(address_space).turns.remove(allocation),
-            ),
+            given.turn() == turn,
+            given.fraction() == fraction,
+            final(self)@ == (MemoryWriterState {
+                owned_turns: if fraction == old(self)@.owned_turns.index(turn) {
+                    old(self)@.owned_turns.remove(turn)
+                } else {
+                    old(self)@.owned_turns.insert(
+                        turn,
+                        old(self)@.owned_turns.index(turn) - fraction,
+                    )
+                },
+                ..old(self)@
+            }),
     {
         use_type_invariant(&*self);
-        let tracked mut member = self.members.tracked_remove(address_space);
-        let tracked turn = member.give_turn(allocation);
-        self.members.tracked_insert(address_space, member);
-        self.lemma_view_with_member(*old(self), address_space);
-        turn
+        let rest = old(self)@.owned_turns.index(turn) - fraction;
+        let tracked mut own = self.turns.tracked_remove(turn);
+        if fraction == own.fraction() {
+            assert(self@.owned_turns =~= old(self)@.owned_turns.remove(turn));
+            own
+        } else {
+            let tracked given = own.split_to(fraction);
+            self.turns.tracked_insert(turn, own);
+            assert(self@.owned_turns =~= old(self)@.owned_turns.insert(turn, rest));
+            given
+        }
     }
 
-    /// Shows that two memory writers never both have the turn of one allocation.
-    pub(crate) proof fn lemma_turn_is_one(
+    /// Shows that the fractions of a turn that two memory writers own are positive, and at most 1 together.
+    pub(crate) proof fn lemma_owned_turns_are_bounded(
         tracked &mut self,
         tracked other: &Self,
-        address_space: AddressSpaceLoc,
-        other_address_space: AddressSpaceLoc,
-        allocation: MemoryAllocationLoc,
+        turn: AccessTurnLoc,
     )
         requires
-            old(self)@.has_turn(address_space, allocation),
-            other@.has_turn(other_address_space, allocation),
+            old(self)@.owned_turns.contains_key(turn),
+            other@.owned_turns.contains_key(turn),
         ensures
-            false,
+            final(self)@ == old(self)@,
+            0real < old(self)@.owned_turns.index(turn),
+            0real < other@.owned_turns.index(turn),
+            old(self)@.owned_turns.index(turn) + other@.owned_turns.index(turn) <= 1real,
     {
         use_type_invariant(&*self);
         use_type_invariant(other);
-        let tracked mut member = self.members.tracked_remove(address_space);
-        member.lemma_turn_is_one(other.members.tracked_borrow(other_address_space), allocation);
+        let tracked mut own = self.turns.tracked_remove(turn);
+        let tracked others = other.turns.tracked_borrow(turn);
+        own.lemma_is_bounded();
+        others.lemma_is_bounded();
+        own.lemma_is_bounded_with(others);
+        self.turns.tracked_insert(turn, own);
+        assert(self.turns =~= old(self).turns);
     }
 
     /// Shows that the interface's statements about the memory writer in the attachment's allocation are those about its membership there.
@@ -332,9 +426,14 @@ impl WriterState {
         tracked ownership: OwnershipToken,
         address_space: AddressSpaceLoc,
         coherence: Coherence,
+        tracked needed: RelevantTurn,
     ) -> (tracked attachment: AttachmentToken)
         requires
             old(central).is_kept(),
+            needed.shows(
+                crate::allocation_logs::turn_of(ownership@.allocation.policy),
+                address_space.0,
+            ),
             old(central).id() == ownership@.allocation.identifier.location,
             ownership@.is_whole_and_never_attached(),
             old(self)@.belongs_to(address_space),
@@ -373,7 +472,7 @@ impl WriterState {
     {
         use_type_invariant(&*self);
         let tracked mut member = self.members.tracked_remove(address_space);
-        let tracked attachment = member.attach_first(central, ownership, coherence);
+        let tracked attachment = member.attach_first(central, ownership, coherence, needed);
         self.members.tracked_insert(address_space, member);
         self.lemma_view_with_member(*old(self), address_space);
         old(self).lemma_membership_says(attachment@);
@@ -689,6 +788,9 @@ impl WriterState {
             attachment@.owns_its_allocation(),
             attachment@.attachment_fraction == 1real,
             may_replace_policy(self@, attachment@),
+            crate::allocation_logs::turn_of(policy) matches Some(turn) ==> self@.membership(
+                attachment@.identifier.address_space,
+            ).relevant_turns.contains(turn),
         ensures
             final(central).is_kept(),
             final(central).id() == old(central).id(),
@@ -703,6 +805,23 @@ impl WriterState {
         let tracked replaced = member.replace_policy(central, attachment, policy);
         assert(is_policy_replaced(replaced@, before, self@, policy, old(central).logs()));
         replaced
+    }
+
+    /// Shows that a memory writer with a fraction of every turn needed in the attachment's address space may access the attachment's allocation.
+    pub(crate) proof fn lemma_may_access_attachment(
+        tracked &self,
+        tracked attachment: &AttachmentToken,
+    )
+        requires
+            attachment@.owns_its_allocation(),
+            self@.may_access_address_space(attachment@.identifier.address_space),
+        ensures
+            may_access(self@, attachment@),
+    {
+        use_type_invariant(self);
+        let address_space = attachment@.identifier.address_space;
+        self.members.tracked_borrow(address_space).lemma_turn_is_needed(attachment);
+        assert(self@.membership(address_space) == self.members.index(address_space)@);
     }
 
     /// Shows that the logs of an allocation the memory writer has exclusive access to since its checkpoint are its own log and sealed ones.
