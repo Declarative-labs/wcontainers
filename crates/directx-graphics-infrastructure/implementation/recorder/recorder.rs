@@ -167,14 +167,24 @@ fn shortened(call: String) -> String {
     if call.len() <= LONGEST_LOGGED || call.contains(IDENTITY_MARK) {
         return call;
     }
-    let mut digest = std::hash::DefaultHasher::new();
-    call.hash(&mut digest);
     let start: String = call.chars().take(LOGGED_OF_LONGER).collect();
     format!(
         "{start}, {} bytes of digest {:016x}",
         call.len(),
-        digest.finish()
+        digest(&call)
     )
+}
+
+/// What the 64-bit FNV-1a digest starts from, and what it is multiplied by after each byte.
+/// (https://www.rfc-editor.org/rfc/rfc9923.html)
+const DIGEST_START: u64 = 0xcbf2_9ce4_8422_2325;
+const DIGEST_FACTOR: u64 = 0x100_0000_01b3;
+
+/// Returns the 64-bit FNV-1a digest of `text`.
+fn digest(text: &str) -> u64 {
+    text.bytes().fold(DIGEST_START, |digest, byte| {
+        (digest ^ u64::from(byte)).wrapping_mul(DIGEST_FACTOR)
+    })
 }
 
 /// Logs one call's arguments (`shortened`).
@@ -307,25 +317,50 @@ impl Drop for Live {
 
 #[cfg(test)]
 mod shortened_tests {
-    use super::{LONGEST_LOGGED, named, shortened};
+    use super::{
+        LONGEST_LOGGED, arguments_logged, arguments_since, digest, named, record_arguments,
+    };
 
-    /// Only longer arguments that name no object are shortened, and two that differ anywhere are told apart.
+    /// Returns what the log holds of the call `call`, whose text starts with two `a`s as no other test's does.
+    fn logged(call: String) -> Vec<String> {
+        let from = arguments_logged();
+        record_arguments(call);
+        arguments_since(from)
+            .into_iter()
+            .filter(|logged| logged.starts_with("aa"))
+            .collect()
+    }
+
+    /// The digest is the one its authors publish for these texts.
     #[test]
-    fn long_arguments_are_told_apart_without_being_held() {
-        let whole = "a".repeat(LONGEST_LOGGED);
-        assert_eq!(shortened(whole.clone()), whole);
-        let longer = shortened(format!("{whole}b"));
-        assert!(
-            longer.starts_with(&whole[..1024])
-                && longer.contains(", 1048577 bytes of digest ")
-                && longer.len() < 1100,
-            "{longer}"
+    fn the_digest_is_the_published_one() {
+        assert_eq!(
+            ["", "a", "foobar"].map(digest),
+            [
+                0xcbf2_9ce4_8422_2325,
+                0xaf63_dc4c_8601_ec8c,
+                0x8594_4171_f739_67e8
+            ]
         );
-        assert_eq!(longer, shortened(format!("{whole}b")));
-        assert_ne!(longer, shortened(format!("{whole}c")));
-        assert_ne!(longer, shortened(format!("{whole}ab")));
+    }
+
+    /// Only longer arguments that name no object are shortened, to their start, their length and their digest.
+    #[test]
+    fn long_arguments_are_logged_by_start_length_and_digest() {
+        let whole = "a".repeat(LONGEST_LOGGED);
+        assert_eq!(logged(whole.clone()), [whole.as_str()]);
+        let start = "a".repeat(1024);
+        // (The digests were computed apart from this code.)
+        assert_eq!(
+            logged(format!("{whole}b")),
+            [format!("{start}, 1048577 bytes of digest 68d9aa470ef1f1a5")]
+        );
+        assert_eq!(
+            logged(format!("{whole}c")),
+            [format!("{start}, 1048577 bytes of digest 68d9a9470ef1eff2")]
+        );
         let named = format!("{whole}{}", named("Kind", 7));
-        assert_eq!(shortened(named.clone()), named);
+        assert_eq!(logged(named.clone()), [named]);
     }
 }
 
