@@ -3637,6 +3637,7 @@ name = "wcontainers-direct3d-11-hostile"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-11-conformance",
@@ -3757,6 +3758,7 @@ name = "wcontainers-direct3d-12-hostile"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-12",
@@ -3849,6 +3851,7 @@ name = "wcontainers-direct3d-common-hostile"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-12",
@@ -3944,6 +3947,7 @@ name = "wcontainers-directx-graphics-infrastructure-hostile"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-12",
