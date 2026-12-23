@@ -89,6 +89,40 @@ fn indices_read_from_a_place_off_a_word_are_the_strips() {
     };
     let listed = listed_indices(&mut b, &index, (5, 4), 3).expect("listed_indices");
     assert_eq!(listed, [25, 26, 27, 26, 28, 27]);
+    // Index 255 of an 8-bit strip, and 65535 of a 16-bit one, start another strip; the other's does not.
+    let restarted = make(&mut b, &[1, 2, 3, 255, 4, 5, 6, 0]);
+    let index = IndexBinding {
+        buffer: &restarted,
+        offset: 0,
+        format: IndexFormat::U8,
+    };
+    let listed = listed_indices(&mut b, &index, (0, 7), 3).expect("listed_indices");
+    assert_eq!(listed, [1, 2, 3, 4, 5, 6]);
+    let words: Vec<u8> = [1u16, 2, 3, 0xffff, 255, 5, 6]
+        .into_iter()
+        .chain([0])
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    let restarted = make(&mut b, &words);
+    let index = IndexBinding {
+        buffer: &restarted,
+        offset: 0,
+        format: IndexFormat::U16,
+    };
+    let listed = listed_indices(&mut b, &index, (0, 7), 3).expect("listed_indices");
+    assert_eq!(listed, [1, 2, 3, 255, 5, 6]);
+    let long: Vec<u8> = [1u32, 2, 3, u32::MAX, 0xffff, 5, 6]
+        .into_iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    let restarted = make(&mut b, &long);
+    let index = IndexBinding {
+        buffer: &restarted,
+        offset: 0,
+        format: IndexFormat::U32,
+    };
+    let listed = listed_indices(&mut b, &index, (0, 7), 3).expect("listed_indices");
+    assert_eq!(listed, [1, 2, 3, 0xffff, 5, 6]);
     // A buffer of three 16-bit indices, which end off a word.
     let short: Vec<u8> = [0x1234u16, 7, 0xfffe]
         .into_iter()

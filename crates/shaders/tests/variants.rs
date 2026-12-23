@@ -815,14 +815,13 @@ fn draw_arguments_keep_the_typed_views_place() {
                 _ => HelperValue::DrawBase,
             };
             assert_eq!(c.reflection.helpers[0], slot(bases, 0), "{draw_base:?}");
-            assert!(
-                c.reflection
-                    .helpers
-                    .iter()
-                    .any(|h| matches!(h.value, HelperValue::TexelBufferView { .. })),
-                "{:?}",
-                c.reflection.helpers
-            );
+            // The view's own set and binding: the first texture slot's, of a vertex program.
+            let view = HelperValue::TexelBufferView {
+                set: 0,
+                binding: 32,
+            };
+            let values: Vec<_> = c.reflection.helpers.iter().map(|h| h.value).collect();
+            assert_eq!(values, [bases, view], "{draw_base:?}");
         }
     }
 }

@@ -667,6 +667,33 @@ fn the_named_layer_passes_from_the_stage_to_the_pixel_shader() {
     );
 }
 
+/// Under a depth clamp the pass-through is the last vertex stage and passes the unclamped depth, then the layer
+/// the geometry shader names, which the pixel shader reads there.
+#[test]
+fn the_named_layer_passes_after_the_unclamped_depth() {
+    let key = VariantKey {
+        flags: VariantFlags::DEPTH_CLAMP | VariantFlags::LAYER_FROM_STAGE,
+        samples: 1,
+        linked: LinkedValues {
+            location: 1,
+            clip_distances: 0,
+        },
+        ..Default::default()
+    };
+    let gs = convert(Source::Dxbc(&own("gs_layers.dxbc")), &key, None);
+    let gs = gs.unwrap_or_else(|e| panic!("{e}"));
+    let passthrough = wgsl(&gs.modules[1]);
+    assert!(
+        passthrough.contains("@location(2) @interpolate(flat) named_layer: u32"),
+        "{passthrough}"
+    );
+    let ps = convert(Source::Dxbc(&own("ps_layer.dxbc")), &key, None);
+    let ps = ps.unwrap_or_else(|e| panic!("{e}"));
+    let mut reads = selection_reads(&ps.modules[0].module);
+    reads.retain(|r| r.starts_with("location"));
+    assert_eq!(reads, ["location 2"]);
+}
+
 /// The same on the DXIL route: under `LAYER_FROM_STAGE` `ps_layer` stores the flat value after the
 /// linked values (`named_layer`, at location 1) into its layer and its viewport from the helper
 /// constants' `viewport`; without it, both from the helper constants, the layer from `layer` and the
