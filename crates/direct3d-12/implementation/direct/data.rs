@@ -6111,358 +6111,688 @@ fn windows_win32_graphics_direct_3d12_d_3d12_raytracing_acceleration_structure_s
     assert_eq!(over_zeros, over_ones);
 }
 
-/// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
+/// `_Anonymous_e__Union`: each member alone, the others zero, is the member written, whichever of its bytes is not zero; of two, the one
+/// that covers the more bytes, or the one declared first.
 #[cfg(test)]
 #[test]
 fn windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous_writes_each_member_alone()
 {
-    let pattern: [u8; size_of::<
-        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-    >()] = core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));
+    const SIZE: usize =
+        size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>();
+    let written = |value| {
+        let mut bytes = [u8::MIN; SIZE];
+        encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+            &value, &mut bytes,
+        );
+        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
+    };
+    let pattern: [u8; SIZE] = core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));
+    let one_byte = |place| core::array::from_fn(|at| u8::from(at == place));
+    let zero = decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &[u8::MIN; SIZE],
+    );
+    for bytes in core::iter::once(pattern).chain((0..SIZE).map(one_byte)) {
+        let full =
+            decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes);
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                buffer: full.buffer,
+                ..zero
+            })
+            .buffer,
+            full.buffer,
+            "_Anonymous_e__Union member buffer alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                texture_1d: full.texture_1d,
+                ..zero
+            })
+            .texture_1d,
+            full.texture_1d,
+            "_Anonymous_e__Union member texture_1d alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                texture_1d_array: full.texture_1d_array,
+                ..zero
+            })
+            .texture_1d_array,
+            full.texture_1d_array,
+            "_Anonymous_e__Union member texture_1d_array alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                texture_2d: full.texture_2d,
+                ..zero
+            })
+            .texture_2d,
+            full.texture_2d,
+            "_Anonymous_e__Union member texture_2d alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                texture_2d_array: full.texture_2d_array,
+                ..zero
+            })
+            .texture_2d_array,
+            full.texture_2d_array,
+            "_Anonymous_e__Union member texture_2d_array alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                texture_2dms: full.texture_2dms,
+                ..zero
+            })
+            .texture_2dms,
+            full.texture_2dms,
+            "_Anonymous_e__Union member texture_2dms alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                texture_2dms_array: full.texture_2dms_array,
+                ..zero
+            })
+            .texture_2dms_array,
+            full.texture_2dms_array,
+            "_Anonymous_e__Union member texture_2dms_array alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                texture_3d: full.texture_3d,
+                ..zero
+            })
+            .texture_3d,
+            full.texture_3d,
+            "_Anonymous_e__Union member texture_3d alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                texture_cube: full.texture_cube,
+                ..zero
+            })
+            .texture_cube,
+            full.texture_cube,
+            "_Anonymous_e__Union member texture_cube alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                texture_cube_array: full.texture_cube_array,
+                ..zero
+            })
+            .texture_cube_array,
+            full.texture_cube_array,
+            "_Anonymous_e__Union member texture_cube_array alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+                raytracing_acceleration_structure: full.raytracing_acceleration_structure,
+                ..zero
+            })
+            .raytracing_acceleration_structure,
+            full.raytracing_acceleration_structure,
+            "_Anonymous_e__Union member raytracing_acceleration_structure alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(full),
+            full,
+            "_Anonymous_e__Union every member, of {bytes:?}"
+        );
+    }
     let full =
         decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&pattern);
-    let zero = decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &[u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()],
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        buffer: full.buffer,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .buffer,
-        full.buffer,
-        "_Anonymous_e__Union member buffer alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_1d: full.texture_1d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_1d,
-        full.texture_1d,
-        "_Anonymous_e__Union member texture_1d alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_1d_array: full.texture_1d_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_1d_array,
-        full.texture_1d_array,
-        "_Anonymous_e__Union member texture_1d_array alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_2d: full.texture_2d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_2d,
-        full.texture_2d,
-        "_Anonymous_e__Union member texture_2d alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_2d_array: full.texture_2d_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_2d_array,
-        full.texture_2d_array,
-        "_Anonymous_e__Union member texture_2d_array alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_2dms: full.texture_2dms,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_2dms,
-        full.texture_2dms,
-        "_Anonymous_e__Union member texture_2dms alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_2dms_array: full.texture_2dms_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_2dms_array,
-        full.texture_2dms_array,
-        "_Anonymous_e__Union member texture_2dms_array alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_3d: full.texture_3d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_3d,
-        full.texture_3d,
-        "_Anonymous_e__Union member texture_3d alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_cube: full.texture_cube,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_cube,
-        full.texture_cube,
-        "_Anonymous_e__Union member texture_cube alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_cube_array: full.texture_cube_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_cube_array,
-        full.texture_cube_array,
-        "_Anonymous_e__Union member texture_cube_array alone"
-    );
-    let alone = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        raytracing_acceleration_structure: full.raytracing_acceleration_structure,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &alone, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .raytracing_acceleration_structure,
-        full.raytracing_acceleration_structure,
-        "_Anonymous_e__Union member raytracing_acceleration_structure alone"
-    );
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &full, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes),
-        full,
-        "_Anonymous_e__Union every member"
-    );
     let ones = decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &[u8::MAX;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()],
-    );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_2d_array: full.texture_2d_array,
-        buffer: ones.buffer,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
+        &[u8::MAX; SIZE],
     );
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_2d_array,
-        full.texture_2d_array,
-        "_Anonymous_e__Union texture_2d_array before buffer"
-    );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        buffer: full.buffer,
-        texture_1d_array: ones.texture_1d_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            buffer: full.buffer,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_1d"
     );
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .buffer,
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            buffer: full.buffer,
+            texture_1d_array: ones.texture_1d_array,
+            ..zero
+        })
+        .buffer,
         full.buffer,
         "_Anonymous_e__Union buffer before texture_1d_array"
     );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_1d_array: full.texture_1d_array,
-        texture_cube_array: ones.texture_cube_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            buffer: full.buffer,
+            texture_2d: ones.texture_2d,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_2d"
     );
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_1d_array,
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            buffer: ones.buffer,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before buffer"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            buffer: full.buffer,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            buffer: full.buffer,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            buffer: full.buffer,
+            texture_3d: ones.texture_3d,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_3d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            buffer: full.buffer,
+            texture_cube: ones.texture_cube,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_cube"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            buffer: full.buffer,
+            texture_cube_array: ones.texture_cube_array,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_cube_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            buffer: full.buffer,
+            raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before raytracing_acceleration_structure"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .texture_1d_array,
         full.texture_1d_array,
-        "_Anonymous_e__Union texture_1d_array before texture_cube_array"
-    );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_cube_array: full.texture_cube_array,
-        texture_2d: ones.texture_2d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
+        "_Anonymous_e__Union texture_1d_array before texture_1d"
     );
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_cube_array,
-        full.texture_cube_array,
-        "_Anonymous_e__Union texture_cube_array before texture_2d"
-    );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_2d: full.texture_2d,
-        texture_1d: ones.texture_1d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_2d,
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d: full.texture_2d,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .texture_2d,
         full.texture_2d,
         "_Anonymous_e__Union texture_2d before texture_1d"
     );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_1d: full.texture_1d,
-        texture_3d: ones.texture_3d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_1d"
     );
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_1d,
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d: full.texture_1d,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_1d,
+        full.texture_1d,
+        "_Anonymous_e__Union texture_1d before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d: full.texture_1d,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_1d,
+        full.texture_1d,
+        "_Anonymous_e__Union texture_1d before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d: full.texture_1d,
+            texture_3d: ones.texture_3d,
+            ..zero
+        })
+        .texture_1d,
         full.texture_1d,
         "_Anonymous_e__Union texture_1d before texture_3d"
     );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_3d: full.texture_3d,
-        texture_cube: ones.texture_cube,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d: full.texture_1d,
+            texture_cube: ones.texture_cube,
+            ..zero
+        })
+        .texture_1d,
+        full.texture_1d,
+        "_Anonymous_e__Union texture_1d before texture_cube"
     );
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_3d,
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube_array: full.texture_cube_array,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .texture_cube_array,
+        full.texture_cube_array,
+        "_Anonymous_e__Union texture_cube_array before texture_1d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d: full.texture_1d,
+            raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+            ..zero
+        })
+        .texture_1d,
+        full.texture_1d,
+        "_Anonymous_e__Union texture_1d before raytracing_acceleration_structure"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_2d: ones.texture_2d,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_2d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_1d_array: ones.texture_1d_array,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_1d_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_3d: ones.texture_3d,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_3d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_cube: ones.texture_cube,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_cube"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_cube_array: ones.texture_cube_array,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_cube_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before raytracing_acceleration_structure"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_2d: ones.texture_2d,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_2d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d: full.texture_2d,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_2d,
+        full.texture_2d,
+        "_Anonymous_e__Union texture_2d before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d: full.texture_2d,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_2d,
+        full.texture_2d,
+        "_Anonymous_e__Union texture_2d before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d: full.texture_2d,
+            texture_3d: ones.texture_3d,
+            ..zero
+        })
+        .texture_2d,
+        full.texture_2d,
+        "_Anonymous_e__Union texture_2d before texture_3d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d: full.texture_2d,
+            texture_cube: ones.texture_cube,
+            ..zero
+        })
+        .texture_2d,
+        full.texture_2d,
+        "_Anonymous_e__Union texture_2d before texture_cube"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube_array: full.texture_cube_array,
+            texture_2d: ones.texture_2d,
+            ..zero
+        })
+        .texture_cube_array,
+        full.texture_cube_array,
+        "_Anonymous_e__Union texture_cube_array before texture_2d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d: full.texture_2d,
+            raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+            ..zero
+        })
+        .texture_2d,
+        full.texture_2d,
+        "_Anonymous_e__Union texture_2d before raytracing_acceleration_structure"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_3d: ones.texture_3d,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_3d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_cube: ones.texture_cube,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_cube"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_cube_array: ones.texture_cube_array,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_cube_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before raytracing_acceleration_structure"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2dms_array: full.texture_2dms_array,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_2dms_array,
+        full.texture_2dms_array,
+        "_Anonymous_e__Union texture_2dms_array before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_3d: full.texture_3d,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_3d,
         full.texture_3d,
-        "_Anonymous_e__Union texture_3d before texture_cube"
-    );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_cube: full.texture_cube,
-        texture_2dms_array: ones.texture_2dms_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
+        "_Anonymous_e__Union texture_3d before texture_2dms"
     );
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_cube,
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube: full.texture_cube,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_cube,
+        full.texture_cube,
+        "_Anonymous_e__Union texture_cube before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube_array: full.texture_cube_array,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_cube_array,
+        full.texture_cube_array,
+        "_Anonymous_e__Union texture_cube_array before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            raytracing_acceleration_structure: full.raytracing_acceleration_structure,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .raytracing_acceleration_structure,
+        full.raytracing_acceleration_structure,
+        "_Anonymous_e__Union raytracing_acceleration_structure before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_3d: full.texture_3d,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_3d,
+        full.texture_3d,
+        "_Anonymous_e__Union texture_3d before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube: full.texture_cube,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_cube,
         full.texture_cube,
         "_Anonymous_e__Union texture_cube before texture_2dms_array"
     );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_2dms_array: full.texture_2dms_array,
-        raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube_array: full.texture_cube_array,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_cube_array,
+        full.texture_cube_array,
+        "_Anonymous_e__Union texture_cube_array before texture_2dms_array"
     );
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_2dms_array,
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_2dms_array: full.texture_2dms_array,
+            raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+            ..zero
+        })
+        .texture_2dms_array,
         full.texture_2dms_array,
         "_Anonymous_e__Union texture_2dms_array before raytracing_acceleration_structure"
     );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        raytracing_acceleration_structure: full.raytracing_acceleration_structure,
-        texture_2dms: ones.texture_2dms,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_3d: full.texture_3d,
+            texture_cube: ones.texture_cube,
+            ..zero
+        })
+        .texture_3d,
+        full.texture_3d,
+        "_Anonymous_e__Union texture_3d before texture_cube"
     );
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .raytracing_acceleration_structure,
-        full.raytracing_acceleration_structure,
-        "_Anonymous_e__Union raytracing_acceleration_structure before texture_2dms"
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube_array: full.texture_cube_array,
+            texture_3d: ones.texture_3d,
+            ..zero
+        })
+        .texture_cube_array,
+        full.texture_cube_array,
+        "_Anonymous_e__Union texture_cube_array before texture_3d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_3d: full.texture_3d,
+            raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+            ..zero
+        })
+        .texture_3d,
+        full.texture_3d,
+        "_Anonymous_e__Union texture_3d before raytracing_acceleration_structure"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube_array: full.texture_cube_array,
+            texture_cube: ones.texture_cube,
+            ..zero
+        })
+        .texture_cube_array,
+        full.texture_cube_array,
+        "_Anonymous_e__Union texture_cube_array before texture_cube"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube: full.texture_cube,
+            raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+            ..zero
+        })
+        .texture_cube,
+        full.texture_cube,
+        "_Anonymous_e__Union texture_cube before raytracing_acceleration_structure"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::ShaderResourceViewDescAnonymous {
+            texture_cube_array: full.texture_cube_array,
+            raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+            ..zero
+        })
+        .texture_cube_array,
+        full.texture_cube_array,
+        "_Anonymous_e__Union texture_cube_array before raytracing_acceleration_structure"
     );
 }
 
@@ -6632,228 +6962,390 @@ fn windows_win32_graphics_direct_3d12_d_3d12_tex_3d_rtv_writes_every_byte_of_its
     assert_eq!(over_zeros, over_ones);
 }
 
-/// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
+/// `_Anonymous_e__Union`: each member alone, the others zero, is the member written, whichever of its bytes is not zero; of two, the one
+/// that covers the more bytes, or the one declared first.
 #[cfg(test)]
 #[test]
 fn windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous_writes_each_member_alone() {
-    let pattern: [u8;
-        size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()] =
-        core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));
+    const SIZE: usize =
+        size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>();
+    let written = |value| {
+        let mut bytes = [u8::MIN; SIZE];
+        encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(
+            &value, &mut bytes,
+        );
+        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
+    };
+    let pattern: [u8; SIZE] = core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));
+    let one_byte = |place| core::array::from_fn(|at| u8::from(at == place));
+    let zero = decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(
+        &[u8::MIN; SIZE],
+    );
+    for bytes in core::iter::once(pattern).chain((0..SIZE).map(one_byte)) {
+        let full =
+            decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes);
+        assert_eq!(
+            written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+                buffer: full.buffer,
+                ..zero
+            })
+            .buffer,
+            full.buffer,
+            "_Anonymous_e__Union member buffer alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+                texture_1d: full.texture_1d,
+                ..zero
+            })
+            .texture_1d,
+            full.texture_1d,
+            "_Anonymous_e__Union member texture_1d alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+                texture_1d_array: full.texture_1d_array,
+                ..zero
+            })
+            .texture_1d_array,
+            full.texture_1d_array,
+            "_Anonymous_e__Union member texture_1d_array alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+                texture_2d: full.texture_2d,
+                ..zero
+            })
+            .texture_2d,
+            full.texture_2d,
+            "_Anonymous_e__Union member texture_2d alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+                texture_2d_array: full.texture_2d_array,
+                ..zero
+            })
+            .texture_2d_array,
+            full.texture_2d_array,
+            "_Anonymous_e__Union member texture_2d_array alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+                texture_2dms: full.texture_2dms,
+                ..zero
+            })
+            .texture_2dms,
+            full.texture_2dms,
+            "_Anonymous_e__Union member texture_2dms alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+                texture_2dms_array: full.texture_2dms_array,
+                ..zero
+            })
+            .texture_2dms_array,
+            full.texture_2dms_array,
+            "_Anonymous_e__Union member texture_2dms_array alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+                texture_3d: full.texture_3d,
+                ..zero
+            })
+            .texture_3d,
+            full.texture_3d,
+            "_Anonymous_e__Union member texture_3d alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(full),
+            full,
+            "_Anonymous_e__Union every member, of {bytes:?}"
+        );
+    }
     let full =
         decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&pattern);
-    let zero = decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(
-        &[u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()],
-    );
-    let alone = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        buffer: full.buffer,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes).buffer,
-        full.buffer,
-        "_Anonymous_e__Union member buffer alone"
-    );
-    let alone = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_1d: full.texture_1d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_1d,
-        full.texture_1d,
-        "_Anonymous_e__Union member texture_1d alone"
-    );
-    let alone = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_1d_array: full.texture_1d_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_1d_array,
-        full.texture_1d_array,
-        "_Anonymous_e__Union member texture_1d_array alone"
-    );
-    let alone = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_2d: full.texture_2d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_2d,
-        full.texture_2d,
-        "_Anonymous_e__Union member texture_2d alone"
-    );
-    let alone = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_2d_array: full.texture_2d_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_2d_array,
-        full.texture_2d_array,
-        "_Anonymous_e__Union member texture_2d_array alone"
-    );
-    let alone = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_2dms: full.texture_2dms,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_2dms,
-        full.texture_2dms,
-        "_Anonymous_e__Union member texture_2dms alone"
-    );
-    let alone = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_2dms_array: full.texture_2dms_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_2dms_array,
-        full.texture_2dms_array,
-        "_Anonymous_e__Union member texture_2dms_array alone"
-    );
-    let alone = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_3d: full.texture_3d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_3d,
-        full.texture_3d,
-        "_Anonymous_e__Union member texture_3d alone"
-    );
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&full, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes),
-        full,
-        "_Anonymous_e__Union every member"
-    );
     let ones = decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(
-        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()],
+        &[u8::MAX; SIZE],
     );
-    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_2d_array: full.texture_2d_array,
-        buffer: ones.buffer,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_2d_array,
-        full.texture_2d_array,
-        "_Anonymous_e__Union texture_2d_array before buffer"
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            buffer: full.buffer,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_1d"
     );
-    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        buffer: full.buffer,
-        texture_1d_array: ones.texture_1d_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes).buffer,
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            buffer: full.buffer,
+            texture_1d_array: ones.texture_1d_array,
+            ..zero
+        })
+        .buffer,
         full.buffer,
         "_Anonymous_e__Union buffer before texture_1d_array"
     );
-    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_1d_array: full.texture_1d_array,
-        texture_3d: ones.texture_3d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_1d_array,
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            buffer: full.buffer,
+            texture_2d: ones.texture_2d,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_2d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            buffer: ones.buffer,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before buffer"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            buffer: full.buffer,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            buffer: full.buffer,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            buffer: full.buffer,
+            texture_3d: ones.texture_3d,
+            ..zero
+        })
+        .buffer,
+        full.buffer,
+        "_Anonymous_e__Union buffer before texture_3d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .texture_1d_array,
         full.texture_1d_array,
-        "_Anonymous_e__Union texture_1d_array before texture_3d"
+        "_Anonymous_e__Union texture_1d_array before texture_1d"
     );
-    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_3d: full.texture_3d,
-        texture_2d: ones.texture_2d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_3d,
-        full.texture_3d,
-        "_Anonymous_e__Union texture_3d before texture_2d"
-    );
-    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_2d: full.texture_2d,
-        texture_2dms_array: ones.texture_2dms_array,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_2d,
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d: full.texture_2d,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .texture_2d,
         full.texture_2d,
-        "_Anonymous_e__Union texture_2d before texture_2dms_array"
+        "_Anonymous_e__Union texture_2d before texture_1d"
     );
-    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_2dms_array: full.texture_2dms_array,
-        texture_1d: ones.texture_1d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_2dms_array,
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_1d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_1d: full.texture_1d,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_1d,
+        full.texture_1d,
+        "_Anonymous_e__Union texture_1d before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2dms_array: full.texture_2dms_array,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .texture_2dms_array,
         full.texture_2dms_array,
         "_Anonymous_e__Union texture_2dms_array before texture_1d"
     );
-    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_1d: full.texture_1d,
-        texture_2dms: ones.texture_2dms,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_1d,
-        full.texture_1d,
-        "_Anonymous_e__Union texture_1d before texture_2dms"
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_3d: full.texture_3d,
+            texture_1d: ones.texture_1d,
+            ..zero
+        })
+        .texture_3d,
+        full.texture_3d,
+        "_Anonymous_e__Union texture_3d before texture_1d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_2d: ones.texture_2d,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_2d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_1d_array: ones.texture_1d_array,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_1d_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_1d_array: full.texture_1d_array,
+            texture_3d: ones.texture_3d,
+            ..zero
+        })
+        .texture_1d_array,
+        full.texture_1d_array,
+        "_Anonymous_e__Union texture_1d_array before texture_3d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_2d: ones.texture_2d,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_2d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d: full.texture_2d,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_2d,
+        full.texture_2d,
+        "_Anonymous_e__Union texture_2d before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d: full.texture_2d,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_2d,
+        full.texture_2d,
+        "_Anonymous_e__Union texture_2d before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_3d: full.texture_3d,
+            texture_2d: ones.texture_2d,
+            ..zero
+        })
+        .texture_3d,
+        full.texture_3d,
+        "_Anonymous_e__Union texture_3d before texture_2d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_2dms_array"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2d_array: full.texture_2d_array,
+            texture_3d: ones.texture_3d,
+            ..zero
+        })
+        .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before texture_3d"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_2dms_array: full.texture_2dms_array,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_2dms_array,
+        full.texture_2dms_array,
+        "_Anonymous_e__Union texture_2dms_array before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_3d: full.texture_3d,
+            texture_2dms: ones.texture_2dms,
+            ..zero
+        })
+        .texture_3d,
+        full.texture_3d,
+        "_Anonymous_e__Union texture_3d before texture_2dms"
+    );
+    assert_eq!(
+        written(direct3d_12::structures::RenderTargetViewDescAnonymous {
+            texture_3d: full.texture_3d,
+            texture_2dms_array: ones.texture_2dms_array,
+            ..zero
+        })
+        .texture_3d,
+        full.texture_3d,
+        "_Anonymous_e__Union texture_3d before texture_2dms_array"
     );
 }
 
@@ -6951,56 +7443,54 @@ fn windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_value_writes_every_by
     assert_eq!(over_zeros, over_ones);
 }
 
-/// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
+/// `_Anonymous_e__Union`: each member alone, the others zero, is the member written, whichever of its bytes is not zero; of two, the one
+/// that covers the more bytes, or the one declared first.
 #[cfg(test)]
 #[test]
 fn windows_win32_graphics_direct_3d12_clear_value_anonymous_writes_each_member_alone() {
-    let pattern: [u8; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()] =
-        core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));
+    const SIZE: usize = size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>();
+    let written = |value| {
+        let mut bytes = [u8::MIN; SIZE];
+        encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&value, &mut bytes);
+        decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&bytes)
+    };
+    let pattern: [u8; SIZE] = core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));
+    let one_byte = |place| core::array::from_fn(|at| u8::from(at == place));
+    let zero = decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&[u8::MIN; SIZE]);
+    for bytes in core::iter::once(pattern).chain((0..SIZE).map(one_byte)) {
+        let full = decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&bytes);
+        assert_eq!(
+            written(direct3d_12::structures::ClearValueAnonymous {
+                color: full.color,
+                ..zero
+            })
+            .color,
+            full.color,
+            "_Anonymous_e__Union member color alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::ClearValueAnonymous {
+                depth_stencil: full.depth_stencil,
+                ..zero
+            })
+            .depth_stencil,
+            full.depth_stencil,
+            "_Anonymous_e__Union member depth_stencil alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(full),
+            full,
+            "_Anonymous_e__Union every member, of {bytes:?}"
+        );
+    }
     let full = decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&pattern);
-    let zero = decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(
-        &[u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()],
-    );
-    let alone = direct3d_12::structures::ClearValueAnonymous {
-        color: full.color,
-        ..zero
-    };
-    let mut bytes = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&alone, &mut bytes);
+    let ones = decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&[u8::MAX; SIZE]);
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&bytes).color,
-        full.color,
-        "_Anonymous_e__Union member color alone"
-    );
-    let alone = direct3d_12::structures::ClearValueAnonymous {
-        depth_stencil: full.depth_stencil,
-        ..zero
-    };
-    let mut bytes = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&bytes).depth_stencil,
-        full.depth_stencil,
-        "_Anonymous_e__Union member depth_stencil alone"
-    );
-    let mut bytes = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&full, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&bytes),
-        full,
-        "_Anonymous_e__Union every member"
-    );
-    let ones = decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(
-        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()],
-    );
-    let both = direct3d_12::structures::ClearValueAnonymous {
-        color: full.color,
-        depth_stencil: ones.depth_stencil,
-    };
-    let mut bytes = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&both, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&bytes).color,
+        written(direct3d_12::structures::ClearValueAnonymous {
+            color: full.color,
+            depth_stencil: ones.depth_stencil
+        })
+        .color,
         full.color,
         "_Anonymous_e__Union color before depth_stencil"
     );
@@ -7094,64 +7584,60 @@ fn windows_win32_graphics_direct_3d12_d_3d12_query_heap_desc_writes_every_byte_o
     assert_eq!(over_zeros, over_ones);
 }
 
-/// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
+/// `_Anonymous_e__Union`: each member alone, the others zero, is the member written, whichever of its bytes is not zero; of two, the one
+/// that covers the more bytes, or the one declared first.
 #[cfg(test)]
 #[test]
 fn windows_win32_graphics_direct_3d12_texture_copy_location_anonymous_writes_each_member_alone() {
-    let pattern: [u8;
-        size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()] =
-        core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));
-    let full = decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&pattern);
-    let zero = decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
-        &[u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()],
-    );
-    let alone = direct3d_12::structures::TextureCopyLocationAnonymous {
-        placed_footprint: full.placed_footprint,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&alone, &mut bytes);
-    assert_eq!(
+    const SIZE: usize =
+        size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>();
+    let written = |value| {
+        let mut bytes = [u8::MIN; SIZE];
+        encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+            &value, &mut bytes,
+        );
         decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&bytes)
+    };
+    let pattern: [u8; SIZE] = core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));
+    let one_byte = |place| core::array::from_fn(|at| u8::from(at == place));
+    let zero =
+        decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&[u8::MIN; SIZE]);
+    for bytes in core::iter::once(pattern).chain((0..SIZE).map(one_byte)) {
+        let full =
+            decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&bytes);
+        assert_eq!(
+            written(direct3d_12::structures::TextureCopyLocationAnonymous {
+                placed_footprint: full.placed_footprint,
+                ..zero
+            })
             .placed_footprint,
-        full.placed_footprint,
-        "_Anonymous_e__Union member placed_footprint alone"
-    );
-    let alone = direct3d_12::structures::TextureCopyLocationAnonymous {
-        subresource_index: full.subresource_index,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&alone, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&bytes)
+            full.placed_footprint,
+            "_Anonymous_e__Union member placed_footprint alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(direct3d_12::structures::TextureCopyLocationAnonymous {
+                subresource_index: full.subresource_index,
+                ..zero
+            })
             .subresource_index,
-        full.subresource_index,
-        "_Anonymous_e__Union member subresource_index alone"
-    );
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&full, &mut bytes);
+            full.subresource_index,
+            "_Anonymous_e__Union member subresource_index alone, of {bytes:?}"
+        );
+        assert_eq!(
+            written(full),
+            full,
+            "_Anonymous_e__Union every member, of {bytes:?}"
+        );
+    }
+    let full = decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&pattern);
+    let ones =
+        decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&[u8::MAX; SIZE]);
     assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&bytes),
-        full,
-        "_Anonymous_e__Union every member"
-    );
-    let ones = decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
-        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()],
-    );
-    let both = direct3d_12::structures::TextureCopyLocationAnonymous {
-        placed_footprint: full.placed_footprint,
-        subresource_index: ones.subresource_index,
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&both, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&bytes)
-            .placed_footprint,
+        written(direct3d_12::structures::TextureCopyLocationAnonymous {
+            placed_footprint: full.placed_footprint,
+            subresource_index: ones.subresource_index
+        })
+        .placed_footprint,
         full.placed_footprint,
         "_Anonymous_e__Union placed_footprint before subresource_index"
     );
