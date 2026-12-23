@@ -551,8 +551,7 @@ impl Writer<'_, '_> {
         })
     }
 
-    /// Returns the recorder's known list of `number` elements of type `element`: one expression every element is, so it
-    /// takes no salt.
+    /// Returns the recorder's known list of `number` elements of type `element`: one expression every element is, so it takes no salt.
     ///
     /// None where the element has no known value (the caller fails generation); an error names the C union an element
     /// holds (whose known bytes are folded from a salt), which the caller fails generation with (`fail_known_list`).
@@ -774,8 +773,7 @@ impl Writer<'_, '_> {
         Some((format!("{short} {{{{ {} }}}}", shown.join(", ")), values))
     }
 
-    /// Returns a descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index
-    /// (`#n@i`); none for any other type.
+    /// Returns a descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index (`#n@i`); none for any other type.
     fn descriptor_identity(&self, name: &str, ty: &str) -> Option<String> {
         let (path, _) = ty.trim().split_once('<')?;
         let api = self.g.descriptor_api()?;
@@ -1470,8 +1468,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
 mod answer_tests {
     use super::{Answer, bound_object_answer, known_element_failure, list_text, not_implemented_text, shown_answer};
 
-    /// Checks that a known list whose element holds a C union fails generation with a message naming its place and the
-    /// union.
+    /// Checks that a known list whose element holds a C union fails generation with a message naming its place and the union.
     #[test]
     fn a_list_of_an_element_holding_a_union_fails_generation_naming_its_place() {
         assert_eq!(
@@ -1488,8 +1485,7 @@ mod answer_tests {
         assert_eq!(Answer::of(crate::rust_types::U32, None), Answer::Unknown);
     }
 
-    /// Checks that the text of E_NOTIMPL is Rust's `Debug` of an `HResult` newtype, or `{:#x}` of the code where the
-    /// line summarizes.
+    /// Checks that the text of E_NOTIMPL is Rust's `Debug` of an `HResult` newtype, or `{:#x}` of the code where the line summarizes.
     ///
     /// Worked out here by Rust's own formatting of 0x80004001 (a result holding an object is summarized).
     #[test]
@@ -1672,8 +1668,7 @@ mod made_value_failure_tests {
         Method { name: "Get".to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() }
     }
 
-    /// Checks that an array's element of a structure the recorder makes no value of fails generation, naming the
-    /// structure.
+    /// Checks that an array's element of a structure the recorder makes no value of fails generation, naming the structure.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_element_of_no_value_fails_generation() {
@@ -1683,8 +1678,7 @@ mod made_value_failure_tests {
         });
     }
 
-    /// Checks that a method the glue carries not, answering a structure the recorder makes no value of, fails
-    /// generation.
+    /// Checks that a method the glue carries not, answering a structure the recorder makes no value of, fails generation.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_unglued_answer_of_no_value_fails_generation() {
@@ -1694,8 +1688,7 @@ mod made_value_failure_tests {
         });
     }
 
-    /// Checks that the hostile implementation's structure out that it makes no value of, answered by value, fails
-    /// generation.
+    /// Checks that the hostile implementation's structure out that it makes no value of, answered by value, fails generation.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_hostile_structure_out_of_no_value_fails_generation() {

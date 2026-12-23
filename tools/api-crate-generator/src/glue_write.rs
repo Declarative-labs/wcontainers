@@ -40,8 +40,7 @@ impl Writer<'_, '_> {
         chain
     }
 
-    /// Returns whether `slot` is a method of `interface_key` itself that the read holds (a slice of an API keeps only
-    /// some).
+    /// Returns whether `slot` is a method of `interface_key` itself that the read holds (a slice of an API keeps only some).
     pub(super) fn own_method(&self, slot: &Slot<'_>, interface_key: &Key) -> bool {
         slot.interface == *interface_key && self.g.read.interfaces[interface_key].methods.iter().any(|m| m.name == slot.method.name)
     }
@@ -132,8 +131,7 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Returns an element of an array read from its bytes (`bytes` is an expression of a slice starting at the
-    /// element).
+    /// Returns an element of an array read from its bytes (`bytes` is an expression of a slice starting at the element).
     pub(super) fn element_read(element: &Part, bytes: &str) -> String {
         match element {
             Part::StructIn { coded, .. } => format!("decode_{}({bytes})", coded.ident),
@@ -167,8 +165,7 @@ impl Writer<'_, '_> {
     // ---- The serving glue.
 
 
-    /// Returns one serving entry: `this` is the bound on the object's type, or none for an export (whose module is
-    /// `M`).
+    /// Returns one serving entry: `this` is the bound on the object's type, or none for an export (whose module is `M`).
     fn serving_entry(&self, fn_name: &str, method: &Method, glued: &Glued, bound: Option<&str>, top: &str, place: &str) -> String {
         let (parameters, returned) = self.c_signature(glued);
         // Every ask of the implementation is made through the model of this entry, by value (src/trust.rs).
@@ -1206,8 +1203,7 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// Returns whether the serving glue answers `place` itself: the descriptor line's start or increment, or the GPU
-    /// address line's address, in its API.
+    /// Returns whether the serving glue answers `place` itself: the descriptor line's start or increment, or the GPU address line's address, in its API.
     pub(super) fn answers(&self, place: &str) -> bool {
         (self.descriptor_kinds(self.current.get()).is_some() && matches!(self.g.descriptors_line(), Some(Exception::Descriptors { start, gpu_start, increment, .. }) if *start == place || *gpu_start == place || *increment == place))
             || self.answers_address(place)
@@ -1280,24 +1276,21 @@ impl Writer<'_, '_> {
         Some(text)
     }
 
-    /// Returns whether `place` is a method of the descriptor line's device kind, in the API whose glue is being
-    /// written.
+    /// Returns whether `place` is a method of the descriptor line's device kind, in the API whose glue is being written.
     fn of_descriptor_device(&self, place: &str) -> bool {
         let Some((device_kind, _)) = self.descriptor_kinds(self.current.get()) else { return false };
         let interface = place.split("::").next().unwrap_or_default();
         self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind)
     }
 
-    /// Returns, when `place` is the GPU address line's making method, the resource kind and the name of its
-    /// description's parameter.
+    /// Returns, when `place` is the GPU address line's making method, the resource kind and the name of its description's parameter.
     fn made_buffer(&self, place: &str) -> Option<(usize, String)> {
         let (_, resource_kind) = self.address_kinds(self.current.get())?;
         let Some(Exception::Addresses { made_by, desc, .. }) = self.g.addresses_line() else { return None };
         (*made_by == place).then(|| (resource_kind, names::value_name(desc)))
     }
 
-    /// Returns, when `place` is the descriptor line's making method, the heap kind and the name of its description's
-    /// parameter.
+    /// Returns, when `place` is the descriptor line's making method, the heap kind and the name of its description's parameter.
     fn made_heap(&self, place: &str) -> Option<(usize, String)> {
         let (_, heap_kind) = self.descriptor_kinds(self.current.get())?;
         let Some(Exception::Descriptors { made_by, desc, .. }) = self.g.descriptors_line() else { return None };
@@ -1347,8 +1340,7 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Returns the device a serving entry's call is of, as an expression of an `Option<Counted>` (the same as
-    /// `bind_call_device` binds), for one comparison.
+    /// Returns the device a serving entry's call is of, as an expression of an `Option<Counted>` (the same as `bind_call_device` binds), for one comparison.
     fn call_device_now(&self, place: &str) -> &'static str {
         let (device_kind, _) = self.descriptor_kinds(self.current.get()).unwrap_or((usize::MAX, usize::MAX));
         let interface = place.split("::").next().unwrap_or_default();
@@ -1500,8 +1492,7 @@ impl Writer<'_, '_> {
         format!("match ({},) {{ ({},) => Some(({},)), _ => None }}", each.join(", "), bound.join(", "), held.join(", "))
     }
 
-    /// Returns the structure `value` (its C form) as the trait holds it, its GPU addresses from `held` (what
-    /// `addresses_judged` answered).
+    /// Returns the structure `value` (its C form) as the trait holds it, its GPU addresses from `held` (what `addresses_judged` answered).
     fn addresses_built(&self, coded: &super::Coded, value: &str, held: &str) -> String {
         let path = coded.path.trim_end_matches("<u64>");
         let address = self.address_path();
@@ -1527,8 +1518,7 @@ impl Writer<'_, '_> {
     }
 }
 
-/// Returns the line of `slot`'s entry in its interface's table: the glue's function, or the refusal of a form it
-/// carries not.
+/// Returns the line of `slot`'s entry in its interface's table: the glue's function, or the refusal of a form it carries not.
 ///
 /// Nothing where the glue knows no calling convention of the form, which fails the generator (no null entry is ever
 /// written).
@@ -2109,8 +2099,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     Ok(report)
 }
 
-/// What opens each test of a test file whose tests share the process's state: the file's own `serial()` guard, held for
-/// the test's whole run.
+/// What opens each test of a test file whose tests share the process's state: the file's own `serial()` guard, held for the test's whole run.
 const SERIAL_LINE: &str = "    let _serial = serial();";
 
 /// Returns the test file `text` with every test opened by `SERIAL_LINE`.
@@ -2216,8 +2205,7 @@ fn not_linked(dll: &str, export: &str) -> bool {
     NOT_LINKED.iter().any(|(library, name)| *library == dll && *name == export)
 }
 
-/// An export of a system library as `system_library` takes it: its name, its Rust name, and its parameters (name, type)
-/// with its return type.
+/// An export of a system library as `system_library` takes it: its name, its Rust name, and its parameters (name, type) with its return type.
 type LibraryEntry = (String, String, (Vec<(String, String)>, String));
 
 /// Returns whether C may pass null for `part`, an input left out.
@@ -2592,8 +2580,7 @@ mod checked_tests {
         ..crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE
     };
 
-    /// Checks that a checked parameter of a form no read judges fails generation, naming its place: it is never left
-    /// unjudged.
+    /// Checks that a checked parameter of a form no read judges fails generation, naming its place: it is never left unjudged.
     ///
     /// A line of another method fails nothing here.
     #[test]
@@ -2647,8 +2634,7 @@ mod own_method_tests {
         Slot { interface: (UNKNOWN.0.to_string(), interface.to_string()), method, name: "slot".to_string(), glued: None }
     }
 
-    /// Checks that a slot is IUnknown's own method only when it is of IUnknown and IUnknown's read methods hold its
-    /// name.
+    /// Checks that a slot is IUnknown's own method only when it is of IUnknown and IUnknown's read methods hold its name.
     ///
     /// They are QueryInterface, AddRef and Release, as unknwn.h declares them; a method of the same name of another
     /// interface is not.

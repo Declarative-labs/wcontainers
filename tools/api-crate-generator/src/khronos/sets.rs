@@ -9,17 +9,14 @@ pub enum Form {
     /// `guard` values of its own, refuses the listed values of `by`, and copies out as many as the caller's slice
     /// holds.
     GuardedOut { by: &'static str, guard: usize, refused: &'static [&'static str] },
-    /// An in-array whose length is `COMPSIZE(..)`: the glue copies at most `most` values into a zeroed array of
-    /// `most` and passes that.
+    /// An in-array whose length is `COMPSIZE(..)`: the glue copies at most `most` values into a zeroed array of `most` and passes that.
     BoundedIn { most: usize },
     /// Pixels read by the call: bytes of the caller's, sized by the unpack state, or an offset into the bound
     /// pixel unpack buffer. `depth` names the third dimension's parameter when there is one.
     PixelUnpack { depth: bool },
-    /// Pixels written by the call: bytes of the caller's, sized by the pack state, or an offset into the bound
-    /// pixel pack buffer.
+    /// Pixels written by the call: bytes of the caller's, sized by the pack state, or an offset into the bound pixel pack buffer.
     PixelPack,
-    /// Compressed bytes read by the call (their count is the size parameter), or an offset and a size into the
-    /// bound pixel unpack buffer.
+    /// Compressed bytes read by the call (their count is the size parameter), or an offset and a size into the bound pixel unpack buffer.
     CompressedUnpack,
     /// An offset into the bound array buffer (a vertex attribute's pointer): refused when no array buffer is bound.
     ArrayBufferOffset,
@@ -27,8 +24,7 @@ pub enum Form {
     ElementBufferOffset,
     /// Bytes that may be absent (the store is then made and left undefined), of the given size.
     OptionalBytes,
-    /// An EGL attribute list: copied, ended at its first `EGL_NONE` key, refused when a key has no value, and
-    /// ended with `EGL_NONE` by the glue.
+    /// An EGL attribute list: copied, ended at its first `EGL_NONE` key, refused when a key has no value, and ended with `EGL_NONE` by the glue.
     AttributeList,
     /// One value the call writes (EGL marks no length).
     SingleOut,
@@ -76,8 +72,7 @@ pub struct Set {
     pub inside: &'static [(&'static str, &'static str)],
     /// Extensions whose values are written beside the core ones.
     pub extensions: &'static [&'static str],
-    /// Values the registry declares that no feature or extension of the API requires, written by name, with the
-    /// reason each is carried.
+    /// Values the registry declares that no feature or extension of the API requires, written by name, with the reason each is carried.
     pub values: &'static [(&'static str, &'static str)],
     pub forms: &'static [(&'static str, &'static str, Form)],
     pub forced: &'static [Forced],

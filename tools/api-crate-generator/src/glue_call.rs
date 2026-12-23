@@ -18,8 +18,7 @@ impl Writer<'_, '_> {
         format!("{}::<{api_type}>", self.system_type(kind, self.current.get()))
     }
 
-    /// Returns the descriptor line's device kind and heap kind, when this API's crate holds the line (src/api.rs
-    /// `Exception::Descriptors`).
+    /// Returns the descriptor line's device kind and heap kind, when this API's crate holds the line (src/api.rs `Exception::Descriptors`).
     pub(super) fn descriptor_kinds(&self, api: usize) -> Option<(usize, usize)> {
         let Some(Exception::Descriptors { heap, device, .. }) = self.g.descriptors_line() else { return None };
         if self.g.descriptor_api() != Some(api) {
@@ -1680,8 +1679,7 @@ mod failure_tests {
     use super::super::with_writer_of;
     use crate::metadata::Method;
 
-    /// Checks that a calling glue's method answering a type it can write no value of that holds nothing fails
-    /// generation.
+    /// Checks that a calling glue's method answering a type it can write no value of that holds nothing fails generation.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_answer_of_no_value_that_holds_nothing_fails_generation() {
@@ -1692,8 +1690,7 @@ mod failure_tests {
         });
     }
 
-    /// Checks that no value holds nothing of a type naming an associated type (` as `), of a generic one (`<`), or of a
-    /// reference.
+    /// Checks that no value holds nothing of a type naming an associated type (` as `), of a generic one (`<`), or of a reference.
     ///
     /// Made up: each form alone.
     #[test]

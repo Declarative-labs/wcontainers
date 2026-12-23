@@ -53,8 +53,7 @@ const STAGE_MARK: &str = "@";
 const METHOD: &str = "@METHOD@";
 const STAGE_DOC: &str = "@STAGE_DOC@";
 
-/// Returns the trait of `stage` the stages a function of `STAGES_TAKEN` takes implement:
-/// `TakesPreparedPointsAsSquares`.
+/// Returns the trait of `stage` the stages a function of `STAGES_TAKEN` takes implement: `TakesPreparedPointsAsSquares`.
 fn taken_marker(function: &str) -> String {
     format!("Takes{}", type_name(function))
 }
@@ -122,8 +121,7 @@ fn offered_stages(function: &str, header: &Header) -> Result<Vec<(Stage, String)
         .collect())
 }
 
-/// Returns why a function is not offered: one of `NOT_OFFERED`, or a free (a shader type's drop, or inside the copy
-/// that reads what the bridge filled).
+/// Returns why a function is not offered: one of `NOT_OFFERED`, or a free (a shader type's drop, or inside the copy that reads what the bridge filled).
 fn not_offered(name: &str) -> Option<&'static str> {
     NOT_OFFERED.iter().find(|(offered, _)| *offered == name).map(|(_, reason)| *reason).or_else(|| {
         name.ends_with("_free").then_some("a free: a shader type's drop, or inside the copy that reads what the bridge filled")
@@ -178,13 +176,11 @@ enum FieldKind {
     Text,
     /// The bridge's array of `count` elements (the field after it): copied out.
     Array { element: Box<FieldKind>, count: String },
-    /// A shader of the typed chain the bridge made (the handle's name): taken by the owned value, the field set to
-    /// null before the bridge frees the rest.
+    /// A shader of the typed chain the bridge made (the handle's name): taken by the owned value, the field set to null before the bridge frees the rest.
     Handle(String),
     /// A fixed array of a kind.
     Fixed { element: Box<FieldKind>, length: usize },
-    /// A shader by stage for each stage (`stages[WC_STAGES]`): one field of the owned value per stage, each of its
-    /// stage's type.
+    /// A shader by stage for each stage (`stages[WC_STAGES]`): one field of the owned value per stage, each of its stage's type.
     ByStage { handle: String, length: usize },
 }
 
@@ -424,8 +420,7 @@ fn reached(header: &Header) -> Vec<String> {
     out
 }
 
-/// Returns the structures the glue reads out of the bridge's memory: those of the out parameters, and every one inside
-/// them.
+/// Returns the structures the glue reads out of the bridge's memory: those of the out parameters, and every one inside them.
 fn read_out(header: &Header) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     fn visit(name: &str, header: &Header, out: &mut Vec<String>) {

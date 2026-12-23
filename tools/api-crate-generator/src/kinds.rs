@@ -489,8 +489,7 @@ impl Classifier<'_, '_> {
     }
 }
 
-/// Returns every place the set's calling glue carries: interface methods (`Interface::Method`) and exports, with the
-/// folder of the API that owns each.
+/// Returns every place the set's calling glue carries: interface methods (`Interface::Method`) and exports, with the folder of the API that owns each.
 fn carried<'m>(g: &'m Generator<'_>) -> Vec<(String, String, &'m Method, usize)> {
     let mut places = Vec::new();
     for (interface_key, &api) in &g.interface_api {
@@ -890,8 +889,7 @@ mod tests {
         assert_eq!(literal(0x1, crate::rust_types::U32), "0x1_u32");
     }
 
-    /// Checks that each integer type's literal: signed in decimal, unsigned in hexadecimal, each cut to its type's
-    /// width.
+    /// Checks that each integer type's literal: signed in decimal, unsigned in hexadecimal, each cut to its type's width.
     ///
     /// The value 0x1_8000_8080 has a set top bit at 8, 16 and 32 bits and a bit above 32, so each width's cut differs
     /// from every other's: Rust's `as` keeps the low bits, signed types reading the top one as the sign. A value past 64
@@ -1024,8 +1022,7 @@ mod failure_tests {
 
     use super::{Classifier, Generator};
 
-    /// Checks that an enumeration a parameter names that the metadata read holds not fails the classification, naming
-    /// its place.
+    /// Checks that an enumeration a parameter names that the metadata read holds not fails the classification, naming its place.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_enumeration_not_read_fails_the_classification() {
@@ -1138,8 +1135,7 @@ mod failure_tests {
         ..crate::api::DIRECT3D_COMMON
     };
 
-    /// Checks that the classification fails on each stale judgment, row and effect and each twice-judged effect, and on
-    /// nothing else.
+    /// Checks that the classification fails on each stale judgment, row and effect and each twice-judged effect, and on nothing else.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn stale_judgments_and_effects_fail_the_classification() {
@@ -1177,8 +1173,7 @@ mod failure_tests {
         record.fields.iter().find(|f| f.name == field).expect("the field").ty.clone()
     }
 
-    /// Checks that an interface of the set is an object only where a kind of the set is it; else the system would call
-    /// its code.
+    /// Checks that an interface of the set is an object only where a kind of the set is it; else the system would call its code.
     ///
     /// Made up from the `direct3d-11` set: every kind's interfaces cleared, so that no kind is an ID3D11Device.
     #[test]
@@ -1198,8 +1193,7 @@ mod failure_tests {
         );
     }
 
-    /// Checks that memory a pointer lends is written by the system where the pointer is out, or neither const nor in a
-    /// structure.
+    /// Checks that memory a pointer lends is written by the system where the pointer is out, or neither const nor in a structure.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_pointers_memory_is_written_where_out_or_neither_const_nor_in_a_structure() {
@@ -1217,8 +1211,7 @@ mod failure_tests {
         }
     }
 
-    /// Checks that a pointer to a text pointer is trusted passed in, and memory lent until a later call where the
-    /// system writes it.
+    /// Checks that a pointer to a text pointer is trusted passed in, and memory lent until a later call where the system writes it.
     ///
     /// Passed in, the system follows the inner pointer.
     #[test]
@@ -1235,8 +1228,7 @@ mod failure_tests {
         );
     }
 
-    /// Checks that an exception line's field takes the line's kind, and only that field: every other field keeps its
-    /// own.
+    /// Checks that an exception line's field takes the line's kind, and only that field: every other field keeps its own.
     ///
     /// Made up from the `direct3d-11` set's lines: D3D11_SUBRESOURCE_DATA's pSysMem (initial bytes) and
     /// D3D11_MAPPED_SUBRESOURCE's pData (lent until Unmap); their pitches are UINTs.
@@ -1260,8 +1252,7 @@ mod failure_tests {
         fields(mapped_label, ("pData", Kind::LentUntil { what: "memory the system lends until Unmap".to_string(), line: true }), ["RowPitch", "DepthPitch"]);
     }
 
-    /// Checks that a field of pointer width is a number only where src/api.rs `UINT64_JUDGED` judges it one; any other
-    /// is trusted.
+    /// Checks that a field of pointer width is a number only where src/api.rs `UINT64_JUDGED` judges it one; any other is trusted.
     ///
     /// The system may take a trusted one as an address.
     ///
@@ -1452,8 +1443,7 @@ mod failure_tests {
         ..CLEARING
     };
 
-    /// Checks that an enumeration judged by any value has a value rule where it has one special value, cleared or
-    /// refused.
+    /// Checks that an enumeration judged by any value has a value rule where it has one special value, cleared or refused.
     ///
     /// D3D11_MAP_FLAG_DO_NOT_WAIT is 0x100000 (d3d11.h).
     #[test]
@@ -1494,8 +1484,7 @@ mod failure_tests {
         Box::leak(judged.into_boxed_slice())
     }
 
-    /// Checks that an enumeration a parameter carried passes that no line of src/api.rs judges fails the
-    /// classification, named.
+    /// Checks that an enumeration a parameter carried passes that no line of src/api.rs judges fails the classification, named.
     ///
     /// Made up: DXGI without its judgment of DXGI_MWA_FLAGS, IDXGIFactory::MakeWindowAssociation's flags, a flag set of
     /// four values (dxgi.h: NO_WINDOW_CHANGES, NO_ALT_ENTER, NO_PRINT_SCREEN, VALID).
@@ -1521,8 +1510,7 @@ mod failure_tests {
         assert_eq!(declared, vec![format!("UNLINKED FLAGS JUDGED BY DECLARED VALUES: {place}: with no enumeration only Any (and a row) can judge it")]);
     }
 
-    /// Checks that a value rule checks its parameter as the parameter's own integer type, whatever its enumeration's
-    /// is.
+    /// Checks that a value rule checks its parameter as the parameter's own integer type, whatever its enumeration's is.
     ///
     /// Made up from COM, d3dcommon and DXGI: CreateDXGIFactory2's Flags (a DXGI_CREATE_FACTORY_FLAGS, judged by its
     /// declared values) made a USHORT linked to that enumeration (`AssociatedEnum`).

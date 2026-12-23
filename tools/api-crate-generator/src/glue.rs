@@ -31,8 +31,7 @@ const MOST_ELEMENTS: &str = "wcontainers_component_object_model_direct::MOST_ELE
 const MEMORY_WRITER_IMPORT: &str = "use wcontainers_memory_write_logs::memory_writer::MemoryWriter;";
 /// The manifest line of the crate of that trait, for a crate under `implementation/`.
 const MEMORY_WRITE_LOGS_DEPENDENCY: &str = "wcontainers-memory-write-logs = { path = \"../../../memory-write-logs\" }";
-/// The manifest line of the crate of the memory writer the written implementations' own bytes take, for a crate under
-/// `implementation/`.
+/// The manifest line of the crate of the memory writer the written implementations' own bytes take, for a crate under `implementation/`.
 const ATOMIC_INVARIANT_DEPENDENCY: &str = "wcontainers-memory-write-logs-atomic-invariant = { path = \"../../../memory-write-logs/implementation/atomic-invariant\" }";
 
 /// The most bytes a structure's field of bytes (src/api.rs `Exception::BytesField`: a shader, a cached state) may hold
@@ -161,16 +160,14 @@ enum Limited {
     Array,
     /// A count of arrays out: `at`.
     Count,
-    /// A structure whose field at this Rust path (`vs.shader_bytecode`) points at elements: the elements the suite puts
-    /// there, repeated to `at`.
+    /// A structure whose field at this Rust path (`vs.shader_bytecode`) points at elements: the elements the suite puts there, repeated to `at`.
     Field(String),
     /// An argument the drive sets to this expression: the start of a count a header's range bounds with its start (zero,
     /// so that the count alone reaches the range's end).
     Value(String),
 }
 
-/// A field of a structure passed in that points at memory of its own, or is an object, at any depth of the structures it
-/// holds by value.
+/// A field of a structure passed in that points at memory of its own, or is an object, at any depth of the structures it holds by value.
 #[derive(Clone)]
 struct Indirect {
     /// The field's path in the Rust form, from the outermost structure (`vs.shader_bytecode`).
@@ -241,13 +238,11 @@ enum Part {
     /// An array of values the callee writes, and the index of its count: passed by value (kept in the trait), or by
     /// pointer (in, the room C gave; out, how many were written).
     ValuesOut { count: usize, element: Box<Part>, size: u64, by_pointer: bool },
-    /// An array of objects the callee writes, each one reference handed over or null, and the index of its count,
-    /// passed by value.
+    /// An array of objects the callee writes, each one reference handed over or null, and the index of its count, passed by value.
     ObjectsOut { count: usize, kind: usize },
     /// A count passed by pointer that an array out names: the room in, the number written out.
     CountByPointer,
-    /// A text in (`PSTR` or `PWSTR` by value, `In`): units ending at the first zero unit, copied once by the serving glue;
-    /// the trait's `&CStr` or `&[u16]`.
+    /// A text in (`PSTR` or `PWSTR` by value, `In`): units ending at the first zero unit, copied once by the serving glue; the trait's `&CStr` or `&[u16]`.
     TextIn { wide: bool, optional: bool },
     /// Bytes uploaded into a subresource (an exception line): the indices of the resource, the subresource, the box and
     /// the two pitches their length follows from; the trait's `&[u8]`.
@@ -343,8 +338,7 @@ type CountRange = (usize, u32, Option<usize>, Option<u32>, Vec<usize>);
 
 struct Glued {
     parts: Vec<(String, Part)>,
-    /// Counts with a range (an exception line): the count's index, the most, the start's index, the keep value, and
-    /// the indices the keep value leaves unread.
+    /// Counts with a range (an exception line): the count's index, the most, the start's index, the keep value, and the indices the keep value leaves unread.
     ranges: Vec<CountRange>,
     status: bool,
     /// A value the method returns, not a status.
@@ -373,8 +367,7 @@ pub(super) struct Writer<'g, 'a> {
     current: std::cell::Cell<usize>,
     /// Whether the recorder being written is the hostile one (src/glue_hostile.rs).
     hostile: std::cell::Cell<bool>,
-    /// For the recorder and the hostile implementation: a value of each structure they can make, by its path (a
-    /// decoder of zero bytes, or `Default`).
+    /// For the recorder and the hostile implementation: a value of each structure they can make, by its path (a decoder of zero bytes, or `Default`).
     struct_values: RefCell<BTreeMap<String, String>>,
     /// For the recorder's known answers: the set's structures and enumerations, read from the interface crates.
     shapes: RefCell<hostile::Shapes>,
@@ -390,18 +383,15 @@ pub(super) struct Writer<'g, 'a> {
     pub(super) union_tests: RefCell<Vec<(String, String)>>,
     /// The structures whose offsets of fields pointing at memory (`POINTED_`) the crate being written holds.
     pointed_written: RefCell<BTreeSet<String>>,
-    /// While the conformance suite writes a call of its limit drive: the arguments at a glue's limit, by name, each with
-    /// how it is at the limit.
+    /// While the conformance suite writes a call of its limit drive: the arguments at a glue's limit, by name, each with how it is at the limit.
     suite_limit: RefCell<Vec<(String, Limited)>>,
-    /// While the conformance suite writes a call of its null-element drive: every element of an array of objects that may
-    /// each be none is none.
+    /// While the conformance suite writes a call of its null-element drive: every element of an array of objects that may each be none is none.
     suite_none: std::cell::Cell<bool>,
     /// While the hostile implementation writes the text of one list: the path of each field holding an object it named.
     object_paths: RefCell<Vec<String>>,
     /// Every list place of the hostile crate being written, with each path an object in it is held at (`OBJECT_PATHS`).
     listed_paths: RefCell<Vec<(String, String)>>,
-    /// Every random choice the arguments of the methods of the hostile crate being written have, by the method's place
-    /// (`CHOICES`).
+    /// Every random choice the arguments of the methods of the hostile crate being written have, by the method's place (`CHOICES`).
     listed_choices: RefCell<Vec<(String, choices::Choice)>>,
     /// While the conformance suite is written: each method it compares no answer of, with the kind it is called on (none
     /// for an export), in the order met (src/glue_hostile.rs `compared`).
@@ -874,8 +864,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         Ok(Some((Pointed::Records { coded: Box::new(coded) }, Some(count))))
     }
 
-    /// Returns the byte form of a named structure a field holds by value (`ty`); none for any other type (a nested
-    /// record of the set points at no memory).
+    /// Returns the byte form of a named structure a field holds by value (`ty`); none for any other type (a nested record of the set points at no memory).
     fn field_coded(&self, ty: &Type) -> Option<Coded> {
         let named_key = named(ty)?;
         let record = self.g.read.records.get(&named_key)?;
@@ -2232,8 +2221,7 @@ mod made_up_tests {
     use crate::api::{Api, COMPONENT_OBJECT_MODEL, DIRECT3D_11, DIRECT3D_12, DIRECT3D_COMMON, DIRECTX_GRAPHICS_INFRASTRUCTURE};
     use crate::metadata::{Attribute, Field, Literal, Method, Param, RecordKind};
 
-    /// Runs `test` with a writer over a generator of `apis`, read from the pinned metadata (`GAC_WINMD`), its records
-    /// changed by `change` first.
+    /// Runs `test` with a writer over a generator of `apis`, read from the pinned metadata (`GAC_WINMD`), its records changed by `change` first.
     fn with_changed_writer(apis: &[&Api], change: impl FnOnce(&mut crate::metadata::Namespaces), test: impl FnOnce(&Writer<'_, '_>)) {
         let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
         let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");

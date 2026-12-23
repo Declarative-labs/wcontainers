@@ -873,8 +873,7 @@ enum Shape {
     Other,
 }
 
-/// Returns the field of the suite's and the driver's objects holding a heap of type `heap_type`: `d{type}`, or
-/// `g{type}` shader visible.
+/// Returns the field of the suite's and the driver's objects holding a heap of type `heap_type`: `d{type}`, or `g{type}` shader visible.
 fn heap_field(heap_type: i32, visible: bool) -> String {
     format!("{}{heap_type}", if visible { "g" } else { "d" })
 }
@@ -992,8 +991,7 @@ impl Writer<'_, '_> {
         buffers.iter().map(one).collect()
     }
 
-    /// Returns the structure holding GPU addresses whose trait form is the type `path` (without its generic), as the
-    /// glue codes it.
+    /// Returns the structure holding GPU addresses whose trait form is the type `path` (without its generic), as the glue codes it.
     fn address_coded(&self, path: &str) -> Option<super::Coded> {
         self.coded.borrow().values().flatten().find(|coded| !coded.addresses.is_empty() && coded.path.trim_end_matches("<u64>") == path).cloned()
     }
@@ -1169,8 +1167,7 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Fails generation where a suite argument `name` of `place` holds a C union no salt reaches (`why`):
-    /// `argument_union_failure`'s message.
+    /// Fails generation where a suite argument `name` of `place` holds a C union no salt reaches (`why`): `argument_union_failure`'s message.
     fn fail_argument(&self, place: &str, name: &str, why: &str) -> Option<String> {
         self.failures.borrow_mut().push(argument_union_failure(place, name, why));
         None
@@ -1214,8 +1211,7 @@ impl Writer<'_, '_> {
         Some(self.held_value(element, scope, codecs).map(|value| format!("&[{value}]")))
     }
 
-    /// Returns the expression of one argument and the lines that bind what it needs; none when the driver cannot make
-    /// it.
+    /// Returns the expression of one argument and the lines that bind what it needs; none when the driver cannot make it.
     ///
     /// Each object it needs is bound by `bind_held`.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
@@ -1250,8 +1246,7 @@ impl Writer<'_, '_> {
         Some(value)
     }
 
-    /// Returns the expression of one argument as the suite passes it with no limit, and the lines that bind what it
-    /// needs.
+    /// Returns the expression of one argument as the suite passes it with no limit, and the lines that bind what it needs.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
     fn plain_argument(&self, place: &str, name: &str, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
         // A value src/api.rs `SUITE_ARGUMENTS` gives for this argument of this method: valid by the method's documented
@@ -1401,8 +1396,7 @@ impl Writer<'_, '_> {
         Some(format!("{path} {{ {} }}", parts.join(", ")))
     }
 
-    /// Returns the kind of an object field of a structure over the API (`Option<&'a <A as path::Top>::Name>`), among
-    /// `scope`.
+    /// Returns the kind of an object field of a structure over the API (`Option<&'a <A as path::Top>::Name>`), among `scope`.
     fn field_kind(&self, field_type: &str, scope: &[usize]) -> Option<usize> {
         let object = field_type.trim().strip_prefix("Option<")?.strip_suffix('>')?;
         let (top, name) = object.strip_prefix("&'a <A as ")?.split_once(">::")?;
@@ -1606,8 +1600,7 @@ impl Writer<'_, '_> {
         out
     }
 
-    /// Returns the lines of one call of the driver, a maker or the suite that bind its receiver and arguments, and the
-    /// call.
+    /// Returns the lines of one call of the driver, a maker or the suite that bind its receiver and arguments, and the call.
     ///
     /// The receiver is `this`, of kind `bind`, bound as every object the call needs is (`bind_held`). None when an
     /// argument cannot be made.
@@ -1696,8 +1689,7 @@ impl Writer<'_, '_> {
         Some((riid, iid))
     }
 
-    /// Returns the makers of one method: what it hands out (an object, objects of a tuple, or an interface by id, one
-    /// maker per kind it can name).
+    /// Returns the makers of one method: what it hands out (an object, objects of a tuple, or an interface by id, one maker per kind it can name).
     ///
     /// `call` is the method's call asking no interface by id, and `driven` its driven call (`driven_call`), none where an
     /// argument cannot be made: an object it hands out is made by that call, or by no maker.
@@ -1771,8 +1763,7 @@ impl Writer<'_, '_> {
         driving.makers.extend(self.makers_of(call, driven.as_ref(), result, glued, codecs));
     }
 
-    /// Returns the driver of API `api`'s hostile crate: the objects it can make, the makers, and a call of every
-    /// method.
+    /// Returns the driver of API `api`'s hostile crate: the objects it can make, the makers, and a call of every method.
     fn driver(&self, api: usize, codecs: &Codecs) -> (String, usize, usize) {
         let g = self.g;
         let spec = g.apis[api];
@@ -1939,8 +1930,7 @@ fn valid_arguments(place: &str, name: &str) -> Vec<&'static str> {
     suite.chain(crate::api::FUZZED_ARGUMENTS.iter().filter(|(at, argument, _)| *at == place && *argument == name).map(|(_, _, value)| *value)).collect()
 }
 
-/// Binds in `prelude` an argument that is one of `valid`, each as likely, half the time, and else `random`; returns its
-/// variable.
+/// Binds in `prelude` an argument that is one of `valid`, each as likely, half the time, and else `random`; returns its variable.
 fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, counter: &mut usize) -> String {
     *counter += 1;
     let var = format!("v{counter}");
@@ -1951,8 +1941,7 @@ fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, counter: 
     var
 }
 
-/// Returns whether a method of the result type `result` answers a `Result`, and the types of the values it answers: a
-/// tuple's parts, or the one value.
+/// Returns whether a method of the result type `result` answers a `Result`, and the types of the values it answers: a tuple's parts, or the one value.
 fn answer_parts(result: &str) -> (bool, Vec<String>) {
     let value = result.strip_prefix("Result<").map(|rest| rest.rsplit_once(',').map_or(result, |(value, _)| value));
     let inner = value.unwrap_or(result).trim();
@@ -1960,8 +1949,7 @@ fn answer_parts(result: &str) -> (bool, Vec<String>) {
     (value.is_some(), parts)
 }
 
-/// Returns whether a list's text (an array's, between its brackets) is one element: not empty, and no comma outside
-/// every bracket, parenthesis and brace.
+/// Returns whether a list's text (an array's, between its brackets) is one element: not empty, and no comma outside every bracket, parenthesis and brace.
 fn one_element(list: &str) -> bool {
     let mut depth = 0_i32;
     for ch in list.chars() {
@@ -2002,8 +1990,7 @@ pub(super) struct Codecs {
     defaults: BTreeSet<String>,
     /// The data modules the hostile crate includes: module name and the folder of its API's crate.
     modules: Vec<(String, String)>,
-    /// Every structure and enumeration of the set as the interface crates write them, for known values made without
-    /// any code of the glue.
+    /// Every structure and enumeration of the set as the interface crates write them, for known values made without any code of the glue.
     pub(super) shapes: Shapes,
 }
 
@@ -2023,8 +2010,7 @@ pub(super) struct Shapes {
     inner: BTreeMap<String, String>,
     /// The value of each `usize` constant (an array's length), by path.
     lengths: BTreeMap<String, usize>,
-    /// Each union whose member a field picks (src/api.rs `Selected`), an enum: its variants (name, the member's type), by
-    /// path.
+    /// Each union whose member a field picks (src/api.rs `Selected`), an enum: its variants (name, the member's type), by path.
     enums: BTreeMap<String, Vec<(String, String)>>,
 }
 
@@ -2137,8 +2123,7 @@ impl Shapes {
         self.structs.get(path)?.0.iter().find(|(name, _)| name == field).map(|(_, ty)| ty.clone())
     }
 
-    /// Returns the variants (name, the member's type) of the enum of a union whose member a field picks, `path` (its
-    /// generic parameters left out).
+    /// Returns the variants (name, the member's type) of the enum of a union whose member a field picks, `path` (its generic parameters left out).
     pub(super) fn variants_of(&self, path: &str) -> Option<Vec<(String, String)>> {
         let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
         self.enums.get(path).cloned()
@@ -2151,8 +2136,7 @@ impl Shapes {
         self.structs.get(path).map(|(fields, _)| fields.clone())
     }
 
-    /// Returns the fields (name, type) of the structure `path` (its generic parameters left out), when it is no C
-    /// union.
+    /// Returns the fields (name, type) of the structure `path` (its generic parameters left out), when it is no C union.
     pub(super) fn fields_of(&self, path: &str) -> Option<Vec<(String, String)>> {
         let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
         let (fields, union) = self.structs.get(path)?;
@@ -2193,8 +2177,7 @@ impl Shapes {
         self.known_in(ty, None, false)
     }
 
-    /// Returns `known`'s value, `salt` none where no C union may be met (an error naming the union met, where every
-    /// other part is known).
+    /// Returns `known`'s value, `salt` none where no C union may be met (an error naming the union met, where every other part is known).
     fn known_in(&self, ty: &str, salt: Option<usize>, valid: bool) -> Result<Option<String>, String> {
         let ty = ty.trim();
         // Each number is the file's next known value (`KNOWN_VALUES`): the call's own source draws them in order.
@@ -2289,8 +2272,7 @@ impl Shapes {
         parts.map(|parts| format!("{ty} {{ {} }}", parts.join(", ")))
     }
 
-    /// Returns the C size and alignment of `ty` as the Rust form names it (x86-64 and ARM64 Windows); none where not
-    /// known here.
+    /// Returns the C size and alignment of `ty` as the Rust form names it (x86-64 and ARM64 Windows); none where not known here.
     fn layout(&self, ty: &str) -> Option<(usize, usize)> {
         let ty = ty.trim();
         if let Some(layout) = rust_types::number_layout(ty) {
@@ -2511,8 +2493,7 @@ pub(in crate::emit) fn read_shapes(writer: &Writer<'_, '_>, crates: &Path) {
     *writer.shapes.borrow_mut() = codecs(writer, crates).shapes;
 }
 
-/// Sets the writer's structure values from the set's crates (zero bytes as literals, a decoder of zero bytes, or
-/// `Default`).
+/// Sets the writer's structure values from the set's crates (zero bytes as literals, a decoder of zero bytes, or `Default`).
 pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path) {
     let codecs = codecs(writer, crates);
     let mut values = writer.struct_values.borrow_mut();
@@ -2532,8 +2513,7 @@ pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path) {
     }
 }
 
-/// Returns the path of the data module of the API crate in `folder` from an implementation crate of the API crate in
-/// `from`.
+/// Returns the path of the data module of the API crate in `folder` from an implementation crate of the API crate in `from`.
 fn data_module_path(folder: &str, from: &str) -> String {
     if folder == from { "../direct/data.rs".to_string() } else { format!("../../../{folder}/implementation/direct/data.rs") }
 }
@@ -4103,8 +4083,7 @@ mod held_tests {
 mod answer_parts_tests {
     use super::answer_parts;
 
-    /// Checks that a tuple's parts are its own, each whole, with or without a `Result` around it; any other value is
-    /// one part.
+    /// Checks that a tuple's parts are its own, each whole, with or without a `Result` around it; any other value is one part.
     #[test]
     fn an_answers_parts_are_a_tuples_own_or_the_one_value() {
         let parts = |parts: &[&str]| parts.iter().map(|part| (*part).to_string()).collect::<Vec<String>>();
@@ -4119,8 +4098,7 @@ mod answer_parts_tests {
 mod answer_summary_tests {
     use super::answer_summary;
 
-    /// Checks that a tuple holding objects shows each part of its own, whole: a comma inside a part's brackets parts
-    /// nothing.
+    /// Checks that a tuple holding objects shows each part of its own, whole: a comma inside a part's brackets parts nothing.
     #[test]
     fn a_tuples_parts_are_shown_each_whole() {
         let (shown, _) = answer_summary("(Option<<Self::Api as T<A, B>>::K>, u32)", "&answer", "v");
@@ -4201,8 +4179,7 @@ mod limit_drive_tests {
 mod slice_argument_tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    /// Checks that a list of an optional element that is no object makes no call; a list of numbers is one known
-    /// number.
+    /// Checks that a list of an optional element that is no object makes no call; a list of numbers is one known number.
     ///
     /// The element's other shapes are the suite's objects (`Shape::Object`, `Shape::Ref`), which a writer of no API has
     /// none of; a number is the call's next known value (`KNOWN_SOURCE`).
@@ -4251,8 +4228,7 @@ mod slice_argument_tests {
         });
     }
 
-    /// Checks that a driven call is made only when every argument is: one that cannot be made (here a sink, `impl`)
-    /// makes none.
+    /// Checks that a driven call is made only when every argument is: one that cannot be made (here a sink, `impl`) makes none.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_driven_call_of_an_argument_not_made_is_not_made() {
@@ -4267,8 +4243,7 @@ mod slice_argument_tests {
         });
     }
 
-    /// Checks that a method is driven by its driven call only where that call is made: one of an argument not made (a
-    /// sink) is left out of the calls driven.
+    /// Checks that a method is driven by its driven call only where that call is made: one of an argument not made (a sink) is left out of the calls driven.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_method_whose_driven_call_is_not_made_is_left_out_of_the_calls() {
@@ -4301,8 +4276,7 @@ mod maker_tests {
         Glued { parts: parts.into_iter().map(|(name, part)| (name.to_string(), part)).collect(), ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false }
     }
 
-    /// Checks that a method handing out an object is a maker only through its driven call: none where no driven call is
-    /// made.
+    /// Checks that a method handing out an object is a maker only through its driven call: none where no driven call is made.
     ///
     /// The object is of DXGI's first kind; the maker is that call, storing its answer `p0` in that kind, fallible where the
     /// result is a `Result` only.
@@ -4331,8 +4305,7 @@ mod maker_tests {
         });
     }
 
-    /// Checks that a method handing out an interface by id is a maker of each kind of the API only where its call by
-    /// that id is made.
+    /// Checks that a method handing out an interface by id is a maker of each kind of the API only where its call by that id is made.
     ///
     /// Here an argument no driven call makes (a sink, `impl`) makes none; without it, one maker per kind of DXGI, each
     /// asking that kind's id and storing `p0` of that kind.
@@ -4396,8 +4369,7 @@ mod maker_tests {
 
 #[cfg(test)]
 mod write_failure_tests {
-    /// Checks that a hostile crate's test file that cannot be written fails the writer, after the files before it were
-    /// written.
+    /// Checks that a hostile crate's test file that cannot be written fails the writer, after the files before it were written.
     ///
     /// Made up: Direct3D 11's hostile crate written where its `tests/planned.rs` is a folder.
     #[test]
@@ -4460,8 +4432,7 @@ mod answer_text_tests {
         shapes
     }
 
-    /// Checks that each number is the next of 1, 2 and on to `i8::MAX`, then 1 again, as recorder.rs `KnownValues`
-    /// documents.
+    /// Checks that each number is the next of 1, 2 and on to `i8::MAX`, then 1 again, as recorder.rs `KnownValues` documents.
     ///
     /// A floating-point one is the value and a half; the text is Rust's `Debug` of the same values built by hand.
     #[test]
@@ -4514,8 +4485,7 @@ mod answer_text_tests {
         assert_eq!(shapes.known_answer_without_union("a::enumerations::Mode"), Ok(Some("a::enumerations::Mode(drawn.draw())".to_string())));
     }
 
-    /// Checks that a suite's argument holding a C union in a form that takes no salt fails generation naming the
-    /// argument and the union.
+    /// Checks that a suite's argument holding a C union in a form that takes no salt fails generation naming the argument and the union.
     #[test]
     fn an_argument_holding_a_union_unsalted_fails_generation_naming_it() {
         assert_eq!(
@@ -4543,8 +4513,7 @@ mod answer_text_tests {
         assert_eq!(shapes.known_argument("a::structures::Either", 126).as_deref(), Some("a::structures::Either { x: 0x4030201_u32, y: f32::from_bits(0x4030201) }"));
     }
 
-    /// Checks that a suite's structure of objects whose field holds a C union fails generation with a message naming
-    /// both.
+    /// Checks that a suite's structure of objects whose field holds a C union fails generation with a message naming both.
     #[test]
     fn a_structure_of_objects_holding_a_union_fails_generation_naming_it() {
         assert_eq!(
@@ -4779,8 +4748,7 @@ mod argument_guard_tests {
         Codecs { decoders: Default::default(), defaults: defaults.iter().map(|path| path.to_string()).collect(), modules: Vec::new(), shapes: Shapes::default() }
     }
 
-    /// Checks that a call's caller's bytes are `lying`, then `lying<n>`, each bound once with a memory writer of its
-    /// own.
+    /// Checks that a call's caller's bytes are `lying`, then `lying<n>`, each bound once with a memory writer of its own.
     ///
     /// Each is passed with that writer; an optional one is passed as some.
     ///
@@ -4806,8 +4774,7 @@ mod argument_guard_tests {
         assert_eq!(prelude, "        let Some(v1) = o.k3.as_ref() else { return Default::default(); };\n");
     }
 
-    /// Checks that a driven call given an interface id that names none of its arguments makes no call and fails
-    /// generation.
+    /// Checks that a driven call given an interface id that names none of its arguments makes no call and fails generation.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_interface_id_naming_no_argument_fails_generation() {
@@ -4840,8 +4807,7 @@ mod argument_guard_tests {
         });
     }
 
-    /// Checks that the fuzzer makes no foreign, `impl` or `dyn` argument, and none it knows nothing of: never a value
-    /// that does not vary.
+    /// Checks that the fuzzer makes no foreign, `impl` or `dyn` argument, and none it knows nothing of: never a value that does not vary.
     ///
     /// A list is of `count` elements bound in the prelude (`s<n>`); one of references is not made (no element outlives the
     /// expression that makes it).

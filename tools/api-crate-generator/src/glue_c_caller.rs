@@ -27,12 +27,10 @@ use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 /// The glue's limit on array elements, as a number for C (src/glue.rs `MOST_ELEMENTS`).
 const MOST: u64 = super::MOST_ELEMENTS_NUMBER;
 
-/// The glue's limit on bytes (a structure's field of bytes, an array of bytes), as a number for C (src/glue.rs
-/// `MOST_BYTES`).
+/// The glue's limit on bytes (a structure's field of bytes, an array of bytes), as a number for C (src/glue.rs `MOST_BYTES`).
 const MOST_BYTES: u64 = super::MOST_BYTES_NUMBER;
 
-/// The serving glue's limit on a text, its zero unit included (component-object-model's pointers.rs `MOST_TEXT_UNITS`;
-/// a test checks the two agree).
+/// The serving glue's limit on a text, its zero unit included (component-object-model's pointers.rs `MOST_TEXT_UNITS`; a test checks the two agree).
 const MOST_TEXT_UNITS: u64 = 1 << 16;
 
 /// A count or a text a call of the C caller draws, in the order it draws them: the serving glue's limit on it (the most
@@ -47,8 +45,7 @@ fn limit_number(text: &str) -> u64 {
     if text == super::MOST_BYTES { MOST_BYTES } else { MOST }
 }
 
-/// How many calls the null sweep makes of one out-pointer of one case at most, until one succeeds having asked the
-/// implementation as the case asks it.
+/// How many calls the null sweep makes of one out-pointer of one case at most, until one succeeds having asked the implementation as the case asks it.
 const NULL_TRIES: u32 = 1024;
 
 /// How many calls the limit sweep makes of one limit at most, until one at the limit reaches the implementation.
@@ -116,8 +113,7 @@ struct Caller {
     /// Per case: the API of the interface whose entry it calls.
     case_apis: Vec<usize>,
     reach: Reach,
-    /// Per case, then per export: the out-pointers (bit n: parameter n) through which, passed null, the call goes on
-    /// and hands out nothing (`null_answered`).
+    /// Per case, then per export: the out-pointers (bit n: parameter n) through which, passed null, the call goes on and hands out nothing (`null_answered`).
     null_answered: Vec<u32>,
     /// Per case, then per export: whether it takes a description an exception line has the glues judge.
     checked: Vec<bool>,
@@ -127,8 +123,7 @@ struct Caller {
     optional_outs: Vec<Vec<(u32, OutKind)>>,
     /// Per case, then per export: whether the glues serve it (else it is refused, E_NOTIMPL, and asks nothing).
     glued: Vec<bool>,
-    /// Per case, then per export: the optional out-pointers the comparing sweep passes null while another out of a fixed
-    /// size is written (`compared_outs`).
+    /// Per case, then per export: the optional out-pointers the comparing sweep passes null while another out of a fixed size is written (`compared_outs`).
     compared: Vec<u32>,
     /// Every limit of the serving glue a call draws a count or a text against.
     limits: Vec<Limit>,
@@ -478,8 +473,7 @@ impl Writer<'_, '_> {
         Ok((text, picks))
     }
 
-    /// Returns the C caller's source, the exports' fields in the order C takes them, how many entries it calls, the
-    /// cases' names and what it can reach.
+    /// Returns the C caller's source, the exports' fields in the order C takes them, how many entries it calls, the cases' names and what it can reach.
     fn c_caller(&self, plan: &Plan) -> Result<Caller, String> {
         let g = self.g;
         let mut c = String::new();
@@ -671,8 +665,7 @@ impl Writer<'_, '_> {
         })
     }
 
-    /// Returns the C caller's number of the interface a kind's objects are first obtained as (its oldest version's), or
-    /// -1.
+    /// Returns the C caller's number of the interface a kind's objects are first obtained as (its oldest version's), or -1.
     fn kind_interface(&self, plan: &Plan, kind: usize) -> String {
         plan.index.get(&self.g.kinds[kind].root).map_or("-1".to_string(), ToString::to_string)
     }
@@ -719,8 +712,7 @@ impl Writer<'_, '_> {
         made
     }
 
-    /// Returns the interfaces an object of `kind` answers by QueryInterface: its own chain with every base, and its
-    /// faces'.
+    /// Returns the interfaces an object of `kind` answers by QueryInterface: its own chain with every base, and its faces'.
     fn answered(&self, plan: &Plan, kind: usize) -> BTreeSet<usize> {
         let g = self.g;
         let k = &g.kinds[kind];
@@ -886,8 +878,7 @@ fn null_answered(glued: &Glued, method: &Method, place: &str) -> Result<u32, Str
     Ok(mask)
 }
 
-/// Returns every parameter of `method` the header annotates as optional and written, with its kind: one row per
-/// parameter.
+/// Returns every parameter of `method` the header annotates as optional and written, with its kind: one row per parameter.
 fn optional_outs(method: &Method) -> Vec<(u32, OutKind)> {
     method
         .params
@@ -2232,8 +2223,7 @@ mod tests {
         }
     }
 
-    /// Checks that an out-pointer at parameter 31 has its bit; one at parameter 32, past the masks' 32 bits, fails
-    /// generation, whether optional or not.
+    /// Checks that an out-pointer at parameter 31 has its bit; one at parameter 32, past the masks' 32 bits, fails generation, whether optional or not.
     #[test]
     fn an_out_pointer_past_the_masks_width_fails_generation() {
         let with_out_at = |at: usize, optional: bool| {

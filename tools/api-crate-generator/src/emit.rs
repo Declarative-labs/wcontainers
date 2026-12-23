@@ -345,8 +345,7 @@ fn literal_text(value: &Literal, rust_type: &str) -> String {
     }
 }
 
-/// Returns the type a newtype holds its typedef's one field as: `usize` for a pointer, else its primitive; none for any
-/// other.
+/// Returns the type a newtype holds its typedef's one field as: `usize` for a pointer, else its primitive; none for any other.
 fn newtype_inner(field: &Field) -> Option<&'static str> {
     match pointee(&field.ty) {
         Some(_) => Some(rust_types::USIZE),
@@ -462,8 +461,7 @@ mod newest_tests {
     }
 }
 
-/// Returns the metadata of the APIs `apis`, read from `index`, every structure returned by value moved to a pointer
-/// parameter.
+/// Returns the metadata of the APIs `apis`, read from `index`, every structure returned by value moved to a pointer parameter.
 ///
 /// It is their namespaces, those they reference, and IUnknown's.
 fn read_of(index: &TypeIndex, apis: &[&Api]) -> metadata::Namespaces {
@@ -689,8 +687,7 @@ impl<'a> Generator<'a> {
         Ok(())
     }
 
-    /// Returns the interfaces of the set an object of kind `kind` is: its newest version, then each of its bases in the
-    /// set.
+    /// Returns the interfaces of the set an object of kind `kind` is: its newest version, then each of its bases in the set.
     fn kind_traits(&self, kind: &Kind) -> Vec<Key> {
         self.bases_of(&kind.newest).into_iter().filter(|base| self.interface_api.contains_key(base)).collect()
     }
@@ -800,8 +797,7 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Returns whether `record`'s text field `field` may be null (src/api.rs `Exception::TextOrNull`): its Rust form an
-    /// `Option`.
+    /// Returns whether `record`'s text field `field` may be null (src/api.rs `Exception::TextOrNull`): its Rust form an `Option`.
     pub(crate) fn text_or_null(&self, record: &str, field: &str) -> bool {
         self.exceptions().any(|e| matches!(e, Exception::TextOrNull { record: r, field: f } if (*r, *f) == (record, field)))
     }
@@ -919,8 +915,7 @@ impl<'a> Generator<'a> {
         Some(self.data_path(self.record_owner(&kind_key), Module::Enumerations, &constant.name, usize::MAX))
     }
 
-    /// Returns the path, named from outside the crates, of the API's constant `name` (the most of a list of
-    /// descriptors).
+    /// Returns the path, named from outside the crates, of the API's constant `name` (the most of a list of descriptors).
     fn descriptor_constant(&self, name: &str) -> Option<String> {
         Some(self.data_path(self.descriptor_api()?, Module::Constants, name, usize::MAX))
     }
@@ -963,8 +958,7 @@ impl<'a> Generator<'a> {
         if unused_when.is_some() { format!("Option<{one}>") } else { one }
     }
 
-    /// Returns the API whose interface crate holds the GPU address line's `GpuAddress`: the one of its resource's
-    /// interface.
+    /// Returns the API whose interface crate holds the GPU address line's `GpuAddress`: the one of its resource's interface.
     fn address_api(&self) -> Option<usize> {
         let Some(Exception::Addresses { resource, .. }) = self.addresses_line() else { return None };
         self.interface_api.iter().find(|(k, _)| k.1 == *resource).map(|(_, &api)| api)
@@ -979,8 +973,7 @@ impl<'a> Generator<'a> {
         if api == from { format!("crate::{}::{name}", module.file()) } else { self.outside_data_path(api, module, name) }
     }
 
-    /// Returns the path of `name` in API `api`'s data module `module` from any other crate: through its interface
-    /// crate's name.
+    /// Returns the path of `name` in API `api`'s data module `module` from any other crate: through its interface crate's name.
     fn outside_data_path(&self, api: usize, module: Module, name: &str) -> String {
         format!("{}::{}::{name}", alias(self.apis[api]), module.file())
     }
@@ -2879,8 +2872,7 @@ mod failing_generation_tests {
         );
     }
 
-    /// Checks that generation fails where a file of the glue cannot be written, at each writer, with the failure the
-    /// writer gives.
+    /// Checks that generation fails where a file of the glue cannot be written, at each writer, with the failure the writer gives.
     ///
     /// Made up: the `direct3d-11-glue` set written where one path it writes is already taken, a file where a folder goes
     /// or a folder where a file goes: Direct3D common's recorder, served form and hostile set, Direct3D 11's suite, and
@@ -2966,8 +2958,7 @@ mod failing_generation_tests {
         assert_eq!(answer, Err("SUPERTRAIT: direct3d-11 extends directx-graphics-infrastructure, which is not written with it".to_string()));
     }
 
-    /// Checks that a top-level trait's supertrait is named by the path of the other API's crate, wherever that API sits
-    /// in the set.
+    /// Checks that a top-level trait's supertrait is named by the path of the other API's crate, wherever that API sits in the set.
     ///
     /// Made up: d3dcommon first, then DXGI extending it.
     #[test]
@@ -2983,8 +2974,7 @@ mod failing_generation_tests {
         assert_eq!(out.lines().find(|line| line.starts_with("pub trait ")), Some("pub trait DirectXGraphicsInfrastructure: Sized + direct3d_common::Direct3DCommon {"));
     }
 
-    /// Checks that a set fails where an API with no top-level trait is named as a supertrait or holds an interface once
-    /// sliced.
+    /// Checks that a set fails where an API with no top-level trait is named as a supertrait or holds an interface once sliced.
     ///
     /// The API is COM's; the failure names it.
     ///
@@ -3050,8 +3040,7 @@ mod face_tests {
     /// DXGI made up with one line of faces: its factory answers IDXGIAdapter and an interface the metadata lacks.
     const FACED: Api = Api { faces: &[("IDXGIFactory", &["IDXGIAdapter", "IDXGINotInTheMetadata"])], every_kind: &[], ..DIRECTX_GRAPHICS_INFRASTRUCTURE };
 
-    /// Checks that a kind answers each face its line names that is an interface of the set, by its key; a face naming
-    /// none is left out.
+    /// Checks that a kind answers each face its line names that is an interface of the set, by its key; a face naming none is left out.
     ///
     /// A kind no line names answers none.
     #[test]
@@ -3205,8 +3194,7 @@ mod place_tests {
         generator.read.interfaces[&interface].methods.iter().find(|method| method.name == name).expect("the method")
     }
 
-    /// Checks that an element in, an element out and a held object of an interface no kind is are each unmapped at
-    /// their place.
+    /// Checks that an element in, an element out and a held object of an interface no kind is are each unmapped at their place.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn an_object_of_no_kind_is_unmapped_at_its_place() {
@@ -3221,8 +3209,7 @@ mod place_tests {
         });
     }
 
-    /// Checks that a signature's objects of no kind, passed in, as a list in and handed out, are each unmapped at their
-    /// parameter.
+    /// Checks that a signature's objects of no kind, passed in, as a list in and handed out, are each unmapped at their parameter.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_signatures_objects_of_no_kind_are_unmapped_at_their_parameters() {
@@ -3353,8 +3340,7 @@ mod direction_tests {
 mod bound_tests {
     use super::Generator;
 
-    /// Checks that a bound object's type is bound by its kind's newest version, or by the interface itself where no
-    /// kind is it.
+    /// Checks that a bound object's type is bound by its kind's newest version, or by the interface itself where no kind is it.
     ///
     /// Made up from the `direct3d-11` set: DXGI's GetBuffer line (src/api.rs) hands out an IDXGISurface, whose kind's
     /// newest version is IDXGISurface2; then no kind is an IDXGISurface.
@@ -3423,8 +3409,7 @@ mod set_rule_tests {
         }
     }
 
-    /// Checks that an API naming one API twice fails, naming both, at every pair of positions and every place in the
-    /// set.
+    /// Checks that an API naming one API twice fails, naming both, at every pair of positions and every place in the set.
     #[test]
     fn an_api_extending_one_api_twice_is_refused_at_every_pair_of_positions() {
         for at in 0..=OTHERS.len() {
@@ -3483,8 +3468,7 @@ mod set_rule_tests {
         key("Made.Up", name)
     }
 
-    /// Checks that a set's top-level trait names are those of each API with one, by position, wherever COM (with none)
-    /// stands.
+    /// Checks that a set's top-level trait names are those of each API with one, by position, wherever COM (with none) stands.
     #[test]
     fn top_names_are_those_of_each_api_with_one() {
         for at in 0..=2 {
@@ -3500,8 +3484,7 @@ mod set_rule_tests {
         }
     }
 
-    /// Checks that an API with no top-level trait holding an interface fails, naming its first, at every place and
-    /// every order.
+    /// Checks that an API with no top-level trait holding an interface fails, naming its first, at every place and every order.
     #[test]
     fn an_api_with_no_top_trait_holding_an_interface_is_refused_everywhere() {
         for at in 0..=2 {
@@ -3521,8 +3504,7 @@ mod set_rule_tests {
         }
     }
 
-    /// Checks that an API with no top-level trait named as a supertrait fails, naming the first API extending it, at
-    /// every place.
+    /// Checks that an API with no top-level trait named as a supertrait fails, naming the first API extending it, at every place.
     ///
     /// Each API stands at every place in the set and among the names.
     #[test]
@@ -3566,8 +3548,7 @@ mod version_and_slice_tests {
         apis.iter().map(|&api| if api.folder == "direct3d-11" { &*Box::leak(Box::new(Api { only, ..*api })) } else { api }).collect()
     }
 
-    /// Checks that an interface is a version of its base only where its name is the base's with digits added, the base
-    /// in the set.
+    /// Checks that an interface is a version of its base only where its name is the base's with digits added, the base in the set.
     ///
     /// Made up: interfaces of Direct3D 11's namespace, each named and based as its row says.
     #[test]
@@ -3614,8 +3595,7 @@ mod version_and_slice_tests {
         assert_eq!(kept(&["D3D11CreateDevice"]), ["ID3D11Device", "ID3D11DeviceChild", "ID3D11DeviceContext"]);
     }
 
-    /// Checks that a record's name clashing with a name of its own crate takes `Data` after it; one clashing with none
-    /// is kept.
+    /// Checks that a record's name clashing with a name of its own crate takes `Data` after it; one clashing with none is kept.
     ///
     /// Its crate's names are its traits, its top-level trait, its other records and the names every crate takes
     /// (`Guid`, `HResult`, `Foreign`); a record of another crate of the same name is no clash.
@@ -3648,8 +3628,7 @@ mod version_and_slice_tests {
         }
     }
 
-    /// Checks that a field holds an object, making its record generic over the API, through any form of type, and never
-    /// otherwise.
+    /// Checks that a field holds an object, making its record generic over the API, through any form of type, and never otherwise.
     ///
     /// The forms are an object's pointer, a fixed array of them, a nested record of its own holding one, or a structure
     /// or union holding one.
@@ -3706,8 +3685,7 @@ mod object_type_tests {
         Generator::over(super::read_of(index, apis), apis).expect("a generator of the set")
     }
 
-    /// Checks that an object is its kind's type only where the interface's one deriving kind is its own; otherwise the
-    /// enum of them.
+    /// Checks that an object is its kind's type only where the interface's one deriving kind is its own; otherwise the enum of them.
     ///
     /// That holds owned and borrowed alike; an IUnknown handed out is the API's own enum of every kind and a foreign one.
     ///
@@ -3754,8 +3732,7 @@ mod object_type_tests {
         assert_eq!(g.object_owned(&unknown, AT, "A::Out(p)"), ("crate::UnknownObject<Self::Api>".to_string(), Row::BaseObjectOut), "IUnknown");
     }
 
-    /// Checks that an interface no kind derives is no type, owned a base's row and borrowed Unmapped, and each is
-    /// listed unmapped.
+    /// Checks that an interface no kind derives is no type, owned a base's row and borrowed Unmapped, and each is listed unmapped.
     ///
     /// Made up: `ID3D11Nowhere`, an interface of no kind of the `direct3d-11` set.
     #[test]
@@ -3770,8 +3747,7 @@ mod object_type_tests {
         assert_eq!(*g.unmapped.borrow(), ["A::Out(p): no object kind is an ID3D11Nowhere", "A::In(p): no object kind is an ID3D11Nowhere"]);
     }
 
-    /// Checks that an interface's trait is a root, bound by its API's top-level trait, where its base is no interface
-    /// of the set.
+    /// Checks that an interface's trait is a root, bound by its API's top-level trait, where its base is no interface of the set.
     ///
     /// The base is then none, IUnknown, or one of an API not in the set; otherwise the trait extends its base's trait, by
     /// its crate's path.

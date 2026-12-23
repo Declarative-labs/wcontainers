@@ -64,8 +64,7 @@ fn value_name(set: &Set, name: &str) -> String {
     kept.to_ascii_uppercase()
 }
 
-/// Returns the values of the core versions and the listed extensions, and every value a group of a carried parameter or
-/// a refusal names.
+/// Returns the values of the core versions and the listed extensions, and every value a group of a carried parameter or a refusal names.
 fn values(registry: &Registry, set: &Set) -> BTreeSet<String> {
     let mut wanted = BTreeSet::new();
     for feature in registry.features.iter().filter(|f| f.api == set.api && super::registry::version_at_most(&f.number, set.core_up_to)) {
@@ -82,8 +81,7 @@ fn values(registry: &Registry, set: &Set) -> BTreeSet<String> {
     wanted
 }
 
-/// Returns the Rust text of a value: a number of the type the value's suffix gives, or none for a pointer or a cast
-/// this crate does not carry.
+/// Returns the Rust text of a value: a number of the type the value's suffix gives, or none for a pointer or a cast this crate does not carry.
 fn value_text(set: &Set, value: &str, suffix: Option<&str>) -> Option<(&'static str, String)> {
     let ty: &'static str = match (set.api, suffix) {
         (_, Some("ull")) => rust_types::U64,
@@ -1109,8 +1107,7 @@ mod argument_tests {
         assert_eq!(super::trait_arguments(&method), 4);
     }
 
-    /// Checks that the count of a slice is the part counting it, or the part giving its size in bytes (one value per
-    /// byte).
+    /// Checks that the count of a slice is the part counting it, or the part giving its size in bytes (one value per byte).
     #[test]
     fn a_slices_count_is_the_part_that_names_it() {
         let sizei = super::super::classify_scalar("GLsizei").expect("GLsizei is a value");
@@ -1126,8 +1123,7 @@ mod value_tests {
     use super::super::classify::Scalar;
     use super::super::sets::{EGL, OPENGL_ES};
 
-    /// Checks that a value of a core version is carried up to the set's last version by number, not by text: 10.0 is
-    /// past 3.2.
+    /// Checks that a value of a core version is carried up to the set's last version by number, not by text: 10.0 is past 3.2.
     #[test]
     fn a_value_of_a_later_version_is_not_carried() {
         let text = |number: &str| format!("<registry><feature api=\"gles2\" number=\"{number}\"><require><enum name=\"GL_MADE_UP\"/></require></feature></registry>");
@@ -1157,8 +1153,7 @@ mod value_tests {
         }
     }
 
-    /// Checks that each scalar's zero is written in its own type; a type not listed is an i32 (GLint, GLenum's signed
-    /// kin).
+    /// Checks that each scalar's zero is written in its own type; a type not listed is an i32 (GLint, GLenum's signed kin).
     #[test]
     fn each_scalars_zero_is_written_in_its_type() {
         let cases = [(crate::rust_types::BOOL, "false"), (crate::rust_types::F32, "0.0_f32"), (crate::rust_types::F64, "0.0_f64"), (crate::rust_types::I64, "0_i64"), (crate::rust_types::U64, "0_u64"), (crate::rust_types::U32, "0_u32"), (crate::rust_types::U8, "0_u8"), (crate::rust_types::I32, "0_i32"), (crate::rust_types::I16, "0_i32")];
@@ -1277,8 +1272,7 @@ mod body_tests {
         }
     }
 
-    /// Checks that a returned bool is the call's result unequal to zero; a returned value of another type is the result
-    /// itself.
+    /// Checks that a returned bool is the call's result unequal to zero; a returned value of another type is the result itself.
     #[test]
     fn a_returned_bool_is_the_result_unequal_to_zero() {
         let returned = |rust| super::result_text(&method("glMadeUp", Vec::new(), "", Return::Value(Scalar { rust, c: crate::rust_types::U8 })), &empty_body(), false);
