@@ -221,6 +221,7 @@ fn refused_in_turn<B: Gpu, T>(
         }
         assert_eq!(given.err(), Some(refused.clone()), "call {calls}");
         counted += 1;
+        assert!(counted < 300, "each refusal leaves an object more");
         REFUSED.set(Some(counted));
         let kept = b.held().saturating_sub(before) as u32;
         calls = (calls + 1).saturating_sub(2 * kept);
