@@ -96,9 +96,8 @@ const REPLAYED_GROUPS: u32 = 512;
 /// The calls `b` made, replayed from `stream` on the recording back end, break no rule of the
 /// interface: that back end checks each, among them that every buffer is used only as the usage it
 /// was made with allows (`BufferUsage`), which WebGPU's back end does not check. It declares the
-/// WebGPU device's abilities but workgroup memory, which it does not run, so the helper's programs
-/// holding some are refused when made and their dispatches name no program. What it cannot carry out
-/// itself is no broken rule: `arrayLength`, a load past
+/// WebGPU device's abilities. What it cannot carry out
+/// itself is no broken rule: a program whose workgroup shares memory (its bindings checked first), `arrayLength`, a load past
 /// a binding's range (the interface lets a back end answer such a load as its API does, and the
 /// dispatches it did not run leave the words such loads follow unwritten), drawing points and lines,
 /// and indirect draws (their arguments' usage checked first); nor a dispatch of more than [`REPLAYED_GROUPS`] groups, which it is made to refuse, its
@@ -108,7 +107,7 @@ const REPLAYED_GROUPS: u32 = 512;
 fn rules_kept(b: Device, stream: std::path::PathBuf) {
     let mut caps = b.caps().clone();
     drop(b);
-    caps.limits.compute_workgroup_storage = 0;
+
     caps.limits.max_dispatch = REPLAYED_GROUPS;
     let calls = std::fs::read(&stream).expect("the stream file");
     std::fs::remove_file(&stream).expect("the stream file removed");
@@ -121,8 +120,6 @@ fn rules_kept(b: Device, stream: std::path::PathBuf) {
     }
     refused.retain(|f| {
         ![
-            "create_program: Invalid(\"workgroup variables past the limit\")",
-            "dispatch: Invalid(\"trace: the stream names an object it never made\")",
             "dispatch: Invalid(\"dispatch refused\")",
             "read_back_now: Invalid(\"read back the recording back end refused\")",
         ]
@@ -134,6 +131,8 @@ fn rules_kept(b: Device, stream: std::path::PathBuf) {
         .iter()
         .filter(|v| {
             !(v.as_str() == "a dispatch of more groups than max_dispatch"
+                || v.as_str()
+                    == "a program whose workgroup shares memory is not run by the recording back end"
                 || v.as_str() == "indirect draws, which this back end reports absent"
                 || v.starts_with("expression ArrayLength(")
                 || (v.starts_with("read at ") && v.ends_with(" past the bound range"))
@@ -143,6 +142,27 @@ fn rules_kept(b: Device, stream: std::path::PathBuf) {
         })
         .collect();
     assert_eq!(broken, Vec::<&String>::new());
+}
+
+/// The objects a helper's own calls leave held on a traced device.
+#[derive(Default)]
+struct Own(usize);
+
+impl Own {
+    /// What `call`, one of the helper's, gives, the objects it leaves held counted.
+    fn of<B: Gpu, T>(&mut self, b: &mut Traced<B>, call: impl FnOnce(&mut Traced<B>) -> T) -> T {
+        let before = b.held();
+        let made = call(b);
+        self.0 = self.0 + b.held() - before;
+        made
+    }
+
+    /// The helper's own `destroy` releases them all.
+    fn released<B: Gpu>(self, b: &mut Traced<B>, destroy: impl FnOnce(&mut Traced<B>)) {
+        let before = b.held();
+        destroy(b);
+        assert_eq!(before - b.held(), self.0, "the objects of the helper");
+    }
 }
 
 fn program(name: &str, key: &VariantKey) -> Converted {
@@ -664,6 +684,16 @@ const HELPER_PATHS: [SlowPath; 9] = [
     SlowPath::AliasedLinesAsQuads,
 ];
 
+/// The slow paths the replay route takes.
+const REPLAY_PATHS: [SlowPath; 6] = [
+    SlowPath::GeometryAsReplay,
+    SlowPath::CullDistanceAsGeometry,
+    SlowPath::PrimitiveIdAsGeometry,
+    SlowPath::AntialiasedLinesAsQuads,
+    SlowPath::AliasedLinesAsQuads,
+    SlowPath::StreamOutAfterReplay,
+];
+
 /// The helper's slow paths `b` has recorded since it was made, in the order of [`HELPER_PATHS`].
 fn helper_paths(b: &mut Device) -> Vec<SlowPath> {
     let counts = b.slow_paths().counts;
@@ -766,28 +796,28 @@ fn run_each(
             None,
         ),
     };
-    let mut stages = match made {
-        Made::Geometry(..) | Made::Patched => Stages::new(&mut b, &vs, gs_program.as_ref(), so)?,
-        Made::Culled(_, so) => Stages::culled(&mut b, &vs, so)?,
-        Made::Turned(_, api, drawn) => {
-            let mut stages = Stages::new(&mut b, &vs, gs_program.as_ref(), None)?;
-            stages.provoking(&mut b, api, drawn)?;
-            stages
-        }
-        Made::TurnedBack(_) => {
-            let mut stages = Stages::new(&mut b, &vs, gs_program.as_ref(), None)?;
-            stages.provoking(&mut b, ProvokingVertex::Last, ProvokingVertex::First)?;
-            stages.provoking(&mut b, ProvokingVertex::First, ProvokingVertex::First)?;
-            stages
-        }
-        Made::Numbered | Made::Lines | Made::Aliased => {
-            let pixel = pixel_key(made, &vs);
-            match made {
-                Made::Lines | Made::Aliased => Stages::antialiased_lines(&mut b, &vs, &pixel)?,
-                _ => Stages::primitive_numbered(&mut b, &vs, &pixel)?,
+    let mut own = Own::default();
+    let mut stages = own.of(&mut b, |b| -> Result<_, StageError> {
+        Ok(match made {
+            Made::Geometry(..) | Made::Patched => Stages::new(b, &vs, gs_program.as_ref(), so)?,
+            Made::Culled(_, so) => Stages::culled(b, &vs, so)?,
+            Made::Turned(_, api, drawn) => {
+                let mut stages = Stages::new(b, &vs, gs_program.as_ref(), None)?;
+                stages.provoking(b, api, drawn)?;
+                stages
             }
-        }
-    };
+            Made::TurnedBack(_) => {
+                let mut stages = Stages::new(b, &vs, gs_program.as_ref(), None)?;
+                stages.provoking(b, ProvokingVertex::Last, ProvokingVertex::First)?;
+                stages.provoking(b, ProvokingVertex::First, ProvokingVertex::First)?;
+                stages
+            }
+            Made::Lines | Made::Aliased => {
+                Stages::antialiased_lines(b, &vs, &pixel_key(made, &vs))?
+            }
+            Made::Numbered => Stages::primitive_numbered(b, &vs, &pixel_key(made, &vs))?,
+        })
+    })?;
 
     let vertices = vertex_bytes();
     let vertex_buffer = buffer(
@@ -954,11 +984,11 @@ fn run_each(
                 },
             }),
         };
-        let last = match made {
-            Made::Lines => stages.run_antialiased_lines(&mut b, draw_call, LINE_VIEWPORT)?,
-            Made::Aliased => stages.run_lines(&mut b, draw_call, &aliased_viewport())?,
-            _ => stages.run(&mut b, draw_call)?,
-        };
+        let last = own.of(&mut b, |b| match made {
+            Made::Lines => stages.run_antialiased_lines(b, draw_call, LINE_VIEWPORT),
+            Made::Aliased => stages.run_lines(b, draw_call, &aliased_viewport()),
+            _ => stages.run(b, draw_call),
+        })?;
         let streamed = so.map(|_| {
             let words: Vec<Vec<u32>> = targets
                 .iter()
@@ -993,6 +1023,8 @@ fn run_each(
             topology,
         });
     }
+    own.released(&mut b, |b| stages.destroy(b));
+    assert_eq!(b.status(), DeviceStatus::Ok);
     let paths = helper_paths(&mut b);
     rules_kept(b, stream);
     Ok((each, paths))
@@ -1103,13 +1135,18 @@ fn replay_each(
     filled_words: usize,
     widest: Option<u32>,
 ) -> Result<Vec<Ran>, StageError> {
-    let mut b = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None })
-        .expect("a recording back end");
+    let recorder = |caps| {
+        <Traced<Recorder> as StandaloneGpu>::new(TracedConfig {
+            inner: RecorderConfig { caps },
+            file: None,
+        })
+        .expect("a recording back end")
+    };
+    let mut b = recorder(None);
     if let Some(widest) = widest {
         let mut caps = b.caps().clone();
         caps.limits.max_texture_2d = widest;
-        b = <Recorder as StandaloneGpu>::new(RecorderConfig { caps: Some(caps) })
-            .expect("a recording back end");
+        b = recorder(Some(caps));
     }
     let key = VariantKey {
         draw_base: DrawBaseSource::Helpers,
@@ -1129,18 +1166,17 @@ fn replay_each(
         Made::Numbered | Made::Lines | Made::Aliased => (program("vs_line.dxbc", &key), None, None),
         _ => unreachable!("no replay route of this test is made so"),
     };
-    let mut replay = match (made, &gs_program, so) {
-        (Made::Geometry(..), Some(gs), so) => GeometryReplay::new(&mut b, &vs, gs, so)?,
-        (Made::Geometry(..), None, Some(so)) => GeometryReplay::streamed(&mut b, &vs, so)?,
-        (Made::Culled(..), ..) => GeometryReplay::culled(&mut b, &vs)?,
+    let mut own = Own::default();
+    let mut replay = own.of(&mut b, |b| match (made, &gs_program, so) {
+        (Made::Geometry(..), Some(gs), so) => GeometryReplay::new(b, &vs, gs, so),
+        (Made::Geometry(..), None, Some(so)) => GeometryReplay::streamed(b, &vs, so),
+        (Made::Culled(..), ..) => GeometryReplay::culled(b, &vs),
         (Made::Lines | Made::Aliased, ..) => {
-            GeometryReplay::antialiased_lines(&mut b, &vs, &pixel_key(made, &vs))?
+            GeometryReplay::antialiased_lines(b, &vs, &pixel_key(made, &vs))
         }
-        (Made::Numbered, ..) => {
-            GeometryReplay::primitive_numbered(&mut b, &vs, &pixel_key(made, &vs))?
-        }
+        (Made::Numbered, ..) => GeometryReplay::primitive_numbered(b, &vs, &pixel_key(made, &vs)),
         _ => unreachable!("a vertex shader alone is replayed for its stream output"),
-    };
+    })?;
     let vertices = vertex_bytes();
     let vertex_buffer = buffer(&mut b, &vertices, BufferUsage::VERTEX);
     let vertex_layout = b.create_vertex_layout(&drawn_layout()).unwrap();
@@ -1275,11 +1311,11 @@ fn replay_each(
                 },
             }),
         };
-        let last = match made {
-            Made::Lines => replay.run_antialiased_lines(&mut b, replay_draw, LINE_VIEWPORT)?,
-            Made::Aliased => replay.run_lines(&mut b, replay_draw, &aliased_viewport())?,
-            _ => replay.run(&mut b, replay_draw)?,
-        };
+        let last = own.of(&mut b, |b| match made {
+            Made::Lines => replay.run_antialiased_lines(b, replay_draw, LINE_VIEWPORT),
+            Made::Aliased => replay.run_lines(b, replay_draw, &aliased_viewport()),
+            _ => replay.run(b, replay_draw),
+        })?;
         let streamed = so.map(|_| {
             let words: Vec<Vec<u32>> = targets
                 .iter()
@@ -1303,16 +1339,35 @@ fn replay_each(
                 last_words(made),
             )
         });
-        assert_eq!(b.violations(), Vec::<String>::new());
+        assert_eq!(b.inner().violations(), Vec::<String>::new());
         each.push(Ran {
             streamed,
             drawn,
             topology,
         });
     }
-    replay.destroy(&mut b);
-    assert_eq!(b.violations(), Vec::<String>::new());
+    own.released(&mut b, |b| replay.destroy(b));
+    assert_eq!(b.inner().violations(), Vec::<String>::new());
     assert_eq!(b.status(), DeviceStatus::Ok);
+    // Each route records what it does in place of the draw, and writing stream output on the host.
+    let counts = b.slow_paths().counts;
+    let taken: Vec<SlowPath> = REPLAY_PATHS
+        .into_iter()
+        .filter(|&p| counts[p as usize] > 0)
+        .collect();
+    let mut want = match made {
+        Made::Geometry(..) if gs_program.is_none() => Vec::new(),
+        Made::Geometry(..) => vec![SlowPath::GeometryAsReplay],
+        Made::Culled(..) => vec![SlowPath::CullDistanceAsGeometry],
+        Made::Numbered => vec![SlowPath::PrimitiveIdAsGeometry],
+        Made::Lines => vec![SlowPath::AntialiasedLinesAsQuads],
+        _ => vec![SlowPath::AliasedLinesAsQuads],
+    };
+    want.extend(so.map(|_| SlowPath::StreamOutAfterReplay));
+    if each.iter().all(|r| r.drawn.is_none()) {
+        want.clear();
+    }
+    assert_eq!(taken, want, "the slow paths of the replay");
     Ok(each)
 }
 
@@ -1422,8 +1477,8 @@ fn probed<B: Gpu>(b: &mut B, last: &FinalDraw<B>, layout: &VertexLayoutDesc) -> 
     words
 }
 
-/// Where a record holds an output: after the position, a slot for each location the stage writes
-/// values at, in order of location; the output's first component in its slot.
+/// Where a record holds an output of the drawn stream: after the position, a slot for each location the stage writes
+/// values at in any stream, in order of location; the output's first component in its slot.
 fn output_at(
     layout: &VertexLayoutDesc,
     reflection: &Reflection,
@@ -1432,7 +1487,7 @@ fn output_at(
     let mut locations: Vec<u32> = reflection
         .outputs
         .iter()
-        .filter(|v| v.system.is_none() && v.stream == 0)
+        .filter(|v| v.system.is_none())
         .map(|v| v.location)
         .collect();
     locations.sort_unstable();
@@ -2114,16 +2169,18 @@ fn adjacency_without_a_geometry_shader_is_refused_by_name() {
         InputTopology::TriangleStripAdjacency,
     ] {
         let draw = listed_draw(topology, 0, 12, 1);
-        assert_eq!(
-            run(&draw, Made::Geometry("", Some(&so)), SIZES, START).map(|_| ()),
-            Err(StageError::Unsupported("StreamOutputAdjacency")),
-            "{topology:?}"
-        );
-        assert_eq!(
-            run(&draw, Made::Culled("vs_cull", None), SIZES, START).map(|_| ()),
-            Err(StageError::Unsupported("CullDistanceAdjacency")),
-            "{topology:?}"
-        );
+        for route in [Route::Helper, Route::Replay] {
+            for (made, name) in [
+                (Made::Geometry("", Some(&so)), "StreamOutputAdjacency"),
+                (Made::Culled("vs_cull", None), "CullDistanceAdjacency"),
+            ] {
+                assert_eq!(
+                    run_on(route, &draw, made, SIZES, START).map(|_| ()),
+                    Err(StageError::Unsupported(name)),
+                    "{route:?} {topology:?}"
+                );
+            }
+        }
     }
 }
 
@@ -2737,6 +2794,7 @@ struct Tessellate<'a> {
     patches: u32,
     constants: Vec<u8>,
     provoking: Option<(ProvokingVertex, ProvokingVertex)>,
+    instances: u32,
 }
 
 impl<'a> Tessellate<'a> {
@@ -2758,6 +2816,7 @@ impl<'a> Tessellate<'a> {
             patches: factors.len() as u32,
             constants,
             provoking: None,
+            instances: 1,
         }
     }
 }
@@ -2795,12 +2854,16 @@ fn tessellate(t: &Tessellate) -> Tessellated {
         strides: [16, 0, 0, 0],
     };
     let so = t.streamed.then_some(so);
-    let mut stages =
-        Stages::tessellated_with(&mut b, &vs, &hull, &domain, geometry.as_ref(), so.as_ref())
-            .unwrap();
-    if let Some((api, drawn)) = t.provoking {
-        stages.provoking(&mut b, api, drawn).unwrap();
-    }
+    let mut own = Own::default();
+    let mut stages = own.of(&mut b, |b| {
+        let (geometry, so) = (geometry.as_ref(), so.as_ref());
+        let mut stages =
+            Stages::tessellated_with(b, &vs, &hull, &domain, geometry, so).expect("the stages");
+        if let Some((api, drawn)) = t.provoking {
+            stages.provoking(b, api, drawn).expect("turned");
+        }
+        stages
+    });
     let constant_buffer = buffer(&mut b, &t.constants, BufferUsage::UNIFORM);
     let mut by_set: [Vec<BindingEntry<'_, Device>>; 4] = Default::default();
     for r in &hull.reflection.bindings {
@@ -2832,7 +2895,7 @@ fn tessellate(t: &Tessellate) -> Tessellated {
             first: 0,
             count: t.patches * t.points,
             first_instance: 0,
-            instances: 1,
+            instances: t.instances,
         },
         stream_output: so.as_ref().map(|_| StreamTargets {
             buffers: [
@@ -2854,18 +2917,22 @@ fn tessellate(t: &Tessellate) -> Tessellated {
     };
     // A draw after a domain stage running as compute goes through `run_after_domain`, a tessellated
     // draw alone through `run`.
-    let last = match (t.gs, t.streamed, stages.passthrough()) {
-        (None, false, None) => stages.run(&mut b, &draw),
-        _ => stages.run_after_domain(
-            &mut b,
+    let alone = matches!(
+        (t.gs, t.streamed, stages.passthrough()),
+        (None, false, None)
+    );
+    let last = own.of(&mut b, |b| match alone {
+        true => stages.run(b, &draw),
+        false => stages.run_after_domain(
+            b,
             &draw,
             &DomainSets {
                 domain_sets: [None; 4],
                 geometry_sets: [None; 4],
             },
         ),
-    }
-    .unwrap();
+    });
+    let last = last.expect("the run");
     let streamed = so.map(|_| {
         let words = read(&mut b, &target, room as u64);
         (words, read(&mut b, &filled, 4 * STREAM_FILLED_WORDS as u64))
@@ -2908,6 +2975,7 @@ fn tessellate(t: &Tessellate) -> Tessellated {
             let words = final_words(&mut b, last, &layout);
             decode(&words, last, &layout, &last_stage.reflection, 0)
         });
+    own.released(&mut b, |b| stages.destroy(b));
     assert_eq!(b.status(), DeviceStatus::Ok);
     let paths = helper_paths(&mut b);
     rules_kept(b, stream);
@@ -3189,6 +3257,7 @@ fn the_domain_and_geometry_stages_read_what_the_hull_stage_gave() {
             patches,
             constants: constants.clone(),
             provoking: None,
+            instances: 1,
         });
         let (words, filled) = ran.streamed.expect("stream output");
         let primitives = filled[STREAM_BUFFERS] as usize;
@@ -3890,6 +3959,19 @@ fn a_tessellated_draw_alone_draws_the_tessellators_indices_indirectly() {
         read(&mut b, &tessellated.arguments, 20),
         [2 * segments, 1, 4, 0, 0]
     );
+    // The most indices four patches of the hull shader's largest factor, 64, can make, from the buffer's start;
+    // and the domain program's patches and points whole: the patches' header, whose first word is a patch's
+    // words, then the patches, and four words for each point there can be.
+    let (points, indices) = tess::patch_bounds(64.0);
+    assert_eq!((last.count, last.index_offset), (4 * indices, Some(0)));
+    let patches = &tessellated.patches;
+    let words = read(&mut b, &patches.buffer, 4)[0];
+    assert_eq!(
+        (patches.offset, patches.size),
+        (0, 4 * u64::from(tess::HEADER_WORDS + 4 * words))
+    );
+    assert_eq!(tessellated.points.offset, 0);
+    assert!(tessellated.points.size >= 16 * 4 * u64::from(points));
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
@@ -4214,6 +4296,20 @@ fn replay_routes_are_made_exactly_when_the_capture_holds_their_records() {
     let pixel = pixel_key(Made::Lines, &vs);
     let lines = least_capture(|b| GeometryReplay::antialiased_lines(b, &vs, &pixel).map(|_| ()));
     assert_eq!(lines, 4 * (record_slots(&vs) + 1), "antialiased lines");
+    // A geometry shader: the larger of the record it reads (`gs_quads` its position and two values) and the one it
+    // writes, which ends with a word saying whether its primitive is whole.
+    let gs = program(
+        "gs_quads.dxbc",
+        &VariantKey {
+            flags: VariantFlags::GEOMETRY_REPLAY,
+            ..Default::default()
+        },
+    );
+    let quads = program("vs_geometry.dxbc", &key);
+    let least = least_capture(|b| GeometryReplay::new(b, &quads, &gs, None).map(|_| ()));
+    let written = record_slots(&gs);
+    assert_eq!(written, 3);
+    assert_eq!(least, 4 * written + 1, "a geometry shader");
     // Primitive numbers: the record with the number's slot (`ReplayedPrimitivePrograms::drawn_slots`).
     let pixel = pixel_key(Made::Numbered, &vs);
     let numbered =
@@ -4265,4 +4361,298 @@ fn a_replayed_draw_of_no_whole_primitive_or_no_instance_makes_nothing() {
         assert_eq!(filled, start, "{name}");
         assert!(words.iter().flatten().all(|&w| w == UNWRITTEN), "{name}");
     }
+}
+
+/// What each route refuses when it is made: no stage to run; a declaration of a stream a vertex shader does not write;
+/// a geometry shader that takes other primitives than the tessellator before it makes; and on the replay route a
+/// geometry shader without its replay form, or one whose replay form GLSL ES cannot declare.
+#[test]
+fn routes_refuse_what_they_cannot_run_when_they_are_made() {
+    let mut b = device();
+    let vs = program("vs_geometry.dxbc", &vertex_key());
+    let malformed = |what: &str| Err(StageError::Convert(ConvertError::Malformed(what.into())));
+    let made = Stages::new(&mut b, &vs, None, None).map(|_| ());
+    assert_eq!(made, malformed("the stage helper without work"));
+    let mut second = declaration();
+    second.entries[1].stream = 1;
+    second.entries[1].slot = 2;
+    let refused = Err(StageError::Declaration);
+    let made = Stages::new(&mut b, &vs, None, Some(&second)).map(|_| ());
+    assert_eq!(made, refused);
+    let culling = linked("vs_cull", vertex_key());
+    let made = Stages::culled(&mut b, &culling, Some(&second)).map(|_| ());
+    assert_eq!(made, refused);
+    // The tessellator's lines are no geometry shader's points or triangles.
+    let plain = VariantKey::default();
+    let [patch, hull, domain] = ["vs_patch", "hs_line_integer_line", "ds_line"]
+        .map(|name| program(&format!("{name}.dxbc"), &plain));
+    for (gs, want) in [
+        ("gs_tess_point", Err(StageError::TopologyMismatch)),
+        ("gs_tess_line", Ok(())),
+        ("gs_tess_tri", Err(StageError::TopologyMismatch)),
+    ] {
+        let gs_program = program(&format!("{gs}.dxbc"), &plain);
+        let gs_program = Some(&gs_program);
+        let made = Stages::tessellated_with(&mut b, &patch, &hull, &domain, gs_program, None);
+        assert_eq!(made.map(|_| ()), want, "{gs}");
+    }
+    let before = b.held();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+
+    let mut r = <Traced<Recorder> as StandaloneGpu>::new(TracedConfig {
+        inner: RecorderConfig { caps: None },
+        file: None,
+    })
+    .expect("a recording back end");
+    let vs = program("vs_geometry.dxbc", &VariantKey::default());
+    let made = GeometryReplay::streamed(&mut r, &vs, &second).map(|_| ());
+    assert_eq!(made, refused);
+    let gs = program("gs_cut.dxbc", &plain);
+    let made = GeometryReplay::new(&mut r, &vs, &gs, None).map(|_| ());
+    assert_eq!(
+        made,
+        malformed("a geometry shader converted without its replay form")
+    );
+    let replayed = VariantKey {
+        flags: VariantFlags::GEOMETRY_REPLAY,
+        ..Default::default()
+    };
+    let bytes =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own/gs_rows_lines.dxil");
+    let bytes = std::fs::read(bytes).expect("gs_rows_lines.dxil");
+    let gs = convert(Source::Dxil(&bytes), &replayed, None).expect("gs_rows_lines.dxil");
+    let made = GeometryReplay::new(&mut r, &vs, &gs, None).map(|_| ());
+    assert_eq!(
+        made,
+        Err(StageError::Unsupported("GeometryReplayArrayOfArrays"))
+    );
+    // Nothing refused left an object behind.
+    assert_eq!((r.held(), b.held()), (0, before));
+    assert_eq!(r.inner().violations(), Vec::<String>::new());
+}
+
+/// A line route is run with its viewport and no other is; one by the aliased rule, whose lines' ends are places in
+/// the viewport, not without its corner.
+#[test]
+fn the_line_routes_viewport_is_given_to_them_alone() {
+    let viewport = "the viewport's size, given to the line route alone";
+    let origin = "the aliased line route run without the viewport's place";
+    let refused = |what: &str| Err(StageError::Convert(ConvertError::Malformed(what.into())));
+    fn range<'a, B: Gpu>() -> DrawRange<'a, B> {
+        DrawRange::Vertices {
+            first: 0,
+            count: 4,
+            first_instance: 0,
+            instances: 1,
+        }
+    }
+    let mut b = device();
+    let vs = program("vs_line.dxbc", &vertex_key());
+    let call = StageDraw {
+        vertex_sets: [None; 4],
+        geometry_sets: [None; 4],
+        index: None,
+        topology: InputTopology::LineList,
+        range: range(),
+        stream_output: None,
+    };
+    let key = pixel_key(Made::Aliased, &vs);
+    let mut lines = Stages::antialiased_lines(&mut b, &vs, &key).expect("made");
+    let ran = lines.run(&mut b, &call).map(|_| ());
+    assert_eq!(ran, refused(viewport));
+    let ran = lines.run_antialiased_lines(&mut b, &call, LINE_VIEWPORT);
+    assert_eq!(ran.map(|_| ()), refused(origin));
+    let key = pixel_key(Made::Numbered, &vs);
+    let mut numbered = Stages::primitive_numbered(&mut b, &vs, &key).expect("made");
+    let ran = numbered.run_lines(&mut b, &call, &aliased_viewport());
+    assert_eq!(ran.map(|_| ()), refused(viewport));
+
+    let mut r =
+        <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None }).expect("a recorder");
+    let plain = VariantKey {
+        draw_base: DrawBaseSource::Helpers,
+        ..Default::default()
+    };
+    let vs = program("vs_line.dxbc", &plain);
+    let layout = r.create_vertex_layout(&drawn_layout()).expect("a layout");
+    let call = || ReplayDraw {
+        vertex_sets: [None; 4],
+        vertex_layout: &layout,
+        vertex_buffers: &[],
+        index: None,
+        immediates: &[],
+        geometry_sets: [None; 4],
+        topology: InputTopology::LineList,
+        range: range(),
+        stream_output: None,
+    };
+    let key = pixel_key(Made::Aliased, &vs);
+    let mut lines = GeometryReplay::antialiased_lines(&mut r, &vs, &key).expect("made");
+    let ran = lines.run(&mut r, call()).map(|_| ());
+    assert_eq!(ran, refused(viewport));
+    let ran = lines.run_antialiased_lines(&mut r, call(), LINE_VIEWPORT);
+    assert_eq!(ran.map(|_| ()), refused(origin));
+    let key = pixel_key(Made::Numbered, &vs);
+    let mut numbered = GeometryReplay::primitive_numbered(&mut r, &vs, &key).expect("made");
+    let ran = numbered.run_lines(&mut r, call(), &aliased_viewport());
+    assert_eq!(ran.map(|_| ()), refused(viewport));
+}
+
+/// Of a geometry shader writing several streams, a draw without stream output draws stream 0.
+#[test]
+fn a_geometry_shader_of_several_streams_draws_the_first() {
+    let draw = listed_draw(InputTopology::PointList, 2, 13, 2);
+    let mut want = Vec::new();
+    for instance in 0..draw.instances {
+        for (primitive, input) in assemble(&draw, instance).iter().enumerate() {
+            let p = input[0];
+            let [first, ..] = emit_streams(&p, primitive as u32);
+            want.extend((0..first.len()).map(|i| {
+                let mut position = p.position;
+                position[0] += i as f32 * SIZE[0];
+                vec![Out {
+                    position,
+                    colour: p.colour,
+                    ids: [0; 4],
+                }]
+            }));
+        }
+    }
+    for route in [Route::Helper, Route::Replay] {
+        let ran = run_on(
+            route,
+            &draw,
+            Made::Geometry("gs_streams", None),
+            SIZES,
+            START,
+        )
+        .unwrap_or_else(|e| panic!("{route:?}: {e}"));
+        let name = format!("{route:?} gs_streams");
+        compare_drawn(&name, &want, &ran.drawn.expect("a final draw"), 0);
+    }
+}
+
+/// Elements of a buffer that is not bound are left out and those of the others written; with none bound nothing is
+/// written, no size advances, and the primitives made are counted.
+#[test]
+fn stream_output_leaves_out_the_buffers_that_are_not_bound() {
+    let so = declaration();
+    let draw = listed_draw(InputTopology::PointList, 0, 6, 2);
+    for route in [Route::Helper, Route::Replay] {
+        for (sizes, start) in [
+            ([None, SIZES[1], None, None], START),
+            ([SIZES[0], None, None, None], [36, 0, 0, 0]),
+        ] {
+            check_on(route, "one buffer", &draw, "gs_quads", &so, sizes, start);
+        }
+        for (gs, primitives) in [("gs_quads", 2 * 2 * 6), ("", 2 * 6)] {
+            let made = Made::Geometry(gs, Some(&so));
+            let ran = run_on(route, &draw, made, [None; 4], [7, 40, 3, 1])
+                .unwrap_or_else(|e| panic!("{route:?} {gs}: {e}"));
+            let (_, filled) = ran.streamed.expect("the filled words");
+            let mut want = vec![0; STREAM_FILLED_WORDS];
+            want[..STREAM_BUFFERS].copy_from_slice(&[7, 40, 3, 1]);
+            want[STREAM_BUFFERS + 1] = primitives;
+            assert_eq!(filled, want, "{route:?} {gs}");
+        }
+    }
+}
+
+/// A declaration of the most elements the stream output program's table holds, 64, writes them all: here a vertex's
+/// components one by one, eight times over, into two buffers by turns.
+#[test]
+fn a_declaration_of_the_most_elements_writes_each() {
+    let components = [("TEXCOORD", 2), ("COLOR", 4), ("SV_Position", 2)]
+        .into_iter()
+        .flat_map(|(semantic, n)| (0..n).map(move |c| (semantic, c)));
+    let entries: Vec<StreamOutputEntry> = std::iter::repeat_n(components, 8)
+        .flatten()
+        .enumerate()
+        .map(|(i, (semantic, start))| StreamOutputEntry {
+            stream: 0,
+            semantic: Some(semantic.into()),
+            semantic_index: 0,
+            start_component: start,
+            component_count: 1,
+            slot: (i % 2) as u8,
+        })
+        .collect();
+    assert_eq!(entries.len(), 64);
+    let so = StreamOutput {
+        entries,
+        strides: [128, 128, 0, 0],
+    };
+    let sizes = [Some(128 * 64), Some(128 * 64), None, None];
+    for route in [Route::Helper, Route::Replay] {
+        for gs in ["", "gs_quads"] {
+            let draw = listed_draw(InputTopology::PointList, 1, 7, 1);
+            check_on(route, "64 elements", &draw, gs, &so, sizes, [128, 0, 0, 0]);
+        }
+    }
+}
+
+/// Each API instance of a tessellated draw makes its patches again, numbered from 0 as `SV_PrimitiveID` counts them.
+#[test]
+fn each_instance_tessellates_its_patches_from_number_zero() {
+    let factors = [[1, 1], [2, 4], [4, 2]];
+    let once: Vec<Vec<Streamed>> = factors
+        .iter()
+        .zip(0..)
+        .flat_map(|(f, p)| isolines(p, *f, true))
+        .collect();
+    for gs in [None, Some("gs_tess_line")] {
+        let ran = tessellate(&Tessellate {
+            instances: 3,
+            ..Tessellate::of_lines("hs_line_integer_line", "ds_line", gs, &factors)
+        });
+        let (words, filled) = ran.streamed.expect("stream output");
+        let made: Vec<Vec<Streamed>> = match gs {
+            None => once.clone(),
+            Some(_) => once.iter().flat_map(|line| gs_tess_line(line)).collect(),
+        };
+        let want: Vec<Vec<Streamed>> = std::iter::repeat_n(made, 3).flatten().collect();
+        compare_streamed(&format!("three instances, {gs:?}"), &want, &words, &filled);
+    }
+}
+
+/// The tessellator takes the hull shader's own partitioning: an isoline of detail 1 and density 3 is cut in 3 segments
+/// under integer and fractional odd, and in 4 under fractional even.
+#[test]
+fn a_hull_shaders_partitioning_is_the_tessellators() {
+    for (hs, segments) in [
+        ("hs_line_integer_line", 3),
+        ("hs_line_odd_line", 3),
+        ("hs_line_even_line", 4),
+    ] {
+        let (_, filled) = tessellated(hs, None, &[[1, 3]]);
+        assert_eq!(filled[STREAM_BUFFERS + 1], segments, "{hs}");
+        assert_eq!(filled[0], 16 * 2 * segments, "{hs}");
+    }
+}
+
+/// A patch of fewer control points than the hull shader takes gives it none it can run on.
+#[test]
+fn a_patch_smaller_than_the_hull_shaders_is_refused() {
+    let mut b = device();
+    let plain = VariantKey::default();
+    let [vs, hull, domain] = ["vs_patch", "hs_values_odd_ccw", "ds_values"]
+        .map(|name| program(&format!("{name}.dxbc"), &plain));
+    let mut stages = Stages::tessellated(&mut b, &vs, &hull, &domain).expect("made");
+    let ran = stages.run(
+        &mut b,
+        &StageDraw {
+            vertex_sets: [None; 4],
+            geometry_sets: [None; 4],
+            index: None,
+            topology: InputTopology::PatchList(2),
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 6,
+                first_instance: 0,
+                instances: 1,
+            },
+            stream_output: None,
+        },
+    );
+    assert_eq!(ran.map(|_| ()), Err(StageError::TopologyMismatch));
 }
