@@ -145,7 +145,7 @@ fn presence_of(name: &str, ty: &str) -> Option<String> {
     if !ty.contains("Self") {
         return None;
     }
-    let element = ty.strip_prefix("&[").or_else(|| ty.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']'))?;
+    let element = ty.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']'))?;
     (!element.trim().starts_with("Option<")).then(|| format!("{name}.len()"))
 }
 
@@ -606,7 +606,7 @@ impl Writer<'_, '_> {
     /// An expression naming the object or objects an argument `name` of Rust type `ty` holds by their identities (`#n`,
     /// `none` for an object left out, `foreign` for an object of another implementation): one object, an optional one, a
     /// reference of several kinds, or a list of optional objects; none for any other form.
-    fn identity_of(&self, name: &str, ty: &str) -> Option<String> {
+    pub(super) fn identity_of(&self, name: &str, ty: &str) -> Option<String> {
         let ty = ty.trim();
         if let Some(addressed) = self.address_identity(name, ty) {
             return Some(addressed);
@@ -616,12 +616,12 @@ impl Writer<'_, '_> {
         }
         if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             let one = self.identity_of("object", inner)?;
-            if inner.trim().starts_with("&[") || inner.trim().starts_with("&'_ [") {
+            if inner.trim().starts_with("&[") {
                 return Some(format!("{name}.map(|object| {one})"));
             }
             return Some(format!("{name}.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})"));
         }
-        if let Some(element) = ty.strip_prefix("&[").or_else(|| ty.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(element) = ty.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']')) {
             let element = element.trim();
             // A list of descriptors: each by its heap's identity and its index.
             if let Some(one) = self.descriptor_identity("object", element) {
@@ -697,7 +697,7 @@ impl Writer<'_, '_> {
         if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             return Some(format!("{name}.map(|value| {})", structure("value", &path_of(inner)?)?));
         }
-        if let Some(element) = ty.strip_prefix("&[").or_else(|| ty.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(element) = ty.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']')) {
             return Some(format!("{name}.iter().map(|value| {}).collect::<Vec<_>>()", structure("value", &path_of(element)?)?));
         }
         structure(name, &path_of(ty)?)
@@ -849,7 +849,9 @@ impl Writer<'_, '_> {
         // by its form (NOT GLUED) or kept from the system by a pin (src/api.rs: never called, or answered by the glue)
         // never hands its list to an implementation, so no fuzz can reach it.
         // Nor does the serving glue call the Mapped line's two methods: it lends C no copy of its own.
+        // Nor does it call a method it refuses for a part the system trusts (src/kinds.rs `Treatment::Refused`).
         let called_through = glued.is_some()
+            && !matches!(self.g.treatment(place), Some(crate::emit::kinds::Treatment::Refused(_)))
             && !self.g.holds_of(place).iter().any(|hold| matches!(hold, crate::api::Hold::NotCalled { .. } | crate::api::Hold::Answers { .. }))
             && !self.g.exceptions().any(|exception| matches!(exception, Exception::Mapped { method, until, .. } if [*method, *until].contains(&place)));
         if self.hostile.get() {
@@ -1213,7 +1215,7 @@ impl Writer<'_, '_> {
             text.push_str(super::hostile::HOSTILE_IDENTITY);
         }
         if hostile {
-            text.push_str(super::choices::HOSTILE_CHOICES);
+            text.push_str(&super::choices::hostile_choices());
             text.push_str(if self.asked_apis().is_ok_and(|apis| apis.contains(&api)) { super::hostile::HOSTILE_ASKED } else { super::hostile::HOSTILE_NOT_ASKED });
         }
         let named = !hostile && answers_named(spec.folder);

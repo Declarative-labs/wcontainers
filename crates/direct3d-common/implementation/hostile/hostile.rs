@@ -779,17 +779,15 @@ mod known_values_tests {
 
 /// Whether the choices of the calls that reach the implementation are noted (`note_choices`).
 static NOTING: AtomicBool = AtomicBool::new(false);
-/// Each choice noted: the method's place, the part of its arguments chosen, and the choice.
-static CHOSEN: Mutex<std::collections::BTreeSet<(String, String, String)>> =
+/// One choice: the method's place, the part of its arguments chosen, and what it was.
+pub type Choice = (&'static str, &'static str, &'static str);
+/// Each choice noted.
+static CHOSEN: Mutex<std::collections::BTreeSet<Choice>> =
     Mutex::new(std::collections::BTreeSet::new());
 
-/// Notes the choices of every call that reaches the implementation from now on, or stops; forgets those noted before.
-pub fn note_choices(noting: bool) {
-    CHOSEN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clear();
-    NOTING.store(noting, Ordering::SeqCst);
+/// Notes the choices of every call that reaches the implementation from now on.
+pub fn note_choices() {
+    NOTING.store(true, Ordering::SeqCst);
 }
 
 /// Returns whether choices are noted now.
@@ -798,21 +796,43 @@ fn noting() -> bool {
 }
 
 /// Notes that a call of `place` reached the implementation with `choice` at `part` of its arguments.
-fn chose(place: &str, part: &str, choice: &str) {
+fn chose(place: &'static str, part: &'static str, choice: &'static str) {
     CHOSEN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert((place.to_string(), part.to_string(), choice.to_string()));
+        .insert((place, part, choice));
 }
 
 /// Returns every choice noted, in order.
-pub fn choices_reached() -> Vec<(String, String, String)> {
+pub fn choices_reached() -> Vec<Choice> {
     CHOSEN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
-        .cloned()
+        .copied()
         .collect()
+}
+
+/// The resource the last GPU address named, by the method's place and the part of its arguments: its identity.
+static ADDRESSED: Mutex<BTreeMap<(&'static str, &'static str), u64>> = Mutex::new(BTreeMap::new());
+
+/// Notes that a GPU address names the resource `identity` where the last one named another, both held (`forget_addressed`).
+fn addressed(place: &'static str, part: &'static str, identity: u64) {
+    let last = ADDRESSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert((place, part), identity);
+    if last.is_some_and(|last| last != identity) {
+        chose(place, part, "unlike the last");
+    }
+}
+
+/// Forgets the resource each last GPU address named: the driver may hold it no longer.
+fn forget_addressed() {
+    ADDRESSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
 }
 
 /// How a number, written `shown`, is noted: `0` or `other`.
@@ -829,17 +849,22 @@ fn length(elements: usize) -> &'static str {
     }
 }
 
+/// Returns whether an element of a list, each written as `shown` gives it, is unlike the first.
+fn unlike(mut shown: impl Iterator<Item = String>) -> bool {
+    shown
+        .next()
+        .is_some_and(|first| shown.any(|one| one != first))
+}
+
 /// Returns every choice `CHOICES` lists, in order.
-pub fn choices_listed() -> Vec<(String, String, String)> {
-    let mut listed: Vec<(String, String, String)> = CHOICES
+pub fn choices_listed() -> Vec<Choice> {
+    let mut listed: Vec<Choice> = CHOICES
         .iter()
-        .flat_map(|(place, part, choices)| {
-            choices
-                .iter()
-                .map(|choice| (place.to_string(), part.to_string(), choice.to_string()))
+        .flat_map(|&(place, part, choices)| {
+            choices.iter().map(move |&choice| (place, part, choice))
         })
         .collect();
-    listed.sort();
+    listed.sort_unstable();
     listed
 }
 
@@ -1024,6 +1049,14 @@ pub const OBJECT_PATHS: [(&str, &str); 0] = [];
 /// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its
 /// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach
 /// the implementation (`choices_reached`).
+///
+/// It leaves out, each for its reason:
+/// - which object of one kind an argument names: the driver holds one of each kind;
+/// - which heap a descriptor is of: the glue passes one of the type its method takes, and the driver holds one of each type;
+/// - which number other than zero a number, an enumeration or a handle is: the glue passes each the same way, or refuses it
+///   by a rule with a test of its own;
+/// - how many elements more than one a list has, and which of them are unlike the first;
+/// - which choices of two parts are made in one call.
 pub const CHOICES: &[(&str, &str, &[&str])] = &[(
     direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
     "callback_id",

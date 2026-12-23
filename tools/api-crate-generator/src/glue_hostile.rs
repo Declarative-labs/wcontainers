@@ -796,9 +796,9 @@ impl Rng {
         T::from_rng(self)
     }
 
-    /// `count` random bytes.
-    pub fn bytes(&mut self, count: usize) -> Vec<u8> {
-        (0..count).map(|_| self.step().to_le_bytes()[0]).collect()
+    /// `count` bytes of random 32-bit values, each mostly small, sometimes an edge.
+    pub fn words(&mut self, count: usize) -> Vec<u8> {
+        (0..count.div_ceil(size_of::<u32>())).flat_map(|_| self.value::<u32>().to_le_bytes()).take(count).collect()
     }
 
     /// A number with an edge one time in four: 0, the most, or one past a small power of two.
@@ -967,16 +967,18 @@ impl Writer<'_, '_> {
         text
     }
 
-    /// The fields of an `Objects` holding the buffer whose GPU addresses the suite and the driver pass (the GPU address
+    /// Returns the fields `buffers` of an `Objects`, each holding a buffer whose GPU addresses the calls pass (the GPU address
     /// line), of the type `resource_type` names for the resource kind, and their empty values.
-    fn address_buffer_fields(&self, api: usize, resource_type: &dyn Fn(usize) -> String) -> (String, String) {
+    fn address_buffer_fields(&self, api: usize, buffers: &[&str], resource_type: &dyn Fn(usize) -> String) -> (String, String) {
         let Some((_, resource_kind)) = self.address_kinds(api) else { return (String::new(), String::new()) };
-        (format!("    /// A buffer (src/api.rs `SUITE_BUFFER`), whose GPU addresses the methods taking them are passed.\n    pub b0: Option<{}>,\n", resource_type(resource_kind)), "            b0: None,\n".to_string())
+        let ty = resource_type(resource_kind);
+        let fields = buffers.iter().map(|buffer| format!("    /// A buffer (src/api.rs `SUITE_BUFFER`), whose GPU addresses the methods taking them are passed.\n    pub {buffer}: Option<{ty}>,\n")).collect();
+        (fields, buffers.iter().map(|buffer| format!("            {buffer}: None,\n")).collect())
     }
 
-    /// The lines of a `make_all` that make the buffer whose GPU addresses the suite and the driver pass: by the line's
+    /// Returns the lines of a `make_all` that make the buffers `buffers` whose GPU addresses the calls pass: each by the line's
     /// making method on the device held, with src/api.rs `SUITE_BUFFER` and no clear value (a buffer has none).
-    fn address_buffers_made(&self, api: usize) -> String {
+    fn address_buffers_made(&self, api: usize, buffers: &[&str]) -> String {
         let Some((device_kind, resource_kind)) = self.address_kinds(api) else { return String::new() };
         let Some(Exception::Addresses { made_by, .. }) = self.g.addresses_line() else { return String::new() };
         let Some(Exception::Descriptors { device, .. }) = self.g.descriptors_line() else { return String::new() };
@@ -984,12 +986,13 @@ impl Writer<'_, '_> {
         let method = crate::names::escaped(snake(made_by.split("::").nth(1).unwrap_or_default()));
         let iid = self.iid(&self.g.kinds[resource_kind].newest);
         let made = format!("{}::UnknownObject::{}(buffer)", alias(self.g.apis[api]), self.g.kinds[resource_kind].name);
-        format!(
-            "    // The GPU address line's buffer (src/api.rs `SUITE_BUFFER`).\n    if o.b0.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {}, {}, &{iid}).ok());\n        o.b0 = match made {{ Some({made}) => Some(buffer), _ => None }};\n    }}\n",
+        let one = |buffer: &&str| format!(
+            "    // The GPU address line's buffer (src/api.rs `SUITE_BUFFER`).\n    if o.{buffer}.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {}, {}, &{iid}).ok());\n        o.{buffer} = match made {{ Some({made}) => Some(buffer), _ => None }};\n    }}\n",
             self.trait_path(&device_key),
             crate::api::SUITE_BUFFER,
             rust_types::NONE_TEXT
-        )
+        );
+        buffers.iter().map(one).collect()
     }
 
     /// The structure holding GPU addresses whose trait form is the type `path` (without its generic), as the glue codes it.
@@ -1013,7 +1016,7 @@ impl Writer<'_, '_> {
         }
         let (inner, wrap): (&str, &dyn Fn(String) -> String) = if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             (inner, &|value| format!("Some(&{value})"))
-        } else if let Some(element) = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
+        } else if let Some(element) = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']')) {
             (element, &|value| format!("&[{value}]"))
         } else if t.starts_with('&') {
             (t, &|value| format!("&{value}"))
@@ -1051,7 +1054,7 @@ impl Writer<'_, '_> {
         let var = format!("v{counter}");
         bind_held(prelude, &var, &format!("o.{field}.as_ref()"));
         let one = format!("{path} {{ heap: {var}, index: 1 }}");
-        Some(if ty.starts_with("&[") || ty.starts_with("&'_ [") { format!("&[{one}]") } else if ty.starts_with("Option<") { format!("Some({one})") } else { one })
+        Some(if ty.starts_with("&[") { format!("&[{one}]") } else if ty.starts_with("Option<") { format!("Some({one})") } else { one })
     }
 
     /// A random descriptor argument of the fuzzer, of type `ty` (one, an optional one, or a list of `count`): a heap of any
@@ -1072,7 +1075,7 @@ impl Writer<'_, '_> {
         }
         let _ = writeln!(prelude, "        let {var} = {{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }};");
         let one = format!("{path} {{ heap: {var}, index: r.value::<u32>() }}");
-        if ty.starts_with("&[") || ty.starts_with("&'_ [") {
+        if ty.starts_with("&[") {
             *counter += 1;
             let list = format!("s{counter}");
             let _ = writeln!(prelude, "        let {list}: Vec<_> = (0..count).map(|_| {one}).collect();");
@@ -1411,22 +1414,17 @@ impl Writer<'_, '_> {
         if let Some(descriptor) = self.descriptor_random(t, scope, prelude, counter) {
             return Some(descriptor);
         }
-        // GPU addresses (the GPU address line): of the buffer held or the resource the makers made, at random offsets up to
-        // past the buffer's end, each size a structure states random up to past it, every other field random.
+        // GPU addresses (the GPU address line): of one of the buffers held, at random offsets up to past
+        // its end, each size a structure states random up to past it, every other field random.
         if let Some(api) = self.g.address_api()
             && t.contains(&format!("{}::GpuAddress<", alias(self.g.apis[api])))
-            && let Some((_, resource_kind)) = self.address_kinds(api)
         {
             *counter += 1;
             let var = format!("v{counter}");
-            let mut pushes = " if let Some(x) = o.b0.as_ref() { choices.push(x); }".to_string();
-            if scope.contains(&resource_kind) {
-                pushes.push_str(&format!(" if let Some(x) = o.k{resource_kind}.as_ref() {{ choices.push(x); }}"));
-            }
-            let _ = writeln!(prelude, "        let {var} = {{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }};");
+            let _ = writeln!(prelude, "        let {var} = {};", chosen_held(&DRIVER_BUFFERS.map(|buffer| format!("o.{buffer}.as_ref()")))?);
             let beyond = crate::api::SUITE_BUFFER_WIDTH + 64;
             let optional = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>'));
-            let element = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']'));
+            let element = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']'));
             let one = optional.or(element).unwrap_or(t);
             let mut fields_prelude = String::new();
             let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| self.argument_random(&ty, scope, codecs, &mut fields_prelude, counter));
@@ -1458,38 +1456,32 @@ impl Writer<'_, '_> {
             if let Shape::Ref { path, kinds } = self.shape(inner, scope) {
                 return random_held(&self.held_references(&path, &kinds));
             }
-            let mut inner_prelude = String::new();
-            let expr = self.argument_random(inner, scope, codecs, &mut inner_prelude, counter)?;
-            if inner_prelude.contains("return false") {
-                return Some("None".to_string());
-            }
-            prelude.push_str(&inner_prelude);
+            let expr = self.argument_random(inner, scope, codecs, prelude, counter)?;
             *counter += 1;
             let var = format!("v{counter}");
             let _ = writeln!(prelude, "        let {var} = if r.coin() {{ Some({expr}) }} else {{ None }};");
             return Some(var);
         }
         // A fixed array: C passes one only through a pointer, so it is only ever by reference here.
-        if t.contains(';') {
-            return Some("&Default::default()".to_string());
+        if let Some(element) = t.strip_prefix('&').and_then(rust_types::array_element) {
+            return self.argument_random(element, scope, codecs, prelude, counter).map(|value| format!("&core::array::from_fn(|_| {value})"));
         }
-        if let Some(element) = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(element) = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']')) {
             let element = element.trim();
             let value = if let Some(object) = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
                 match self.shape(object.trim(), scope) {
                     Shape::Object { kind, by_ref: true } => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
                     // A reference of several kinds: an object held of one of them at random, or none.
                     Shape::Ref { path, kinds } => {
-                        let Some(one) = random_held(&self.held_references(&path, &kinds)) else { return Some("&[]".to_string()) };
-                        one
+                        random_held(&self.held_references(&path, &kinds))?
                     }
-                    _ => return Some("&[]".to_string()),
+                    _ => return None,
                 }
             } else {
                 let mut element_prelude = String::new();
                 let expr = self.argument_random(element, scope, codecs, &mut element_prelude, counter)?;
                 if !element_prelude.is_empty() || expr.starts_with('&') {
-                    return Some("&[]".to_string());
+                    return None;
                 }
                 expr
             };
@@ -1498,11 +1490,8 @@ impl Writer<'_, '_> {
             let _ = writeln!(prelude, "        let {var}: Vec<_> = (0..count).map(|_| {value}).collect();");
             return Some(format!("{var}.as_slice()"));
         }
-        if t == "&str" {
-            return Some("\"\"".to_string());
-        }
-        if t == "&CStr" || t.ends_with("::CStr") && t.starts_with('&') {
-            return Some("c\"\"".to_string());
+        if t.ends_with("::CStr") {
+            return Some("if r.coin() { c\"POSITION\" } else { c\"\" }".to_string());
         }
         match self.shape(t, scope) {
             Shape::Object { kind, by_ref } => {
@@ -1540,9 +1529,11 @@ impl Writer<'_, '_> {
             }
             return Some(format!("{reference}match r.below({}) {{ {} }}", variants.len(), arms.join(", ")));
         }
-        // (An identifier is no number to vary: it stays the one no interface has.)
+        // An enumeration, or a handle: one number.
+        if codecs.shapes.newtypes.contains(bare) {
+            return Some(format!("{reference}{bare}(r.value())"));
+        }
         if bare.contains("::structures::")
-            && !bare.ends_with("::Guid")
             && let Some(fields) = codecs.shapes.fields_of(bare)
         {
             // (A structure of a field the fuzzer cannot make has a decoder below, or is not made.)
@@ -1551,22 +1542,13 @@ impl Writer<'_, '_> {
             }
         }
         if bare.contains("::structures::") {
-            if bare.ends_with("::Guid") || codecs.defaults.contains(bare) {
-                return Some(format!("{reference}Default::default()"));
-            }
             let (module, ident, size) = codecs.decoders.get(bare)?;
-            return Some(format!("{reference}{module}::decode_{ident}(&r.bytes({size}))"));
-        }
-        if bare.contains("::enumerations::") {
-            return Some(format!("{reference}{bare}(r.value())"));
+            return Some(format!("{reference}{module}::decode_{ident}(&r.words({size}))"));
         }
         if rust_types::INTEGERS.contains(&bare) || rust_types::FLOATS.contains(&bare) || bare == rust_types::BOOL {
             return Some(format!("{reference}r.value::<{bare}>()"));
         }
-        if bare.contains("Foreign") || bare.contains("impl ") || bare.contains("dyn ") {
-            return None;
-        }
-        Some(format!("{reference}Default::default()"))
+        None
     }
 
     /// The structure `bare`, of the fields `fields`, made field by field at random: each list a few random elements, each
@@ -1579,10 +1561,9 @@ impl Writer<'_, '_> {
         };
         let mut parts = Vec::new();
         for (field, field_type) in fields {
-            let field_type = field_type.trim();
             let value = if let Some(element) = field_type.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
                 format!("(0..r.below(SLICE_LENGTHS)).map(|_| {}).collect()", in_place(element)?)
-            } else if let Some((element, _)) = field_type.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
+            } else if let Some(element) = rust_types::array_element(field_type) {
                 format!("core::array::from_fn(|_| {})", in_place(element)?)
             } else if field_type == "Option<std::ffi::CString>" {
                 // A text that may be null (src/api.rs `Exception::TextOrNull`): one of two, or none.
@@ -1822,7 +1803,7 @@ impl Writer<'_, '_> {
         }
         let (heap_fields, heap_empty) = self.descriptor_heap_fields(api, &system);
         text.push_str(&heap_fields);
-        let (buffer_fields, buffer_empty) = self.address_buffer_fields(api, &system);
+        let (buffer_fields, buffer_empty) = self.address_buffer_fields(api, &DRIVER_BUFFERS, &system);
         text.push_str(&buffer_fields);
         let _ = writeln!(text, "}}\n\nimpl Objects {{\n    /// No object yet, and the API served by the serving glue over the hostile implementation.\n    pub fn new() -> Objects {{\n        Objects {{\n            api: {}::served(HostileLibrary),", direct_alias(spec.folder));
         for &k in &scope {
@@ -1882,7 +1863,7 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "            }}\n        }}");
             }
         }
-        let _ = writeln!(text, "        if o.kinds_held() == before {{\n            break;\n        }}\n    }}\n{}{}    o.kinds_held()\n}}\n", self.descriptor_users_made(api, &makers), self.descriptor_heaps_made(api) + &self.address_buffers_made(api));
+        let _ = writeln!(text, "        if o.kinds_held() == before {{\n            break;\n        }}\n    }}\n{}{}    o.kinds_held()\n}}\n", self.descriptor_users_made(api, &makers), self.descriptor_heaps_made(api) + &self.address_buffers_made(api, &DRIVER_BUFFERS));
         let _ = writeln!(text, "/// Calls every method the calling glue carries on every object held, and the library's exports, each with arguments of\n/// defaults and `bytes()` for every caller's bytes; returns what was called.\npub fn drive(o: &Objects, bytes: &dyn Fn() -> LyingBytes) -> Driven {{\n    drive_where(o, bytes, &|_| true)\n}}\n");
         let _ = writeln!(text, "/// `drive`, of the methods of the interfaces (or the exports) `wanted` names only.\npub fn drive_where(o: &Objects, bytes: &dyn Fn() -> LyingBytes, wanted: &dyn Fn(&str) -> bool) -> Driven {{\n    let mut driven = Driven::default();");
         let mut interface_names: BTreeSet<String> = BTreeSet::new();
@@ -1927,14 +1908,23 @@ impl Writer<'_, '_> {
         for (t, visible) in self.descriptor_heap_types(api) {
             let _ = writeln!(text, "    if r.below(one_in) == 0 {{\n        o.{} = None;\n    }}", heap_field(t, visible));
         }
+        // (The GPU address line's buffers are their device's: they are made again on the one held.)
+        for buffer in DRIVER_BUFFERS.iter().filter(|_| self.address_kinds(api).is_some()) {
+            let _ = writeln!(text, "    if r.below(one_in) == 0 {{\n        o.{buffer} = None;\n    }}");
+        }
         let _ = writeln!(text, "}}\n");
         let listed: Vec<String> = (0..fuzzed.len()).map(|index| format!("fuzz_{index}")).collect();
         let _ = writeln!(text, "/// Every method's fuzzer, picked from at random.\nconst FUZZERS: [fn(&Objects, &mut Rng) -> bool; {}] = [{}];\n", fuzzed.len(), listed.join(", "));
-        let _ = writeln!(text, "/// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and\n/// makes them again (`reseed` gives those of valid descriptions the makers cannot make). A call that panics back (the caller's own lie) is counted.\npub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects)) -> Fuzzed {{\n    let mut fuzzed = Fuzzed::default();\n    for n in 1..=calls {{\n        if n % REMAKE_EVERY == 0 {{\n            drop_some(o, r, DROP_ONE_IN);\n            make_all(o);\n            reseed(o);\n            make_all(o);\n            fuzzed.remade += 1;\n        }}\n        let objects = &*o;\n        if let Some(fuzzer) = FUZZERS.get(r.below(FUZZERS.len())) {{\n            fuzzed.driven.attempt(|| fuzzer(objects, r));\n        }}\n    }}\n    fuzzed\n}}");
+        let _ = writeln!(text, "/// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and\n/// makes them again (`reseed` gives those of valid descriptions the makers cannot make). A call that panics back (the caller's own lie) is counted.\npub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects)) -> Fuzzed {{\n    let mut fuzzed = Fuzzed::default();\n    for n in 1..=calls {{\n        if n % REMAKE_EVERY == 0 {{\n            drop_some(o, r, DROP_ONE_IN);\n            make_all(o);\n            reseed(o);\n            make_all(o);\n            forget_addressed();\n            fuzzed.remade += 1;\n        }}\n        let objects = &*o;\n        if let Some(fuzzer) = FUZZERS.get(r.below(FUZZERS.len())) {{\n            fuzzed.driven.attempt(|| fuzzer(objects, r));\n        }}\n    }}\n    fuzzed\n}}");
         let _ = writeln!(text, "\n/// How many fuzzed calls between two drops and remakes of objects.\nconst REMAKE_EVERY: u64 = 4096;\n\n/// One object in this many is dropped at a remake.\nconst DROP_ONE_IN: usize = 4;");
         (text, calls.len(), makers.len())
     }
 }
+
+/// The fields of the driver's and the suite's `Objects` holding the buffers whose GPU addresses their calls pass (the GPU
+/// address line): the driver's two, so that a fuzz passes an address of another buffer than the last.
+const DRIVER_BUFFERS: [&str; 2] = ["b0", "b1"];
+const SUITE_BUFFERS: [&str; 1] = ["b0"];
 
 /// What the driver calls (src/glue_hostile.rs `drive_one`): each driven call and each fuzzed call (its label, the lines it
 /// needs, the call), and the makers.
@@ -2041,7 +2031,7 @@ pub(super) struct Shapes {
     /// as (constant path, value), by the enumeration's path.
     values: BTreeMap<String, Vec<(String, i64)>>,
     /// The structures and enumerations of one public integer field.
-    newtypes: BTreeSet<String>,
+    pub(super) newtypes: BTreeSet<String>,
     /// The integer type of each structure or enumeration of one public integer field, by path.
     inner: BTreeMap<String, String>,
     /// The value of each `usize` constant (an array's length), by path.
@@ -3283,7 +3273,7 @@ impl Writer<'_, '_> {
         }
         let (heap_fields, heap_empty) = self.descriptor_heap_fields(api, &generic);
         text.push_str(&heap_fields.replace("    pub d", "    d"));
-        let (buffer_fields, buffer_empty) = self.address_buffer_fields(api, &generic);
+        let (buffer_fields, buffer_empty) = self.address_buffer_fields(api, &SUITE_BUFFERS, &generic);
         text.push_str(&buffer_fields.replace("    pub b", "    b"));
         // Last, so that it is dropped after every object: the implementation's logs are the drive's alone while any lives.
         text.push_str("    /// No other drive runs in the process while these objects live (`checks::alone`).\n    alone: std::sync::MutexGuard<'static, ()>,\n");
@@ -3558,7 +3548,7 @@ impl Writer<'_, '_> {
         }
         text.push_str(&self.descriptor_users_made(api, &makers));
         text.push_str(&self.descriptor_heaps_made(api));
-        text.push_str(&self.address_buffers_made(api));
+        text.push_str(&self.address_buffers_made(api, &SUITE_BUFFERS));
         let _ = writeln!(text, "    o.kinds_held()\n}}\n");
         let _ = writeln!(text, "/// Calls every method on every object held, and the exports, each answer checked, and notes in `answers` what each\n/// method both glues carry to the implementation answered.\nfn drive<A: {top}>(o: &Objects<A>, answers: &Answers) -> Driven {{\n    let mut driven = Driven::default();");
         for (place, value, prelude, call) in &calls {
@@ -4843,21 +4833,21 @@ mod argument_guard_tests {
         });
     }
 
-    /// The fuzzer makes no foreign, `impl` or `dyn` argument, and defaults any other it knows nothing of.
+    /// The fuzzer makes no foreign, `impl` or `dyn` argument, and none it knows nothing of: never a value that does not vary.
     ///
-    /// A list is of `count` elements bound in the prelude (`s<n>`), and empty where its element is a reference (no
-    /// element outlives the expression that makes it).
+    /// A list is of `count` elements bound in the prelude (`s<n>`); one of references is not made (no element outlives the
+    /// expression that makes it).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_random_argument_of_another_implementation_impl_or_dyn_is_never_made() {
         with_writer_of_no_api(|writer| {
-            let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&["a::structures::Plain"]));
+            let (mut prelude, mut counter, codecs) = (String::new(), 0, codecs(&[]));
             let mut random = |ty: &str| writer.argument_random(ty, &[], &codecs, &mut prelude, &mut counter);
             assert_eq!(random("a::Foreign"), None);
             assert_eq!(random("impl Sized"), None);
             assert_eq!(random("&dyn Sized"), None);
-            assert_eq!(random("a::Other").as_deref(), Some("Default::default()"));
-            assert_eq!(random("&[&a::structures::Plain]").as_deref(), Some("&[]"));
+            assert_eq!(random("a::Other"), None);
+            assert_eq!(random("&[&u32]"), None);
             assert_eq!(random("&[u32]").as_deref(), Some("s1.as_slice()"));
             assert_eq!(prelude, "        let s1: Vec<_> = (0..count).map(|_| r.value::<u32>()).collect();\n");
         });

@@ -2187,6 +2187,16 @@ mod tests {
         assert_eq!(in_read_as_out, Err("I::M: parameter 0 (Value) is not written by its annotation but written by the glue's reading".to_string()));
     }
 
+    /// A refused entry is called with a random number of each parameter's own C type, a floating-point one for a floating-point
+    /// parameter, whatever its width.
+    #[test]
+    fn a_refused_entry_is_called_with_floats_for_its_floats() {
+        let params = [crate::rust_types::F32, crate::rust_types::F64, crate::rust_types::U32].map(|ty| (String::new(), ty.to_string(), super::super::Writes::Nothing)).to_vec();
+        let refusal = super::super::Refusal { params, returned: crate::rust_types::UNIT.to_string(), answer: String::new(), stated: String::new() };
+        let called = super::refused_call(&refusal, false, "entry").expect("a form for every type");
+        assert!(called.contains("        f(this, (float)pick_float(s), (double)pick_float(s), (uint32_t)pick_value(s));\n"), "{called}");
+    }
+
     #[test]
     fn the_text_limit_is_the_one_component_object_models_pointers_state() {
         let pointers = include_str!("../templates/component-object-model-direct/pointers.rs");

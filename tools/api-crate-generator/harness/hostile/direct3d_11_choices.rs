@@ -2,7 +2,7 @@
 
 use wcontainers_direct3d_11::Device as _;
 use wcontainers_direct3d_11::enumerations::Usage;
-use wcontainers_direct3d_11::names::{ID3D11_DEVICE_CONTEXT_GET_DATA, ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS, ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE, ID3D11_DEVICE_CREATE_BUFFER, ID3D11_DEVICE_CREATE_INPUT_LAYOUT, ID3D11_DEVICE_CREATE_RASTERIZER_STATE, ID3D11_DEVICE_CREATE_TEXTURE_2D};
+use wcontainers_direct3d_11::names::{ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE, ID3D11_DEVICE4_REGISTER_DEVICE_REMOVED_EVENT, ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW, ID3D11_DEVICE_CONTEXT_GET_DATA, ID3D11_DEVICE_CONTEXT_OM_SET_BLEND_STATE, ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS, ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE, ID3D11_DEVICE_CREATE_BLEND_STATE, ID3D11_DEVICE_CREATE_BUFFER, ID3D11_DEVICE_CREATE_INPUT_LAYOUT, ID3D11_DEVICE_CREATE_RASTERIZER_STATE, ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW, ID3D11_DEVICE_CREATE_TEXTURE_2D, ID3D11_DEVICE_SET_PRIVATE_DATA};
 use wcontainers_direct3d_11::structures::{BufferDesc, Texture1DDesc, Texture2DDesc, Texture3DDesc};
 use wcontainers_direct3d_11_hostile::{Objects, Rng, choices_listed, choices_reached, fuzz, make_all, note_choices};
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
@@ -13,11 +13,11 @@ use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 ///
 /// The test is its process's only one, so its fuzz makes the same calls on every run.
 const CHOICE_CALLS: u64 = 100_000;
-const CHOICE_LOOKS: usize = 12;
+const CHOICE_LOOKS: usize = 80;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.
-const ALLOWED: [(&str, &str, &str); 10] = [
+const ALLOWED: [(&str, &str, &str); 21] = [
     (ID3D11_DEVICE_CREATE_BUFFER, "initial_data.sys_mem.len()", "more"),
     (ID3D11_DEVICE_CONTEXT_GET_DATA, "data", "none"),
     (ID3D11_DEVICE_CONTEXT_GET_DATA, "async_", "direct3d_11::Query"),
@@ -28,6 +28,17 @@ const ALLOWED: [(&str, &str, &str); 10] = [
     (ID3D11_DEVICE_CREATE_RASTERIZER_STATE, "rasterizer_desc.scissor_enable", "false"),
     (ID3D11_DEVICE_CREATE_TEXTURE_2D, "initial_data[].sys_mem.len()", "more"),
     (ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE, "dst_resource", "direct3d_11::Texture3D"),
+    (ID3D11_DEVICE_CREATE_BLEND_STATE, "blend_state_desc.render_target[]", "unlike the first"),
+    (ID3D11_DEVICE_CREATE_BLEND_STATE, "blend_state_desc.render_target[].src_blend", "other"),
+    (ID3D11_DEVICE_CREATE_RASTERIZER_STATE, "rasterizer_desc.fill_mode", "other"),
+    (ID3D11_DEVICE_CREATE_RASTERIZER_STATE, "rasterizer_desc.depth_bias_clamp", "other"),
+    (ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW, "desc.anonymous.texture_2d.mip_levels", "0"),
+    (ID3D11_DEVICE_CONTEXT_OM_SET_BLEND_STATE, "blend_factor[]", "unlike the first"),
+    (ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW, "color_rgba[]", "other"),
+    (ID3D11_DEVICE_CONTEXT_GET_DATA, "data.len()", "other"),
+    (ID3D11_DEVICE_SET_PRIVATE_DATA, "guid.data4[]", "unlike the first"),
+    (ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE, "class_instance_name", "empty"),
+    (ID3D11_DEVICE4_REGISTER_DEVICE_REMOVED_EVENT, "h_event", "other"),
 ];
 
 /// Gives a buffer and a texture of each dimension that the device made of a valid description, in place of any held: of two
@@ -60,9 +71,9 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     make_all(&mut objects);
     let listed = choices_listed();
     for (place, part, choice) in ALLOWED {
-        assert!(listed.contains(&(place.to_string(), part.to_string(), choice.to_string())), "{place}: {part} may be {choice}, which CHOICES leaves out");
+        assert!(listed.contains(&(place, part, choice)), "{place}: {part} may be {choice}, which CHOICES leaves out");
     }
-    note_choices(true);
+    note_choices();
     let mut rng = Rng::new(1);
     let smallest = std::cell::Cell::new(false);
     let looks = (1..=CHOICE_LOOKS).find(|_| {

@@ -109,11 +109,11 @@ fn a_short_fuzz_calls_methods_and_gives_every_object_back() {
 /// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
 /// the fuzz makes.
 const CHOICE_CALLS: u64 = 100_000;
-const CHOICE_LOOKS: usize = 40;
+const CHOICE_LOOKS: usize = 80;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.
-const ALLOWED: [(&str, &str, &str); 12] = [
+const ALLOWED: [(&str, &str, &str); 17] = [
     (ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW, "dest_descriptor.index", "other"),
     (ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, "buffer_location.offset", "other"),
     (ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS, "views[].buffer_location.offset", "0"),
@@ -126,6 +126,11 @@ const ALLOWED: [(&str, &str, &str); 12] = [
     (ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, "desc.stream_output.so_declaration[].semantic_name", "none"),
     (ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, "desc.rasterizer_state.depth_clip_enable", "false"),
     (ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, "desc.root_signature", "given"),
+    (ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS, "views[].buffer_location.resource", "unlike the last"),
+    (ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW, "color_rgba[]", "unlike the first"),
+    (ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW, "desc.anonymous.texture_2d_array.plane_slice", "other"),
+    (ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW, "desc.anonymous.texture_2d_array.resource_min_lod_clamp", "other"),
+    (ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, "desc.rasterizer_state.fill_mode", "other"),
 ];
 
 /// Every choice of every part of an argument that `CHOICES` lists reaches the implementation through both glues, and no
@@ -137,9 +142,9 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     make_all(&mut objects);
     let listed = choices_listed();
     for (place, part, choice) in ALLOWED {
-        assert!(listed.contains(&(place.to_string(), part.to_string(), choice.to_string())), "{place}: {part} may be {choice}, which CHOICES leaves out");
+        assert!(listed.contains(&(place, part, choice)), "{place}: {part} may be {choice}, which CHOICES leaves out");
     }
-    note_choices(true);
+    note_choices();
     let mut rng = Rng::new(1);
     let looks = (1..=CHOICE_LOOKS).find(|_| {
         fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});

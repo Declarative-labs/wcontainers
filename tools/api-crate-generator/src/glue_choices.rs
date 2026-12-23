@@ -1,16 +1,17 @@
 //! The random choices the hostile crates' fuzz makes, as the implementation behind both glues sees them.
 //!
-//! Every method the calling glue calls through lists what each of its arguments may be (`CHOICES`): an optional value
-//! given or none, a list of each length, a reference naming each kind, a union holding each member, a text of each form,
-//! a Boolean of each value. The lists are made of the trait's types alone and share no code with the fuzz
-//! (src/glue_hostile.rs `argument_random`), so that a fuzz that never makes one of its choices is seen.
+//! Every method the calling glue calls through lists what each of its arguments may be (`CHOICES`). The lists are made of
+//! the trait's types alone and share no code with the fuzz (src/glue_hostile.rs `argument_random`), so that a fuzz that
+//! never makes one of its choices is seen. A type of no form listed here fails generation (`noted_choice`): a form is
+//! left out only by `LEFT_OUT`, which the doc comment of every `CHOICES` states.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use super::Writer;
+use crate::api::Hold;
 use crate::emit::alias;
-use crate::names::PATH_SEPARATOR;
+use crate::names::{self, PATH_SEPARATOR};
 use crate::rust_types;
 
 /// One part of a method's arguments the fuzz chooses at random, with every choice it has.
@@ -24,38 +25,74 @@ const NONE: &str = "none";
 /// The variables a generated note binds: an optional value's own, a list's element and a union's member.
 const ELEMENT: &str = "element";
 const MEMBER: &str = "member";
-/// The end of a C text's type, whichever path it is written by.
-const TEXT_TYPE: &str = "CString";
+/// The ends of a C text's type, owned and borrowed, whichever path it is written by.
+const TEXT_TYPES: [&str; 2] = ["CString", "CStr"];
+/// The end of the path of the bytes a caller lends.
+const LENT_BYTES: &str = "::HeldBytesMut";
+/// The ends of the paths of a GPU address and of a descriptor, and the fields of each told apart.
+const GPU_ADDRESS: &str = "::GpuAddress";
+const RESOURCE_FIELD: &str = "resource";
+const OFFSET_FIELD: &str = "offset";
+const DESCRIPTOR: &str = "::Descriptor";
+const INDEX_FIELD: &str = "index";
+/// The starts of the type of an object of one kind, a reference to an associated type of the API's trait: an argument's own,
+/// and a structure's field's.
+const OBJECT_STARTS: [&str; 2] = ["&<", "&'a <"];
 /// The end of the name of a reference of several kinds, and the one of every kind of an API.
 const REFERENCE_SUFFIX: &str = "Ref";
 const REFERENCE_OF_EVERY_KIND: &str = "::UnknownRef";
-/// The starts of a borrowed list's type, by a named lifetime or by none, and the mark of a fixed array's.
-const SLICE_STARTS: [&str; 2] = ["&[", "&'_ ["];
-const ARRAY_LENGTH: char = ';';
+/// The type parameter of a structure generic over its GPU addresses.
+const ADDRESS_PARAMETER: &str = "Address";
+/// The start of a borrowed list's type.
+const SLICE_START: &str = "&[";
 /// The kind of an object that is neither side's own.
 const FOREIGN: &str = "foreign";
 /// The texts told apart: an empty one and any other.
 const TEXTS: [&str; 2] = ["empty", "text"];
 /// The lengths of a list told apart: none, one element, and more (whose elements a glue may mix up).
 const LENGTHS: [&str; 3] = ["0", "1", "more"];
-/// The numbers told apart: zero, which a glue that drops one passes, and any other.
-const NUMBERS: [&str; 2] = ["0", "other"];
+/// The one thing told of the elements of a list or an array together: that one is unlike the first, which no glue or fuzz
+/// that repeats the first passes.
+const UNLIKE: &str = "unlike the first";
+/// The one thing told of the resource a GPU address names: that it is unlike the last one, which no fuzz of one buffer
+/// passes.
+const UNLIKE_LAST: &str = "unlike the last";
+/// The numbers told apart: zero, which a glue that drops one passes, and any other. An enumeration's and a handle's values
+/// are told apart as their numbers are.
+const NUMBERS: [&str; 2] = ["0", ANOTHER_NUMBER];
+const ANOTHER_NUMBER: &str = "other";
 /// The two Booleans, as Rust writes them.
 const TRUTHS: [&str; 2] = ["false", "true"];
 /// The choice each condition of a pin (src/api.rs `Hold::Refuses`) refuses, where it refuses one whole.
-const REFUSED_CHOICES: [(&str, &str); 2] = [("{}", "true"), ("{} != 0", "other")];
+const REFUSED_CHOICES: [(&str, &str); 2] = [("{}", "true"), ("{} != 0", ANOTHER_NUMBER)];
 
-/// The hostile crate's notes of the choices that reached it, the same in every hostile crate.
-pub(super) const HOSTILE_CHOICES: &str = r#"
+/// What `CHOICES` does not tell of an argument, and why, in the doc comment of every one written.
+const LEFT_OUT: &str = "/// It leaves out, each for its reason:
+/// - which object of one kind an argument names: the driver holds one of each kind;
+/// - which heap a descriptor is of: the glue passes one of the type its method takes, and the driver holds one of each type;
+/// - which number other than zero a number, an enumeration or a handle is: the glue passes each the same way, or refuses it
+///   by a rule with a test of its own;
+/// - how many elements more than one a list has, and which of them are unlike the first;
+/// - which choices of two parts are made in one call.
+";
+
+/// Returns the hostile crate's notes of the choices that reached it, the same in every hostile crate.
+pub(super) fn hostile_choices() -> String {
+    HOSTILE_CHOICES.replace("@UNLIKE_LAST@", UNLIKE_LAST)
+}
+
+/// `hostile_choices`' text, `@UNLIKE_LAST@` the choice of that name.
+const HOSTILE_CHOICES: &str = r#"
 /// Whether the choices of the calls that reach the implementation are noted (`note_choices`).
 static NOTING: AtomicBool = AtomicBool::new(false);
-/// Each choice noted: the method's place, the part of its arguments chosen, and the choice.
-static CHOSEN: Mutex<std::collections::BTreeSet<(String, String, String)>> = Mutex::new(std::collections::BTreeSet::new());
+/// One choice: the method's place, the part of its arguments chosen, and what it was.
+pub type Choice = (&'static str, &'static str, &'static str);
+/// Each choice noted.
+static CHOSEN: Mutex<std::collections::BTreeSet<Choice>> = Mutex::new(std::collections::BTreeSet::new());
 
-/// Notes the choices of every call that reaches the implementation from now on, or stops; forgets those noted before.
-pub fn note_choices(noting: bool) {
-    CHOSEN.lock().unwrap_or_else(PoisonError::into_inner).clear();
-    NOTING.store(noting, Ordering::SeqCst);
+/// Notes the choices of every call that reaches the implementation from now on.
+pub fn note_choices() {
+    NOTING.store(true, Ordering::SeqCst);
 }
 
 /// Returns whether choices are noted now.
@@ -64,13 +101,29 @@ fn noting() -> bool {
 }
 
 /// Notes that a call of `place` reached the implementation with `choice` at `part` of its arguments.
-fn chose(place: &str, part: &str, choice: &str) {
-    CHOSEN.lock().unwrap_or_else(PoisonError::into_inner).insert((place.to_string(), part.to_string(), choice.to_string()));
+fn chose(place: &'static str, part: &'static str, choice: &'static str) {
+    CHOSEN.lock().unwrap_or_else(PoisonError::into_inner).insert((place, part, choice));
 }
 
 /// Returns every choice noted, in order.
-pub fn choices_reached() -> Vec<(String, String, String)> {
-    CHOSEN.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned().collect()
+pub fn choices_reached() -> Vec<Choice> {
+    CHOSEN.lock().unwrap_or_else(PoisonError::into_inner).iter().copied().collect()
+}
+
+/// The resource the last GPU address named, by the method's place and the part of its arguments: its identity.
+static ADDRESSED: Mutex<BTreeMap<(&'static str, &'static str), u64>> = Mutex::new(BTreeMap::new());
+
+/// Notes that a GPU address names the resource `identity` where the last one named another, both held (`forget_addressed`).
+fn addressed(place: &'static str, part: &'static str, identity: u64) {
+    let last = ADDRESSED.lock().unwrap_or_else(PoisonError::into_inner).insert((place, part), identity);
+    if last.is_some_and(|last| last != identity) {
+        chose(place, part, "@UNLIKE_LAST@");
+    }
+}
+
+/// Forgets the resource each last GPU address named: the driver may hold it no longer.
+fn forget_addressed() {
+    ADDRESSED.lock().unwrap_or_else(PoisonError::into_inner).clear();
 }
 
 /// How a number, written `shown`, is noted: `0` or `other`.
@@ -87,18 +140,28 @@ fn length(elements: usize) -> &'static str {
     }
 }
 
+/// Returns whether an element of a list, each written as `shown` gives it, is unlike the first.
+fn unlike(mut shown: impl Iterator<Item = String>) -> bool {
+    shown.next().is_some_and(|first| shown.any(|one| one != first))
+}
+
 /// Returns every choice `CHOICES` lists, in order.
-pub fn choices_listed() -> Vec<(String, String, String)> {
-    let mut listed: Vec<(String, String, String)> = CHOICES.iter().flat_map(|(place, part, choices)| choices.iter().map(|choice| (place.to_string(), part.to_string(), choice.to_string()))).collect();
-    listed.sort();
+pub fn choices_listed() -> Vec<Choice> {
+    let mut listed: Vec<Choice> = CHOICES.iter().flat_map(|&(place, part, choices)| choices.iter().map(move |&choice| (place, part, choice))).collect();
+    listed.sort_unstable();
     listed
 }
 "#;
 
-/// Returns the element type of a list by reference or owned; none for a fixed array or any other type.
+/// Returns the element type of a list by reference or owned; none for any other type.
 fn element_of(ty: &str) -> Option<&str> {
-    let borrowed = || SLICE_STARTS.iter().find_map(|start| ty.strip_prefix(start)).and_then(|rest| rest.strip_suffix(']'));
-    ty.strip_prefix(rust_types::LIST_START).and_then(|rest| rest.strip_suffix('>')).or_else(borrowed).map(str::trim).filter(|_| !ty.contains(ARRAY_LENGTH))
+    let borrowed = || ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']'));
+    ty.strip_prefix(rust_types::LIST_START).and_then(|rest| rest.strip_suffix('>')).or_else(borrowed)
+}
+
+/// Returns whether `ty` is a C text's type, owned or borrowed.
+fn is_text(ty: &str) -> bool {
+    TEXT_TYPES.iter().any(|end| ty.ends_with(end))
 }
 
 /// Returns `choices` as owned texts.
@@ -128,9 +191,8 @@ impl Writer<'_, '_> {
     /// Returns the lines noting each choice `value`, of type `ty`, carries at `part` and below it, and adds each to
     /// `choices`.
     fn noted_choice(&self, place: &str, part: &str, value: &str, ty: &str, choices: &mut Vec<Choice>) -> String {
-        let ty = ty.trim();
-        if let Some(inner) = ty.strip_prefix(rust_types::OPTION_START).and_then(|rest| rest.strip_suffix('>')).map(str::trim) {
-            if inner.ends_with(TEXT_TYPE) {
+        if let Some(inner) = ty.strip_prefix(rust_types::OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
+            if is_text(inner) {
                 choices.push((part.to_string(), std::iter::once(NONE).chain(TEXTS).map(str::to_string).collect()));
                 return chose(place, part, &format!("{value}.as_ref().map_or({NONE:?}, |given| {})", text_choice(GIVEN)));
             }
@@ -142,34 +204,58 @@ impl Writer<'_, '_> {
             }
             return lines;
         }
+        // (C passes a fixed array only through a pointer, so it is by reference as an argument, by value in a structure.)
+        if let Some(element) = rust_types::array_element(ty.trim_start_matches('&')) {
+            return self.noted_elements(place, part, value, element, choices);
+        }
         if let Some(element) = element_of(ty) {
             let length = format!("{part}.len()");
             let mut lines = chose(place, &length, &format!("length({value}.len())"));
             choices.push((length, owned(&LENGTHS)));
-            let below = self.noted_choice(place, &format!("{part}[]"), ELEMENT, element, choices);
-            if !below.is_empty() {
-                let _ = write!(lines, "for element in {value}.iter() {{\n{below}}}\n");
-            }
+            lines.push_str(&self.noted_elements(place, part, value, element, choices));
             return lines;
         }
-        if ty.ends_with(TEXT_TYPE) {
+        if is_text(ty) {
             choices.push((part.to_string(), owned(&TEXTS)));
             return chose(place, part, &text_choice(value));
         }
         if ty == rust_types::BOOL {
             choices.push((part.to_string(), owned(&TRUTHS)));
-            return chose(place, part, &format!("&{value}.to_string()"));
+            let [no, yes] = TRUTHS;
+            return chose(place, part, &format!("if {value}.to_string() == {yes:?} {{ {yes:?} }} else {{ {no:?} }}"));
         }
-        if rust_types::INTEGERS.contains(&ty) {
+        if rust_types::INTEGERS.contains(&ty) || rust_types::FLOATS.contains(&ty) {
             choices.push((part.to_string(), owned(&NUMBERS)));
             return chose(place, part, &format!("number(&{value}.to_string())"));
         }
-        let bare = ty.trim_start_matches('&').trim();
+        // (An object of one kind, by reference: `LEFT_OUT`.)
+        if OBJECT_STARTS.iter().any(|start| ty.starts_with(start)) {
+            return String::new();
+        }
+        let bare = ty.trim_start_matches('&');
         let path = bare.split_once('<').map_or(bare, |(path, _)| path);
         if bare != path && path.ends_with(REFERENCE_SUFFIX) {
             return self.noted_reference(place, part, value, path, choices);
         }
+        // The caller's bytes: how many there are (what they hold is the implementation's to write).
+        if path.ends_with(LENT_BYTES) {
+            return self.noted_choice(place, &format!("{part}.len()"), &format!("{value}.bytes.len()"), rust_types::U64, choices);
+        }
+        // A GPU address and a descriptor are the interface's own structures, of an object and a number.
+        if path.ends_with(GPU_ADDRESS) {
+            let resource = format!("{part}.{RESOURCE_FIELD}");
+            choices.push((resource.clone(), owned(&[UNLIKE_LAST])));
+            let offset = self.noted_choice(place, &format!("{part}.{OFFSET_FIELD}"), &format!("{value}.{OFFSET_FIELD}"), rust_types::U64, choices);
+            return format!("addressed({place}, {resource:?}, {value}.{RESOURCE_FIELD}.identity());\n{offset}");
+        }
+        if path.ends_with(DESCRIPTOR) {
+            return self.noted_choice(place, &format!("{part}.{INDEX_FIELD}"), &format!("{value}.{INDEX_FIELD}"), rust_types::U32, choices);
+        }
         let shapes = self.shapes.borrow();
+        if shapes.newtypes.contains(bare) {
+            choices.push((part.to_string(), owned(&NUMBERS)));
+            return chose(place, part, &format!("number(&{value}.0.to_string())"));
+        }
         if let Some(variants) = shapes.variants_of(bare) {
             choices.push((part.to_string(), variants.iter().map(|(name, _)| name.clone()).collect()));
             let mut arms = String::new();
@@ -179,18 +265,27 @@ impl Writer<'_, '_> {
             }
             return format!("match &{value} {{\n{arms}}}\n");
         }
-        // A structure generic over its GPU addresses holds what its argument is; a descriptor and an address, of their own
-        // structures of the interface, hold an index and an offset.
+        // A structure generic over its GPU addresses holds what its argument is.
         let argument = bare.split_once('<').and_then(|(_, rest)| rest.strip_suffix('>')).unwrap_or_default();
-        let fields = match path.rsplit(PATH_SEPARATOR).next() {
-            Some("Descriptor") => vec![("index".to_string(), rust_types::U32.to_string())],
-            Some("GpuAddress") => vec![("offset".to_string(), rust_types::U64.to_string())],
-            // (An identifier is no number to vary: the fuzz passes the one no interface has.)
-            Some("Guid") => Vec::new(),
-            _ => shapes.fields_of(bare).unwrap_or_default(),
-        };
-        let held = |field_type: &str| if field_type == "Address" { argument.to_string() } else { field_type.to_string() };
+        // (A C union's Rust form is a structure of every member, each read from the same bytes.)
+        let fields = shapes.members_of(bare).unwrap_or_else(|| {
+            self.failures.borrow_mut().push(format!("CHOICES {place}({part}): {ty} is of no form CHOICES lists or leaves out"));
+            Vec::new()
+        });
+        let held = |field_type: &str| if field_type == ADDRESS_PARAMETER { argument.to_string() } else { field_type.to_string() };
         fields.iter().map(|(field, field_type)| self.noted_choice(place, &format!("{part}.{field}"), &format!("{value}.{field}"), &held(field_type), choices)).collect()
+    }
+
+    /// Returns the lines noting that an element of the list or array `value`, each of type `element`, is unlike the first,
+    /// and each choice the elements carry, and adds each to `choices`.
+    fn noted_elements(&self, place: &str, part: &str, value: &str, element: &str, choices: &mut Vec<Choice>) -> String {
+        let part = format!("{part}[]");
+        // An object by its identity, anything else by its `Debug`.
+        let shown = self.identity_of(ELEMENT, element).or_else(|| self.identity_of(ELEMENT, &format!("&{element}"))).unwrap_or_else(|| format!("format!(\"{{{ELEMENT}:?}}\")"));
+        choices.push((part.clone(), owned(&[UNLIKE])));
+        let noted = chose(place, &part, &format!("{UNLIKE:?}"));
+        let below = self.noted_choice(place, &part, ELEMENT, element, choices);
+        format!("if unlike({value}.iter().map(|element| {shown})) {{\n{noted}}}\nfor element in {value}.iter() {{\n{below}}}\n")
     }
 
     /// Returns the lines noting the kind a reference of several kinds, `value` of the enum `path`, names.
@@ -211,10 +306,11 @@ impl Writer<'_, '_> {
 
     /// Returns whether the calling glue lets no call of `place` with `choice` at `part` through.
     ///
-    /// It is what a pin refuses (src/api.rs `Hold::Refuses`), or a line of src/api.rs `NEVER_CROSSES`.
+    /// It is what a pin refuses (src/api.rs `Hold::Refuses`, `Hold::NullOnly`), or a line of src/api.rs `NEVER_CROSSES`.
     fn never_crosses(&self, place: &str, part: &str, choice: &str) -> bool {
         let refused = self.g.holds_of(place).iter().any(|hold| match hold {
-            crate::api::Hold::Refuses { param, when, .. } => crate::names::value_name(param) == part && REFUSED_CHOICES.contains(&(*when, choice)),
+            Hold::Refuses { param, when, .. } => names::value_name(param) == part && REFUSED_CHOICES.contains(&(*when, choice)),
+            Hold::NullOnly { param, .. } => names::value_name(param) == part && choice == ANOTHER_NUMBER,
             _ => false,
         });
         refused || crate::api::NEVER_CROSSES.contains(&(place, part, choice))
@@ -233,8 +329,124 @@ impl Writer<'_, '_> {
             }
         }
         format!(
-            "/// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its\n/// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach\n/// the implementation (`choices_reached`).\npub const CHOICES: &[(&str, &str, &[&str])] = &[\n{}];\n",
+            "/// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its\n/// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach\n/// the implementation (`choices_reached`).\n///\n{LEFT_OUT}pub const CHOICES: &[(&str, &str, &[&str])] = &[\n{}];\n",
             rows.concat()
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Choice, LEFT_OUT, UNLIKE, UNLIKE_LAST};
+    use crate::emit::glue::hostile::Shapes;
+    use crate::emit::glue::{with_writer_of, with_writer_of_no_api};
+    use crate::rust_types;
+
+    /// The method's place and the argument every test below names.
+    const PLACE: &str = "PLACE";
+    const PART: &str = "part";
+
+    /// Returns made-up shapes: a structure, a C union, an enumeration, a structure of an address, and a union whose member a
+    /// field picks.
+    fn shapes() -> Shapes {
+        let mut shapes = Shapes::of_structures(&[
+            ("a::structures::Pair", &[("wide", rust_types::BOOL), ("mode", "a::enumerations::Mode")], false),
+            ("a::structures::Either", &[("x", rust_types::U32), ("y", rust_types::F32)], true),
+            ("a::structures::View", &[("at", "Address"), ("size", rust_types::U32)], false),
+        ]);
+        shapes.newtypes.insert("a::enumerations::Mode".to_string());
+        shapes
+    }
+
+    /// What a form lists: each part by what follows the argument's name, with its choices.
+    type Rows<'a> = &'a [(&'a str, &'a [&'a str])];
+
+    /// Returns what a method taking `ty` lists, and what fails.
+    fn listed(ty: &str) -> (Vec<Choice>, Vec<String>) {
+        let mut answer = (Vec::new(), Vec::new());
+        with_writer_of_no_api(|writer| {
+            *writer.shapes.borrow_mut() = shapes();
+            let mut choices = Vec::new();
+            writer.noted_choices(PLACE, &[(PART.to_string(), ty.to_string())], &mut choices);
+            answer = (choices, writer.failures.borrow().clone());
+        });
+        answer
+    }
+
+    /// Returns rows of (what follows the argument's name, its choices) as `noted_choices` lists them.
+    fn rows(rows: Rows<'_>) -> Vec<Choice> {
+        rows.iter().map(|(below, choices)| (format!("{PART}{below}"), choices.iter().map(|choice| choice.to_string()).collect())).collect()
+    }
+
+    /// Checks that each form an argument takes lists what it may be, as its type says.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn each_form_of_argument_lists_what_it_may_be() {
+        let numbers: &[&str] = &["0", "other"];
+        let lengths: &[&str] = &["0", "1", "more"];
+        let forms: [(&str, Rows<'_>); 19] = [
+            (rust_types::U32, &[("", numbers)]),
+            (rust_types::I64, &[("", numbers)]),
+            (rust_types::F32, &[("", numbers)]),
+            (rust_types::F64, &[("", numbers)]),
+            (rust_types::BOOL, &[("", &["false", "true"])]),
+            ("a::enumerations::Mode", &[("", numbers)]),
+            ("&a::structures::Pair", &[(".wide", &["false", "true"]), (".mode", numbers)]),
+            ("a::structures::Either", &[(".x", numbers), (".y", numbers)]),
+            ("&[u8]", &[(".len()", lengths), ("[]", &[UNLIKE]), ("[]", numbers)]),
+            ("Vec<u16>", &[(".len()", lengths), ("[]", &[UNLIKE]), ("[]", numbers)]),
+            ("&[f32; a::constants::FOUR]", &[("[]", &[UNLIKE]), ("[]", numbers)]),
+            ("[a::structures::Pair; 8]", &[("[]", &[UNLIKE]), ("[].wide", &["false", "true"]), ("[].mode", numbers)]),
+            ("&std::ffi::CStr", &[("", &["empty", "text"])]),
+            ("std::ffi::CString", &[("", &["empty", "text"])]),
+            ("Option<std::ffi::CString>", &[("", &["none", "empty", "text"])]),
+            ("Option<&[f32; 4]>", &[("", &["given", "none"]), ("[]", &[UNLIKE]), ("[]", numbers)]),
+            ("Option<component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>>", &[("", &["given", "none"]), (".len()", numbers)]),
+            ("a::Descriptor<'_, Self::Api>", &[(".index", numbers)]),
+            ("a::structures::View<a::GpuAddress<'_, Self::Api>>", &[(".at.resource", &[UNLIKE_LAST]), (".at.offset", numbers), (".size", numbers)]),
+        ];
+        for (ty, expected) in forms {
+            assert_eq!(listed(ty), (rows(expected), Vec::new()), "{ty}");
+        }
+    }
+
+    /// Checks that a form is left out only where `LEFT_OUT` says so: an object of one kind lists nothing, and any type of no
+    /// form fails generation, with the type and the part named.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_type_of_no_form_fails_generation() {
+        assert!(LEFT_OUT.contains("which object of one kind an argument names"));
+        assert_eq!(listed("Option<&<Self::Api as a::Api>::Buffer>"), (rows(&[("", &["given", "none"])]), Vec::new()));
+        assert_eq!(listed("Option<&'a <A as a::Api>::Buffer>"), (rows(&[("", &["given", "none"])]), Vec::new()));
+        for ty in ["a::structures::Unknown", "(u32, u32)", "u128"] {
+            assert_eq!(listed(ty), (Vec::new(), vec![format!("CHOICES {PLACE}({PART}): {ty} is of no form CHOICES lists or leaves out")]), "{ty}");
+        }
+    }
+
+    /// Checks that a pin lets one argument's own refused choice through and no other argument's.
+    ///
+    /// SetBreakOnCategory refuses `bEnable` true, and D3D11CreateDevice passes `Software` only as null (src/api.rs); a line of
+    /// `NEVER_CROSSES` is of its method, part and choice.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_choice_never_crosses_only_at_the_argument_its_pin_names() {
+        with_writer_of(crate::api::by_name("direct3d-11").expect("the set"), |writer| {
+            let never = [
+                ("IDXGIInfoQueue::SetBreakOnCategory", "b_enable", "true"),
+                ("IDXGIInfoQueue::SetBreakOnCategory", "b_enable", "false"),
+                ("IDXGIInfoQueue::SetBreakOnCategory", "category", "true"),
+                ("ID3D11Device::SetExceptionMode", "raise_flags", "other"),
+                ("ID3D11Device::SetExceptionMode", "raise_flags", "0"),
+                ("ID3D11Device::SetExceptionMode", "another", "other"),
+                ("D3D11CreateDevice", "software", "other"),
+                ("D3D11CreateDevice", "software", "0"),
+                ("D3D11CreateDevice", "sdk_version", "other"),
+                ("ID3D11Device::CreateBuffer", "desc.byte_width", "0"),
+                ("ID3D11Device::CreateBuffer", "desc.byte_width", "other"),
+                ("ID3D11Device::CreateBuffer", "desc.usage", "0"),
+            ]
+            .map(|(place, part, choice)| writer.never_crosses(place, part, choice));
+            assert_eq!(never, [true, false, false, true, false, false, true, false, false, true, false, false]);
+        });
     }
 }

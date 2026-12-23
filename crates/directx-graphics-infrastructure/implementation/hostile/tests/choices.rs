@@ -4,6 +4,7 @@
 
 use wcontainers_directx_graphics_infrastructure::names::{
     IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
+    IDXGI_OUTPUT_SET_GAMMA_CONTROL,
 };
 use wcontainers_directx_graphics_infrastructure_hostile::{
     Objects, Rng, choices_listed, choices_reached, fuzz, make_all, note_choices,
@@ -12,11 +13,11 @@ use wcontainers_directx_graphics_infrastructure_hostile::{
 /// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
 /// the fuzz makes.
 const CHOICE_CALLS: u64 = 100_000;
-const CHOICE_LOOKS: usize = 30;
+const CHOICE_LOOKS: usize = 80;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.
-const ALLOWED: [(&str, &str, &str); 4] = [
+const ALLOWED: [(&str, &str, &str); 8] = [
     (IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE, "unknown", "none"),
     (
         IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
@@ -29,6 +30,22 @@ const ALLOWED: [(&str, &str, &str); 4] = [
         "restrict_to_output",
         "given",
     ),
+    (IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, "h_wnd", "other"),
+    (
+        IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND,
+        "desc.scaling",
+        "other",
+    ),
+    (
+        IDXGI_OUTPUT_SET_GAMMA_CONTROL,
+        "array.gamma_curve[]",
+        "unlike the first",
+    ),
+    (
+        IDXGI_OUTPUT_SET_GAMMA_CONTROL,
+        "array.gamma_curve[].red",
+        "0",
+    ),
 ];
 
 /// Every choice of every part of an argument that `CHOICES` lists reaches the implementation, and no other.
@@ -39,11 +56,11 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     let listed = choices_listed();
     for (place, part, choice) in ALLOWED {
         assert!(
-            listed.contains(&(place.to_string(), part.to_string(), choice.to_string())),
+            listed.contains(&(place, part, choice)),
             "{place}: {part} may be {choice}, which CHOICES leaves out"
         );
     }
-    note_choices(true);
+    note_choices();
     let mut rng = Rng::new(1);
     let looks = (1..=CHOICE_LOOKS).find(|_| {
         fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});

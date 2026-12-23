@@ -784,17 +784,15 @@ mod known_values_tests {
 
 /// Whether the choices of the calls that reach the implementation are noted (`note_choices`).
 static NOTING: AtomicBool = AtomicBool::new(false);
-/// Each choice noted: the method's place, the part of its arguments chosen, and the choice.
-static CHOSEN: Mutex<std::collections::BTreeSet<(String, String, String)>> =
+/// One choice: the method's place, the part of its arguments chosen, and what it was.
+pub type Choice = (&'static str, &'static str, &'static str);
+/// Each choice noted.
+static CHOSEN: Mutex<std::collections::BTreeSet<Choice>> =
     Mutex::new(std::collections::BTreeSet::new());
 
-/// Notes the choices of every call that reaches the implementation from now on, or stops; forgets those noted before.
-pub fn note_choices(noting: bool) {
-    CHOSEN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clear();
-    NOTING.store(noting, Ordering::SeqCst);
+/// Notes the choices of every call that reaches the implementation from now on.
+pub fn note_choices() {
+    NOTING.store(true, Ordering::SeqCst);
 }
 
 /// Returns whether choices are noted now.
@@ -803,21 +801,43 @@ fn noting() -> bool {
 }
 
 /// Notes that a call of `place` reached the implementation with `choice` at `part` of its arguments.
-fn chose(place: &str, part: &str, choice: &str) {
+fn chose(place: &'static str, part: &'static str, choice: &'static str) {
     CHOSEN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert((place.to_string(), part.to_string(), choice.to_string()));
+        .insert((place, part, choice));
 }
 
 /// Returns every choice noted, in order.
-pub fn choices_reached() -> Vec<(String, String, String)> {
+pub fn choices_reached() -> Vec<Choice> {
     CHOSEN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
-        .cloned()
+        .copied()
         .collect()
+}
+
+/// The resource the last GPU address named, by the method's place and the part of its arguments: its identity.
+static ADDRESSED: Mutex<BTreeMap<(&'static str, &'static str), u64>> = Mutex::new(BTreeMap::new());
+
+/// Notes that a GPU address names the resource `identity` where the last one named another, both held (`forget_addressed`).
+fn addressed(place: &'static str, part: &'static str, identity: u64) {
+    let last = ADDRESSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert((place, part), identity);
+    if last.is_some_and(|last| last != identity) {
+        chose(place, part, "unlike the last");
+    }
+}
+
+/// Forgets the resource each last GPU address named: the driver may hold it no longer.
+fn forget_addressed() {
+    ADDRESSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
 }
 
 /// How a number, written `shown`, is noted: `0` or `other`.
@@ -834,17 +854,22 @@ fn length(elements: usize) -> &'static str {
     }
 }
 
+/// Returns whether an element of a list, each written as `shown` gives it, is unlike the first.
+fn unlike(mut shown: impl Iterator<Item = String>) -> bool {
+    shown
+        .next()
+        .is_some_and(|first| shown.any(|one| one != first))
+}
+
 /// Returns every choice `CHOICES` lists, in order.
-pub fn choices_listed() -> Vec<(String, String, String)> {
-    let mut listed: Vec<(String, String, String)> = CHOICES
+pub fn choices_listed() -> Vec<Choice> {
+    let mut listed: Vec<Choice> = CHOICES
         .iter()
-        .flat_map(|(place, part, choices)| {
-            choices
-                .iter()
-                .map(|choice| (place.to_string(), part.to_string(), choice.to_string()))
+        .flat_map(|&(place, part, choices)| {
+            choices.iter().map(move |&choice| (place, part, choice))
         })
         .collect();
-    listed.sort();
+    listed.sort_unstable();
     listed
 }
 
@@ -1511,6 +1536,22 @@ impl<A: Hostile> direct3d_12::CommandQueue for HostileCommandQueue<A> {
                 "command_lists.len()",
                 length(command_lists.len()),
             );
+            if unlike(command_lists.iter().map(|element| {
+                element.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| match &object {
+                        direct3d_12::CommandListRef::GraphicsCommandList(x) => {
+                            named(direct3d_12::names::GRAPHICS_COMMAND_LIST_KIND, x.identity())
+                        }
+                    },
+                )
+            })) {
+                chose(
+                    direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+                    "command_lists[]",
+                    "unlike the first",
+                );
+            }
             for element in command_lists.iter() {
                 chose(
                     direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
@@ -1597,14 +1638,53 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+                "desc.type_",
+                number(&desc.type_.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
                 "desc.priority",
                 number(&desc.priority.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+                "desc.flags",
+                number(&desc.flags.0.to_string()),
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
                 "desc.node_mask",
                 number(&desc.node_mask.to_string()),
             );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+                    "riid.data4[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(
             if [
@@ -1712,6 +1792,42 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
             type_
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+                "type_",
+                number(&type_.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+                    "riid.data4[]",
+                    number(&element.to_string()),
+                );
+            }
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -1831,6 +1947,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.vs.shader_bytecode.len()",
                 length(desc.vs.shader_bytecode.len()),
             );
+            if unlike(
+                desc.vs
+                    .shader_bytecode
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.vs.shader_bytecode[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.vs.shader_bytecode.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -1843,6 +1971,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.ps.shader_bytecode.len()",
                 length(desc.ps.shader_bytecode.len()),
             );
+            if unlike(
+                desc.ps
+                    .shader_bytecode
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.ps.shader_bytecode[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.ps.shader_bytecode.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -1855,6 +1995,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.ds.shader_bytecode.len()",
                 length(desc.ds.shader_bytecode.len()),
             );
+            if unlike(
+                desc.ds
+                    .shader_bytecode
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.ds.shader_bytecode[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.ds.shader_bytecode.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -1867,6 +2019,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.hs.shader_bytecode.len()",
                 length(desc.hs.shader_bytecode.len()),
             );
+            if unlike(
+                desc.hs
+                    .shader_bytecode
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.hs.shader_bytecode[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.hs.shader_bytecode.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -1879,6 +2043,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.gs.shader_bytecode.len()",
                 length(desc.gs.shader_bytecode.len()),
             );
+            if unlike(
+                desc.gs
+                    .shader_bytecode
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.gs.shader_bytecode[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.gs.shader_bytecode.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -1891,6 +2067,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.stream_output.so_declaration.len()",
                 length(desc.stream_output.so_declaration.len()),
             );
+            if unlike(
+                desc.stream_output
+                    .so_declaration
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.stream_output.so_declaration[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.stream_output.so_declaration.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -1930,6 +2118,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.stream_output.buffer_strides.len()",
                 length(desc.stream_output.buffer_strides.len()),
             );
+            if unlike(
+                desc.stream_output
+                    .buffer_strides
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.stream_output.buffer_strides[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.stream_output.buffer_strides.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -1945,13 +2145,93 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.blend_state.alpha_to_coverage_enable",
-                &desc.blend_state.alpha_to_coverage_enable.to_string(),
+                if desc.blend_state.alpha_to_coverage_enable.to_string() == "true" {
+                    "true"
+                } else {
+                    "false"
+                },
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.blend_state.independent_blend_enable",
-                &desc.blend_state.independent_blend_enable.to_string(),
+                if desc.blend_state.independent_blend_enable.to_string() == "true" {
+                    "true"
+                } else {
+                    "false"
+                },
             );
+            if unlike(
+                desc.blend_state
+                    .render_target
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[]",
+                    "unlike the first",
+                );
+            }
+            for element in desc.blend_state.render_target.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].blend_enable",
+                    if element.blend_enable.to_string() == "true" {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].logic_op_enable",
+                    if element.logic_op_enable.to_string() == "true" {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].src_blend",
+                    number(&element.src_blend.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].dest_blend",
+                    number(&element.dest_blend.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].blend_op",
+                    number(&element.blend_op.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].src_blend_alpha",
+                    number(&element.src_blend_alpha.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].dest_blend_alpha",
+                    number(&element.dest_blend_alpha.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].blend_op_alpha",
+                    number(&element.blend_op_alpha.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].logic_op",
+                    number(&element.logic_op.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.blend_state.render_target[].render_target_write_mask",
+                    number(&element.render_target_write_mask.to_string()),
+                );
+            }
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.sample_mask",
@@ -1959,8 +2239,22 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.rasterizer_state.fill_mode",
+                number(&desc.rasterizer_state.fill_mode.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.rasterizer_state.cull_mode",
+                number(&desc.rasterizer_state.cull_mode.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.rasterizer_state.front_counter_clockwise",
-                &desc.rasterizer_state.front_counter_clockwise.to_string(),
+                if desc.rasterizer_state.front_counter_clockwise.to_string() == "true" {
+                    "true"
+                } else {
+                    "false"
+                },
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -1969,18 +2263,40 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.rasterizer_state.depth_bias_clamp",
+                number(&desc.rasterizer_state.depth_bias_clamp.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.rasterizer_state.slope_scaled_depth_bias",
+                number(&desc.rasterizer_state.slope_scaled_depth_bias.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.rasterizer_state.depth_clip_enable",
-                &desc.rasterizer_state.depth_clip_enable.to_string(),
+                if desc.rasterizer_state.depth_clip_enable.to_string() == "true" {
+                    "true"
+                } else {
+                    "false"
+                },
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.rasterizer_state.multisample_enable",
-                &desc.rasterizer_state.multisample_enable.to_string(),
+                if desc.rasterizer_state.multisample_enable.to_string() == "true" {
+                    "true"
+                } else {
+                    "false"
+                },
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.rasterizer_state.antialiased_line_enable",
-                &desc.rasterizer_state.antialiased_line_enable.to_string(),
+                if desc.rasterizer_state.antialiased_line_enable.to_string() == "true" {
+                    "true"
+                } else {
+                    "false"
+                },
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -1989,13 +2305,36 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.rasterizer_state.conservative_raster",
+                number(&desc.rasterizer_state.conservative_raster.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.depth_stencil_state.depth_enable",
-                &desc.depth_stencil_state.depth_enable.to_string(),
+                if desc.depth_stencil_state.depth_enable.to_string() == "true" {
+                    "true"
+                } else {
+                    "false"
+                },
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.depth_write_mask",
+                number(&desc.depth_stencil_state.depth_write_mask.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.depth_func",
+                number(&desc.depth_stencil_state.depth_func.0.to_string()),
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.depth_stencil_state.stencil_enable",
-                &desc.depth_stencil_state.stencil_enable.to_string(),
+                if desc.depth_stencil_state.stencil_enable.to_string() == "true" {
+                    "true"
+                } else {
+                    "false"
+                },
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -2009,9 +2348,117 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.front_face.stencil_fail_op",
+                number(
+                    &desc
+                        .depth_stencil_state
+                        .front_face
+                        .stencil_fail_op
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.front_face.stencil_depth_fail_op",
+                number(
+                    &desc
+                        .depth_stencil_state
+                        .front_face
+                        .stencil_depth_fail_op
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.front_face.stencil_pass_op",
+                number(
+                    &desc
+                        .depth_stencil_state
+                        .front_face
+                        .stencil_pass_op
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.front_face.stencil_func",
+                number(
+                    &desc
+                        .depth_stencil_state
+                        .front_face
+                        .stencil_func
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.back_face.stencil_fail_op",
+                number(
+                    &desc
+                        .depth_stencil_state
+                        .back_face
+                        .stencil_fail_op
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.back_face.stencil_depth_fail_op",
+                number(
+                    &desc
+                        .depth_stencil_state
+                        .back_face
+                        .stencil_depth_fail_op
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.back_face.stencil_pass_op",
+                number(
+                    &desc
+                        .depth_stencil_state
+                        .back_face
+                        .stencil_pass_op
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.depth_stencil_state.back_face.stencil_func",
+                number(
+                    &desc
+                        .depth_stencil_state
+                        .back_face
+                        .stencil_func
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.input_layout.input_element_descs.len()",
                 length(desc.input_layout.input_element_descs.len()),
             );
+            if unlike(
+                desc.input_layout
+                    .input_element_descs
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.input_layout.input_element_descs[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.input_layout.input_element_descs.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -2029,6 +2476,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 );
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.input_layout.input_element_descs[].format",
+                    number(&element.format.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                     "desc.input_layout.input_element_descs[].input_slot",
                     number(&element.input_slot.to_string()),
                 );
@@ -2039,14 +2491,52 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 );
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.input_layout.input_element_descs[].input_slot_class",
+                    number(&element.input_slot_class.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                     "desc.input_layout.input_element_descs[].instance_data_step_rate",
                     number(&element.instance_data_step_rate.to_string()),
                 );
             }
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.ib_strip_cut_value",
+                number(&desc.ib_strip_cut_value.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.primitive_topology_type",
+                number(&desc.primitive_topology_type.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.num_render_targets",
                 number(&desc.num_render_targets.to_string()),
+            );
+            if unlike(
+                desc.rtv_formats
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.rtv_formats[]",
+                    "unlike the first",
+                );
+            }
+            for element in desc.rtv_formats.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.rtv_formats[]",
+                    number(&element.0.to_string()),
+                );
+            }
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.dsv_format",
+                number(&desc.dsv_format.0.to_string()),
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -2068,10 +2558,56 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.cached_pso.cached_blob.len()",
                 length(desc.cached_pso.cached_blob.len()),
             );
+            if unlike(
+                desc.cached_pso
+                    .cached_blob
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "desc.cached_pso.cached_blob[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.cached_pso.cached_blob.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                     "desc.cached_pso.cached_blob[]",
+                    number(&element.to_string()),
+                );
+            }
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "desc.flags",
+                number(&desc.flags.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                    "riid.data4[]",
                     number(&element.to_string()),
                 );
             }
@@ -2195,6 +2731,18 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.cs.shader_bytecode.len()",
                 length(desc.cs.shader_bytecode.len()),
             );
+            if unlike(
+                desc.cs
+                    .shader_bytecode
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                    "desc.cs.shader_bytecode[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.cs.shader_bytecode.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
@@ -2212,10 +2760,56 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.cached_pso.cached_blob.len()",
                 length(desc.cached_pso.cached_blob.len()),
             );
+            if unlike(
+                desc.cached_pso
+                    .cached_blob
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                    "desc.cached_pso.cached_blob[]",
+                    "unlike the first",
+                );
+            }
             for element in desc.cached_pso.cached_blob.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
                     "desc.cached_pso.cached_blob[]",
+                    number(&element.to_string()),
+                );
+            }
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                "desc.flags",
+                number(&desc.flags.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                    "riid.data4[]",
                     number(&element.to_string()),
                 );
             }
@@ -2341,6 +2935,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+                "type_",
+                number(&type_.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
                 "initial_state",
                 if initial_state.is_some() {
                     "given"
@@ -2348,6 +2947,35 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                     "none"
                 },
             );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+                    "riid.data4[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(
             if [
@@ -2456,14 +3084,53 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+                "descriptor_heap_desc.type_",
+                number(&descriptor_heap_desc.type_.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
                 "descriptor_heap_desc.num_descriptors",
                 number(&descriptor_heap_desc.num_descriptors.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+                "descriptor_heap_desc.flags",
+                number(&descriptor_heap_desc.flags.0.to_string()),
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
                 "descriptor_heap_desc.node_mask",
                 number(&descriptor_heap_desc.node_mask.to_string()),
             );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+                    "riid.data4[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(
             if [
@@ -2584,10 +3251,50 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "blob_with_root_signature.len()",
                 length(blob_with_root_signature.len()),
             );
+            if unlike(
+                blob_with_root_signature
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+                    "blob_with_root_signature[]",
+                    "unlike the first",
+                );
+            }
             for element in blob_with_root_signature.iter() {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
                     "blob_with_root_signature[]",
+                    number(&element.to_string()),
+                );
+            }
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+                    "riid.data4[]",
                     number(&element.to_string()),
                 );
             }
@@ -2711,8 +3418,299 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             if let Some(given) = &desc {
                 chose(
                     direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.format",
+                    number(&given.format.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.view_dimension",
+                    number(&given.view_dimension.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                     "desc.shader4_component_mapping",
                     number(&given.shader4_component_mapping.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.buffer.first_element",
+                    number(&given.anonymous.buffer.first_element.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.buffer.num_elements",
+                    number(&given.anonymous.buffer.num_elements.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.buffer.structure_byte_stride",
+                    number(&given.anonymous.buffer.structure_byte_stride.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.buffer.flags",
+                    number(&given.anonymous.buffer.flags.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_1d.most_detailed_mip",
+                    number(&given.anonymous.texture_1d.most_detailed_mip.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_1d.mip_levels",
+                    number(&given.anonymous.texture_1d.mip_levels.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_1d.resource_min_lod_clamp",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_1d
+                            .resource_min_lod_clamp
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_1d_array.most_detailed_mip",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_1d_array
+                            .most_detailed_mip
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_1d_array.mip_levels",
+                    number(&given.anonymous.texture_1d_array.mip_levels.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_1d_array.first_array_slice",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_1d_array
+                            .first_array_slice
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_1d_array.array_size",
+                    number(&given.anonymous.texture_1d_array.array_size.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_1d_array.resource_min_lod_clamp",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_1d_array
+                            .resource_min_lod_clamp
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d.most_detailed_mip",
+                    number(&given.anonymous.texture_2d.most_detailed_mip.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d.mip_levels",
+                    number(&given.anonymous.texture_2d.mip_levels.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d.plane_slice",
+                    number(&given.anonymous.texture_2d.plane_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d.resource_min_lod_clamp",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_2d
+                            .resource_min_lod_clamp
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d_array.most_detailed_mip",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_2d_array
+                            .most_detailed_mip
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d_array.mip_levels",
+                    number(&given.anonymous.texture_2d_array.mip_levels.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d_array.first_array_slice",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_2d_array
+                            .first_array_slice
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d_array.array_size",
+                    number(&given.anonymous.texture_2d_array.array_size.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d_array.plane_slice",
+                    number(&given.anonymous.texture_2d_array.plane_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2d_array.resource_min_lod_clamp",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_2d_array
+                            .resource_min_lod_clamp
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2dms.unused_field_nothing_to_define",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_2dms
+                            .unused_field_nothing_to_define
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2dms_array.first_array_slice",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_2dms_array
+                            .first_array_slice
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_2dms_array.array_size",
+                    number(&given.anonymous.texture_2dms_array.array_size.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_3d.most_detailed_mip",
+                    number(&given.anonymous.texture_3d.most_detailed_mip.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_3d.mip_levels",
+                    number(&given.anonymous.texture_3d.mip_levels.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_3d.resource_min_lod_clamp",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_3d
+                            .resource_min_lod_clamp
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_cube.most_detailed_mip",
+                    number(&given.anonymous.texture_cube.most_detailed_mip.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_cube.mip_levels",
+                    number(&given.anonymous.texture_cube.mip_levels.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_cube.resource_min_lod_clamp",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_cube
+                            .resource_min_lod_clamp
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_cube_array.most_detailed_mip",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_cube_array
+                            .most_detailed_mip
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_cube_array.mip_levels",
+                    number(&given.anonymous.texture_cube_array.mip_levels.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_cube_array.first_2d_array_face",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_cube_array
+                            .first_2d_array_face
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_cube_array.num_cubes",
+                    number(&given.anonymous.texture_cube_array.num_cubes.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.texture_cube_array.resource_min_lod_clamp",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_cube_array
+                            .resource_min_lod_clamp
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                    "desc.anonymous.raytracing_acceleration_structure.location",
+                    number(
+                        &given
+                            .anonymous
+                            .raytracing_acceleration_structure
+                            .location
+                            .to_string(),
+                    ),
                 );
             }
             chose(
@@ -2745,6 +3743,132 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc",
                 if desc.is_some() { "given" } else { "none" },
             );
+            if let Some(given) = &desc {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.format",
+                    number(&given.format.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.view_dimension",
+                    number(&given.view_dimension.0.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.buffer.first_element",
+                    number(&given.anonymous.buffer.first_element.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.buffer.num_elements",
+                    number(&given.anonymous.buffer.num_elements.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_1d.mip_slice",
+                    number(&given.anonymous.texture_1d.mip_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_1d_array.mip_slice",
+                    number(&given.anonymous.texture_1d_array.mip_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_1d_array.first_array_slice",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_1d_array
+                            .first_array_slice
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_1d_array.array_size",
+                    number(&given.anonymous.texture_1d_array.array_size.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_2d.mip_slice",
+                    number(&given.anonymous.texture_2d.mip_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_2d.plane_slice",
+                    number(&given.anonymous.texture_2d.plane_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_2d_array.mip_slice",
+                    number(&given.anonymous.texture_2d_array.mip_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_2d_array.first_array_slice",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_2d_array
+                            .first_array_slice
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_2d_array.array_size",
+                    number(&given.anonymous.texture_2d_array.array_size.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_2d_array.plane_slice",
+                    number(&given.anonymous.texture_2d_array.plane_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_2dms.unused_field_nothing_to_define",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_2dms
+                            .unused_field_nothing_to_define
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_2dms_array.first_array_slice",
+                    number(
+                        &given
+                            .anonymous
+                            .texture_2dms_array
+                            .first_array_slice
+                            .to_string(),
+                    ),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_2dms_array.array_size",
+                    number(&given.anonymous.texture_2dms_array.array_size.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_3d.mip_slice",
+                    number(&given.anonymous.texture_3d.mip_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_3d.first_w_slice",
+                    number(&given.anonymous.texture_3d.first_w_slice.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                    "desc.anonymous.texture_3d.w_size",
+                    number(&given.anonymous.texture_3d.w_size.to_string()),
+                );
+            }
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
                 "dest_descriptor.index",
@@ -2777,6 +3901,21 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "heap_properties.type_",
+                number(&heap_properties.type_.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "heap_properties.cpu_page_property",
+                number(&heap_properties.cpu_page_property.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "heap_properties.memory_pool_preference",
+                number(&heap_properties.memory_pool_preference.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
                 "heap_properties.creation_node_mask",
                 number(&heap_properties.creation_node_mask.to_string()),
             );
@@ -2784,6 +3923,16 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
                 "heap_properties.visible_node_mask",
                 number(&heap_properties.visible_node_mask.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "heap_flags",
+                number(&heap_flags.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "desc.dimension",
+                number(&desc.dimension.0.to_string()),
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
@@ -2812,6 +3961,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "desc.format",
+                number(&desc.format.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
                 "desc.sample_desc.count",
                 number(&desc.sample_desc.count.to_string()),
             );
@@ -2822,6 +3976,21 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "desc.layout",
+                number(&desc.layout.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "desc.flags",
+                number(&desc.flags.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "initial_resource_state",
+                number(&initial_resource_state.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
                 "optimized_clear_value",
                 if optimized_clear_value.is_some() {
                     "given"
@@ -2829,6 +3998,77 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                     "none"
                 },
             );
+            if let Some(given) = &optimized_clear_value {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                    "optimized_clear_value.format",
+                    number(&given.format.0.to_string()),
+                );
+                if unlike(
+                    given
+                        .anonymous
+                        .color
+                        .iter()
+                        .map(|element| format!("{element:?}")),
+                ) {
+                    chose(
+                        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                        "optimized_clear_value.anonymous.color[]",
+                        "unlike the first",
+                    );
+                }
+                for element in given.anonymous.color.iter() {
+                    chose(
+                        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                        "optimized_clear_value.anonymous.color[]",
+                        number(&element.to_string()),
+                    );
+                }
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                    "optimized_clear_value.anonymous.depth_stencil.depth",
+                    number(&given.anonymous.depth_stencil.depth.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                    "optimized_clear_value.anonymous.depth_stencil.stencil",
+                    number(&given.anonymous.depth_stencil.stencil.to_string()),
+                );
+            }
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "riid_resource.data1",
+                number(&riid_resource.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "riid_resource.data2",
+                number(&riid_resource.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "riid_resource.data3",
+                number(&riid_resource.data3.to_string()),
+            );
+            if unlike(
+                riid_resource
+                    .data4
+                    .iter()
+                    .map(|element| format!("{element:?}")),
+            ) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                    "riid_resource.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid_resource.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                    "riid_resource.data4[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(
             if [
@@ -2945,6 +4185,40 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "initial_value",
                 number(&initial_value.to_string()),
             );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+                "flags",
+                number(&flags.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+                    "riid.data4[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(
             if [
@@ -3065,6 +4339,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+                "resource_desc.dimension",
+                number(&resource_desc.dimension.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
                 "resource_desc.alignment",
                 number(&resource_desc.alignment.to_string()),
             );
@@ -3090,6 +4369,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+                "resource_desc.format",
+                number(&resource_desc.format.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
                 "resource_desc.sample_desc.count",
                 number(&resource_desc.sample_desc.count.to_string()),
             );
@@ -3097,6 +4381,16 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
                 "resource_desc.sample_desc.quality",
                 number(&resource_desc.sample_desc.quality.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+                "resource_desc.layout",
+                number(&resource_desc.layout.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+                "resource_desc.flags",
+                number(&resource_desc.flags.0.to_string()),
             );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
@@ -3148,6 +4442,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+                "desc.type_",
+                number(&desc.type_.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
                 "desc.count",
                 number(&desc.count.to_string()),
             );
@@ -3156,6 +4455,35 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
                 "desc.node_mask",
                 number(&desc.node_mask.to_string()),
             );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+                    "riid.data4[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(
             if [
@@ -3279,6 +4607,11 @@ impl<A: Hostile> direct3d_12::Fence for HostileFence<A> {
                 direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
                 "value",
                 number(&value.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
+                "h_event",
+                number(&h_event.0.to_string()),
             );
         }
         Ok(())
@@ -3521,6 +4854,59 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "dst.type_",
+                number(&dst.type_.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "dst.anonymous.placed_footprint.offset",
+                number(&dst.anonymous.placed_footprint.offset.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "dst.anonymous.placed_footprint.footprint.format",
+                number(
+                    &dst.anonymous
+                        .placed_footprint
+                        .footprint
+                        .format
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "dst.anonymous.placed_footprint.footprint.width",
+                number(&dst.anonymous.placed_footprint.footprint.width.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "dst.anonymous.placed_footprint.footprint.height",
+                number(&dst.anonymous.placed_footprint.footprint.height.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "dst.anonymous.placed_footprint.footprint.depth",
+                number(&dst.anonymous.placed_footprint.footprint.depth.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "dst.anonymous.placed_footprint.footprint.row_pitch",
+                number(
+                    &dst.anonymous
+                        .placed_footprint
+                        .footprint
+                        .row_pitch
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "dst.anonymous.subresource_index",
+                number(&dst.anonymous.subresource_index.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
                 "dst_x",
                 number(&dst_x.to_string()),
             );
@@ -3542,6 +4928,59 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                 } else {
                     "none"
                 },
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src.type_",
+                number(&src.type_.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src.anonymous.placed_footprint.offset",
+                number(&src.anonymous.placed_footprint.offset.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src.anonymous.placed_footprint.footprint.format",
+                number(
+                    &src.anonymous
+                        .placed_footprint
+                        .footprint
+                        .format
+                        .0
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src.anonymous.placed_footprint.footprint.width",
+                number(&src.anonymous.placed_footprint.footprint.width.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src.anonymous.placed_footprint.footprint.height",
+                number(&src.anonymous.placed_footprint.footprint.height.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src.anonymous.placed_footprint.footprint.depth",
+                number(&src.anonymous.placed_footprint.footprint.depth.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src.anonymous.placed_footprint.footprint.row_pitch",
+                number(
+                    &src.anonymous
+                        .placed_footprint
+                        .footprint
+                        .row_pitch
+                        .to_string(),
+                ),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "src.anonymous.subresource_index",
+                number(&src.anonymous.subresource_index.to_string()),
             );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
@@ -3592,6 +5031,13 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
             primitive_topology
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
+                "primitive_topology",
+                number(&primitive_topology.0.to_string()),
+            );
+        }
     }
     fn set_pipeline_state(
         &self,
@@ -3617,7 +5063,15 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                 "barriers.len()",
                 length(barriers.len()),
             );
+            if unlike(barriers.iter().map(|element| format!("ResourceBarrier {{ flags: {:?}, anonymous: {} }}", element.flags, match &element.anonymous { direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => format!("Transition(ResourceTransitionBarrier {{ resource: {}, subresource: {:?}, state_before: {:?}, state_after: {:?} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Transition.resource", direct3d_12::names::RESOURCE_KIND, object.identity())), member.subresource, member.state_before, member.state_after), direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => format!("Aliasing(ResourceAliasingBarrier {{ resource_before: {}, resource_after: {} }})", member.resource_before.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Aliasing.resource_before", direct3d_12::names::RESOURCE_KIND, object.identity())), member.resource_after.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Aliasing.resource_after", direct3d_12::names::RESOURCE_KIND, object.identity()))), direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => format!("Uav(ResourceUavBarrier {{ resource: {} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Uav.resource", direct3d_12::names::RESOURCE_KIND, object.identity()))) }))) {
+chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barriers[]", "unlike the first");
+}
             for element in barriers.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                    "barriers[].flags",
+                    number(&element.flags.0.to_string()),
+                );
                 match &element.anonymous {
                     direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => {
                         chose(
@@ -3638,6 +5092,16 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
                             "barriers[].anonymous.Transition.subresource",
                             number(&member.subresource.to_string()),
+                        );
+                        chose(
+                            direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                            "barriers[].anonymous.Transition.state_before",
+                            number(&member.state_before.0.to_string()),
+                        );
+                        chose(
+                            direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                            "barriers[].anonymous.Transition.state_after",
+                            number(&member.state_after.0.to_string()),
                         );
                     }
                     direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => {
@@ -3712,6 +5176,18 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                 "descriptor_heaps.len()",
                 length(descriptor_heaps.len()),
             );
+            if unlike(descriptor_heaps.iter().map(|element| {
+                element.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| named(direct3d_12::names::DESCRIPTOR_HEAP_KIND, object.identity()),
+                )
+            })) {
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
+                    "descriptor_heaps[]",
+                    "unlike the first",
+                );
+            }
             for element in descriptor_heaps.iter() {
                 chose(
                     direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
@@ -3800,6 +5276,7 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         ));
         if noting() {
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, "root_parameter_index", number(&root_parameter_index.to_string()));
+            addressed(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, "buffer_location.resource", buffer_location.resource.identity());
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, "buffer_location.offset", number(&buffer_location.offset.to_string()));
         }
     }
@@ -3817,6 +5294,7 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         ));
         if noting() {
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, "root_parameter_index", number(&root_parameter_index.to_string()));
+            addressed(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, "buffer_location.resource", buffer_location.resource.identity());
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, "buffer_location.offset", number(&buffer_location.offset.to_string()));
         }
     }
@@ -3834,6 +5312,7 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         ));
         if noting() {
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, "root_parameter_index", number(&root_parameter_index.to_string()));
+            addressed(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, "buffer_location.resource", buffer_location.resource.identity());
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, "buffer_location.offset", number(&buffer_location.offset.to_string()));
         }
     }
@@ -3854,6 +5333,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                 if view.is_some() { "given" } else { "none" },
             );
             if let Some(given) = &view {
+                addressed(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+                    "view.buffer_location.resource",
+                    given.buffer_location.resource.identity(),
+                );
                 chose(
                     direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
                     "view.buffer_location.offset",
@@ -3863,6 +5347,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                     direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
                     "view.size_in_bytes",
                     number(&given.size_in_bytes.to_string()),
+                );
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+                    "view.format",
+                    number(&given.format.0.to_string()),
                 );
             }
         }
@@ -3916,7 +5405,35 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                 "views.len()",
                 length(views.len()),
             );
+            if unlike(views.iter().map(|element| {
+                format!(
+                    "{:?}",
+                    direct3d_12::structures::VertexBufferView {
+                        buffer_location: format!(
+                            "{} at byte {}",
+                            named(
+                                direct3d_12::names::RESOURCE_KIND,
+                                element.buffer_location.resource.identity()
+                            ),
+                            element.buffer_location.offset
+                        ),
+                        size_in_bytes: element.size_in_bytes,
+                        stride_in_bytes: element.stride_in_bytes
+                    }
+                )
+            })) {
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+                    "views[]",
+                    "unlike the first",
+                );
+            }
             for element in views.iter() {
+                addressed(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+                    "views[].buffer_location.resource",
+                    element.buffer_location.resource.identity(),
+                );
                 chose(
                     direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
                     "views[].buffer_location.offset",
@@ -3994,6 +5511,39 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                 "views.len()",
                 length(views.len()),
             );
+            if unlike(views.iter().map(|element| {
+                format!(
+                    "{:?}",
+                    direct3d_12::structures::StreamOutputBufferView {
+                        buffer_location: element.buffer_location.as_ref().map(|address| format!(
+                            "{} at byte {}",
+                            named(
+                                direct3d_12::names::RESOURCE_KIND,
+                                address.resource.identity()
+                            ),
+                            address.offset
+                        )),
+                        size_in_bytes: element.size_in_bytes,
+                        buffer_filled_size_location: element
+                            .buffer_filled_size_location
+                            .as_ref()
+                            .map(|address| format!(
+                                "{} at byte {}",
+                                named(
+                                    direct3d_12::names::RESOURCE_KIND,
+                                    address.resource.identity()
+                                ),
+                                address.offset
+                            ))
+                    }
+                )
+            })) {
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+                    "views[]",
+                    "unlike the first",
+                );
+            }
             for element in views.iter() {
                 chose(
                     direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
@@ -4005,6 +5555,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                     },
                 );
                 if let Some(given) = &element.buffer_location {
+                    addressed(
+                        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+                        "views[].buffer_location.resource",
+                        given.resource.identity(),
+                    );
                     chose(
                         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
                         "views[].buffer_location.offset",
@@ -4026,6 +5581,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                     },
                 );
                 if let Some(given) = &element.buffer_filled_size_location {
+                    addressed(
+                        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+                        "views[].buffer_filled_size_location.resource",
+                        given.resource.identity(),
+                    );
                     chose(
                         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
                         "views[].buffer_filled_size_location.offset",
@@ -4068,6 +5628,22 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                 "render_target_descriptors.len()",
                 length(render_target_descriptors.len()),
             );
+            if unlike(render_target_descriptors.iter().map(|element| {
+                format!(
+                    "{} at {}",
+                    named(
+                        direct3d_12::names::DESCRIPTOR_HEAP_KIND,
+                        element.heap.identity()
+                    ),
+                    element.index
+                )
+            })) {
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+                    "render_target_descriptors[]",
+                    "unlike the first",
+                );
+            }
             for element in render_target_descriptors.iter() {
                 chose(
                     direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
@@ -4111,11 +5687,32 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
                 "render_target_view.index",
                 number(&render_target_view.index.to_string()),
             );
+            if unlike(color_rgba.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+                    "color_rgba[]",
+                    "unlike the first",
+                );
+            }
+            for element in color_rgba.iter() {
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+                    "color_rgba[]",
+                    number(&element.to_string()),
+                );
+            }
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
                 "rects.len()",
                 length(rects.len()),
             );
+            if unlike(rects.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+                    "rects[]",
+                    "unlike the first",
+                );
+            }
             for element in rects.iter() {
                 chose(
                     direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
@@ -4158,6 +5755,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
+                "type_",
+                number(&type_.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
                 "index",
                 number(&index.to_string()),
             );
@@ -4179,6 +5781,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             index
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
+                "type_",
+                number(&type_.0.to_string()),
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
                 "index",
@@ -4210,6 +5817,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             aligned_destination_buffer_offset
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
+                "type_",
+                number(&type_.0.to_string()),
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
                 "start_index",
@@ -4380,6 +5992,40 @@ impl direct3d_12::Direct3D12 for HostileLibrary {
                     },
                 );
             }
+            chose(
+                direct3d_12::names::D3D12_CREATE_DEVICE,
+                "minimum_feature_level",
+                number(&minimum_feature_level.0.to_string()),
+            );
+            chose(
+                direct3d_12::names::D3D12_CREATE_DEVICE,
+                "riid.data1",
+                number(&riid.data1.to_string()),
+            );
+            chose(
+                direct3d_12::names::D3D12_CREATE_DEVICE,
+                "riid.data2",
+                number(&riid.data2.to_string()),
+            );
+            chose(
+                direct3d_12::names::D3D12_CREATE_DEVICE,
+                "riid.data3",
+                number(&riid.data3.to_string()),
+            );
+            if unlike(riid.data4.iter().map(|element| format!("{element:?}"))) {
+                chose(
+                    direct3d_12::names::D3D12_CREATE_DEVICE,
+                    "riid.data4[]",
+                    "unlike the first",
+                );
+            }
+            for element in riid.data4.iter() {
+                chose(
+                    direct3d_12::names::D3D12_CREATE_DEVICE,
+                    "riid.data4[]",
+                    number(&element.to_string()),
+                );
+            }
         }
         Ok(
             if [
@@ -4531,11 +6177,24 @@ pub const OBJECT_PATHS: [(&str, &str); 9] = [
 /// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its
 /// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach
 /// the implementation (`choices_reached`).
+///
+/// It leaves out, each for its reason:
+/// - which object of one kind an argument names: the driver holds one of each kind;
+/// - which heap a descriptor is of: the glue passes one of the type its method takes, and the driver holds one of each type;
+/// - which number other than zero a number, an enumeration or a handle is: the glue passes each the same way, or refuses it
+///   by a rule with a test of its own;
+/// - how many elements more than one a list has, and which of them are unlike the first;
+/// - which choices of two parts are made in one call.
 pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
         "command_lists.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+        "command_lists[]",
+        &["unlike the first"],
     ),
     (
         direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
@@ -4554,12 +6213,77 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+        "desc.type_",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
         "desc.priority",
         &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+        "desc.flags",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
         "desc.node_mask",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+        "riid.data4[]",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+        "type_",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+        "riid.data4[]",
         &["0", "other"],
     ),
     (
@@ -4575,12 +6299,22 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.vs.shader_bytecode[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.vs.shader_bytecode[]",
         &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.ps.shader_bytecode.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.ps.shader_bytecode[]",
+        &["unlike the first"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -4595,12 +6329,22 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.ds.shader_bytecode[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.ds.shader_bytecode[]",
         &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.hs.shader_bytecode.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.hs.shader_bytecode[]",
+        &["unlike the first"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -4615,12 +6359,22 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.gs.shader_bytecode[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.gs.shader_bytecode[]",
         &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.stream_output.so_declaration.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.stream_output.so_declaration[]",
+        &["unlike the first"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -4660,6 +6414,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.stream_output.buffer_strides[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.stream_output.buffer_strides[]",
         &["0", "other"],
     ),
     (
@@ -4679,7 +6438,72 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].blend_enable",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].logic_op_enable",
+        &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].src_blend",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].dest_blend",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].blend_op",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].src_blend_alpha",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].dest_blend_alpha",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].blend_op_alpha",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].logic_op",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.blend_state.render_target[].render_target_write_mask",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.sample_mask",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rasterizer_state.fill_mode",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rasterizer_state.cull_mode",
         &["0", "other"],
     ),
     (
@@ -4690,6 +6514,16 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.rasterizer_state.depth_bias",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rasterizer_state.depth_bias_clamp",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rasterizer_state.slope_scaled_depth_bias",
         &["0", "other"],
     ),
     (
@@ -4714,8 +6548,23 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rasterizer_state.conservative_raster",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.depth_stencil_state.depth_enable",
         &["false", "true"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.depth_write_mask",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.depth_func",
+        &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -4734,8 +6583,53 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.front_face.stencil_fail_op",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.front_face.stencil_depth_fail_op",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.front_face.stencil_pass_op",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.front_face.stencil_func",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.back_face.stencil_fail_op",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.back_face.stencil_depth_fail_op",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.back_face.stencil_pass_op",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.depth_stencil_state.back_face.stencil_func",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.input_layout.input_element_descs.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.input_layout.input_element_descs[]",
+        &["unlike the first"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -4745,6 +6639,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.input_layout.input_element_descs[].semantic_index",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.input_layout.input_element_descs[].format",
         &["0", "other"],
     ),
     (
@@ -4759,12 +6658,42 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.input_layout.input_element_descs[].input_slot_class",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.input_layout.input_element_descs[].instance_data_step_rate",
         &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.ib_strip_cut_value",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.primitive_topology_type",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.num_render_targets",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rtv_formats[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.rtv_formats[]",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.dsv_format",
         &["0", "other"],
     ),
     (
@@ -4790,6 +6719,41 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         "desc.cached_pso.cached_blob[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.cached_pso.cached_blob[]",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "desc.flags",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "riid.data4[]",
         &["0", "other"],
     ),
     (
@@ -4801,6 +6765,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
         "desc.cs.shader_bytecode.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "desc.cs.shader_bytecode[]",
+        &["unlike the first"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
@@ -4820,6 +6789,41 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
         "desc.cached_pso.cached_blob[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "desc.cached_pso.cached_blob[]",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "desc.flags",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "riid.data4[]",
         &["0", "other"],
     ),
     (
@@ -4829,8 +6833,43 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+        "type_",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
         "initial_state",
         &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+        "riid.data4[]",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+        "descriptor_heap_desc.type_",
+        &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
@@ -4839,7 +6878,37 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+        "descriptor_heap_desc.flags",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
         "descriptor_heap_desc.node_mask",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+        "riid.data4[]",
         &["0", "other"],
     ),
     (
@@ -4855,6 +6924,36 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
         "blob_with_root_signature[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+        "blob_with_root_signature[]",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+        "riid.data4[]",
         &["0", "other"],
     ),
     (
@@ -4866,6 +6965,16 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
         "desc",
         &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.format",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.view_dimension",
+        &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
@@ -4874,6 +6983,191 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.buffer.first_element",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.buffer.num_elements",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.buffer.structure_byte_stride",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.buffer.flags",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_1d.most_detailed_mip",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_1d.mip_levels",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_1d.resource_min_lod_clamp",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_1d_array.most_detailed_mip",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_1d_array.mip_levels",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_1d_array.first_array_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_1d_array.array_size",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_1d_array.resource_min_lod_clamp",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d.most_detailed_mip",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d.mip_levels",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d.plane_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d.resource_min_lod_clamp",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d_array.most_detailed_mip",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d_array.mip_levels",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d_array.first_array_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d_array.array_size",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d_array.plane_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2d_array.resource_min_lod_clamp",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2dms.unused_field_nothing_to_define",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2dms_array.first_array_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_2dms_array.array_size",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_3d.most_detailed_mip",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_3d.mip_levels",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_3d.resource_min_lod_clamp",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_cube.most_detailed_mip",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_cube.mip_levels",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_cube.resource_min_lod_clamp",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_cube_array.most_detailed_mip",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_cube_array.mip_levels",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_cube_array.first_2d_array_face",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_cube_array.num_cubes",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.texture_cube_array.resource_min_lod_clamp",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "desc.anonymous.raytracing_acceleration_structure.location",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
         "dest_descriptor.index",
         &["0", "other"],
     ),
@@ -4889,7 +7183,122 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.format",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.view_dimension",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.buffer.first_element",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.buffer.num_elements",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_1d.mip_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_1d_array.mip_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_1d_array.first_array_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_1d_array.array_size",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_2d.mip_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_2d.plane_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_2d_array.mip_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_2d_array.first_array_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_2d_array.array_size",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_2d_array.plane_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_2dms.unused_field_nothing_to_define",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_2dms_array.first_array_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_2dms_array.array_size",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_3d.mip_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_3d.first_w_slice",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "desc.anonymous.texture_3d.w_size",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
         "dest_descriptor.index",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "heap_properties.type_",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "heap_properties.cpu_page_property",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "heap_properties.memory_pool_preference",
         &["0", "other"],
     ),
     (
@@ -4900,6 +7309,16 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
         "heap_properties.visible_node_mask",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "heap_flags",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "desc.dimension",
         &["0", "other"],
     ),
     (
@@ -4929,6 +7348,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "desc.format",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
         "desc.sample_desc.count",
         &["0", "other"],
     ),
@@ -4939,12 +7363,112 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "desc.layout",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "desc.flags",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "initial_resource_state",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
         "optimized_clear_value",
         &["given", "none"],
     ),
     (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "optimized_clear_value.format",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "optimized_clear_value.anonymous.color[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "optimized_clear_value.anonymous.color[]",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "optimized_clear_value.anonymous.depth_stencil.depth",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "optimized_clear_value.anonymous.depth_stencil.stencil",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "riid_resource.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "riid_resource.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "riid_resource.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "riid_resource.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "riid_resource.data4[]",
+        &["0", "other"],
+    ),
+    (
         direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
         "initial_value",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+        "flags",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+        "riid.data4[]",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+        "resource_desc.dimension",
         &["0", "other"],
     ),
     (
@@ -4974,12 +7498,27 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+        "resource_desc.format",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
         "resource_desc.sample_desc.count",
         &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
         "resource_desc.sample_desc.quality",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+        "resource_desc.layout",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+        "resource_desc.flags",
         &["0", "other"],
     ),
     (
@@ -4999,6 +7538,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+        "desc.type_",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
         "desc.count",
         &["0", "other"],
     ),
@@ -5008,8 +7552,38 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         &["0", "other"],
     ),
     (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+        "riid.data4[]",
+        &["0", "other"],
+    ),
+    (
         direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
         "value",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
+        "h_event",
         &["0", "other"],
     ),
     (
@@ -5099,6 +7673,46 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "dst.type_",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "dst.anonymous.placed_footprint.offset",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "dst.anonymous.placed_footprint.footprint.format",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "dst.anonymous.placed_footprint.footprint.width",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "dst.anonymous.placed_footprint.footprint.height",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "dst.anonymous.placed_footprint.footprint.depth",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "dst.anonymous.placed_footprint.footprint.row_pitch",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "dst.anonymous.subresource_index",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
         "dst_x",
         &["0", "other"],
     ),
@@ -5116,6 +7730,46 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
         "src.resource",
         &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src.type_",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src.anonymous.placed_footprint.offset",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src.anonymous.placed_footprint.footprint.format",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src.anonymous.placed_footprint.footprint.width",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src.anonymous.placed_footprint.footprint.height",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src.anonymous.placed_footprint.footprint.depth",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src.anonymous.placed_footprint.footprint.row_pitch",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "src.anonymous.subresource_index",
+        &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
@@ -5153,9 +7807,24 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         &["0", "other"],
     ),
     (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
+        "primitive_topology",
+        &["0", "other"],
+    ),
+    (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
         "barriers.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers[].flags",
+        &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
@@ -5170,6 +7839,16 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
         "barriers[].anonymous.Transition.subresource",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers[].anonymous.Transition.state_before",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "barriers[].anonymous.Transition.state_after",
         &["0", "other"],
     ),
     (
@@ -5191,6 +7870,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
         "descriptor_heaps.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
+        "descriptor_heaps[]",
+        &["unlike the first"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
@@ -5224,6 +7908,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW,
+        "buffer_location.resource",
+        &["unlike the last"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW,
         "buffer_location.offset",
         &["0", "other"],
     ),
@@ -5231,6 +7920,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
         "root_parameter_index",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
+        "buffer_location.resource",
+        &["unlike the last"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
@@ -5241,6 +7935,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
         "root_parameter_index",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
+        "buffer_location.resource",
+        &["unlike the last"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
@@ -5254,12 +7953,22 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+        "view.buffer_location.resource",
+        &["unlike the last"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
         "view.buffer_location.offset",
         &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
         "view.size_in_bytes",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+        "view.format",
         &["0", "other"],
     ),
     (
@@ -5271,6 +7980,16 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
         "views.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+        "views[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+        "views[].buffer_location.resource",
+        &["unlike the last"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
@@ -5299,8 +8018,18 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+        "views[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
         "views[].buffer_location",
         &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+        "views[].buffer_location.resource",
+        &["unlike the last"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
@@ -5319,6 +8048,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+        "views[].buffer_filled_size_location.resource",
+        &["unlike the last"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
         "views[].buffer_filled_size_location.offset",
         &["0", "other"],
     ),
@@ -5326,6 +8060,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
         "render_target_descriptors.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+        "render_target_descriptors[]",
+        &["unlike the first"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
@@ -5349,8 +8088,23 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+        "color_rgba[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+        "color_rgba[]",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
         "rects.len()",
         &["0", "1", "more"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+        "rects[]",
+        &["unlike the first"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
@@ -5374,12 +8128,27 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
+        "type_",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
         "index",
         &["0", "other"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
+        "type_",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
         "index",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
+        "type_",
         &["0", "other"],
     ),
     (
@@ -5417,6 +8186,36 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
             "direct3d_12::Resource",
             "direct3d_12::RootSignature",
         ],
+    ),
+    (
+        direct3d_12::names::D3D12_CREATE_DEVICE,
+        "minimum_feature_level",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::D3D12_CREATE_DEVICE,
+        "riid.data1",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::D3D12_CREATE_DEVICE,
+        "riid.data2",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::D3D12_CREATE_DEVICE,
+        "riid.data3",
+        &["0", "other"],
+    ),
+    (
+        direct3d_12::names::D3D12_CREATE_DEVICE,
+        "riid.data4[]",
+        &["unlike the first"],
+    ),
+    (
+        direct3d_12::names::D3D12_CREATE_DEVICE,
+        "riid.data4[]",
+        &["0", "other"],
     ),
 ];
 
@@ -5483,9 +8282,12 @@ impl Rng {
         T::from_rng(self)
     }
 
-    /// `count` random bytes.
-    pub fn bytes(&mut self, count: usize) -> Vec<u8> {
-        (0..count).map(|_| self.step().to_le_bytes()[0]).collect()
+    /// `count` bytes of random 32-bit values, each mostly small, sometimes an edge.
+    pub fn words(&mut self, count: usize) -> Vec<u8> {
+        (0..count.div_ceil(size_of::<u32>()))
+            .flat_map(|_| self.value::<u32>().to_le_bytes())
+            .take(count)
+            .collect()
     }
 
     /// A number with an edge one time in four: 0, the most, or one past a small power of two.
@@ -5594,6 +8396,8 @@ pub struct Objects {
     pub d3: Option<direct3d_12_direct::SystemDescriptorHeap<Api>>,
     /// A buffer (src/api.rs `SUITE_BUFFER`), whose GPU addresses the methods taking them are passed.
     pub b0: Option<direct3d_12_direct::SystemResource<Api>>,
+    /// A buffer (src/api.rs `SUITE_BUFFER`), whose GPU addresses the methods taking them are passed.
+    pub b1: Option<direct3d_12_direct::SystemResource<Api>>,
 }
 
 impl Objects {
@@ -5618,6 +8422,7 @@ impl Objects {
             d2: None,
             d3: None,
             b0: None,
+            b1: None,
         }
     }
 
@@ -10976,6 +13781,47 @@ pub fn make_all(o: &mut Objects) -> usize {
             _ => None,
         };
     }
+    // The GPU address line's buffer (src/api.rs `SUITE_BUFFER`).
+    if o.b1.is_none()
+        && let Some(device) = o.k54.as_ref()
+    {
+        let made = made(|| {
+            direct3d_12::Device::create_committed_resource(
+                device,
+                &direct3d_12::structures::HeapProperties {
+                    type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_UPLOAD,
+                    cpu_page_property: direct3d_12::enumerations::CpuPageProperty(0),
+                    memory_pool_preference: direct3d_12::enumerations::MemoryPool(0),
+                    creation_node_mask: 1_u32,
+                    visible_node_mask: 1_u32,
+                },
+                direct3d_12::enumerations::HeapFlags(0),
+                &direct3d_12::structures::ResourceDesc {
+                    dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER,
+                    alignment: 0_u64,
+                    width: 256_u64,
+                    height: 1_u32,
+                    depth_or_array_size: 1_u16,
+                    mip_levels: 1_u16,
+                    format: directx_graphics_infrastructure::enumerations::Format(0),
+                    sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
+                        count: 1_u32,
+                        quality: 0_u32,
+                    },
+                    layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                    flags: direct3d_12::enumerations::ResourceFlags(0),
+                },
+                direct3d_12::enumerations::D3D12_RESOURCE_STATE_GENERIC_READ,
+                None,
+                &direct3d_12::constants::IID_ID3D12_RESOURCE,
+            )
+            .ok()
+        });
+        o.b1 = match made {
+            Some(direct3d_12::UnknownObject::Resource(buffer)) => Some(buffer),
+            _ => None,
+        };
+    }
     o.kinds_held()
 }
 
@@ -12064,7 +14910,12 @@ fn fuzz_6(o: &Objects, r: &mut Rng) -> bool {
             flags: direct3d_12::enumerations::CommandQueueFlags(r.value()),
             node_mask: r.value::<u32>(),
         },
-        &Default::default(),
+        &component_object_model::structures::Guid {
+            data1: r.value::<u32>(),
+            data2: r.value::<u16>(),
+            data3: r.value::<u16>(),
+            data4: core::array::from_fn(|_| r.value::<u8>()),
+        },
     );
     true
 }
@@ -12079,7 +14930,12 @@ fn fuzz_7(o: &Objects, r: &mut Rng) -> bool {
         <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_command_allocator(
             this,
             direct3d_12::enumerations::CommandListType(r.value()),
-            &Default::default(),
+            &component_object_model::structures::Guid {
+                data1: r.value::<u32>(),
+                data2: r.value::<u16>(),
+                data3: r.value::<u16>(),
+                data4: core::array::from_fn(|_| r.value::<u8>()),
+            },
         );
     true
 }
@@ -12090,7 +14946,7 @@ fn fuzz_8(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_graphics_pipeline_state(this, &direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::SoDeclarationEntry { stream: r.value::<u32>(), semantic_name: match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c"POSITION")), _ => Some(std::ffi::CString::default()) }, semantic_index: r.value::<u32>(), start_component: r.value::<u8>(), component_count: r.value::<u8>(), output_slot: r.value::<u8>() }).collect(), buffer_strides: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u32>()).collect(), rasterized_stream: r.value::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: r.value::<bool>(), independent_blend_enable: r.value::<bool>(), render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: r.value::<bool>(), logic_op_enable: r.value::<bool>(), src_blend: direct3d_12::enumerations::Blend(r.value()), dest_blend: direct3d_12::enumerations::Blend(r.value()), blend_op: direct3d_12::enumerations::BlendOp(r.value()), src_blend_alpha: direct3d_12::enumerations::Blend(r.value()), dest_blend_alpha: direct3d_12::enumerations::Blend(r.value()), blend_op_alpha: direct3d_12::enumerations::BlendOp(r.value()), logic_op: direct3d_12::enumerations::LogicOp(r.value()), render_target_write_mask: r.value::<u8>() }) }, sample_mask: r.value::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::FillMode(r.value()), cull_mode: direct3d_12::enumerations::CullMode(r.value()), front_counter_clockwise: r.value::<bool>(), depth_bias: r.value::<i32>(), depth_bias_clamp: r.value::<f32>(), slope_scaled_depth_bias: r.value::<f32>(), depth_clip_enable: r.value::<bool>(), multisample_enable: r.value::<bool>(), antialiased_line_enable: r.value::<bool>(), forced_sample_count: r.value::<u32>(), conservative_raster: direct3d_12::enumerations::ConservativeRasterizationMode(r.value()) }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: r.value::<bool>(), depth_write_mask: direct3d_12::enumerations::DepthWriteMask(r.value()), depth_func: direct3d_12::enumerations::ComparisonFunc(r.value()), stencil_enable: r.value::<bool>(), stencil_read_mask: r.value::<u8>(), stencil_write_mask: r.value::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::InputElementDesc { semantic_name: if r.coin() { std::ffi::CString::from(c"POSITION") } else { std::ffi::CString::default() }, semantic_index: r.value::<u32>(), format: directx_graphics_infrastructure::enumerations::Format(r.value()), input_slot: r.value::<u32>(), aligned_byte_offset: r.value::<u32>(), input_slot_class: direct3d_12::enumerations::InputClassification(r.value()), instance_data_step_rate: r.value::<u32>() }).collect() }, ib_strip_cut_value: direct3d_12::enumerations::IndexBufferStripCutValue(r.value()), primitive_topology_type: direct3d_12::enumerations::PrimitiveTopologyType(r.value()), num_render_targets: r.value::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::Format(r.value())), dsv_format: directx_graphics_infrastructure::enumerations::Format(r.value()), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: r.value::<u32>(), quality: r.value::<u32>() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
+    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_graphics_pipeline_state(this, &direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::SoDeclarationEntry { stream: r.value::<u32>(), semantic_name: match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c"POSITION")), _ => Some(std::ffi::CString::default()) }, semantic_index: r.value::<u32>(), start_component: r.value::<u8>(), component_count: r.value::<u8>(), output_slot: r.value::<u8>() }).collect(), buffer_strides: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u32>()).collect(), rasterized_stream: r.value::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: r.value::<bool>(), independent_blend_enable: r.value::<bool>(), render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: r.value::<bool>(), logic_op_enable: r.value::<bool>(), src_blend: direct3d_12::enumerations::Blend(r.value()), dest_blend: direct3d_12::enumerations::Blend(r.value()), blend_op: direct3d_12::enumerations::BlendOp(r.value()), src_blend_alpha: direct3d_12::enumerations::Blend(r.value()), dest_blend_alpha: direct3d_12::enumerations::Blend(r.value()), blend_op_alpha: direct3d_12::enumerations::BlendOp(r.value()), logic_op: direct3d_12::enumerations::LogicOp(r.value()), render_target_write_mask: r.value::<u8>() }) }, sample_mask: r.value::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::FillMode(r.value()), cull_mode: direct3d_12::enumerations::CullMode(r.value()), front_counter_clockwise: r.value::<bool>(), depth_bias: r.value::<i32>(), depth_bias_clamp: r.value::<f32>(), slope_scaled_depth_bias: r.value::<f32>(), depth_clip_enable: r.value::<bool>(), multisample_enable: r.value::<bool>(), antialiased_line_enable: r.value::<bool>(), forced_sample_count: r.value::<u32>(), conservative_raster: direct3d_12::enumerations::ConservativeRasterizationMode(r.value()) }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: r.value::<bool>(), depth_write_mask: direct3d_12::enumerations::DepthWriteMask(r.value()), depth_func: direct3d_12::enumerations::ComparisonFunc(r.value()), stencil_enable: r.value::<bool>(), stencil_read_mask: r.value::<u8>(), stencil_write_mask: r.value::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::InputElementDesc { semantic_name: if r.coin() { std::ffi::CString::from(c"POSITION") } else { std::ffi::CString::default() }, semantic_index: r.value::<u32>(), format: directx_graphics_infrastructure::enumerations::Format(r.value()), input_slot: r.value::<u32>(), aligned_byte_offset: r.value::<u32>(), input_slot_class: direct3d_12::enumerations::InputClassification(r.value()), instance_data_step_rate: r.value::<u32>() }).collect() }, ib_strip_cut_value: direct3d_12::enumerations::IndexBufferStripCutValue(r.value()), primitive_topology_type: direct3d_12::enumerations::PrimitiveTopologyType(r.value()), num_render_targets: r.value::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::Format(r.value())), dsv_format: directx_graphics_infrastructure::enumerations::Format(r.value()), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: r.value::<u32>(), quality: r.value::<u32>() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &component_object_model::structures::Guid { data1: r.value::<u32>(), data2: r.value::<u16>(), data3: r.value::<u16>(), data4: core::array::from_fn(|_| r.value::<u8>()) });
     true
 }
 
@@ -12100,7 +14956,7 @@ fn fuzz_9(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_graphics_pipeline_state(this, &direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::SoDeclarationEntry { stream: r.value::<u32>(), semantic_name: match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c"POSITION")), _ => Some(std::ffi::CString::default()) }, semantic_index: r.value::<u32>(), start_component: r.value::<u8>(), component_count: r.value::<u8>(), output_slot: r.value::<u8>() }).collect(), buffer_strides: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u32>()).collect(), rasterized_stream: r.value::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: r.value::<bool>(), independent_blend_enable: r.value::<bool>(), render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: r.value::<bool>(), logic_op_enable: r.value::<bool>(), src_blend: direct3d_12::enumerations::Blend(r.value()), dest_blend: direct3d_12::enumerations::Blend(r.value()), blend_op: direct3d_12::enumerations::BlendOp(r.value()), src_blend_alpha: direct3d_12::enumerations::Blend(r.value()), dest_blend_alpha: direct3d_12::enumerations::Blend(r.value()), blend_op_alpha: direct3d_12::enumerations::BlendOp(r.value()), logic_op: direct3d_12::enumerations::LogicOp(r.value()), render_target_write_mask: r.value::<u8>() }) }, sample_mask: r.value::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::FillMode(r.value()), cull_mode: direct3d_12::enumerations::CullMode(r.value()), front_counter_clockwise: r.value::<bool>(), depth_bias: r.value::<i32>(), depth_bias_clamp: r.value::<f32>(), slope_scaled_depth_bias: r.value::<f32>(), depth_clip_enable: r.value::<bool>(), multisample_enable: r.value::<bool>(), antialiased_line_enable: r.value::<bool>(), forced_sample_count: r.value::<u32>(), conservative_raster: direct3d_12::enumerations::ConservativeRasterizationMode(r.value()) }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: r.value::<bool>(), depth_write_mask: direct3d_12::enumerations::DepthWriteMask(r.value()), depth_func: direct3d_12::enumerations::ComparisonFunc(r.value()), stencil_enable: r.value::<bool>(), stencil_read_mask: r.value::<u8>(), stencil_write_mask: r.value::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::InputElementDesc { semantic_name: if r.coin() { std::ffi::CString::from(c"POSITION") } else { std::ffi::CString::default() }, semantic_index: r.value::<u32>(), format: directx_graphics_infrastructure::enumerations::Format(r.value()), input_slot: r.value::<u32>(), aligned_byte_offset: r.value::<u32>(), input_slot_class: direct3d_12::enumerations::InputClassification(r.value()), instance_data_step_rate: r.value::<u32>() }).collect() }, ib_strip_cut_value: direct3d_12::enumerations::IndexBufferStripCutValue(r.value()), primitive_topology_type: direct3d_12::enumerations::PrimitiveTopologyType(r.value()), num_render_targets: r.value::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::Format(r.value())), dsv_format: directx_graphics_infrastructure::enumerations::Format(r.value()), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: r.value::<u32>(), quality: r.value::<u32>() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
+    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_graphics_pipeline_state(this, &direct3d_12::structures::GraphicsPipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), vs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, ps: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, ds: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, hs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, gs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, stream_output: direct3d_12::structures::StreamOutputDesc { so_declaration: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::SoDeclarationEntry { stream: r.value::<u32>(), semantic_name: match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c"POSITION")), _ => Some(std::ffi::CString::default()) }, semantic_index: r.value::<u32>(), start_component: r.value::<u8>(), component_count: r.value::<u8>(), output_slot: r.value::<u8>() }).collect(), buffer_strides: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u32>()).collect(), rasterized_stream: r.value::<u32>() }, blend_state: direct3d_12::structures::BlendDesc { alpha_to_coverage_enable: r.value::<bool>(), independent_blend_enable: r.value::<bool>(), render_target: core::array::from_fn(|_| direct3d_12::structures::RenderTargetBlendDesc { blend_enable: r.value::<bool>(), logic_op_enable: r.value::<bool>(), src_blend: direct3d_12::enumerations::Blend(r.value()), dest_blend: direct3d_12::enumerations::Blend(r.value()), blend_op: direct3d_12::enumerations::BlendOp(r.value()), src_blend_alpha: direct3d_12::enumerations::Blend(r.value()), dest_blend_alpha: direct3d_12::enumerations::Blend(r.value()), blend_op_alpha: direct3d_12::enumerations::BlendOp(r.value()), logic_op: direct3d_12::enumerations::LogicOp(r.value()), render_target_write_mask: r.value::<u8>() }) }, sample_mask: r.value::<u32>(), rasterizer_state: direct3d_12::structures::RasterizerDesc { fill_mode: direct3d_12::enumerations::FillMode(r.value()), cull_mode: direct3d_12::enumerations::CullMode(r.value()), front_counter_clockwise: r.value::<bool>(), depth_bias: r.value::<i32>(), depth_bias_clamp: r.value::<f32>(), slope_scaled_depth_bias: r.value::<f32>(), depth_clip_enable: r.value::<bool>(), multisample_enable: r.value::<bool>(), antialiased_line_enable: r.value::<bool>(), forced_sample_count: r.value::<u32>(), conservative_raster: direct3d_12::enumerations::ConservativeRasterizationMode(r.value()) }, depth_stencil_state: direct3d_12::structures::DepthStencilDesc { depth_enable: r.value::<bool>(), depth_write_mask: direct3d_12::enumerations::DepthWriteMask(r.value()), depth_func: direct3d_12::enumerations::ComparisonFunc(r.value()), stencil_enable: r.value::<bool>(), stencil_read_mask: r.value::<u8>(), stencil_write_mask: r.value::<u8>(), front_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) }, back_face: direct3d_12::structures::DepthStencilopDesc { stencil_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_pass_op: direct3d_12::enumerations::StencilOp(r.value()), stencil_func: direct3d_12::enumerations::ComparisonFunc(r.value()) } }, input_layout: direct3d_12::structures::InputLayoutDesc { input_element_descs: (0..r.below(SLICE_LENGTHS)).map(|_| direct3d_12::structures::InputElementDesc { semantic_name: if r.coin() { std::ffi::CString::from(c"POSITION") } else { std::ffi::CString::default() }, semantic_index: r.value::<u32>(), format: directx_graphics_infrastructure::enumerations::Format(r.value()), input_slot: r.value::<u32>(), aligned_byte_offset: r.value::<u32>(), input_slot_class: direct3d_12::enumerations::InputClassification(r.value()), instance_data_step_rate: r.value::<u32>() }).collect() }, ib_strip_cut_value: direct3d_12::enumerations::IndexBufferStripCutValue(r.value()), primitive_topology_type: direct3d_12::enumerations::PrimitiveTopologyType(r.value()), num_render_targets: r.value::<u32>(), rtv_formats: core::array::from_fn(|_| directx_graphics_infrastructure::enumerations::Format(r.value())), dsv_format: directx_graphics_infrastructure::enumerations::Format(r.value()), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: r.value::<u32>(), quality: r.value::<u32>() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &component_object_model::structures::Guid { data1: r.value::<u32>(), data2: r.value::<u16>(), data3: r.value::<u16>(), data4: core::array::from_fn(|_| r.value::<u8>()) });
     true
 }
 
@@ -12110,7 +14966,7 @@ fn fuzz_10(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_compute_pipeline_state(this, &direct3d_12::structures::ComputePipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), cs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
+    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_compute_pipeline_state(this, &direct3d_12::structures::ComputePipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), cs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &component_object_model::structures::Guid { data1: r.value::<u32>(), data2: r.value::<u16>(), data3: r.value::<u16>(), data4: core::array::from_fn(|_| r.value::<u8>()) });
     true
 }
 
@@ -12120,7 +14976,7 @@ fn fuzz_11(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_compute_pipeline_state(this, &direct3d_12::structures::ComputePipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), cs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &Default::default());
+    let _ = <direct3d_12_direct::SystemDevice<Api> as direct3d_12::Device>::create_compute_pipeline_state(this, &direct3d_12::structures::ComputePipelineStateDesc { root_signature: o.k60.as_ref().filter(|_| r.coin()), cs: direct3d_12::structures::ShaderBytecode { shader_bytecode: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, node_mask: r.value::<u32>(), cached_pso: direct3d_12::structures::CachedPipelineState { cached_blob: (0..r.below(SLICE_LENGTHS)).map(|_| r.value::<u8>()).collect() }, flags: direct3d_12::enumerations::PipelineStateFlags(r.value()) }, &component_object_model::structures::Guid { data1: r.value::<u32>(), data2: r.value::<u16>(), data3: r.value::<u16>(), data4: core::array::from_fn(|_| r.value::<u8>()) });
     true
 }
 
@@ -12139,7 +14995,12 @@ fn fuzz_12(o: &Objects, r: &mut Rng) -> bool {
         direct3d_12::enumerations::CommandListType(r.value()),
         v1,
         o.k57.as_ref().filter(|_| r.coin()),
-        &Default::default(),
+        &component_object_model::structures::Guid {
+            data1: r.value::<u32>(),
+            data2: r.value::<u16>(),
+            data3: r.value::<u16>(),
+            data4: core::array::from_fn(|_| r.value::<u8>()),
+        },
     );
     true
 }
@@ -12158,7 +15019,12 @@ fn fuzz_13(o: &Objects, r: &mut Rng) -> bool {
             flags: direct3d_12::enumerations::DescriptorHeapFlags(r.value()),
             node_mask: r.value::<u32>(),
         },
-        &Default::default(),
+        &component_object_model::structures::Guid {
+            data1: r.value::<u32>(),
+            data2: r.value::<u16>(),
+            data3: r.value::<u16>(),
+            data4: core::array::from_fn(|_| r.value::<u8>()),
+        },
     );
     true
 }
@@ -12174,7 +15040,12 @@ fn fuzz_14(o: &Objects, r: &mut Rng) -> bool {
         this,
         r.value::<u32>(),
         s1.as_slice(),
-        &Default::default(),
+        &component_object_model::structures::Guid {
+            data1: r.value::<u32>(),
+            data2: r.value::<u16>(),
+            data3: r.value::<u16>(),
+            data4: core::array::from_fn(|_| r.value::<u8>()),
+        },
     );
     true
 }
@@ -12186,7 +15057,7 @@ fn fuzz_15(o: &Objects, r: &mut Rng) -> bool {
     };
     let count = r.below(SLICE_LENGTHS);
     let v1 = if r.coin() {
-        Some(&direct3d_12::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::Format(r.value()), view_dimension: direct3d_12::enumerations::SrvDimension(r.value()), shader4_component_mapping: r.value::<u32>(), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&r.bytes(24)) })
+        Some(&direct3d_12::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::Format(r.value()), view_dimension: direct3d_12::enumerations::SrvDimension(r.value()), shader4_component_mapping: r.value::<u32>(), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&r.words(24)) })
     } else {
         None
     };
@@ -12234,7 +15105,7 @@ fn fuzz_16(o: &Objects, r: &mut Rng) -> bool {
     };
     let count = r.below(SLICE_LENGTHS);
     let v1 = if r.coin() {
-        Some(&direct3d_12::structures::RenderTargetViewDesc { format: directx_graphics_infrastructure::enumerations::Format(r.value()), view_dimension: direct3d_12::enumerations::RtvDimension(r.value()), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&r.bytes(16)) })
+        Some(&direct3d_12::structures::RenderTargetViewDesc { format: directx_graphics_infrastructure::enumerations::Format(r.value()), view_dimension: direct3d_12::enumerations::RtvDimension(r.value()), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&r.words(16)) })
     } else {
         None
     };
@@ -12286,7 +15157,7 @@ fn fuzz_17(o: &Objects, r: &mut Rng) -> bool {
             format: directx_graphics_infrastructure::enumerations::Format(r.value()),
             anonymous:
                 data_direct3d_12::decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(
-                    &r.bytes(16),
+                    &r.words(16),
                 ),
         })
     } else {
@@ -12320,7 +15191,12 @@ fn fuzz_17(o: &Objects, r: &mut Rng) -> bool {
             },
             direct3d_12::enumerations::ResourceStates(r.value()),
             v1,
-            &Default::default(),
+            &component_object_model::structures::Guid {
+                data1: r.value::<u32>(),
+                data2: r.value::<u16>(),
+                data3: r.value::<u16>(),
+                data4: core::array::from_fn(|_| r.value::<u8>()),
+            },
         );
     true
 }
@@ -12335,7 +15211,12 @@ fn fuzz_18(o: &Objects, r: &mut Rng) -> bool {
         this,
         r.value::<u64>(),
         direct3d_12::enumerations::FenceFlags(r.value()),
-        &Default::default(),
+        &component_object_model::structures::Guid {
+            data1: r.value::<u32>(),
+            data2: r.value::<u16>(),
+            data3: r.value::<u16>(),
+            data4: core::array::from_fn(|_| r.value::<u8>()),
+        },
     );
     true
 }
@@ -12383,7 +15264,12 @@ fn fuzz_20(o: &Objects, r: &mut Rng) -> bool {
             count: r.value::<u32>(),
             node_mask: r.value::<u32>(),
         },
-        &Default::default(),
+        &component_object_model::structures::Guid {
+            data1: r.value::<u32>(),
+            data2: r.value::<u16>(),
+            data3: r.value::<u16>(),
+            data4: core::array::from_fn(|_| r.value::<u8>()),
+        },
     );
     true
 }
@@ -12407,7 +15293,7 @@ fn fuzz_22(o: &Objects, r: &mut Rng) -> bool {
     let _ = <direct3d_12_direct::SystemFence<Api> as direct3d_12::Fence>::set_event_on_completion(
         this,
         r.value::<u64>(),
-        Default::default(),
+        component_object_model::structures::Handle(r.value()),
     );
     true
 }
@@ -12499,7 +15385,7 @@ fn fuzz_29(o: &Objects, r: &mut Rng) -> bool {
     } else {
         None
     };
-    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::copy_texture_region(this, &direct3d_12::structures::TextureCopyLocation { resource: o.k59.as_ref().filter(|_| r.coin()), type_: direct3d_12::enumerations::TextureCopyType(r.value()), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&r.bytes(32)) }, r.value::<u32>(), r.value::<u32>(), r.value::<u32>(), &direct3d_12::structures::TextureCopyLocation { resource: o.k59.as_ref().filter(|_| r.coin()), type_: direct3d_12::enumerations::TextureCopyType(r.value()), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&r.bytes(32)) }, v1);
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::copy_texture_region(this, &direct3d_12::structures::TextureCopyLocation { resource: o.k59.as_ref().filter(|_| r.coin()), type_: direct3d_12::enumerations::TextureCopyType(r.value()), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&r.words(32)) }, r.value::<u32>(), r.value::<u32>(), r.value::<u32>(), &direct3d_12::structures::TextureCopyLocation { resource: o.k59.as_ref().filter(|_| r.coin()), type_: direct3d_12::enumerations::TextureCopyType(r.value()), anonymous: data_direct3d_12::decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&r.words(32)) }, v1);
     true
 }
 
@@ -12643,7 +15529,7 @@ fn fuzz_37(o: &Objects, r: &mut Rng) -> bool {
         if let Some(x) = o.b0.as_ref() {
             choices.push(x);
         }
-        if let Some(x) = o.k59.as_ref() {
+        if let Some(x) = o.b1.as_ref() {
             choices.push(x);
         }
         if choices.is_empty() {
@@ -12667,7 +15553,7 @@ fn fuzz_38(o: &Objects, r: &mut Rng) -> bool {
         if let Some(x) = o.b0.as_ref() {
             choices.push(x);
         }
-        if let Some(x) = o.k59.as_ref() {
+        if let Some(x) = o.b1.as_ref() {
             choices.push(x);
         }
         if choices.is_empty() {
@@ -12691,7 +15577,7 @@ fn fuzz_39(o: &Objects, r: &mut Rng) -> bool {
         if let Some(x) = o.b0.as_ref() {
             choices.push(x);
         }
-        if let Some(x) = o.k59.as_ref() {
+        if let Some(x) = o.b1.as_ref() {
             choices.push(x);
         }
         if choices.is_empty() {
@@ -12715,7 +15601,7 @@ fn fuzz_40(o: &Objects, r: &mut Rng) -> bool {
         if let Some(x) = o.b0.as_ref() {
             choices.push(x);
         }
-        if let Some(x) = o.k59.as_ref() {
+        if let Some(x) = o.b1.as_ref() {
             choices.push(x);
         }
         if choices.is_empty() {
@@ -12740,7 +15626,7 @@ fn fuzz_41(o: &Objects, r: &mut Rng) -> bool {
         if let Some(x) = o.b0.as_ref() {
             choices.push(x);
         }
-        if let Some(x) = o.k59.as_ref() {
+        if let Some(x) = o.b1.as_ref() {
             choices.push(x);
         }
         if choices.is_empty() {
@@ -12774,7 +15660,7 @@ fn fuzz_42(o: &Objects, r: &mut Rng) -> bool {
         if let Some(x) = o.b0.as_ref() {
             choices.push(x);
         }
-        if let Some(x) = o.k59.as_ref() {
+        if let Some(x) = o.b1.as_ref() {
             choices.push(x);
         }
         if choices.is_empty() {
@@ -12911,7 +15797,7 @@ fn fuzz_44(o: &Objects, r: &mut Rng) -> bool {
             bottom: r.value::<i32>(),
         })
         .collect();
-    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::clear_render_target_view(this, v2, &Default::default(), s3.as_slice());
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::clear_render_target_view(this, v2, &core::array::from_fn(|_| r.value::<f32>()), s3.as_slice());
     true
 }
 
@@ -13036,7 +15922,12 @@ fn fuzz_51(o: &Objects, r: &mut Rng) -> bool {
             _ => None,
         },
         direct3d_common::enumerations::FeatureLevel(r.value()),
-        &Default::default(),
+        &component_object_model::structures::Guid {
+            data1: r.value::<u32>(),
+            data2: r.value::<u16>(),
+            data3: r.value::<u16>(),
+            data4: core::array::from_fn(|_| r.value::<u8>()),
+        },
     );
     true
 }
@@ -13061,6 +15952,12 @@ fn drop_some(o: &mut Objects, r: &mut Rng, one_in: usize) {
     if r.below(one_in) == 0 {
         o.d3 = None;
     }
+    if r.below(one_in) == 0 {
+        o.b0 = None;
+    }
+    if r.below(one_in) == 0 {
+        o.b1 = None;
+    }
 }
 
 /// Every method's fuzzer, picked from at random.
@@ -13083,6 +15980,7 @@ pub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objec
             make_all(o);
             reseed(o);
             make_all(o);
+            forget_addressed();
             fuzzed.remade += 1;
         }
         let objects = &*o;

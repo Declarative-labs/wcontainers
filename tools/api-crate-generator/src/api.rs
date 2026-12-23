@@ -1157,6 +1157,14 @@ pub const NEVER_CROSSES: &[(&str, &str, &str)] = &[
     ("ID3D11Device::CreateTexture3D", "desc.depth", "0"),
     ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc.buffer_count", "0"),
     ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc.sample_desc.count", "0"),
+    // A texture and a swap chain's buffers are of a known format (DXGI_FORMAT_UNKNOWN is none).
+    ("ID3D11Device::CreateTexture1D", "desc.format", "0"),
+    ("ID3D11Device::CreateTexture2D", "desc.format", "0"),
+    ("ID3D11Device::CreateTexture3D", "desc.format", "0"),
+    ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc.buffer_desc.format", "0"),
+    // Only D3D11_MAP's declared values pass, of which none is zero; of DXGI_CREATE_FACTORY_FLAGS' the one is refused.
+    ("ID3D11DeviceContext::Map", "map_type", "0"),
+    ("CreateDXGIFactory2", "flags", "other"),
     // A text ends at its first zero, which no text the other side reads holds.
     ("ID3D11Device1::OpenSharedResourceByName", "lp_name[]", "0"),
     ("ID3D11DeviceContext2::BeginEventInt", "label[]", "0"),

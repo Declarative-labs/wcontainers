@@ -88,6 +88,11 @@ pub(crate) fn tuple_parts(ty: &str) -> Option<Vec<String>> {
     ty.strip_prefix('(')?.strip_suffix(')').map(split_types)
 }
 
+/// Returns the element type of the fixed array type `ty`, none for any other type.
+pub(crate) fn array_element(ty: &str) -> Option<&str> {
+    ty.strip_prefix('[')?.strip_suffix(']')?.rsplit_once(';').map(|(element, _)| element)
+}
+
 /// Returns an expression of a value of type `ty` that holds nothing: a list of no element, no value, or a tuple or fixed
 /// array each part of which holds nothing.
 ///
@@ -104,7 +109,7 @@ pub(crate) fn holding_nothing(ty: &str, of_one: &dyn Fn(&str) -> Option<String>)
         let values: Option<Vec<String>> = parts.iter().map(|part| holding_nothing(part, of_one)).collect();
         return values.map(|values| format!("({})", values.join(NAME_LIST_SEPARATOR)));
     }
-    if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
+    if let Some(element) = array_element(ty) {
         return holding_nothing(element, of_one).map(|value| format!("core::array::from_fn(|_| {value})"));
     }
     of_one(ty)
