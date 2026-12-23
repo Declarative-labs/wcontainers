@@ -275,8 +275,8 @@ fn answered_list_length() -> u32 {
     u32::try_from(LIST_LENGTH.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
 }
 
-/// The most bytes of a call's arguments logged whole, unless they name an object.
-const LONGEST_LOGGED: usize = 1 << 16;
+/// The most bytes of a call's arguments logged whole, unless they name an object: a text at the glues' limit is.
+const LONGEST_LOGGED: usize = 1 << 20;
 /// The bytes logged of the start of longer arguments.
 const LOGGED_OF_LONGER: usize = 1 << 10;
 
@@ -399,7 +399,7 @@ mod shortened_tests {
         let whole = "a".repeat(LONGEST_LOGGED);
         assert_eq!(shortened(whole.clone()), whole);
         let longer = shortened(format!("{whole}b"));
-        assert!(longer.starts_with(&whole[..1024]) && longer.contains(", 65537 bytes of digest ") && longer.len() < 1100, "{longer}");
+        assert!(longer.starts_with(&whole[..1024]) && longer.contains(", 1048577 bytes of digest ") && longer.len() < 1100, "{longer}");
         assert_eq!(longer, shortened(format!("{whole}b")));
         assert_ne!(longer, shortened(format!("{whole}c")));
         assert_ne!(longer, shortened(format!("{whole}ab")));
