@@ -4,12 +4,14 @@
 
 use std::collections::BTreeSet;
 
+use wcontainers_component_object_model_conformance::arguments::{CALLED_BY_THE_GLUE, LEFT_OUT};
 use wcontainers_directx_graphics_infrastructure::names::{
     IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
     IDXGI_OUTPUT_SET_GAMMA_CONTROL,
 };
 use wcontainers_directx_graphics_infrastructure_hostile::{
     NEVER_CROSSING, Objects, Rng, choices_listed, choices_reached, fuzz_of, make_all, note_choices,
+    reached,
 };
 
 /// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
@@ -113,5 +115,23 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
         choices_reached(),
         listed,
         "the choices that reached the implementation are not those CHOICES lists"
+    );
+    // Nor does a call of a method left out by name reach it.
+    let left_out: Vec<&str> = LEFT_OUT
+        .iter()
+        .map(|(place, _)| *place)
+        .filter(|place| *place != CALLED_BY_THE_GLUE)
+        .collect();
+    let calls = fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &|_| {}, &|place| {
+        left_out.contains(&place)
+    });
+    assert!(calls.driven.called > 0, "no method left out was called");
+    assert_eq!(
+        left_out
+            .into_iter()
+            .filter(|place| reached(place) > 0)
+            .collect::<Vec<&str>>(),
+        Vec::<&str>::new(),
+        "a method left out reached the implementation"
     );
 }

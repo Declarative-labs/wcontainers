@@ -2115,6 +2115,12 @@ impl Shapes {
         }
         shapes
     }
+
+    /// These shapes and the enum of a union whose member a field picks, `path`, of its `variants` (name, the member's type).
+    pub(super) fn with_variants(mut self, path: &str, variants: &[(&str, &str)]) -> Shapes {
+        self.enums.insert(path.to_string(), variants.iter().map(|(name, ty)| (name.to_string(), ty.to_string())).collect());
+        self
+    }
 }
 
 impl Shapes {
@@ -2585,6 +2591,16 @@ const CHOICE_TESTS: [(&str, &str); 2] = [
     (crate::api::DIRECT3D_11.folder, include_str!("../harness/hostile/direct3d_11_choices.rs")),
 ];
 
+/// The test that the driver's notes of known arguments are what each argument is, by its API's folder.
+const NOTED_TESTS: [(&str, &str); 3] = [
+    (crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE.folder, include_str!("../harness/hostile/dxgi_noted.rs")),
+    (crate::api::DIRECT3D_11.folder, include_str!("../harness/hostile/direct3d_11_noted.rs")),
+    (crate::api::DIRECT3D_12.folder, include_str!("../harness/hostile/direct3d_12_noted.rs")),
+];
+
+/// The test that every method and argument is listed, or left out by name, of every hostile crate.
+const LISTED_TEST: &str = include_str!("../harness/hostile/listed.rs");
+
 /// Writes API `api`'s hostile crate under its folder, and returns the report's line.
 pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path) -> Result<String, String> {
     let g = writer.g;
@@ -2660,7 +2676,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     }
     let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     // (Only the crate's own tests make a slice.)
-    let _ = writeln!(manifest, "{MEMORY_WRITE_LOGS_DEPENDENCY}\n{ATOMIC_INVARIANT_DEPENDENCY}\n\n[dev-dependencies]\n{EXCLUSIVE_SLICE_DEPENDENCY}");
+    let _ = writeln!(manifest, "{MEMORY_WRITE_LOGS_DEPENDENCY}\n{ATOMIC_INVARIANT_DEPENDENCY}\n\n[dev-dependencies]\n{SUITE_CHECKS_PACKAGE} = {{ path = \"../../../{SUITE_CHECKS_FOLDER}\" }}\n{EXCLUSIVE_SLICE_DEPENDENCY}");
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     if lies_tested(spec.folder) {
@@ -2670,11 +2686,15 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
         std::fs::write(tests.join("effects.rs"), super::write::serialized(include_str!("../harness/hostile/effects.rs"))).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("planned.rs"), super::write::serialized(include_str!("../harness/hostile/planned.rs"))).map_err(|error| error.to_string())?;
     }
-    // The choices its driver's fuzz makes, in a test binary of its own (Direct3D 12's are in its fuzz, below).
-    if let Some((_, text)) = CHOICE_TESTS.iter().find(|(folder, _)| *folder == spec.folder) {
+    // What the crate lists and notes, each in a test binary of its own: the notes are the whole program's. (Direct3D 12's
+    // choices are in its fuzz, below.)
+    let of_this = |tests: &[(&'static str, &'static str)]| tests.iter().find(|(folder, _)| *folder == spec.folder).map(|(_, text)| (*text).to_string());
+    let listed = LISTED_TEST.replace("HOSTILE_CRATE", &format!("{}_hostile", package(spec).replace('-', "_"))).replace("API_ALIAS", &alias(spec));
+    for (file, text) in [("listed.rs", Some(listed)), ("choices.rs", of_this(&CHOICE_TESTS)), ("noted.rs", of_this(&NOTED_TESTS))] {
+        let Some(text) = text else { continue };
         let tests = folder.join("tests");
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
-        std::fs::write(tests.join("choices.rs"), format!("//! {}\n//!\n{text}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
+        std::fs::write(tests.join(file), format!("//! {}\n//!\n{text}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
     }
     // The descriptor line's API: its driver fuzzed through both glues, descriptors of every heap held at random indices.
     if writer.descriptor_kinds(api).is_some() {
@@ -3622,7 +3642,12 @@ const SUITE_ATOMIC_INVARIANT_DEPENDENCY: &str = "wcontainers-memory-write-logs-a
 fn write_suite_checks(crates: &Path) -> Result<(), String> {
     let folder = crates.join(SUITE_CHECKS_FOLDER);
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    for (file, template) in [("suite.rs", include_str!("../templates/suite_checks.rs")), ("checks_tests.rs", include_str!("../templates/suite_checks_tests.rs"))] {
+    for (file, template) in [
+        ("suite.rs", include_str!("../templates/suite_checks.rs")),
+        ("checks_tests.rs", include_str!("../templates/suite_checks_tests.rs")),
+        ("arguments.rs", include_str!("../templates/suite_arguments.rs")),
+        ("arguments_tests.rs", include_str!("../templates/suite_arguments_tests.rs")),
+    ] {
         std::fs::write(folder.join(file), format!("//! {}\n//!\n{template}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
     }
     let manifest = format!("[package]\nname = \"{SUITE_CHECKS_PACKAGE}\"\ndescription = \"The checks every conformance suite of a COM API makes on its own results.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"suite.rs\"\n\n[dependencies]\nwcontainers-component-object-model = {{ path = \"..\" }}\n\n[lints]\nworkspace = true\n");

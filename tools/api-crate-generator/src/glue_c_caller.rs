@@ -548,7 +548,7 @@ impl Writer<'_, '_> {
                 let case_place = format!("{}::{}", key.1, slot.method.name);
                 // The Mapped line's Map and Unmap: the serving glue refuses both (src/api.rs `Exception::Mapped`).
                 let serving_glued = slot.glued.as_ref().filter(|_| g.mapped_line_of(&case_place).is_none());
-                case_asks.push(!g.exceptions().any(|exception| matches!(exception, crate::api::Exception::Kept { getter } if *getter == case_place)));
+                case_asks.push(!g.exceptions().any(|exception| matches!(exception, crate::api::Exception::Kept { getter, .. } if *getter == case_place)));
                 case_makes.push(serving_glued.map(|glued| self.kinds_made(glued, g.interface_api[key])).unwrap_or_default());
                 case_riid.push(serving_glued.is_some_and(takes_riid));
                 case_object_out.push(serving_glued.is_some_and(|glued| glued.parts.iter().any(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ObjectsOut { .. }))));

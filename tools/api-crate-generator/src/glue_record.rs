@@ -849,13 +849,13 @@ impl Writer<'_, '_> {
         // A list is listed only where the calling glue calls the method through to the implementation: a method refused
         // by its form (NOT GLUED) or kept from the system by a pin (src/api.rs: never called, or answered by the glue)
         // never hands its list to an implementation, so no fuzz can reach it.
-        // Nor does the serving glue call the Mapped line's two methods, lending C no copy of its own, or a Kept line's getter,
-        // which it answers with the object it keeps.
+        // Nor does the serving glue call the Mapped line's two methods, lending C no copy of its own, or a Kept line's getter
+        // of an object it holds from the start.
         // Nor does it call a method it refuses for a part the system trusts (src/kinds.rs `Treatment::Refused`).
         let called_through = glued.is_some()
             && !matches!(self.g.treatment(place), Some(crate::emit::kinds::Treatment::Refused(_)))
             && !self.g.holds_of(place).iter().any(|hold| matches!(hold, crate::api::Hold::NotCalled { .. } | crate::api::Hold::Answers { .. }))
-            && !self.g.exceptions().any(|exception| matches!(exception, Exception::Mapped { method, until, .. } if [*method, *until].contains(&place)) || matches!(exception, Exception::Kept { getter } if *getter == place));
+            && !self.g.exceptions().any(|exception| matches!(exception, Exception::Mapped { method, until, .. } if [*method, *until].contains(&place)) || matches!(exception, Exception::Kept { getter, held_from_the_start: true } if *getter == place));
         if self.hostile.get() {
             for (name, ty) in inputs {
                 self.object_paths.borrow_mut().clear();

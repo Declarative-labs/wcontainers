@@ -10,6 +10,7 @@
 
 use std::collections::BTreeSet;
 
+use wcontainers_component_object_model_conformance::arguments::{CALLED_BY_THE_GLUE, LEFT_OUT};
 use wcontainers_direct3d_12::names::{
     ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS, ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
     ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
@@ -354,6 +355,24 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
         choices_reached(),
         listed,
         "the choices that reached the implementation are not those CHOICES lists"
+    );
+    // Nor does a call of a method left out by name reach it.
+    let left_out: Vec<&str> = LEFT_OUT
+        .iter()
+        .map(|(place, _)| *place)
+        .filter(|place| *place != CALLED_BY_THE_GLUE)
+        .collect();
+    let calls = fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &|_| {}, &|place| {
+        left_out.contains(&place)
+    });
+    assert!(calls.driven.called > 0, "no method left out was called");
+    assert_eq!(
+        left_out
+            .into_iter()
+            .filter(|place| reached(place) > 0)
+            .collect::<Vec<&str>>(),
+        Vec::<&str>::new(),
+        "a method left out reached the implementation"
     );
 }
 

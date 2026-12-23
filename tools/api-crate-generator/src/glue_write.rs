@@ -239,7 +239,7 @@ impl Writer<'_, '_> {
             None => format!("let found = {};", fail("module::<M>()", "E_FAIL")),
         };
         // A getter whose object stays the same (an exception line): answered again below from what the glue recorded.
-        let kept = self.g.exceptions().any(|exception| matches!(exception, Exception::Kept { getter } if *getter == place));
+        let kept = self.g.exceptions().any(|exception| matches!(exception, Exception::Kept { getter, .. } if *getter == place));
         let _ = writeln!(inner, "            {this_lookup}");
         // Counts past the header's range are refused before any array is read; a keep value reads none.
         let refused = if status { "Err(E_INVALIDARG)" } else { "None" };

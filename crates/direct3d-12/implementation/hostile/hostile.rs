@@ -6435,9 +6435,9 @@ pub const OBJECT_PATHS: [(&str, &str); 9] = [
     ),
 ];
 
-/// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its
-/// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach
-/// the implementation (`choices_reached`).
+/// Each part of the arguments of a method the calling glue calls through, by its method's place and its path from the
+/// argument's name down, with every choice it has: a fuzz shows exactly these reach the implementation
+/// (`choices_reached`).
 ///
 /// It leaves out, each for its reason:
 /// - which object of one kind an argument names: the driver holds one of each kind;
@@ -6449,7 +6449,9 @@ pub const OBJECT_PATHS: [(&str, &str); 9] = [
 /// - what the bytes a caller lends hold: the glue passes a view of them, whose reads and writes have tests of their own;
 /// - how many elements more than one a list has, and which of them are unlike the first;
 /// - which choices of two parts are made in one call;
-/// - a method no call of which reaches the implementation: a glue refuses it, answers it or keeps it (src/api.rs).
+/// - an export of another API, which this crate implements too: that API's own crate lists it;
+/// - a method no call of which hands the implementation its arguments: component-object-model's conformance crate names each
+///   with its reason (`arguments::LEFT_OUT`), and a test compares.
 pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET,

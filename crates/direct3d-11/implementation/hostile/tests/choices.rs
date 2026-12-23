@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use wcontainers_component_object_model_conformance::arguments::{CALLED_BY_THE_GLUE, LEFT_OUT};
 use wcontainers_direct3d_11::enumerations::Usage;
 use wcontainers_direct3d_11::names::{
     ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE, ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW,
@@ -383,5 +384,23 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     assert_eq!(
         reached, listed,
         "the choices that reached the implementation are not those CHOICES lists"
+    );
+    // Nor does a call of a method left out by name reach it.
+    let left_out: Vec<&str> = LEFT_OUT
+        .iter()
+        .map(|(place, _)| *place)
+        .filter(|place| *place != CALLED_BY_THE_GLUE)
+        .collect();
+    let calls = fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &reseed, &|place| {
+        left_out.contains(&place)
+    });
+    assert!(calls.driven.called > 0, "no method left out was called");
+    assert_eq!(
+        left_out
+            .into_iter()
+            .filter(|place| wcontainers_direct3d_11_hostile::reached(place) > 0)
+            .collect::<Vec<&str>>(),
+        Vec::<&str>::new(),
+        "a method left out reached the implementation"
     );
 }

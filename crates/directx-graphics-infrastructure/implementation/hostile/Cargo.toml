@@ -30,6 +30,7 @@ wcontainers-memory-write-logs-atomic-invariant = { path = "../../../memory-write
 
 [dev-dependencies]
 wcontainers-directx-graphics-infrastructure-conformance = { path = "../../conformance" }
+wcontainers-component-object-model-conformance = { path = "../../../component-object-model/conformance" }
 wcontainers-volatile-bytes-exclusive-slice = { path = "../../../volatile-bytes/implementation/exclusive-slice" }
 
 [lints]

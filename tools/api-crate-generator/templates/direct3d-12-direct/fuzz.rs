@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use wcontainers_direct3d_12_hostile::{
     NEVER_CROSSING, OBJECT_PATHS, Objects, Rng, choices_listed, choices_reached, fuzz, fuzz_of, live, note_choices, make_all, object_paths_reached, objects_reached, objects_reached_at, reached,
 };
+use wcontainers_component_object_model_conformance::arguments::{CALLED_BY_THE_GLUE, LEFT_OUT};
 use wcontainers_direct3d_12::names::{ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS, ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW, ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS, ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS, ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE, ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS};
 
 /// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
@@ -170,6 +171,11 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
         println!("NOT LISTED: {choice:?}");
     }
     assert_eq!(choices_reached(), listed, "the choices that reached the implementation are not those CHOICES lists");
+    // Nor does a call of a method left out by name reach it.
+    let left_out: Vec<&str> = LEFT_OUT.iter().map(|(place, _)| *place).filter(|place| *place != CALLED_BY_THE_GLUE).collect();
+    let calls = fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &|_| {}, &|place| left_out.contains(&place));
+    assert!(calls.driven.called > 0, "no method left out was called");
+    assert_eq!(left_out.into_iter().filter(|place| reached(place) > 0).collect::<Vec<&str>>(), Vec::<&str>::new(), "a method left out reached the implementation");
 }
 
 #[test]

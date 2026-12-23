@@ -3611,6 +3611,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileAuthenticatedChannel<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -3960,6 +3967,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBlendState<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -4309,6 +4323,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileBuffer<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -5353,6 +5374,13 @@ impl<A: Hostile> direct3d_11::ClassInstance for HostileClassInstance<A> {
         record(called(
             direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
         ));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
+                "",
+                "called",
+            );
+        }
         Some(HostileClassLinkage::new())
     }
     fn get_desc(&self) -> direct3d_11::structures::ClassInstanceDesc {
@@ -5394,6 +5422,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassInstance<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -5786,6 +5821,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileClassLinkage<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -6091,6 +6133,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCommandList<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -6382,6 +6431,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileComputeShader<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -6700,6 +6756,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCounter<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -7070,6 +7133,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileCryptoSession<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -7607,6 +7677,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilState<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -7921,6 +7998,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDepthStencilView<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -21753,6 +21837,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContext<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -22169,6 +22260,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDomainShader<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -22521,6 +22619,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileFence<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -22812,6 +22917,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileGeometryShader<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -23103,6 +23215,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileHullShader<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -24064,6 +24183,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileInputLayout<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -24429,6 +24555,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePixelShader<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -24749,6 +24882,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostilePredicate<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -25081,6 +25221,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileQuery<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -25452,6 +25599,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRasterizerState<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -25932,6 +26086,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileRenderTargetView<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -26246,6 +26407,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileSamplerState<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -26576,6 +26744,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileShaderResourceView<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -27565,6 +27740,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture1D<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -28705,6 +28887,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture2D<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -30122,6 +30311,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileTexture3D<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -31393,6 +31589,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileUnorderedAccessView<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -31684,6 +31887,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVertexShader<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -34779,6 +34989,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoContext<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -35111,6 +35328,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoder<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -35423,6 +35647,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoDecoderOutputView<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -37934,6 +38165,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessor<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -38368,6 +38606,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorEnumerator<A>
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -38680,6 +38925,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorInputView<A> 
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -38992,6 +39244,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileVideoProcessorOutputView<A>
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -39283,6 +39542,13 @@ impl<A: Hostile> direct3d_11::DeviceChild for HostileDeviceContextState<A> {
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
         record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        if noting() {
+            chose(
+                direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                "",
+                "called",
+            );
+        }
         Some(HostileDevice::new())
     }
     fn get_private_data(
@@ -41145,9 +41411,9 @@ pub const OBJECT_PATHS: [(&str, &str); 35] = [
     ),
 ];
 
-/// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its
-/// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach
-/// the implementation (`choices_reached`).
+/// Each part of the arguments of a method the calling glue calls through, by its method's place and its path from the
+/// argument's name down, with every choice it has: a fuzz shows exactly these reach the implementation
+/// (`choices_reached`).
 ///
 /// It leaves out, each for its reason:
 /// - which object of one kind an argument names: the driver holds one of each kind;
@@ -41159,12 +41425,15 @@ pub const OBJECT_PATHS: [(&str, &str); 35] = [
 /// - what the bytes a caller lends hold: the glue passes a view of them, whose reads and writes have tests of their own;
 /// - how many elements more than one a list has, and which of them are unlike the first;
 /// - which choices of two parts are made in one call;
-/// - a method no call of which reaches the implementation: a glue refuses it, answers it or keeps it (src/api.rs).
+/// - an export of another API, which this crate implements too: that API's own crate lists it;
+/// - a method no call of which hands the implementation its arguments: component-object-model's conformance crate names each
+///   with its reason (`arguments::LEFT_OUT`), and a test compares.
 pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE_SIZE, "", &["called"]),
     (direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE, "", &["called"]),
     (direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE, "certificate.len()", &["0", "other"]),
     (direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CHANNEL_HANDLE, "", &["called"]),
+    (direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE, "", &["called"]),
     (direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA, "", &["called"]),
     (direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA, "guid.data1", &["0", "other"]),
     (direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA, "guid.data2", &["0", "other"]),
@@ -41228,6 +41497,7 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY, "", &["called"]),
     (directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE, "", &["called"]),
     (directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE, "index", &["0", "other"]),
+    (direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE, "", &["called"]),
     (direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_DESC, "", &["called"]),
     (direct3d_11::names::ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE, "", &["called"]),
     (direct3d_11::names::ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE, "class_instance_name", &["empty", "text"]),

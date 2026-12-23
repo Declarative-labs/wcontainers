@@ -80,8 +80,14 @@ const LEFT_OUT: &str = "/// It leaves out, each for its reason:
 /// - what the bytes a caller lends hold: the glue passes a view of them, whose reads and writes have tests of their own;
 /// - how many elements more than one a list has, and which of them are unlike the first;
 /// - which choices of two parts are made in one call;
-/// - a method no call of which reaches the implementation: a glue refuses it, answers it or keeps it (src/api.rs).
+/// - an export of another API, which this crate implements too: that API's own crate lists it;
+/// - a method no call of which hands the implementation its arguments: component-object-model's conformance crate names each
+///   with its reason (`arguments::LEFT_OUT`), and a test compares.
 ";
+
+/// What shows that the choices listed reach the implementation, in the crate of an API with a driver and in one without.
+const FUZZED: &str = "a fuzz shows exactly these reach the implementation\n/// (`choices_reached`).";
+const NOT_FUZZED: &str = "this API has no library to load, so no fuzz of this\n/// crate's shows that they reach an implementation.";
 
 /// Returns the hostile crate's notes of the choices that reached it, the same in every hostile crate.
 pub(super) fn hostile_choices() -> String {
@@ -375,8 +381,10 @@ impl Writer<'_, '_> {
                 rows.push(row);
             }
         }
+        // An API of no exports has no driver, so no fuzz of its own (src/glue_hostile.rs `driver`).
+        let shown = if exports.is_empty() { NOT_FUZZED } else { FUZZED };
         format!(
-            "/// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its\n/// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach\n/// the implementation (`choices_reached`).\n///\n{LEFT_OUT}pub const CHOICES: &[(&str, &str, &[&str])] = &[\n{}];\n\n/// Each choice of an argument no call through both glues hands the implementation (src/api.rs `NEVER_CROSSES`, a pin's\n/// refusal): a fuzz shows it never reaches the implementation.\npub const NEVER_CROSSING: &[Choice] = &[\n{}];\n",
+            "/// Each part of the arguments of a method the calling glue calls through, by its method's place and its path from the\n/// argument's name down, with every choice it has: {shown}\n///\n{LEFT_OUT}pub const CHOICES: &[(&str, &str, &[&str])] = &[\n{}];\n\n/// Each choice of an argument no call through both glues hands the implementation (src/api.rs `NEVER_CROSSES`, a pin's\n/// refusal): a fuzz shows it never reaches the implementation.\npub const NEVER_CROSSING: &[Choice] = &[\n{}];\n",
             rows.concat(),
             never_rows.into_iter().collect::<String>()
         )
@@ -385,7 +393,7 @@ impl Writer<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, LEFT_OUT, UNLIKE, UNLIKE_LAST};
+    use super::{Choice, FUZZED, LEFT_OUT, NOT_FUZZED, UNLIKE, UNLIKE_LAST, Writer};
     use crate::emit::glue::hostile::Shapes;
     use crate::emit::glue::{with_writer_of, with_writer_of_no_api};
     use crate::rust_types;
@@ -394,13 +402,14 @@ mod tests {
     const PLACE: &str = "PLACE";
     const PART: &str = "part";
 
-    /// Returns made-up shapes: a structure, a C union, a structure of an address and an enumeration.
+    /// Returns made-up shapes: a structure, a C union, a structure of an address, a union a field picks and an enumeration.
     fn shapes() -> Shapes {
         let mut shapes = Shapes::of_structures(&[
             ("a::structures::Pair", &[("wide", rust_types::BOOL), ("mode", "a::enumerations::Mode")], false),
             ("a::structures::Either", &[("x", rust_types::U32), ("y", rust_types::F32)], true),
             ("a::structures::View", &[("at", "Address"), ("size", rust_types::U32)], false),
-        ]);
+        ])
+        .with_variants("a::structures::Picked", &[("Whole", "a::structures::Pair"), ("Number", rust_types::U32)]);
         shapes.newtypes.insert("a::enumerations::Mode".to_string());
         shapes
     }
@@ -411,14 +420,17 @@ mod tests {
     /// Returns what a method taking `ty` lists, and what fails.
     fn listed(ty: &str) -> (Vec<Choice>, Vec<String>) {
         let mut answer = (Vec::new(), Vec::new());
-        with_writer_of_no_api(|writer| {
-            *writer.shapes.borrow_mut() = shapes();
-            let mut choices = Vec::new();
-            writer.noted_choices(PLACE, &[(PART.to_string(), ty.to_string())], &mut choices);
-            assert_eq!(choices.remove(0), (String::new(), vec!["called".to_string()]), "the call itself first");
-            answer = (choices, writer.failures.borrow().clone());
-        });
+        with_writer_of_no_api(|writer| answer = listed_by(writer, ty));
         answer
+    }
+
+    /// Returns `listed`, by `writer`.
+    fn listed_by(writer: &Writer<'_, '_>, ty: &str) -> (Vec<Choice>, Vec<String>) {
+        *writer.shapes.borrow_mut() = shapes();
+        let mut choices = Vec::new();
+        writer.noted_choices(PLACE, &[(PART.to_string(), ty.to_string())], &mut choices);
+        assert_eq!(choices.remove(0), (String::new(), vec!["called".to_string()]), "the call itself first");
+        (choices, writer.failures.borrow().clone())
     }
 
     /// Returns rows of (what follows the argument's name, its choices) as `noted_choices` lists them.
@@ -432,7 +444,7 @@ mod tests {
     fn each_form_of_argument_lists_what_it_may_be() {
         let numbers: &[&str] = &["0", "other"];
         let lengths: &[&str] = &["0", "1", "more"];
-        let forms: [(&str, Rows<'_>); 19] = [
+        let forms: [(&str, Rows<'_>); 22] = [
             (rust_types::U32, &[("", numbers)]),
             (rust_types::I64, &[("", numbers)]),
             (rust_types::F32, &[("", numbers)]),
@@ -451,11 +463,40 @@ mod tests {
             ("Option<&[f32; 4]>", &[("", &["given", "none"]), ("[]", &[UNLIKE]), ("[]", numbers)]),
             ("Option<component_object_model::structures::HeldBytesMut<'_, impl VolatileBytesMut>>", &[("", &["given", "none"]), (".len()", numbers)]),
             ("a::Descriptor<'_, Self::Api>", &[(".index", numbers)]),
+            ("a::structures::Picked<'_, Self::Api>", &[("", &["Whole", "Number"]), (".Whole.wide", &["false", "true"]), (".Whole.mode", numbers), (".Number", numbers)]),
+            ("&[Option<u32>]", &[(".len()", lengths), ("[]", &[UNLIKE]), ("[]", &["given", "none"]), ("[]", numbers)]),
+            ("Vec<Option<std::ffi::CString>>", &[(".len()", lengths), ("[]", &[UNLIKE]), ("[]", &["none", "empty", "text"])]),
             ("a::structures::View<a::GpuAddress<'_, Self::Api>>", &[(".at.resource", &[UNLIKE_LAST]), (".at.offset", numbers), (".size", numbers)]),
         ];
         for (ty, expected) in forms {
             assert_eq!(listed(ty), (rows(expected), Vec::new()), "{ty}");
         }
+    }
+
+    /// Checks that a reference of several kinds lists each kind of object that is one, as d3d11.h derives them.
+    ///
+    /// A counter, a query and a predicate (a query of its own interface) are each an `ID3D11Asynchronous`, and a list of
+    /// such references may hold none.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_reference_of_several_kinds_lists_each() {
+        with_writer_of(crate::api::by_name("direct3d-11").expect("the set"), |writer| {
+            let kinds: &[&str] = &["direct3d_11::Counter", "direct3d_11::Predicate", "direct3d_11::Query"];
+            assert_eq!(listed_by(writer, "direct3d_11::AsynchronousRef<'_, Self::Api>"), (rows(&[("", kinds)]), Vec::new()));
+            let list = rows(&[(".len()", &["0", "1", "more"]), ("[]", &[UNLIKE]), ("[]", &["given", "none"]), ("[]", kinds)]);
+            assert_eq!(listed_by(writer, "&[Option<direct3d_11::AsynchronousRef<'_, Self::Api>>]"), (list, Vec::new()));
+        });
+    }
+
+    /// Checks that a list says a fuzz shows its choices only in the crate of an API whose library the driver loads.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn only_an_api_with_a_library_says_a_fuzz_shows_its_choices() {
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        with_writer_of(apis, |writer| {
+            let said: Vec<(&str, bool, bool)> = apis.iter().enumerate().map(|(at, api)| (api.folder, writer.choices_table(at))).map(|(folder, table)| (folder, table.contains(FUZZED), table.contains(NOT_FUZZED))).collect();
+            assert_eq!(said, [("component-object-model", false, true), ("direct3d-common", false, true), ("directx-graphics-infrastructure", true, false), ("direct3d-11", true, false)]);
+        });
     }
 
     /// Checks that any type of no form fails generation, with the type and the part named.

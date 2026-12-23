@@ -2,6 +2,8 @@
 //! each a function of the lines the drives noted alone, so that every condition in them is tested on lines made to decide
 //! it (checks_tests.rs). One source for every suite.
 
+pub mod arguments;
+
 /// What the text of a line of what the implementation received holds after its label.
 pub const RECEIVED: &str = ": the implementation received ";
 
