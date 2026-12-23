@@ -1946,6 +1946,63 @@ mod tests {
         crate::validate(&module).expect("the module validates");
     }
 
+    /// A DXIL pixel program's coverage, an array of one in SPIR-V, is one word on both sides: `ps_modes` adds the mask it
+    /// is given to its colour, and `msaa.ps_coverage` gives a mask of its position beside a colour, whatever else its
+    /// body does first.
+    #[test]
+    fn a_pixel_programs_coverage_is_one_word_in_and_out() {
+        use crate::evaluator::{End, Machine, Value, f, parts, u};
+        let run = |bytes: &[u8], coverage: u32, x: f32, y: f32| -> Vec<u32> {
+            let made = crate::convert(crate::Source::Dxil(bytes), &VariantKey::default(), None);
+            let made = made.expect("converts");
+            let module = &made.modules[0].module;
+            let given = |ty: Handle<Type>, binding: &Option<Binding>| -> Value {
+                match (binding, &module.types[ty].inner) {
+                    (Some(Binding::BuiltIn(BuiltIn::Position { .. })), _) => {
+                        parts(f, &[x, y, 0.0, 1.0])
+                    }
+                    (Some(Binding::BuiltIn(BuiltIn::SampleMask)), _) => u(coverage),
+                    (_, inner) => zeros(inner),
+                }
+            };
+            let mut arguments = Vec::new();
+            for a in &module.entry_points[0].function.arguments {
+                arguments.push(match &module.types[a.ty].inner {
+                    TypeInner::Struct { members, .. } => {
+                        let members = members.iter().map(|m| given(m.ty, &m.binding));
+                        Value::Parts(members.collect())
+                    }
+                    _ => given(a.ty, &a.binding),
+                });
+            }
+            match Machine::new(module).enter(arguments) {
+                End::Returned(Some(v)) => v.words(),
+                _ => panic!("no value"),
+            }
+        };
+        fn zeros(inner: &TypeInner) -> Value {
+            match *inner {
+                TypeInner::Scalar(s) => Value::Scalar(s.kind, [0; crate::evaluator::LANES]),
+                TypeInner::Vector { size, scalar } => {
+                    let one = Value::Scalar(scalar.kind, [0; crate::evaluator::LANES]);
+                    Value::Parts(alloc::vec![one; size as usize])
+                }
+                ref other => panic!("{other:?}"),
+            }
+        }
+        let modes = include_bytes!("../tests/linux/ps_modes.dxil");
+        for mask in [0u32, 1, 5, 0xf] {
+            // Beside the position's w, one.
+            let want = [0.0, 0.0, 0.0, 1.0].map(|w| (mask as f32 + w).to_bits());
+            assert_eq!(run(modes, mask, 0.0, 0.0), want, "{mask}");
+        }
+        let written = include_bytes!("../../graphics-test/shaders/dxil/msaa.ps_coverage.dxil");
+        for (x, y) in [(0.5f32, 0.5f32), (8.5, 0.5), (40.5, 17.5), (120.5, 3.5)] {
+            let mask = ((x as u32 / 8) + (y as u32 / 8)) & 0xf;
+            assert_eq!(run(written, 0, x, y), [0, 0, 0, 0, mask], "{x} {y}");
+        }
+    }
+
     /// A packed half keeps its float's sign and size; a finite float past the range is the range's end on its side, an
     /// infinity stays one, and a not-a-number is one.
     #[test]

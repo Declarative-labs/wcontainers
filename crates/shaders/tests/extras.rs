@@ -124,3 +124,59 @@ fn a_geometry_programs_replay_form_is_a_vertex_program_on_the_dxil_route() {
     };
     assert_eq!(stage(&replay), ShaderStage::Vertex);
 }
+
+/// The pixel programs of `tests/own` that both of Microsoft's compilers built, each converted by its own route.
+fn both_builds() -> Vec<(String, [Result<wcontainers_shaders::Converted, String>; 2])> {
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/own");
+    let mut names: Vec<String> = std::fs::read_dir(&own)
+        .expect("tests/own")
+        .filter_map(|f| f.expect("a file").file_name().into_string().ok())
+        .filter_map(|f| Some(f.strip_suffix(".dxbc")?.to_owned()))
+        .filter(|n| n.starts_with("ps_") && own.join(format!("{n}.dxil")).exists())
+        .collect();
+    names.sort();
+    let made = |name: &String| {
+        ["dxbc", "dxil"].map(|build| {
+            let bytes = std::fs::read(own.join(format!("{name}.{build}"))).expect("the bytes");
+            let source = match build {
+                "dxbc" => Source::Dxbc(&bytes),
+                _ => Source::Dxil(&bytes),
+            };
+            convert(source, &VariantKey::default(), None).map_err(|e| e.to_string())
+        })
+    };
+    names.iter().map(|n| (n.clone(), made(n))).collect()
+}
+
+/// Both routes ask the same of the pipeline for one source.
+#[test]
+fn both_builds_of_a_pixel_program_ask_the_same_of_the_pipeline() {
+    let mut compared = 0;
+    for (name, builds) in both_builds() {
+        if let [Ok(a), Ok(b)] = builds {
+            assert_eq!(a.reflection.extras, b.reflection.extras, "{name}");
+            compared += 1;
+        }
+    }
+    assert!(compared > 40, "{compared}");
+}
+
+/// Direct3D takes a derivative wherever a program asks for one, which WGSL allows only where told: every program's text
+/// says so.
+#[test]
+fn derivatives_may_be_taken_anywhere_on_both_routes() {
+    for (name, builds) in both_builds() {
+        for made in builds.into_iter().flatten() {
+            let m = &made.modules[0];
+            let flags = naga::back::wgsl::WriterFlags::empty();
+            let text = naga::back::wgsl::write_string(&m.module, &m.info, flags);
+            let text = text.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let off = "diagnostic(off, derivative_uniformity);";
+            assert!(
+                text.contains(off),
+                "{name}: {}",
+                &text[..200.min(text.len())]
+            );
+        }
+    }
+}
