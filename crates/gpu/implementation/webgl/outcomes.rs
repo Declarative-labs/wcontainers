@@ -4822,6 +4822,12 @@ fn every_object_destroyed_leaves_nothing_in_gl() {
 fn passes_without_attachments_hold_the_storage_of_a_few_sizes() {
     let mut b = recorded();
     let kept = crate::MOST_EMPTY_PASSES as u32;
+    // Framebuffers of other passes come first, so that no name of one is that of the storage made with it.
+    let others = [(); 3].map(|()| layer_target(&mut b, Format::Rgba8Unorm, 1));
+    for (_, v) in &others {
+        b.begin_pass(&colour_pass(v, None));
+        b.end_pass();
+    }
     let mut run = |width: u32| {
         let pass = PassDesc {
             colors: Default::default(),
@@ -4838,17 +4844,30 @@ fn passes_without_attachments_hold_the_storage_of_a_few_sizes() {
             b.end_pass();
         })
     };
-    let most = 3 * kept + 1;
+    let most = 3 * kept + 2;
     let mut all = Vec::new();
-    // Each size once, the last again, which is still kept, and the first again, which went long ago.
-    for (width, made) in (1..=most).map(|w| (w, 1)).chain([(most, 0), (1, 1)]) {
+    let mut drawn = Vec::new();
+    // Each size once, the last two again, which are still kept, and the first again, which went long ago.
+    for (width, made) in (1..=most)
+        .map(|w| (w, 1))
+        .chain([(most - 1, 0), (most, 0), (1, 1)])
+    {
         let calls = run(width);
         let named = count(&calls, "gen_framebuffers(");
         assert_eq!(named, made, "{width}: {calls:?}");
+        let bound = format!("bind_framebuffer({}, ", gles::DRAW_FRAMEBUFFER);
+        let into = calls.iter().rfind(|c| c.starts_with(&bound));
+        drawn.push((width, into.expect("a framebuffer").clone()));
         all.extend(calls);
         for (kind, held) in left_in_gl(&all) {
-            assert!(held <= i64::from(kept), "{width}: {held} {kind}");
+            assert!(held <= i64::from(kept) + 3, "{width}: {held} {kind}");
         }
+    }
+    // A size still kept is drawn into the framebuffer made for it.
+    for width in [most - 1, most] {
+        let of: Vec<_> = drawn.iter().filter(|(w, _)| *w == width).collect();
+        assert_eq!(of.len(), 2);
+        assert_eq!(of[0], of[1]);
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }

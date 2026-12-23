@@ -1499,7 +1499,7 @@ fn only_a_formats_own_integer_twin_decodes_it() {
 }
 
 /// A count summed on the GPU alone is copied there into the front's buffer, and nothing is read back; one with a
-/// part counted on the host is read back and written whole.
+/// part counted on the host is read back and written whole, both parts together, as its end gives it.
 #[test]
 fn a_count_summed_on_the_gpu_alone_is_copied_there() {
     use crate::occlusion::OcclusionCounter;
@@ -1514,6 +1514,7 @@ fn a_count_summed_on_the_gpu_alone_is_copied_there() {
         };
         r.create_buffer(&desc).unwrap()
     });
+    r.write_buffer(&sum, 0, &7u64.to_le_bytes(), WriteMode::Ordered);
     let mut counter = OcclusionCounter {
         sum_buffer: Some(sum),
         on_gpu: true,
@@ -1532,4 +1533,9 @@ fn a_count_summed_on_the_gpu_alone_is_copied_there() {
     assert!(read.contains(&"read_back 1".into()), "{read:?}");
     let written = "write_buffer 2 8 bytes Ordered".into();
     assert_eq!(read.last(), Some(&written));
+    assert_eq!(r.buffers[dst as usize][8..], 12u64.to_le_bytes());
+    counter.running = true;
+    counter.sum = 5;
+    let ended = counter.end(&mut r, &mut PassTracker::default());
+    assert_eq!(ended, Ok(12));
 }
