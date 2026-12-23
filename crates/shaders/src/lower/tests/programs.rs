@@ -11,6 +11,7 @@ use wcontainers_gpu::format::Format;
 
 mod geometry;
 mod hull;
+mod views;
 
 const VOID: Ty = Ty {
     dims: Vec::new(),
@@ -1282,6 +1283,8 @@ fn up_to_eight_float_distances_are_taken() {
             // The common form has no distances in a pixel program: the variant's rewrites, after the
             // lowering, read them from the linked values.
             let (m, _) = taken.made(&reads);
+            // Every declaration's distances are one argument.
+            assert_eq!(m.entry_points[0].function.arguments.len(), 1);
             let mut machine = Machine::new(&m);
             machine.enter(arguments(&m, |_| parts(f, &distances)));
             let mut held = Vec::new();
