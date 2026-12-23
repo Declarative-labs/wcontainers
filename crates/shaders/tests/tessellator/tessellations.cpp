@@ -103,6 +103,18 @@ int main(int, char** argv) {
       patch(f, 1, partitioning, 2 + n % 2, one);
     }
     for (uint32_t output = 0; output < 4; output++) {
+      // Patches at factor one or below, and with one factor past it, which are cut apart from the others.
+      const float least[][6] = {
+        { 1, 1, 1, 1, 1, 1 }, { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f }, { 1, 1, 1, 1, 0, -1 }, { 1, 1, 1, 1, NAN, 1 },
+        { 1, 1, 1, 1, 1, NAN }, { 1, 1, 1, 1, 1.5f, 1 }, { 1, 1, 1, 1, 1, 1.5f }, { 1, 1, 1, 1, 1.5f, 1.5f },
+        { 1.5f, 1, 1, 1, 1, 1 }, { 1, 1.5f, 1, 1, 1, 1 }, { 1, 1, 1.5f, 1, 1, 1 }, { 1, 1, 1, 1.5f, 1, 1 },
+        { 2, 2, 2, 2, 1, 1 }, { 2, 2, 2, 2, 2, 2 }, { 3, 3, 3, 3, 1, 4 }, { 3, 3, 3, 3, 4, 1 },
+      };
+      for (const float (&v)[6] : least) {
+        patch(f, 1, partitioning, output, v);
+        const float triangle[6] = { v[0], v[1], v[2], 0, v[4], 0 };
+        patch(f, 0, partitioning, output, triangle);
+      }
       for (int k = 0; k < 40; k++) {
         float v[6] = { factor(7), factor(7), factor(7), factor(7), inner(7), inner(7) };
         if (output < 2) patch(f, 2, partitioning, output, v);

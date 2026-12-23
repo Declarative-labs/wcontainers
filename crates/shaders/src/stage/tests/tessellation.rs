@@ -18,6 +18,9 @@ const WRITTEN: u32 = 2;
 const COUNTS: usize = tess::COUNTS_BASE as usize;
 const INDICES: usize = tess::INDEX_HEADER as usize;
 
+/// The place of the patch made among those of its draw.
+const PATCH: usize = 5;
+
 struct Patch {
     domain: u32,
     partitioning: u32,
@@ -58,26 +61,26 @@ fn hashed(words: impl Iterator<Item = u32>) -> u64 {
     })
 }
 
-/// What the tessellator leaves of `patch`, the second of two patches of a draw whose first is culled: its points,
-/// each with the patch's number and its number in the instance, and its indices from the draw's first of its points.
-/// Its points and indices go after `before` of each.
+/// What the tessellator leaves of `patch`, the last of six patches of a draw of two instances of three whose others are
+/// culled: its points, each with the patch's number and its number in the instance, and its indices from the draw's
+/// first of its points. Its points and indices go after `before` of each.
 fn made(program: &Module, patch: &Patch, rotate: u32, before: u32) -> (Vec<[u32; 4]>, Vec<u32>) {
     // The hull stage's header says how many words a patch's record has and where its factors start in it.
     let mut hull = alloc::vec![77; tess::HEADER_WORDS as usize];
     hull[tess::PATCH_WORDS as usize] = 8;
     hull[tess::FACTOR_BASE as usize] = 2;
-    hull.extend([0; 8]);
+    hull.extend([0; 8 * PATCH]);
     hull.extend([66, 66]);
     hull.extend(patch.factors);
     let run = |mode: u32, counts: &[u32]| {
         let mut machine = Machine::new(program);
         let values = [
-            2,
+            PATCH as u32 + 1,
             mode,
             patch.domain,
             patch.partitioning,
             patch.output,
-            1,
+            3,
             rotate,
             0,
         ];
@@ -89,15 +92,19 @@ fn made(program: &Module, patch: &Patch, rotate: u32, before: u32) -> (Vec<[u32;
         machine.set("points", Value::Parts(points));
         let indices = alloc::vec![u32::MAX; INDICES + (before + patch.indices + 1) as usize];
         machine.set("indices", parts(u, &indices));
-        machine.enter(alloc::vec![parts(u, &[1, 0, 0]), u(1)]);
+        // The invocation after the last patch's does nothing.
+        for place in [PATCH as u32, PATCH as u32 + 1] {
+            machine.enter(alloc::vec![parts(u, &[place, 0, 0]), u(place)]);
+        }
         ["counts", "points", "indices"].map(|name| machine.global(name).words())
     };
-    let unset = [9; COUNTS + 4];
+    const OWN: usize = COUNTS + 2 * PATCH;
+    let unset = [9; OWN + 4];
     let [counts, ..] = run(COUNTED, &unset);
-    assert_eq!(counts[COUNTS + 2..], [patch.points, patch.indices]);
-    assert_eq!(counts[..COUNTS + 2], unset[..COUNTS + 2]);
+    assert_eq!(counts[OWN..], [patch.points, patch.indices, 9, 9]);
+    assert_eq!(counts[..OWN], unset[..OWN]);
     let mut placed = unset;
-    placed[COUNTS + 2..].copy_from_slice(&[before, INDICES as u32 + before]);
+    placed[OWN..OWN + 2].copy_from_slice(&[before, INDICES as u32 + before]);
     let [_, points, indices] = run(WRITTEN, &placed);
     let points = points.as_chunks::<4>().0;
     let own = before as usize..(before + patch.points) as usize;
@@ -136,7 +143,11 @@ fn check(domain: u32) {
             )
         };
         let (points, indices) = made(&program, patch, 0, before);
-        assert!(points.iter().all(|p| p[2..] == [1, 0]), "{}", what());
+        assert!(
+            points.iter().all(|p| p[2..] == [PATCH as u32, 2]),
+            "{}",
+            what()
+        );
         let places = points.iter().flat_map(|p| [p[0], p[1]]);
         let hash = hashed(places.chain(indices.iter().map(|i| i - before)));
         assert_eq!(hash, patch.hash, "{}", what());
