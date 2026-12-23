@@ -15,11 +15,12 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::c_types;
-use crate::cheader::{CParam, ENUM_PREFIX, Header, NAME_LIST_SEPARATOR, NESTED_NAME_SEPARATOR, STRUCT_PREFIX, UNION_PREFIX, WORD_SEPARATOR};
-use crate::complete::TESTS_FOLDER;
+use crate::cheader::{CParam, ENUM_PREFIX, Header, NESTED_NAME_SEPARATOR, STRUCT_PREFIX, UNION_PREFIX, WORD_SEPARATOR};
 use crate::gallium::{COUNTED, SHADER_STAGE};
 use crate::gallium_interface::{COLOR_UNION, COLOR_WORDS, GL_SHADER_STAGE, HANDLE_KINDS, client_memory, declared_type, field_name, kinds_named, left_out, number, type_name};
-use crate::rust_types::{self, GROUP_CLOSE, GROUP_OPEN};
+use crate::names::NAME_LIST_SEPARATOR;
+use crate::rust_types::{self, GROUP_CLOSE, GROUP_OPEN, INDENT};
+use crate::tree::TESTS_FOLDER;
 use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 
 /// The first line of every file written.
@@ -92,7 +93,6 @@ const COPIED_TO: &str = "out->";
 /// The depth outside every loop.
 const OUTERMOST: usize = 0;
 /// One level of indentation in the text written.
-const INDENT: &str = "    ";
 /// Rust's signed integers a bit-field may be read into, which no width checks (C extends the sign).
 const SIGNED: [&str; 4] = [rust_types::I8, rust_types::I16, rust_types::I32, rust_types::I64];
 /// The answers flat.c's `wc_flat_layout` gives of each field.

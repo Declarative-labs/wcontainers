@@ -11,9 +11,9 @@ use windows_metadata::reader::TypeIndex;
 use crate::api::{Api, Exception};
 use crate::mapping::Row;
 use crate::metadata::{self, Field, Interface, Literal, Method, Param, Record, RecordKind, attribute_named};
-use crate::names;
-use crate::rust_types;
-use crate::tree::{CRATES_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
+use crate::names::{self, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_SUFFIX};
+use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, INDENT, RECEIVER, UNIT};
+use crate::tree::{CRATES_FOLDER, IMPLEMENTATIONS_FOLDER, INTERFACE_FILE, MANIFEST_FILE, RUST_EXTENSION, TESTS_FOLDER};
 
 #[path = "glue.rs"]
 mod glue;
@@ -437,7 +437,7 @@ fn newest_of(members: &[Key], has_version: impl Fn(&Key) -> bool) -> Result<Key,
     let newest: Vec<&Key> = members.iter().filter(|member| !has_version(member)).collect();
     match newest.as_slice() {
         [one] => Ok((*one).clone()),
-        _ => Err(format!("KIND: {} newest versions ({}); a kind is one chain of versions", newest.len(), newest.iter().map(|key| key.1.as_str()).collect::<Vec<_>>().join(", "))),
+        _ => Err(format!("KIND: {} newest versions ({}); a kind is one chain of versions", newest.len(), newest.iter().map(|key| key.1.as_str()).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR))),
     }
 }
 
@@ -642,7 +642,7 @@ impl<'a> Generator<'a> {
 
     /// Names the length of an array whose count the header fixes, as a constant of the crate.
     fn length_constant(&self, at: At<'_>, method: &Method, param: &Param, length: i128, place: &str) -> String {
-        let owner = place.split("::").next().unwrap_or("");
+        let owner = place.split(PATH_SEPARATOR).next().unwrap_or("");
         let trait_name = self.trait_names.iter().find(|(k, _)| k.1 == owner).map(|(_, name)| name.clone()).unwrap_or_default();
         let name = format!(
             "{}_{}_{}_LENGTH",
@@ -895,7 +895,7 @@ impl<'a> Generator<'a> {
     /// the value of the enumeration its making method's description's `Type` field is of; none when no constant has it.
     fn heap_type_constant(&self, heap_type: i32) -> Option<String> {
         let Some(Exception::Descriptors { made_by, desc, .. }) = self.descriptors_line() else { return None };
-        let (interface, method) = made_by.split_once("::")?;
+        let (interface, method) = made_by.split_once(PATH_SEPARATOR)?;
         let method = self.read.interfaces.iter().find(|(k, _)| k.1 == interface)?.1.methods.iter().find(|m| m.name == method)?;
         let (inner, _, _) = pointee(&method.params.iter().find(|p| p.name == *desc)?.ty)?;
         let record = self.read.records.get(&named(inner)?)?;
@@ -1098,7 +1098,7 @@ impl<'a> Generator<'a> {
         match ty {
             Type::ArrayFixed(inner, length) => {
                 self.count(Row::FixedArrayField);
-                let c_name = place.rsplit('.').take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("::");
+                let c_name = place.rsplit('.').take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(PATH_SEPARATOR);
                 let mut name: String = c_name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
                 while name.contains("__") {
                     name = name.replace("__", "_");
@@ -1207,7 +1207,7 @@ impl<'a> Generator<'a> {
             ([only], Some(_)) => (self.kind_type(*only, at), Row::ObjectOut),
             ([], _) => {
                 self.unmapped(Row::Unmapped, format!("{place}: no object kind is an {}", interface_key.1));
-                ("()".to_string(), Row::BaseObjectOut)
+                (UNIT.to_string(), Row::BaseObjectOut)
             }
             _ => {
                 self.needs_object.borrow_mut().insert(interface_key.clone());
@@ -1226,11 +1226,11 @@ impl<'a> Generator<'a> {
             ([only], Some(_)) => (format!("&{}", self.kind_type(*only, at)), Row::ObjectIn),
             ([], _) => {
                 self.unmapped(Row::Unmapped, format!("{place}: no object kind is an {}", interface_key.1));
-                ("()".to_string(), Row::Unmapped)
+                (UNIT.to_string(), Row::Unmapped)
             }
             _ => {
                 self.needs_ref.borrow_mut().insert(interface_key.clone());
-                (format!("{}<'_, {}>", self.enum_path(interface_key, "Ref", at.api), at.api_type), Row::BaseObjectIn)
+                (format!("{}<'_, {}>", self.enum_path(interface_key, REFERENCE_SUFFIX, at.api), at.api_type), Row::BaseObjectIn)
             }
         }
     }
@@ -1358,10 +1358,10 @@ impl<'a> Generator<'a> {
         returned.extend(outputs);
         let value = match returned.len() {
             1 => returned.remove(0),
-            _ => format!("({})", returned.join(", ")),
+            _ => format!("({})", returned.join(NAME_LIST_SEPARATOR)),
         };
         // A not-yet exception line: `true` for S_OK, `false` for its status of success (nothing written).
-        let value = if status && value == "()" && self.not_yet_of(place).is_some() {
+        let value = if status && value == UNIT && self.not_yet_of(place).is_some() {
             rust_types::BOOL.to_string()
         } else {
             value
@@ -1555,7 +1555,7 @@ impl<'a> Generator<'a> {
         let (inputs, result) = self.signature(method, at, place);
         let name = names::escaped(names::snake_case(&method.name));
         if let Some(link) = documentation(&method.attributes) {
-            out.push_str(&doc_line("    ", &method.name, Some(&link)));
+            out.push_str(&doc_line(INDENT, &method.name, Some(&link)));
         }
         if let Some(not_yet) = self.not_yet_of(place) {
             let _ = writeln!(out, "    ///\n    /// Answers `true` for S_OK, the data written, and `false` for {not_yet:#x} (S_FALSE), not yet ready and nothing written.");
@@ -1563,11 +1563,11 @@ impl<'a> Generator<'a> {
         if inputs.len() > 6 {
             let _ = writeln!(out, "    #[allow(clippy::too_many_arguments, reason = \"the method's own parameters, one to one (MAPPING.md)\")]");
         }
-        let mut parameters = String::from("&self");
+        let mut parameters = String::from(RECEIVER);
         for (input, rust) in &inputs {
             let _ = write!(parameters, ", {input}: {rust}");
         }
-        if result == "()" {
+        if result == UNIT {
             let _ = writeln!(out, "    fn {name}({parameters});");
         } else {
             let _ = writeln!(out, "    fn {name}({parameters}) -> {result};");
@@ -1588,7 +1588,7 @@ impl<'a> Generator<'a> {
         let interface = &self.read.interfaces[interface_key];
         let api = self.interface_api[interface_key];
         let name = &self.trait_names[interface_key];
-        let at = At { api, api_type: "Self::Api" };
+        let at = At { api, api_type: API_OF_AN_OBJECT };
         let methods: Vec<&Method> = interface.methods.iter().collect();
         self.shared_error_allow(&methods, out);
         if let Some(link) = documentation(&interface.attributes) {
@@ -1649,7 +1649,7 @@ impl<'a> Generator<'a> {
             let _ = writeln!(out, "    /// src/api.rs).");
             let _ = writeln!(out, "    type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;");
         }
-        let at = At { api, api_type: "Self" };
+        let at = At { api, api_type: API_ITSELF };
         let mut first = true;
         for function in &functions {
             if first {
@@ -1692,7 +1692,7 @@ impl<'a> Generator<'a> {
             .needs_ref
             .borrow()
             .iter()
-            .map(|k| (k.clone(), "Ref"))
+            .map(|k| (k.clone(), REFERENCE_SUFFIX))
             .chain(self.needs_object.borrow().iter().map(|k| (k.clone(), "Object")))
         {
             if self.interface_api[&interface_key] != api {
@@ -1701,7 +1701,7 @@ impl<'a> Generator<'a> {
             let name = format!("{}{suffix}", self.trait_names[&interface_key]);
             let top = self.top_name(api);
             let at = At { api, api_type: "A" };
-            let borrowed = suffix == "Ref";
+            let borrowed = suffix == REFERENCE_SUFFIX;
             let _ = writeln!(out, "/// An `{}*`: one of the kinds of object that are one.", interface_key.1);
             if borrowed {
                 let _ = writeln!(out, "pub enum {name}<'a, A: {top}> {{");
@@ -2045,7 +2045,7 @@ fn guid_text(guid: metadata::Guid, path: &str) -> String {
         guid.data1,
         guid.data2,
         guid.data3,
-        bytes.join(", ")
+        bytes.join(NAME_LIST_SEPARATOR)
     )
 }
 
@@ -2180,7 +2180,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
     }
     // A root whose subtree never names Self::Api holds no `type Api`: no caller would ever see it.
     for root in trait_texts.keys().filter(|k| generator.chain_root(k) == **k).cloned().collect::<Vec<_>>() {
-        let uses = trait_texts.iter().any(|(k, text)| generator.chain_root(k) == root && text.contains("Self::Api"));
+        let uses = trait_texts.iter().any(|(k, text)| generator.chain_root(k) == root && text.contains(API_OF_AN_OBJECT));
         if !uses {
             let api = generator.interface_api[&root];
             let line = format!("    type Api: {};\n", generator.top_name(api));
@@ -2308,7 +2308,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         } else {
             interface
         };
-        std::fs::write(folder.join("interface.rs"), with_imports(apis, api, spec.summary, &interface)).map_err(|error| error.to_string())?;
+        std::fs::write(folder.join(INTERFACE_FILE), with_imports(apis, api, spec.summary, &interface)).map_err(|error| error.to_string())?;
         let mut manifest = String::new();
         let _ = writeln!(manifest, "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n", package(spec));
         let _ = writeln!(manifest, "[lib]\npath = \"interface.rs\"\n");
@@ -2364,7 +2364,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
             report.push_str(&glue::write_served(&writer, api, &folder)?);
             // Direct3D 11's recorder carries the hand-written tests of the recorders.
             if spec.folder == "direct3d-11" {
-                let tests = folder.join(IMPLEMENTATIONS_FOLDER).join("recorder").join("tests");
+                let tests = folder.join(IMPLEMENTATIONS_FOLDER).join("recorder").join(TESTS_FOLDER);
                 std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
                 for (name, text) in RECORDER_TESTS {
                     // A file whose tests share the recorders' logs and the counts of objects alive declares the guard
@@ -2392,7 +2392,7 @@ fn generate_over(read: metadata::Namespaces, apis: &[&Api], out: &Path, writes_g
         }
         let mut glued = writer.glued.borrow().clone();
         glued.sort();
-        let _ = writeln!(report, "GLUED {} (the serving glue's entry or export calls the implementation): {}", glued.len(), glued.join(", "));
+        let _ = writeln!(report, "GLUED {} (the serving glue's entry or export calls the implementation): {}", glued.len(), glued.join(NAME_LIST_SEPARATOR));
         // Every method the serving glue does not carry, with what each glue wrote for it, from the record kept as their
         // text was written (src/glue.rs `Outcome`): the report and the glue cannot disagree.
         let outcomes = writer.outcomes.borrow().clone();
@@ -2485,7 +2485,7 @@ fn format_written(out: &Path) -> Result<(), String> {
             let path = entry.map_err(|error| error.to_string())?.path();
             if path.is_dir() {
                 folders.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
+            } else if path.extension().is_some_and(|extension| extension == RUST_EXTENSION) {
                 files.push(path);
             }
         }
@@ -2535,8 +2535,8 @@ fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
             let path = entry.path();
             if path.is_dir() {
                 folders.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                if path.starts_with(folder.join("tests")) || tests.contains(&path) {
+            } else if path.extension().is_some_and(|extension| extension == RUST_EXTENSION) {
+                if path.starts_with(folder.join(TESTS_FOLDER)) || tests.contains(&path) {
                     tests.push(path);
                 } else {
                     library.push(path);

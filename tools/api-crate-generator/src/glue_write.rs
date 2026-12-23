@@ -6,12 +6,12 @@ use std::path::Path;
 
 use super::{BYTES_HELPERS, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, MEMORY_WRITER_IMPORT, MOST_ELEMENTS, Part, ValueForm, Writer, Writes, direct_alias, snake, upper};
 use crate::api::Exception;
+use crate::cheader::LINE_COMMENT_START;
 use crate::emit::{HEADER, HELD_BYTES_TYPE, Key, alias, package};
 use crate::metadata::Method;
-use crate::cheader::LINE_COMMENT_START;
-use crate::names::{self, PATH_SEPARATOR};
-use crate::rust_types;
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
+use crate::names::{self, NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+use crate::rust_types::{self, DEFAULT_VALUE, NONE_TEXT, UNIT};
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE, TESTS_FOLDER};
 
 /// The unit of the C side's failures the glue answers with.
 const STATUS_IMPORTS: &str = "use wcontainers_component_object_model::constants::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_OUTOFMEMORY, E_POINTER};";
@@ -97,7 +97,7 @@ impl Writer<'_, '_> {
         } else {
             match &glued.returned {
                 Some(Part::Value { c, .. }) => c.clone(),
-                _ => "()".to_string(),
+                _ => UNIT.to_string(),
             }
         };
         (parameters, returned)
@@ -115,10 +115,10 @@ impl Writer<'_, '_> {
         let (parameters, returned) = self.c_signature(glued);
         let mut list: Vec<String> = if this { vec!["Raw".to_string()] } else { Vec::new() };
         list.extend(parameters.into_iter().map(|(_, c)| c));
-        if returned == "()" {
-            format!("unsafe extern \"system\" fn({})", list.join(", "))
+        if returned == UNIT {
+            format!("unsafe extern \"system\" fn({})", list.join(NAME_LIST_SEPARATOR))
         } else {
-            format!("unsafe extern \"system\" fn({}) -> {returned}", list.join(", "))
+            format!("unsafe extern \"system\" fn({}) -> {returned}", list.join(NAME_LIST_SEPARATOR))
         }
     }
 
@@ -173,7 +173,7 @@ impl Writer<'_, '_> {
         let api_type = if bound.is_some() { "V::Api" } else { "M" };
         let top_of_api = self.g.outside_top_path(self.current.get());
         // The role `this` plays for an object it relates to: its kind's name (none for an abstract base, a child).
-        let this_role = place.split("::").next().and_then(|interface| self.g.kind_of.iter().find(|(k, _)| k.1 == interface)).map(|(_, &kind)| self.g.kinds[kind].name.clone());
+        let this_role = place.split(PATH_SEPARATOR).next().and_then(|interface| self.g.kind_of.iter().find(|(k, _)| k.1 == interface)).map(|(_, &kind)| self.g.kinds[kind].name.clone());
         let status = glued.status;
         let fail = |expression: &str, code: &str| if status { format!("{expression}.ok_or({code})?") } else { format!("{expression}?") };
         let mut c_list: Vec<String> = Vec::new();
@@ -186,10 +186,10 @@ impl Writer<'_, '_> {
             Some(bound) => format!("V: {bound}"),
             None => format!("M: {top}"),
         };
-        let returns = if returned == "()" { String::new() } else { format!(" -> {returned}") };
+        let returns = if returned == UNIT { String::new() } else { format!(" -> {returned}") };
         let _ = writeln!(text, "/// `{place}` as the C side calls it.\n///\n/// # Safety\n/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.");
         let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
-        let _ = writeln!(text, "pub unsafe extern \"system\" fn {fn_name}<{generic}>({}){returns} {{", c_list.join(", "));
+        let _ = writeln!(text, "pub unsafe extern \"system\" fn {fn_name}<{generic}>({}){returns} {{", c_list.join(NAME_LIST_SEPARATOR));
         let _ = writeln!(text, "    #[deny(unsafe_code)]\n    let body = move || {{");
         let mut inner = String::new();
         // Required out-parameters must be writable before anything else is judged or made: a null one is answered
@@ -242,7 +242,7 @@ impl Writer<'_, '_> {
         let kept = self.g.exceptions().any(|exception| matches!(exception, Exception::Kept { getter, .. } if *getter == place));
         let _ = writeln!(inner, "            {this_lookup}");
         // Counts past the header's range are refused before any array is read; a keep value reads none.
-        let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
+        let refused = if status { "Err(E_INVALIDARG)" } else { NONE_TEXT };
         let mut kept_by: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
         for (count, most, start, keep, keeps) in &glued.ranges {
             let count_name = &glued.parts[*count].0;
@@ -297,7 +297,7 @@ impl Writer<'_, '_> {
                 Part::StructIn { optional, coded } => {
                     let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; size_of::<{}>()];", coded.mirror);
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
-                    let _ = writeln!(inner, "            // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one `{}` of {} bytes, readable for the call.", coded.path.rsplit("::").next().unwrap_or(""), coded.size);
+                    let _ = writeln!(inner, "            // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one `{}` of {} bytes, readable for the call.", coded.path.rsplit(PATH_SEPARATOR).next().unwrap_or(""), coded.size);
                     let _ = writeln!(inner, "            let {name}_read = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
                     let _ = writeln!(inner, "            let {name} = {name}_read.then(|| decode_{}(&{name}_bytes));", coded.ident);
                     if !coded.addresses.is_empty() {
@@ -329,14 +329,14 @@ impl Writer<'_, '_> {
                         // A description the header's ranges judge (an exception line) is judged as soon as it is read, so
                         // that nothing it counts is read past those ranges.
                         if let Some(rule) = self.g.checked_rule(place, metadata) {
-                            let _ = writeln!(inner, "            if {name}.as_ref().is_some_and(|value| !crate::lengths::{rule}(value)) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                            let _ = writeln!(inner, "            if {name}.as_ref().is_some_and(|value| !crate::lengths::{rule}(value)) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
                             judged_early.push(name.clone());
                         }
                         args.push(format!("{name}.as_ref()"));
                     } else {
                         let _ = writeln!(inner, "            let {name} = {};", fail(name, "E_INVALIDARG"));
                         if let Some(rule) = self.g.checked_rule(place, metadata) {
-                            let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                            let _ = writeln!(inner, "            if !crate::lengths::{rule}(&{name}) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
                             judged_early.push(name.clone());
                         }
                         args.push(format!("&{name}"));
@@ -345,7 +345,7 @@ impl Writer<'_, '_> {
                 Part::ObjectIn { optional, kinds, enum_path } => {
                     let lookup = match enum_path {
                         Some(path) => {
-                            let held = format!("{}Found", path.rsplit("::").next().unwrap_or(""));
+                            let held = format!("{}Found", path.rsplit(PATH_SEPARATOR).next().unwrap_or(""));
                             format!("{held}::<{api_type}>::find({name}.addr())")
                         }
                         None => format!("object::<{}>(KEY, {name}.addr())", self.kind_type(kinds[0], api_type)),
@@ -410,7 +410,7 @@ impl Writer<'_, '_> {
                         let _ = writeln!(inner, "                    let address = get_usize(element, at);");
                         let _ = writeln!(inner, "                    let object = if address == usize::MIN {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, address)"), "E_INVALIDARG"));
                         if self.descriptor_device_kinds(self.current.get()).contains(&selected.kind) {
-                            let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
+                            let refused = if status { "Err(E_INVALIDARG)" } else { NONE_TEXT };
                             let _ = writeln!(inner, "                    if object.as_ref().is_some_and(|held| !crate::heaps::owned_by(held, {}.as_ref())) {{ return {refused}; }}", self.call_device_now(place));
                         }
                         let _ = writeln!(inner, "                    {name}_found.push(object);\n                }}\n            }}");
@@ -460,7 +460,7 @@ impl Writer<'_, '_> {
                     // One kind's objects, or (several kinds) the trait's `<Interface>Ref` of each, found by its `Found` enum.
                     let (lookup, held_type, get) = match enum_path {
                         Some(path) => {
-                            let short = path.rsplit("::").next().unwrap_or("");
+                            let short = path.rsplit(PATH_SEPARATOR).next().unwrap_or("");
                             (format!("{short}Found::<{api_type}>::find(address)"), format!("{path}<'_, {api_type}>"), "get()")
                         }
                         None => {
@@ -477,7 +477,7 @@ impl Writer<'_, '_> {
                     if let Some(keep) = &keep {
                         empty = format!("{empty} || {keep}");
                     }
-                    let nulls = if *optional { format!("Some(vec![u8::MIN; {name}_count * size_of::<usize>()])") } else { "None".to_string() };
+                    let nulls = if *optional { format!("Some(vec![u8::MIN; {name}_count * size_of::<usize>()])") } else { NONE_TEXT.to_string() };
                     let _ = writeln!(inner, "            let {name}_bytes = if {empty} {{ Some(Vec::new()) }} else if {name}.is_null() {{ {nulls} }} else {{");
                     let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "                // SAFETY: the metadata's `NativeArrayInfo` names `{}` as the count of `{metadata}`: that many pointers, readable for the call.", method.params[*count].name);
@@ -577,7 +577,7 @@ impl Writer<'_, '_> {
                         "std::ffi::CString::new(text).unwrap_or_default()".to_string()
                     };
                     if *optional {
-                        let _ = writeln!(inner, "            if {name}_text.is_none() && !{name}_null {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                        let _ = writeln!(inner, "            if {name}_text.is_none() && !{name}_null {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
                         let _ = writeln!(inner, "            let {name} = {name}_text.map(|text| {convert});");
                         args.push(format!("{name}.as_deref()"));
                     } else {
@@ -605,7 +605,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one GUID, readable for the call.");
                     let _ = writeln!(inner, "            let {name}_read = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
-                    let _ = writeln!(inner, "            if !{name}_read {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                    let _ = writeln!(inner, "            if !{name}_read {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
                     let _ = writeln!(inner, "            let {name} = decode_guid(&{name}_bytes);");
                 }
                 Part::FixedIn { element, length, size, optional } => {
@@ -665,7 +665,7 @@ impl Writer<'_, '_> {
                     // and that many from it in its heap; each decoded and judged as one descriptor is.
                     let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
                     let heap_type = self.heap_type_value(*heap_type);
-                    let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
+                    let refused = if status { "Err(E_INVALIDARG)" } else { NONE_TEXT };
                     let (count_name, range_name) = (&glued.parts[*count].0, &glued.parts[*range].0);
                     let (count_metadata, range_metadata) = (&method.params[*count].name, &method.params[*range].name);
                     let _ = writeln!(inner, "            if {count_name} > {most} {{ return {refused}; }}");
@@ -745,7 +745,7 @@ impl Writer<'_, '_> {
                 && let Some(record_key) = self.g.read.records.keys().find(|k| k.1 == *record).cloned()
             {
                 let path = self.record_path(&record_key);
-                let _ = writeln!(inner, "            if let Some(Recorded(recorded)) = found.part::<Recorded<{path}>>()\n                && {} >= recorded.{}\n            {{\n                return {};\n            }}", names::value_name(index), names::value_name(field), if status { "Err(E_INVALIDARG)" } else { "None" });
+                let _ = writeln!(inner, "            if let Some(Recorded(recorded)) = found.part::<Recorded<{path}>>()\n                && {} >= recorded.{}\n            {{\n                return {};\n            }}", names::value_name(index), names::value_name(field), if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
             }
         }
         // A value derived from what the glue recorded when the object was made.
@@ -775,7 +775,7 @@ impl Writer<'_, '_> {
         let again = kept && !status && outs.len() == 1 && glued.returned.is_none() && matches!(outs[0].1, Part::ObjectOut { made: false, .. }) && bound.is_some();
         let receiver = if bound.is_some() { "found.value()" } else { "found" };
         let method_name = Self::method_name_of(method, bound.is_none(), self);
-        let call = model.ask("the implementation's object of the entry", "api-trait", &method_name, format!("{receiver}.{method_name}({})", args.join(", ")));
+        let call = model.ask("the implementation's object of the entry", "api-trait", &method_name, format!("{receiver}.{method_name}({})", args.join(NAME_LIST_SEPARATOR)));
         if again {
             if let (name, Part::ObjectOut { kinds, .. }, _) = &outs[0] {
                 let kind_type = self.kind_type(kinds[0], api_type);
@@ -807,7 +807,7 @@ impl Writer<'_, '_> {
                 // A not-yet exception line: whether the implementation's answer is ready.
                 0 if glued.not_yet.is_some() => "ready".to_string(),
                 1 => names_out[0].clone(),
-                _ => format!("({})", names_out.join(", ")),
+                _ => format!("({})", names_out.join(NAME_LIST_SEPARATOR)),
             };
             // A bound object found again: the one served for this index while it lives, asked for the interface.
             let bound_index = glued.parts.iter().find(|(_, part)| matches!(part, Part::Value { .. })).map(|(name, _)| name.clone());
@@ -825,7 +825,7 @@ impl Writer<'_, '_> {
             if let Some((_, desc_name)) = self.made_heap(place)
                 && let Some((name, _, _)) = outs.iter().find(|(_, part, _)| matches!(part, Part::InterfaceOut { .. }))
             {
-                let _ = writeln!(inner, "            if !crate::heaps::served_heap_fits(&{desc_name}) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                let _ = writeln!(inner, "            if !crate::heaps::served_heap_fits(&{desc_name}) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { NONE_TEXT });
                 let _ = writeln!(inner, "            let {name}_number = {};", fail("crate::heaps::number()", "E_OUTOFMEMORY"));
             }
             // The GPU address line's making method: a buffer's range taken before the implementation is asked (none left
@@ -860,8 +860,8 @@ impl Writer<'_, '_> {
                     let default: Vec<String> = default.iter().map(|level| self.g.pointed_enum_constant(m, value, *level).map_or_else(|| format!("{level:#x}"), |constant| format!("{constant}.0"))).collect();
                     let value = format!("{}_value", names::value_name(value));
                     let list = names::value_name(list);
-                    let _ = writeln!(inner, "            let one_of = if {list}.is_empty() {{ [{}].contains(&{value}.0) }} else {{ {list}.contains(&{value}) }};", default.join(", "));
-                    let _ = writeln!(inner, "            if !one_of {{ return {}; }}", if status { "Err(E_FAIL)" } else { "None" });
+                    let _ = writeln!(inner, "            let one_of = if {list}.is_empty() {{ [{}].contains(&{value}.0) }} else {{ {list}.contains(&{value}) }};", default.join(NAME_LIST_SEPARATOR));
+                    let _ = writeln!(inner, "            if !one_of {{ return {}; }}", if status { "Err(E_FAIL)" } else { NONE_TEXT });
                 }
             }
             let mut written = Vec::new();
@@ -871,7 +871,7 @@ impl Writer<'_, '_> {
                     && let Some((resource, subresource)) = &lent_out
                 {
                     let until = self.g.lent_of(place).and_then(|exception| match exception {
-                        Exception::Lent { until, .. } => until.split("::").nth(1).map(|method| names::escaped(snake(method))),
+                        Exception::Lent { until, .. } => until.split(PATH_SEPARATOR).nth(1).map(|method| names::escaped(snake(method))),
                         _ => None,
                     }).unwrap_or_default();
                     let expression = coded.path.replace('<', "::<");
@@ -948,7 +948,7 @@ impl Writer<'_, '_> {
                             let judged = self.descriptor_device_kinds(api_of).contains(&kind);
                             // A judged kind is served only with its device recorded: refused where the call has none (an
                             // export, a method of another kind, or a device no longer alive).
-                            let device = if device_maker { "this_weak" } else { "None" };
+                            let device = if device_maker { "this_weak" } else { NONE_TEXT };
                             let mut made_record = if judged { fail(&format!("crate::heaps::device_record({device})"), "E_NOINTERFACE") } else { "record()".to_string() };
                             let mut entered = String::new();
                             // A heap the descriptor line's making method made: its description and number recorded, and the
@@ -972,7 +972,7 @@ impl Writer<'_, '_> {
                             arms.push(format!("{}::UnknownObject::{}(object) => {{ let served = {served}; {entered}{answer} }}", alias(self.g.apis[api_of]), self.g.kinds[kind].name));
                         }
                         arms.push(format!("{}::UnknownObject::Unknown(_) => {{ {refused} }}", alias(self.g.apis[api_of])));
-                        let _ = writeln!(inner, "            let {name}_answer = match {name}_value.take() {{ {} }};", arms.join(", "));
+                        let _ = writeln!(inner, "            let {name}_answer = match {name}_value.take() {{ {} }};", arms.join(NAME_LIST_SEPARATOR));
                         written.push(format!("{name}_answer"));
                     }
                     Part::ObjectOut { kinds, made, .. } => {
@@ -998,7 +998,7 @@ impl Writer<'_, '_> {
                                 for exception in self.g.exceptions() {
                                     if let Exception::Recorded { getter, made_by, resolve } = exception
                                         && let Some((_, param)) = made_by.iter().find(|(m, _)| *m == place)
-                                        && getter.split("::").next().is_some_and(|interface| answers.iter().any(|a| a == interface))
+                                        && getter.split(PATH_SEPARATOR).next().is_some_and(|interface| answers.iter().any(|a| a == interface))
                                     {
                                         let param = names::value_name(param);
                                         let optional = glued.parts.iter().any(|(n, part)| *n == param && matches!(part, Part::StructIn { optional: true, .. }));
@@ -1125,15 +1125,15 @@ impl Writer<'_, '_> {
             let tuple = if let Some(returned) = &glued.returned {
                 let mut all = vec![Self::convert_out(returned, "returned")];
                 all.extend(finals);
-                format!("({},)", all.join(", "))
+                format!("({},)", all.join(NAME_LIST_SEPARATOR))
             } else {
-                format!("({},)", finals.join(", "))
+                format!("({},)", finals.join(NAME_LIST_SEPARATOR))
             };
-            let tuple = if tuple == "(,)" { "()".to_string() } else { tuple };
+            let tuple = if tuple == "(,)" { UNIT.to_string() } else { tuple };
             let tuple = if glued.not_yet.is_some() { "ready".to_string() } else { tuple };
             let _ = writeln!(inner, "            {}", if status { format!("Ok({tuple})") } else { format!("Some({tuple})") });
         }
-        let failed = if status { "Err(E_FAIL)" } else { "None" };
+        let failed = if status { "Err(E_FAIL)" } else { NONE_TEXT };
         text.push_str(&pre);
         let _ = writeln!(text, "        let answer = guarded({failed}, move || {{\n{inner}        }});");
         // Every out-parameter is written on every path: the answer, or zeros (an array out: none past the glue's limit).
@@ -1194,10 +1194,10 @@ impl Writer<'_, '_> {
             "E_FAIL.0".to_string()
         } else if glued.returns_pointer {
             glued.parts.first().map_or("ret_val", |(name, _)| name.as_str()).to_string()
-        } else if returned == "()" {
-            "()".to_string()
+        } else if returned == UNIT {
+            UNIT.to_string()
         } else {
-            "Default::default()".to_string()
+            DEFAULT_VALUE.to_string()
         };
         let _ = writeln!(text, "    guarded({failed_code}, body)\n}}\n");
         text
@@ -1234,7 +1234,7 @@ impl Writer<'_, '_> {
 /// # Safety
 /// Nothing is read or written through a pointer.");
             let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
-            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(", "));
+            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(NAME_LIST_SEPARATOR));
             let _ = writeln!(text, "    guarded(0, || object::<V>(KEY, this.addr()).map_or(0, |found| crate::buffers::served_start_of(&found)))\n}}\n");
             return Some(text);
         }
@@ -1247,7 +1247,7 @@ impl Writer<'_, '_> {
 /// # Safety
 /// The pointer it writes through is what the metadata describes for this entry: writable for the call, or null.");
             let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
-            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(", "));
+            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(NAME_LIST_SEPARATOR));
             let _ = writeln!(text, "    let start = guarded(0, || object::<V>(KEY, this.addr()).map_or(0, |found| crate::heaps::served_start_of(&found)));");
             let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{place}: RetVal, as the header declares it for the C side\")]\n    // SAFETY: the metadata's `RetVal` is `Out`: one descriptor handle (a SIZE_T) to write, or null, for the call.");
             let _ = writeln!(text, "    let _ = unsafe {{ write_bytes(p0, &start.to_le_bytes()) }};\n    p0\n}}\n");
@@ -1259,7 +1259,7 @@ impl Writer<'_, '_> {
 /// # Safety
 /// The pointer it writes through is what the metadata describes for this entry: writable for the call, or null.");
             let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
-            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(", "));
+            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(NAME_LIST_SEPARATOR));
             let _ = writeln!(text, "    let start = guarded(0, || object::<V>(KEY, this.addr()).map_or(0, |found| crate::heaps::served_gpu_start_of(&found)));");
             let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{place}: RetVal, as the header declares it for the C side\")]\n    // SAFETY: the metadata's `RetVal` is `Out`: one GPU descriptor handle (a UINT64) to write, or null, for the call.");
             let _ = writeln!(text, "    let _ = unsafe {{ write_bytes(p0, &start.to_le_bytes()) }};\n    p0\n}}\n");
@@ -1270,7 +1270,7 @@ impl Writer<'_, '_> {
 /// # Safety
 /// Nothing is read or written through a pointer.");
             let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
-            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(", "));
+            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(NAME_LIST_SEPARATOR));
             let _ = writeln!(text, "    guarded(0, || if object::<V>(KEY, this.addr()).is_some() {{ crate::descriptors::served_increment(p0) }} else {{ 0 }})\n}}\n");
         }
         Some(text)
@@ -1279,7 +1279,7 @@ impl Writer<'_, '_> {
     /// Returns whether `place` is a method of the descriptor line's device kind, in the API whose glue is being written.
     fn of_descriptor_device(&self, place: &str) -> bool {
         let Some((device_kind, _)) = self.descriptor_kinds(self.current.get()) else { return false };
-        let interface = place.split("::").next().unwrap_or_default();
+        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
         self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind)
     }
 
@@ -1331,7 +1331,7 @@ impl Writer<'_, '_> {
         }
         *bound = true;
         let (device_kind, _) = self.descriptor_kinds(self.current.get()).unwrap_or((usize::MAX, usize::MAX));
-        let interface = place.split("::").next().unwrap_or_default();
+        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
         let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
         if of_device {
             let _ = writeln!(inner, "            let call_device = crate::heaps::identity_of(&found);");
@@ -1343,7 +1343,7 @@ impl Writer<'_, '_> {
     /// Returns the device a serving entry's call is of, as an expression of an `Option<Counted>` (the same as `bind_call_device` binds), for one comparison.
     fn call_device_now(&self, place: &str) -> &'static str {
         let (device_kind, _) = self.descriptor_kinds(self.current.get()).unwrap_or((usize::MAX, usize::MAX));
-        let interface = place.split("::").next().unwrap_or_default();
+        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
         let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
         if of_device { "crate::heaps::identity_of(&found)" } else { "related_of(&found, crate::heaps::DEVICE_ROLE, u32::MIN)" }
     }
@@ -1392,7 +1392,7 @@ impl Writer<'_, '_> {
     #[allow(clippy::too_many_arguments, reason = "the structure's own parts")]
     fn indirect_read(&self, inner: &mut String, coded: &super::Coded, name: &str, place: &str, metadata: &str, api_type: &str, status: bool) {
         let fail = |expression: &str| if status { format!("{expression}.ok_or(E_INVALIDARG)?") } else { format!("{expression}?") };
-        let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
+        let refused = if status { "Err(E_INVALIDARG)" } else { NONE_TEXT };
         let judged = self.descriptor_device_kinds(self.current.get());
         for (index, item) in coded.indirect.iter().enumerate() {
             let at_name = format!("{name}_{index}");
@@ -1489,7 +1489,7 @@ impl Writer<'_, '_> {
         }
         let bound: Vec<String> = (0..each.len()).map(|at| format!("Some(a{at})")).collect();
         let held: Vec<String> = (0..each.len()).map(|at| format!("a{at}")).collect();
-        format!("match ({},) {{ ({},) => Some(({},)), _ => None }}", each.join(", "), bound.join(", "), held.join(", "))
+        format!("match ({},) {{ ({},) => Some(({},)), _ => None }}", each.join(NAME_LIST_SEPARATOR), bound.join(NAME_LIST_SEPARATOR), held.join(NAME_LIST_SEPARATOR))
     }
 
     /// Returns the structure `value` (its C form) as the trait holds it, its GPU addresses from `held` (what `addresses_judged` answered).
@@ -1505,7 +1505,7 @@ impl Writer<'_, '_> {
                 None => format!("{field}: {value}.{field}"),
             })
             .collect();
-        format!("{path} {{ {} }}", fields.join(", "))
+        format!("{path} {{ {} }}", fields.join(NAME_LIST_SEPARATOR))
     }
 
     fn method_name_of(method: &Method, export: bool, writer: &Writer<'_, '_>) -> String {
@@ -1528,8 +1528,8 @@ fn table_entry(writer: &Writer<'_, '_>, slot: &Slot<'_>) -> String {
             Ok(refusal) => {
                 let mut list = vec!["Raw".to_string()];
                 list.extend(refusal.params.iter().map(|(_, c, _)| c.clone()));
-                let returns = if refusal.returned == "()" { String::new() } else { format!(" -> {}", refusal.returned) };
-                format!("    pub {}: unsafe extern \"system\" fn({}){returns},\n", slot.name, list.join(", "))
+                let returns = if refusal.returned == UNIT { String::new() } else { format!(" -> {}", refusal.returned) };
+                format!("    pub {}: unsafe extern \"system\" fn({}){returns},\n", slot.name, list.join(NAME_LIST_SEPARATOR))
             }
             Err(why) => {
                 writer.failures.borrow_mut().push(format!("NULL ENTRY {}::{}: {why}", slot.interface.1, slot.method.name));
@@ -1632,7 +1632,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
                 Writes::Zeros(size) => Some(format!("{size} zero bytes through {param}")),
                 Writes::Nothing => None,
             }).collect();
-            let writes = if writes.is_empty() { "writes nothing".to_string() } else { format!("writes {}", writes.join(", ")) };
+            let writes = if writes.is_empty() { "writes nothing".to_string() } else { format!("writes {}", writes.join(NAME_LIST_SEPARATOR)) };
             let mut outcomes = writer.outcomes.borrow_mut();
             let outcome = outcomes.entry(place.clone()).or_default();
             outcome.serving.insert(format!("refused: reads nothing, {writes}, answers {}", refusal.stated));
@@ -1672,7 +1672,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let newest = &kind.newest;
         let ancestors: Vec<String> = g.kind_traits(kind).iter().map(|k| writer.iid(k)).collect();
         let table_const = format!("Tables::<V>::{}", upper(&g.trait_names[newest]));
-        let _ = writeln!(kinds_text, "    if *interface == IID_IUNKNOWN || [{}].contains(interface) {{", ancestors.join(", "));
+        let _ = writeln!(kinds_text, "    if *interface == IID_IUNKNOWN || [{}].contains(interface) {{", ancestors.join(NAME_LIST_SEPARATOR));
         let _ = writeln!(kinds_text, "        #[expect(unsafe_code, reason = \"a table of entry points the C side calls\")]");
         let _ = writeln!(kinds_text, "        // SAFETY: `{}Table` lays out `{}`, and each of its entries checks the type of the object it finds.", g.trait_names[newest], newest.1);
         let _ = writeln!(kinds_text, "        return Some(unsafe {{ Table::new({table_const}) }});\n    }}");
@@ -1680,7 +1680,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
             let face_api = g.interface_api[face];
             let ancestors: Vec<String> = g.bases_of(face).iter().filter(|k| g.interface_api.contains_key(*k)).map(|k| writer.iid(k)).collect();
             let table_const = if face_api == api { format!("Tables::<V>::{}", upper(&g.trait_names[face])) } else { format!("{}::Tables::<V>::{}", direct_alias(g.apis[face_api].folder), upper(&g.trait_names[face])) };
-            let _ = writeln!(kinds_text, "    if [{}].contains(interface) {{", ancestors.join(", "));
+            let _ = writeln!(kinds_text, "    if [{}].contains(interface) {{", ancestors.join(NAME_LIST_SEPARATOR));
             let _ = writeln!(kinds_text, "        #[expect(unsafe_code, reason = \"a table of entry points the C side calls\")]");
             let _ = writeln!(kinds_text, "        // SAFETY: `{}Table` lays out `{}`, and each of its entries checks the type of the object it finds.", g.trait_names[face], face.1);
             let _ = writeln!(kinds_text, "        return Some(unsafe {{ Table::new({table_const}) }});\n    }}");
@@ -1768,7 +1768,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         let _ = writeln!(exports_fn, "    keep_first(core::any::TypeId::of::<M>(), &offered);");
         let _ = writeln!(exports_fn, "    drop(offered);");
         let fields: Vec<String> = export_fields.iter().map(|(name, _, entry, _)| format!("{name}: {entry}::<M>")).collect();
-        let _ = writeln!(exports_fn, "    Library {{ {} }}\n}}\n", fields.join(", "));
+        let _ = writeln!(exports_fn, "    Library {{ {} }}\n}}\n", fields.join(NAME_LIST_SEPARATOR));
         // Any implementation reached as if it were the system's library: the calling glue over our own exports of it.
         if let Some(top_name) = spec.top_trait {
             let served = signature.replacen("pub fn exports<", "pub fn served<", 1).replacen("-> Library", &format!("-> crate::System{top_name}"), 1);
@@ -1848,7 +1848,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     // program view (`mapped_length_*`), the serving glue lends whole rows and slices at the pitches (`lent_length_*`).
     for exception in spec.exceptions {
         let Exception::Lent { method, resource, .. } = exception else { continue };
-        let Some((interface, method_name)) = method.split_once("::") else { continue };
+        let Some((interface, method_name)) = method.split_once(PATH_SEPARATOR) else { continue };
         let Some(method) = g.read.interfaces.iter().find(|(k, _)| k.1 == interface).and_then(|(_, i)| i.methods.iter().find(|m| m.name == method_name)) else { continue };
         let Some(resource_key) = method.params.iter().find(|p| p.name == *resource).and_then(|p| crate::emit::named(&p.ty)) else { continue };
         let path = format!("{}::{}Ref", alias(spec), g.trait_names[&resource_key]);
@@ -1869,7 +1869,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         }
         let _ = writeln!(found_enums, "    }}\n}}\n");
         // The serving glue's form: the description the caller made the resource with, if recorded.
-        let found_path = format!("{}Found", path.rsplit("::").next().unwrap_or(""));
+        let found_path = format!("{}Found", path.rsplit(PATH_SEPARATOR).next().unwrap_or(""));
         let _ = writeln!(found_enums, "/// The bytes the serving glue lends for a subresource of one of our resources mapped at the implementation's pitches:\n/// whole rows and slices, from the description it was made with, when the glue recorded one.");
         let _ = writeln!(found_enums, "pub fn mapped_length_found<A: {top}>(resource: &{found_path}<A>, subresource: u32, row_pitch: u32, depth_pitch: u32) -> Option<usize> {{\n    match resource {{");
         for kind in g.kinds_deriving(&resource_key) {
@@ -1893,12 +1893,12 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     // The length of bytes uploaded into a subresource, by the resource's shape: the same rule in both glues, the serving
     // glue's only from a recorded description.
     if let Some(Exception::Upload { method, resource, .. }) = spec.exceptions.iter().find(|e| matches!(e, Exception::Upload { .. }))
-        && let Some((interface, method_name)) = method.split_once("::")
+        && let Some((interface, method_name)) = method.split_once(PATH_SEPARATOR)
         && let Some(method) = g.read.interfaces.iter().find(|(k, _)| k.1 == interface).and_then(|(_, i)| i.methods.iter().find(|m| m.name == method_name))
         && let Some(resource_key) = method.params.iter().find(|p| p.name == *resource).and_then(|p| crate::emit::named(&p.ty))
     {
         let path = format!("{}::{}Ref", alias(spec), g.trait_names[&resource_key]);
-        let found_path = format!("{}Found", path.rsplit("::").next().unwrap_or(""));
+        let found_path = format!("{}Found", path.rsplit(PATH_SEPARATOR).next().unwrap_or(""));
         let region_path = format!("{}::structures::Box", alias(spec));
         let _ = writeln!(found_enums, "/// The bytes an upload into a subresource of `resource` reads: the box's (the whole subresource's for none), rows\n/// `row_pitch` and slices `depth_pitch` apart, by the shape's rule from its description; none for a shape no rule covers or\n/// a box outside the subresource.");
         let _ = writeln!(found_enums, "pub fn upload_length<A: {top}>(resource: &{path}<'_, A>, subresource: u32, region: Option<&{region_path}>, row_pitch: u32, depth_pitch: u32) -> Option<usize> {{\n    match resource {{");
@@ -2050,13 +2050,13 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     // `exports`'s promise, tested in a binary of its own: the modules served are one table for the whole program, so no
     // other test of the binary can serve a module of the type first.
     if let Some(test) = modules_tests {
-        std::fs::create_dir_all(folder.join("tests")).map_err(|error| error.to_string())?;
-        std::fs::write(folder.join("tests").join("modules.rs"), format!("//! {HEADER}\n//!\n{test}")).map_err(|error| format!("tests/modules.rs: {error}"))?;
+        std::fs::create_dir_all(folder.join(TESTS_FOLDER)).map_err(|error| error.to_string())?;
+        std::fs::write(folder.join(TESTS_FOLDER).join("modules.rs"), format!("//! {HEADER}\n//!\n{test}")).map_err(|error| format!("tests/modules.rs: {error}"))?;
     }
     // A caller under `forbid` reaching the system's library through `system()` (Windows only), with hostile arguments.
     if let Some(test) = system_test(spec.folder) {
-        std::fs::create_dir_all(folder.join("tests")).map_err(|error| error.to_string())?;
-        std::fs::write(folder.join("tests").join("system.rs"), format!("//! {HEADER}\n//!\n{test}")).map_err(|error| format!("tests/system.rs: {error}"))?;
+        std::fs::create_dir_all(folder.join(TESTS_FOLDER)).map_err(|error| error.to_string())?;
+        std::fs::write(folder.join(TESTS_FOLDER).join("system.rs"), format!("//! {HEADER}\n//!\n{test}")).map_err(|error| format!("tests/system.rs: {error}"))?;
     }
     let mut manifest = format!(
         "[package]\nname = \"{}-direct\"\ndescription = \"{} through its C ABI: both glues, and every unsafe of the API, each marked.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"implementation.rs\"\n\n[dependencies]\n",
@@ -2088,7 +2088,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     if descriptors {
         let _ = writeln!(manifest, "\n[features]\n# The C test (tests/descriptors): build.rs compiles its C only with this feature, which the suite's job turns on.\nc-caller = [\"dep:cc\"]\n\n[build-dependencies]\ncc = {{ version = \"1\", optional = true }}\n\n[[test]]\nname = \"descriptors\"\npath = \"tests/descriptors/main.rs\"\nrequired-features = [\"c-caller\"]\n\n[dev-dependencies]\n{}-recorder = {{ path = \"../recorder\" }}", package(spec));
         std::fs::write(folder.join("build.rs"), include_str!("../templates/direct3d-12-direct/build.rs")).map_err(|error| format!("build.rs: {error}"))?;
-        let tests = folder.join("tests").join("descriptors");
+        let tests = folder.join(TESTS_FOLDER).join("descriptors");
         std::fs::create_dir_all(&tests).map_err(|error| format!("{}: {error}", tests.display()))?;
         std::fs::write(tests.join("descriptors.c"), include_str!("../templates/direct3d-12-direct/descriptors_c.c")).map_err(|error| format!("descriptors.c: {error}"))?;
         std::fs::write(tests.join("main.rs"), format!("//! {HEADER}\n//!\n{}", serialized(include_str!("../templates/direct3d-12-direct/descriptors_c.rs")))).map_err(|error| format!("main.rs: {error}"))?;
@@ -2138,15 +2138,15 @@ fn refusal_entry(fn_name: &str, place: &str, refusal: &super::Refusal) -> String
         let prefix = if *writes == Writes::Nothing { "_" } else { "" };
         list.push(format!("{prefix}p{at}: {c}"));
     }
-    let returns = if refusal.returned == "()" { String::new() } else { format!(" -> {}", refusal.returned) };
+    let returns = if refusal.returned == UNIT { String::new() } else { format!(" -> {}", refusal.returned) };
     let _ = writeln!(text, "/// `{place}` as the C side calls it, refused by its form: nothing is read, the method is not called, and it\n/// answers {}. The call is counted (`refusals_reached`).", refusal.stated);
     if writes.is_empty() {
-        let _ = writeln!(text, "pub extern \"system\" fn {fn_name}({}){returns} {{\n    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);\n    {}\n}}\n", list.join(", "), refusal.answer);
+        let _ = writeln!(text, "pub extern \"system\" fn {fn_name}({}){returns} {{\n    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);\n    {}\n}}\n", list.join(NAME_LIST_SEPARATOR), refusal.answer);
         return text;
     }
     let _ = writeln!(text, "///\n/// # Safety\n/// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.");
     let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
-    let _ = writeln!(text, "pub unsafe extern \"system\" fn {fn_name}({}){returns} {{", list.join(", "));
+    let _ = writeln!(text, "pub unsafe extern \"system\" fn {fn_name}({}){returns} {{", list.join(NAME_LIST_SEPARATOR));
     let _ = writeln!(text, "    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);");
     for (at, (param, _, writes)) in refusal.params.iter().enumerate() {
         let Some(bytes) = writes.bytes() else { continue };
@@ -2170,16 +2170,16 @@ impl Writer<'_, '_> {
         let (parameters, returned) = self.c_signature(glued);
         let data = glued.parts.iter().position(|(_, part)| matches!(part, Part::MappedOut { .. }));
         let list: Vec<String> = parameters.iter().enumerate().map(|(at, (_, c))| if Some(at) == data { format!("p{at}: {c}") } else { format!("_p{at}: {c}") }).collect();
-        let returns = if returned == "()" { String::new() } else { format!(" -> {returned}") };
+        let returns = if returned == UNIT { String::new() } else { format!(" -> {returned}") };
         let _ = writeln!(text, "/// `{place}` as the C side calls it, refused by the Mapped line (src/api.rs): the serving glue lends C no copy of its own\n/// as mapped memory, which a program could tell apart; nothing is read and the implementation is never asked.");
         let Some(data) = data else {
-            let _ = writeln!(text, "pub extern \"system\" fn {fn_name}(_this: Raw, {}){returns} {{}}\n", list.join(", "));
+            let _ = writeln!(text, "pub extern \"system\" fn {fn_name}(_this: Raw, {}){returns} {{}}\n", list.join(NAME_LIST_SEPARATOR));
             return text;
         };
         let param = method.params.get(data).map_or("", |param| param.name.as_str());
         let _ = writeln!(text, "///\n/// # Safety\n/// `{param}` is what the metadata describes: one pointer to write, or null, for the call.");
         let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
-        let _ = writeln!(text, "pub unsafe extern \"system\" fn {fn_name}(_this: Raw, {}){returns} {{", list.join(", "));
+        let _ = writeln!(text, "pub unsafe extern \"system\" fn {fn_name}(_this: Raw, {}){returns} {{", list.join(NAME_LIST_SEPARATOR));
         let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{place}: {param}, as the header declares it for the C side\")]");
         let _ = writeln!(text, "    // SAFETY: the metadata's `{param}` is `Out`: one pointer to write (COM's null on failure), or null, for the call.");
         let _ = writeln!(text, "    let _ = unsafe {{ write_bytes(p{data}, &[u8::MIN; size_of::<usize>()]) }};");
@@ -2242,8 +2242,8 @@ fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], abse
     for (which, answer) in [("first", "FIRST"), ("second", "SECOND")] {
         for (c_name, field, (parameters, returned)) in entries {
             let list: Vec<String> = parameters.iter().map(|(name, c)| format!("_{name}: {c}")).collect();
-            let (returns, body) = if returned == "()" { (String::new(), String::new()) } else { (format!(" -> {returned}"), format!(" {answer}.0 ")) };
-            let _ = writeln!(text, "    /// `{c_name}` of the {which} module's library: answers `{answer}`, touching nothing.\n    extern \"system\" fn {which}_{field}({}){returns} {{{body}}}\n", list.join(", "));
+            let (returns, body) = if returned == UNIT { (String::new(), String::new()) } else { (format!(" -> {returned}"), format!(" {answer}.0 ")) };
+            let _ = writeln!(text, "    /// `{c_name}` of the {which} module's library: answers `{answer}`, touching nothing.\n    extern \"system\" fn {which}_{field}({}){returns} {{{body}}}\n", list.join(NAME_LIST_SEPARATOR));
         }
     }
     let _ = writeln!(text, "    /// `exports`: \"A module of a type already served is not replaced\": with a second module of the type served after");
@@ -2253,12 +2253,12 @@ fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], abse
         let fields: Vec<String> = entries.iter().map(|(_, field, _)| format!("{field}: {which}_{field}")).collect();
         let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"the test's functions standing for the library's exports\")]");
         let _ = writeln!(text, "        // SAFETY: each entry is a function of ours of the parameters the metadata gives, which touches none of them.");
-        let _ = writeln!(text, "        let {which} = unsafe {{ System{top_name}::new(Library {{ {} }}) }};", fields.join(", "));
+        let _ = writeln!(text, "        let {which} = unsafe {{ System{top_name}::new(Library {{ {} }}) }};", fields.join(NAME_LIST_SEPARATOR));
     }
     let _ = writeln!(text, "        let libraries = [exports(first), exports(second)];");
     let _ = writeln!(text, "        let mut answers = Vec::new();\n        let mut wanted = Vec::new();\n        for library in libraries {{");
     for ((c_name, field, (parameters, returned)), absent) in entries.iter().zip(absent) {
-        if returned == "()" {
+        if returned == UNIT {
             continue;
         }
         let _ = writeln!(text, "            {{");
@@ -2277,13 +2277,13 @@ fn modules_test(top_name: &str, crate_name: &str, entries: &[LibraryEntry], abse
                 let _ = writeln!(text, "                let place_{at} = [<{element}>::default(); ROOM];");
                 arguments.push(format!("place_{at}.as_ptr()"));
             } else {
-                arguments.push("Default::default()".to_string());
+                arguments.push(DEFAULT_VALUE.to_string());
             }
         }
         let _ = writeln!(text, "                #[expect(unsafe_code, reason = \"our own serving glue's exports: `{c_name}`\")]");
         let _ = writeln!(text, "                // SAFETY: the serving glue's own export, given the metadata's parameters: null for an interface, else zeroed memory of ours");
         let _ = writeln!(text, "                // that outlives the call.");
-        let _ = writeln!(text, "                let answer = unsafe {{ (library.{field})({}) }};", arguments.join(", "));
+        let _ = writeln!(text, "                let answer = unsafe {{ (library.{field})({}) }};", arguments.join(NAME_LIST_SEPARATOR));
         let _ = writeln!(text, "                answers.push(({}, answer));\n                wanted.push(({}, FIRST.0));\n            }}", named(c_name), named(c_name));
     }
     let _ = writeln!(text, "        }}\n        assert_eq!(answers, wanted, \"every export reaches the first module served\");\n    }}\n}}\n");
@@ -2301,8 +2301,8 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
     let _ = writeln!(text, "unsafe extern \"system\" {{");
     for (c_name, field, (parameters, returned)) in entries.iter().filter(|(c_name, _, _)| !not_linked(dll, c_name)) {
         let list: Vec<String> = parameters.iter().map(|(name, c)| format!("{name}: {c}")).collect();
-        let returns = if returned == "()" { String::new() } else { format!(" -> {returned}") };
-        let _ = writeln!(text, "    #[link_name = \"{c_name}\"]\n    fn system_{field}({}){returns};", list.join(", "));
+        let returns = if returned == UNIT { String::new() } else { format!(" -> {returned}") };
+        let _ = writeln!(text, "    #[link_name = \"{c_name}\"]\n    fn system_{field}({}){returns};", list.join(NAME_LIST_SEPARATOR));
     }
     let _ = writeln!(text, "}}\n");
     if entries.iter().any(|(c_name, _, _)| not_linked(dll, c_name)) {
@@ -2310,7 +2310,7 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
         let _ = writeln!(text, "#[expect(unsafe_code, reason = \"kernel32.dll's GetModuleHandleW and GetProcAddress (libloaderapi.h), by which an export is looked up by name in the loaded library\")]");
         let _ = writeln!(text, "unsafe extern \"system\" {{\n    fn GetModuleHandleW(module: *const u16) -> Raw;\n    fn GetProcAddress(module: Raw, name: *const core::ffi::c_char) -> Option<unsafe extern \"system\" fn() -> isize>;\n}}\n");
         let module: Vec<String> = dll.encode_utf16().chain([0]).map(|unit| unit.to_string()).collect();
-        let _ = writeln!(text, "/// {dll}'s name, NUL-terminated UTF-16, for GetModuleHandleW.\n#[cfg(windows)]\nconst SYSTEM_MODULE: [u16; {}] = [{}];\n", module.len(), module.join(", "));
+        let _ = writeln!(text, "/// {dll}'s name, NUL-terminated UTF-16, for GetModuleHandleW.\n#[cfg(windows)]\nconst SYSTEM_MODULE: [u16; {}] = [{}];\n", module.len(), module.join(NAME_LIST_SEPARATOR));
     }
     for (c_name, field, (parameters, returned)) in entries {
         if !not_linked(dll, c_name) {
@@ -2320,18 +2320,18 @@ fn system_library(top_name: &str, dll: &str, entries: &[LibraryEntry]) -> String
         let list: Vec<String> = parameters.iter().map(|(name, c)| format!("{name}: {c}")).collect();
         let types: Vec<&str> = parameters.iter().map(|(_, c)| c.as_str()).collect();
         let names: Vec<&str> = parameters.iter().map(|(name, _)| name.as_str()).collect();
-        let _ = writeln!(text, "/// `{c_name}`, which MinGW's import library of {dll} does not carry: looked up by name in the loaded {dll} when\n/// called, and called with what our caller passed; E_NOTIMPL, as a system without the export answers, when it has none.\n#[cfg(windows)]\nextern \"system\" fn system_{field}({}) -> i32 {{", list.join(", "));
+        let _ = writeln!(text, "/// `{c_name}`, which MinGW's import library of {dll} does not carry: looked up by name in the loaded {dll} when\n/// called, and called with what our caller passed; E_NOTIMPL, as a system without the export answers, when it has none.\n#[cfg(windows)]\nextern \"system\" fn system_{field}({}) -> i32 {{", list.join(NAME_LIST_SEPARATOR));
         let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{dll}'s handle, by which an export is looked up by name in the loaded library\")]\n    // SAFETY: `SYSTEM_MODULE` is a NUL-terminated UTF-16 name of ours; the handle answered takes no reference.\n    let module = unsafe {{ GetModuleHandleW(SYSTEM_MODULE.as_ptr()) }};\n    if module.is_null() {{\n        return E_NOTIMPL.0;\n    }}");
         let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{c_name}, looked up by name in the loaded library\")]\n    // SAFETY: `module` is the handle GetModuleHandleW answered for a library this process keeps loaded (system() links\n    // its other exports); the name is a NUL-terminated C string of ours.\n    let Some(found) = (unsafe {{ GetProcAddress(module, c\"{c_name}\".as_ptr()) }}) else {{\n        return E_NOTIMPL.0;\n    }};");
-        let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{c_name}, looked up by name in the loaded library, of the parameters the metadata gives\")]\n    // SAFETY: {dll}'s export of this name takes the metadata's parameters and returns an HRESULT.\n    let export = unsafe {{ core::mem::transmute::<unsafe extern \"system\" fn() -> isize, unsafe extern \"system\" fn({}) -> i32>(found) }};", types.join(", "));
-        let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{c_name}, looked up by name in the loaded library, called with our caller's arguments\")]\n    // SAFETY: the export takes the metadata's parameters, each passed on as our caller gave it.\n    unsafe {{ export({}) }}\n}}\n", names.join(", "));
+        let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{c_name}, looked up by name in the loaded library, of the parameters the metadata gives\")]\n    // SAFETY: {dll}'s export of this name takes the metadata's parameters and returns an HRESULT.\n    let export = unsafe {{ core::mem::transmute::<unsafe extern \"system\" fn() -> isize, unsafe extern \"system\" fn({}) -> i32>(found) }};", types.join(NAME_LIST_SEPARATOR));
+        let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{c_name}, looked up by name in the loaded library, called with our caller's arguments\")]\n    // SAFETY: the export takes the metadata's parameters, each passed on as our caller gave it.\n    unsafe {{ export({}) }}\n}}\n", names.join(NAME_LIST_SEPARATOR));
     }
     let fields: Vec<String> = entries.iter().map(|(_, field, _)| format!("{field}: system_{field}")).collect();
     let _ = writeln!(text, "#[cfg(windows)]\nimpl crate::System{top_name} {{");
     let _ = writeln!(text, "    /// Returns the API over the system's {dll}, linked by name: each entry is that library's own export of its");
     let _ = writeln!(text, "    /// name, declared here with the parameters the metadata gives{}.", if entries.iter().any(|(c_name, _, _)| not_linked(dll, c_name)) { LOOKED_UP_BY_NAME } else { "" });
     let _ = writeln!(text, "    pub fn system() -> crate::System{top_name} {{");
-    let _ = writeln!(text, "        let library = Library {{ {} }};", fields.join(", "));
+    let _ = writeln!(text, "        let library = Library {{ {} }};", fields.join(NAME_LIST_SEPARATOR));
     let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"{dll}'s own exports, linked by name above\")]");
     let _ = writeln!(text, "        // SAFETY: each entry of `library` is {dll}'s export of that name, declared above with the metadata's parameters, or a function of ours of those parameters.");
     let _ = writeln!(text, "        unsafe {{ crate::System{top_name}::new(library) }}\n    }}\n}}\n");
@@ -2452,7 +2452,7 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
         let fn_name = format!("{}_interfaces", snake(&kind.name));
         let kind_type = writer.kind_type(kind_index, &recorder);
         let listed: Vec<String> = listed.into_iter().collect();
-        let _ = writeln!(calls, "    answers_as_listed(\"{}\", {direct}::{fn_name}::<{kind_type}>, &[{}]);", kind.name, listed.join(", "));
+        let _ = writeln!(calls, "    answers_as_listed(\"{}\", {direct}::{fn_name}::<{kind_type}>, &[{}]);", kind.name, listed.join(NAME_LIST_SEPARATOR));
     }
     if calls.is_empty() {
         return None;
@@ -2460,7 +2460,7 @@ pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<S
     let every: Vec<String> = every.into_iter().collect();
     let mut text = format!("//! {HEADER}\n//!\n//! Every kind's answers to QueryInterface (serve.rs `*_interfaces`) on the recorder's types: each interface a branch\n//! of the kind lists, and IUnknown, answers a table; every other interface of the set, and one nobody declares, answers\n//! none, so that an object never hands out a table of an interface it is not.\n\n@IMPORTS@\nuse wcontainers_component_object_model::structures::Guid;\nuse wcontainers_component_object_model_direct::{{IID_IUNKNOWN, Table}};\n\n");
     let _ = writeln!(text, "/// An interface id no interface declares.\nconst UNDECLARED: Guid = Guid {{ data1: 0x5afe_5afe, data2: 0x5afe, data3: 0x5afe, data4: [0xa5; 8] }};\n");
-    let _ = writeln!(text, "/// Every interface of the set, which each kind is asked for.\nconst EVERY: &[Guid] = &[{}];\n", every.join(", "));
+    let _ = writeln!(text, "/// Every interface of the set, which each kind is asked for.\nconst EVERY: &[Guid] = &[{}];\n", every.join(NAME_LIST_SEPARATOR));
     let _ = writeln!(text, "/// Asks `answers` for IUnknown, each interface `listed`, every other interface of the set and one nobody declares.\nfn answers_as_listed(kind: &str, answers: fn(&Guid) -> Option<Table>, listed: &[Guid]) {{\n    assert!(answers(&IID_IUNKNOWN).is_some(), \"{{kind}}: IUnknown answers none\");\n    for interface in listed {{\n        assert!(answers(interface).is_some(), \"{{kind}}: {{interface:?}}, which it lists, answers none\");\n    }}\n    for interface in EVERY.iter().chain([&UNDECLARED]) {{\n        if !listed.contains(interface) {{\n            assert!(answers(interface).is_none(), \"{{kind}}: {{interface:?}}, which it does not list, answers\");\n        }}\n    }}\n}}\n");
     let _ = writeln!(text, "#[test]\nfn every_kind_answers_the_interfaces_it_lists_and_no_other() {{\n{calls}}}");
     let mut imports: Vec<String> = Vec::new();

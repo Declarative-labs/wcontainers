@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::c_types;
+use crate::names::NAME_LIST_SEPARATOR;
 
 /// One parameter (or a function's return, named `return`) as C writes it.
 #[derive(Clone, Debug, Default)]
@@ -140,8 +141,8 @@ const DEFINED: &str = "defined";
 const NOT_DEFINED_ON_LINUX: &[&str] = &["__cplusplus", "UTIL_ARCH_BIG_ENDIAN", "_WIN32", "_MSC_VER", "DETECT_OS_WINDOWS", "0"];
 
 /// The comment marks and line continuations of C11 5.1.1.2 and 6.4.9, and the space that joins words.
-const BLOCK_COMMENT_START: &str = "/*";
-const BLOCK_COMMENT_END: &str = "*/";
+pub(crate) const BLOCK_COMMENT_START: &str = "/*";
+pub(crate) const BLOCK_COMMENT_END: &str = "*/";
 pub(crate) const LINE_COMMENT_START: &str = "//";
 const CONTINUED_WINDOWS_LINE: &str = "\\\r\n";
 const CONTINUED_LINE: &str = "\\\n";
@@ -174,7 +175,7 @@ const TAG_KEYWORDS: &[&str] = &[STRUCT, ENUM, UNION];
 const TYPE_DEFINING_KEYWORDS: &[&str] = &[STRUCT, UNION, ENUM, TYPEDEF];
 /// The bridge's handle prefix and free suffix, Gallium's value prefix, and Mesa's cache line macro and its member.
 pub(crate) const HANDLE_PREFIX: &str = "wc_";
-const FREE_SUFFIX: &str = "_free";
+pub(crate) const FREE_SUFFIX: &str = "_free";
 pub(crate) const GALLIUM_VALUE_PREFIX: &str = "PIPE_";
 pub(crate) const NESTED_NAME_SEPARATOR: char = '.';
 const EXCLUSIVE_CACHELINE: &str = "EXCLUSIVE_CACHELINE(";
@@ -604,8 +605,8 @@ const BY_VALUE: usize = 0;
 /// https://en.cppreference.com/w/c/language/pointer
 const ONE_POINTER: usize = 1;
 /// The names and types of the Mesa compiler's mapping rule (bridge.h, nir.h, C11 6.2.5 and 7.20.1.1).
-const TAKEN: &str = "taken";
-const COMPILER_OPTIONS: &str = "struct nir_shader_compiler_options";
+pub(crate) const TAKEN: &str = "taken";
+pub(crate) const COMPILER_OPTIONS: &str = "struct nir_shader_compiler_options";
 const NUMBER_TYPES: &[&str] = &["bool", c_types::U32, c_types::U64, c_types::I32, c_types::UNSIGNED, c_types::F32, c_types::SIZE, c_types::U8];
 
 /// The rows of the Mesa compiler's mapping rule: each its head, a colon and its Rust form.
@@ -703,9 +704,6 @@ fn row(function: &CFunction, param: &CParam, header: &Header) -> Option<&'static
 const NAME_TYPE_SEPARATOR: char = ':';
 const ROW_HEAD_END: char = ':';
 const ROWS_HEADING: &str = "ROWS";
-/// The mark between two items of a list.
-pub(crate) const NAME_LIST_SEPARATOR: &str = ", ";
-
 /// Returns Gallium's census (AC8): each function pointer member with its parameters' types, and each type's count.
 ///
 /// The driver's objects among those types are the kinds a stage-typed trait gives each its own type.

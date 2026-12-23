@@ -12,9 +12,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::c_types;
-use crate::cheader::{CFunction, CParam, Header};
-use crate::rust_types;
-use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
+use crate::cheader::{BLOCK_COMMENT_END, BLOCK_COMMENT_START, CFunction, COMPILER_OPTIONS, CONST_PREFIX, CParam, ENUM_PREFIX, FREE_SUFFIX, HANDLE_PREFIX, Header, STRUCT_PREFIX, TAKEN};
+use crate::names::NAME_LIST_SEPARATOR;
+use crate::rust_types::{self, INDENT, OWN_KIND, RECEIVER};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, INTERFACE_FILE, MANIFEST_FILE, SOURCE_FILE};
 
 /// The first line of every file written.
 const HEADER: &str = "// Written by tools/api-crate-generator from the Mesa compiler bridge's bridge.h and flat.h (crates/mesa-compiler/implementation/direct/bridge). Do not edit.\n";
@@ -109,7 +110,7 @@ fn offered_stages(function: &str, header: &Header) -> Result<Vec<(Stage, String)
     let name = method_name(function);
     let word = BY_STAGE
         .iter()
-        .map(|handle| handle.trim_start_matches("wc_"))
+        .map(|handle| handle.trim_start_matches(HANDLE_PREFIX))
         .find(|word| name.starts_with(&format!("{word}_")))
         .ok_or_else(|| format!("{function}: a function of a shader by stage whose name starts with no such shader"))?;
     Ok(stages(header)
@@ -124,7 +125,7 @@ fn offered_stages(function: &str, header: &Header) -> Result<Vec<(Stage, String)
 /// Returns why a function is not offered: one of `NOT_OFFERED`, or a free (a shader type's drop, or inside the copy that reads what the bridge filled).
 fn not_offered(name: &str) -> Option<&'static str> {
     NOT_OFFERED.iter().find(|(offered, _)| *offered == name).map(|(_, reason)| *reason).or_else(|| {
-        name.ends_with("_free").then_some("a free: a shader type's drop, or inside the copy that reads what the bridge filled")
+        name.ends_with(FREE_SUFFIX).then_some("a free: a shader type's drop, or inside the copy that reads what the bridge filled")
     })
 }
 
@@ -140,12 +141,12 @@ fn container(name: &str) -> Option<&'static str> {
 
 /// Returns `wc_flat_type` to `FlatType`.
 fn type_name(c: &str) -> String {
-    crate::names::pascal_case_of_upper_snake(c.trim_start_matches("wc_"))
+    crate::names::pascal_case_of_upper_snake(c.trim_start_matches(HANDLE_PREFIX))
 }
 
 /// Returns `wc_prepared_variant` to `prepared_variant`.
 fn method_name(c: &str) -> String {
-    crate::names::escaped(c.strip_prefix("wc_").unwrap_or(c).to_string())
+    crate::names::escaped(c.strip_prefix(HANDLE_PREFIX).unwrap_or(c).to_string())
 }
 
 /// Returns the number an array length names: a number, a define, or an enumerator's place (`WC_STAGES` is the third).
@@ -192,7 +193,7 @@ fn number(base: &str) -> Option<(&'static str, &'static str)> {
         c_types::U64 => (rust_types::U64, rust_types::U64),
         c_types::F32 => (rust_types::F32, rust_types::F32),
         c_types::SIZE => (rust_types::USIZE, rust_types::U64),
-        enumeration if enumeration.starts_with("enum ") => (rust_types::U32, rust_types::U32),
+        enumeration if enumeration.starts_with(ENUM_PREFIX) => (rust_types::U32, rust_types::U32),
         _ => return None,
     })
 }
@@ -204,7 +205,7 @@ fn scalar_kind(base: &str, header: &Header) -> Result<FieldKind, String> {
     if let Some((mirror, owned)) = number(base) {
         return Ok(FieldKind::Number { mirror, owned });
     }
-    if let Some(name) = base.strip_prefix("struct ")
+    if let Some(name) = base.strip_prefix(STRUCT_PREFIX)
         && header.structures.contains_key(name)
     {
         return Ok(FieldKind::Structure(name.to_string()));
@@ -219,11 +220,11 @@ fn fields(name: &str, header: &Header) -> Result<Vec<(String, FieldKind)>, Strin
     let mut at = 0;
     while at < fields.len() {
         let field = &fields[at];
-        let base = field.base.trim_start_matches("const ");
+        let base = field.base.trim_start_matches(CONST_PREFIX);
         let mut kind = match (field.pointers, base) {
             (0, _) => scalar_kind(base, header)?,
             (1, c_types::CHAR) => FieldKind::Text,
-            (1, handle) if header.handle(handle).is_some() => FieldKind::Handle(handle.trim_start_matches("struct ").to_string()),
+            (1, handle) if header.handle(handle).is_some() => FieldKind::Handle(handle.trim_start_matches(STRUCT_PREFIX).to_string()),
             (1, _) => {
                 let count = fields.get(at + 1).filter(|next| next.pointers == 0 && (next.name.ends_with("count") || next.name.ends_with("size")));
                 let Some(count) = count else { return Err(format!("{name}.{}: a pointer with no count after it", field.name)) };
@@ -298,7 +299,7 @@ fn owned_structure(name: &str, header: &Header, prefix: &str) -> String {
         .iter()
         .map(|handle| if prefix.is_empty() { type_name(handle) } else { format!("{prefix}{}", handle_type(handle)) })
         .collect();
-    if params.is_empty() { type_name(name) } else { format!("{}<{}>", type_name(name), params.join(", ")) }
+    if params.is_empty() { type_name(name) } else { format!("{}<{}>", type_name(name), params.join(NAME_LIST_SEPARATOR)) }
 }
 
 fn mirror_type(kind: &FieldKind) -> String {
@@ -359,15 +360,15 @@ fn comments(texts: &[String]) -> BTreeMap<String, String> {
         let mut pending = String::new();
         for line in text.lines() {
             let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("/*") {
-                pending = rest.trim_end_matches("*/").to_string();
+            if let Some(rest) = trimmed.strip_prefix(BLOCK_COMMENT_START) {
+                pending = rest.trim_end_matches(BLOCK_COMMENT_END).to_string();
                 continue;
             }
-            if trimmed.starts_with('*') && !trimmed.starts_with("*/") {
-                let _ = write!(pending, " {}", trimmed.trim_start_matches('*').trim_end_matches("*/").trim());
+            if trimmed.starts_with('*') && !trimmed.starts_with(BLOCK_COMMENT_END) {
+                let _ = write!(pending, " {}", trimmed.trim_start_matches('*').trim_end_matches(BLOCK_COMMENT_END).trim());
                 continue;
             }
-            if trimmed.starts_with("*/") {
+            if trimmed.starts_with(BLOCK_COMMENT_END) {
                 continue;
             }
             if !pending.is_empty() {
@@ -410,7 +411,7 @@ fn reached(header: &Header) -> Vec<String> {
     }
     for function in &header.functions {
         for param in std::iter::once(&function.ret).chain(&function.params) {
-            if let Some(name) = param.base.trim_start_matches("const ").strip_prefix("struct ")
+            if let Some(name) = param.base.trim_start_matches(CONST_PREFIX).strip_prefix(STRUCT_PREFIX)
                 && header.structures.contains_key(name)
             {
                 visit(name, header, &mut out);
@@ -443,7 +444,7 @@ fn read_out(header: &Header) -> Vec<String> {
             let row = crate::cheader::row_of(function, param, header).unwrap_or_default();
             // Both rows are of a pointer that is not const.
             if row.starts_with("the bridge's memory, copied out") || row.starts_with("plain data written") {
-                visit(param.base.trim_start_matches("struct "), header, &mut out);
+                visit(param.base.trim_start_matches(STRUCT_PREFIX), header, &mut out);
             }
         }
     }
@@ -457,7 +458,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
         let fields = fields(&name, header)?;
         let owned = type_name(&name);
         let params: Vec<String> = handles(&name, header).iter().map(|handle| type_name(handle)).collect();
-        let generics = if params.is_empty() { String::new() } else { format!("<{}>", params.join(", ")) };
+        let generics = if params.is_empty() { String::new() } else { format!("<{}>", params.join(NAME_LIST_SEPARATOR)) };
         // The mirror: the C layout exactly.
         let pointers = fields.iter().any(|(_, kind)| holds_pointer(kind, header));
         let derives = if pointers { "Clone, Copy" } else { "Clone, Copy, Default" };
@@ -483,7 +484,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             })
             .collect();
         if pointers {
-            let _ = writeln!(mirrors, "impl Default for {owned}Mirror {{\n    fn default() -> {owned}Mirror {{\n        {owned}Mirror {{ {} }}\n    }}\n}}\n", zeros.join(", "));
+            let _ = writeln!(mirrors, "impl Default for {owned}Mirror {{\n    fn default() -> {owned}Mirror {{\n        {owned}Mirror {{ {} }}\n    }}\n}}\n", zeros.join(NAME_LIST_SEPARATOR));
         }
         // Read out into owned values; the shaders taken, their fields set to null.
         let owned_ty = match container(&name) {
@@ -513,7 +514,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
                         }
                     })
                     .collect();
-                format!("{owned} {{ {} }}", parts.join(", "))
+                format!("{owned} {{ {} }}", parts.join(NAME_LIST_SEPARATOR))
             }
         };
         if read_out.contains(&name) {
@@ -523,13 +524,13 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             if !staged.is_empty() && fields.iter().any(|(_, kind)| matches!(kind, FieldKind::Structure(inner) if handles(inner, header).iter().any(|handle| by_stage(handle)))) {
                 return Err(format!("{name}: a structure holding shaders by stage inside another"));
             }
-            let generics = if staged.is_empty() { String::new() } else { format!("<{}>", staged.iter().map(|handle| type_name(handle)).collect::<Vec<_>>().join(", ")) };
+            let generics = if staged.is_empty() { String::new() } else { format!("<{}>", staged.iter().map(|handle| type_name(handle)).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR)) };
             let makers: String = staged.iter().map(|handle| format!(", {}: fn(*mut c_void) -> Option<{}>", owning_parameter(handle), type_name(handle))).collect();
             let _ = writeln!(mirrors, "impl {owned}Mirror {{\n    /// The values read out (the bridge's arrays and texts copied, its shaders taken).\n    pub(crate) fn owned{generics}(&mut self{makers}) -> {owned_ty} {{\n        {body}\n    }}\n}}\n");
         }
         if fields.iter().all(|(_, kind)| plain(kind, header)) && container(&name).is_none() {
             let parts: Vec<String> = fields.iter().map(|(field, kind)| format!("{0}: {1}", crate::names::escaped(field.clone()), back(kind, &format!("value.{}", crate::names::escaped(field.clone()))))).collect();
-            let _ = writeln!(mirrors, "impl From<&{owned}> for {owned}Mirror {{\n    fn from(value: &{owned}) -> {owned}Mirror {{\n        {owned}Mirror {{ {} }}\n    }}\n}}\n", parts.join(", "));
+            let _ = writeln!(mirrors, "impl From<&{owned}> for {owned}Mirror {{\n    fn from(value: &{owned}) -> {owned}Mirror {{\n        {owned}Mirror {{ {} }}\n    }}\n}}\n", parts.join(NAME_LIST_SEPARATOR));
         }
         if container(&name).is_some() {
             continue;
@@ -550,7 +551,7 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
                 }
                 continue;
             }
-            let _ = write!(interface, "{}", doc(comments, &key.unwrap_or_default(), &format!("The bridge's `{field}`"), "    "));
+            let _ = write!(interface, "{}", doc(comments, &key.unwrap_or_default(), &format!("The bridge's `{field}`"), INDENT));
             let _ = writeln!(interface, "    pub {}: {},", crate::names::escaped(field.clone()), owned_type(kind, header, ""));
         }
         let _ = writeln!(interface, "}}\n");
@@ -596,7 +597,7 @@ fn convert(kind: &FieldKind, place: &str) -> String {
 
 /// Returns the parameter of a mirror's `owned` that makes a shader by stage of the caller's stage (`owning_prepared`).
 fn owning_parameter(handle: &str) -> String {
-    format!("owning_{}", handle.trim_start_matches("wc_"))
+    format!("owning_{}", handle.trim_start_matches(HANDLE_PREFIX))
 }
 
 /// Returns the owned value of `element`, a `&mut` to one mirror element.
@@ -688,8 +689,8 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
     };
     for (at, param) in function.params.iter().enumerate() {
         let name = &names[at];
-        let base = param.base.trim_start_matches("const ");
-        let is_const = param.base.starts_with("const ");
+        let base = param.base.trim_start_matches(CONST_PREFIX);
+        let is_const = param.base.starts_with(CONST_PREFIX);
         let row = crate::cheader::row_of(function, param, header).ok_or_else(|| format!("{}({}): unmapped", function.name, param.name))?;
         let p = match row.split(':').next().unwrap_or(row) {
             "shader read" => {
@@ -747,7 +748,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 }
             }
             "a declared value" => {
-                let enumeration = base.trim_start_matches("enum ");
+                let enumeration = base.trim_start_matches(ENUM_PREFIX);
                 let values = header.enumerations.get(enumeration).ok_or_else(|| format!("{enumeration}: no enumeration"))?;
                 // The last enumerator is the count when the header uses it as an array length (`WC_STAGES`).
                 let sentinel = values.last().is_some_and(|last| uses_as_length(header, last));
@@ -761,7 +762,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 }
             }
             "plain data by value" => {
-                let structure = base.trim_start_matches("struct ");
+                let structure = base.trim_start_matches(STRUCT_PREFIX);
                 Param {
                     signature: Some(format!("{name}: {}", type_name(structure))),
                     before: vec![],
@@ -771,7 +772,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 }
             }
             "plain data read during the call, with the count beside it" => {
-                let structure = base.trim_start_matches("struct ");
+                let structure = base.trim_start_matches(STRUCT_PREFIX);
                 Param {
                     signature: Some(format!("{name}: &[{}]", type_name(structure))),
                     before: vec![format!("let {name}: Vec<{0}Mirror> = {name}.iter().map({0}Mirror::from).collect();", type_name(structure))],
@@ -781,7 +782,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 }
             }
             "plain data read during the call" => {
-                let structure = base.trim_start_matches("struct ");
+                let structure = base.trim_start_matches(STRUCT_PREFIX);
                 let n = length(header, param.array.as_deref().unwrap_or("0"))?;
                 Param {
                     signature: Some(format!("{name}: &[{}; {n}]", type_name(structure))),
@@ -792,7 +793,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 }
             }
             "plain data written during the call, as many as the capacity beside it" => {
-                let structure = base.trim_start_matches("struct ");
+                let structure = base.trim_start_matches(STRUCT_PREFIX);
                 written.push(format!("for (to, from) in {name}.iter_mut().zip({name}_room.iter_mut()) {{ *to = from.owned(); }}"));
                 Param {
                     signature: Some(format!("{name}: &mut [{}]", type_name(structure))),
@@ -834,10 +835,10 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 }
             }
             "the bridge's memory, copied out whole into owned Rust values, then given back once" => {
-                let structure = base.trim_start_matches("struct ");
+                let structure = base.trim_start_matches(STRUCT_PREFIX);
                 let owned = match container(structure) {
                     Some(element) => format!("Vec<{element}>"),
-                    None => owned_structure(structure, header, "Self::"),
+                    None => owned_structure(structure, header, OWN_KIND),
                 };
                 out = Some(Out { ty: owned, structure: structure.to_string() });
                 Param {
@@ -853,7 +854,7 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
                 signature: None,
                 before: vec![],
                 argument: String::new(),
-                c: format!("*mut {}Mirror", type_name(base.trim_start_matches("struct "))),
+                c: format!("*mut {}Mirror", type_name(base.trim_start_matches(STRUCT_PREFIX))),
                 fact: None,
             },
             "shader given back" => Param { signature: None, before: vec![], argument: String::new(), c: "*mut c_void".to_string(), fact: None },
@@ -868,12 +869,12 @@ fn parameters(function: &CFunction, header: &Header) -> Result<Parameters, Strin
 /// Returns the C return type in the declaration and what the method returns, before an out parameter.
 fn return_of(function: &CFunction, header: &Header) -> Result<(String, Option<String>), String> {
     let ret = &function.ret;
-    let base = ret.base.trim_start_matches("const ");
+    let base = ret.base.trim_start_matches(CONST_PREFIX);
     Ok(match (base, ret.pointers) {
         (c_types::VOID, 0) => (String::new(), None),
         (handle, 1) if header.handle(handle).is_some() => (" -> *mut c_void".to_string(), Some(format!("Option<Self::{}>", handle_type(header.handle(handle).unwrap_or_default())))),
         // Mesa's options for a Gallium screen: declared, not offered.
-        ("struct nir_shader_compiler_options", 1) => (" -> *const c_void".to_string(), None),
+        (COMPILER_OPTIONS, 1) => (" -> *const c_void".to_string(), None),
         ("bool", 0) => (" -> u8".to_string(), Some(rust_types::BOOL.to_string())),
         // A number, or an enumeration as `u32`.
         (number_type, 0) => {
@@ -927,7 +928,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     for handle in &header.handles {
         // Only a shader some function takes is given away whole.
         let taken = header.functions.iter().any(|function| {
-            !function.name.ends_with("_free") && function.params.iter().any(|param| param.name == "taken" && header.handle(&param.base) == Some(handle.as_str()))
+            !function.name.ends_with(FREE_SUFFIX) && function.params.iter().any(|param| param.name == TAKEN && header.handle(&param.base) == Some(handle.as_str()))
         });
         let into_raw = if taken {
             "\n\n    /// The shader, given to a bridge function that takes it (and gives it back itself): not dropped here.\n    fn into_raw(self) -> *mut c_void {\n        let kept = core::mem::ManuallyDrop::new(self);\n        kept.nir.as_ptr()\n    }\n"
@@ -957,7 +958,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             marks += 1;
             for (alias, said, of_stage) in kinds {
                 let stage = alias.trim_start_matches(&ty);
-                let _ = write!(interface, "{}", doc(&BTreeMap::new(), "", &said, "    "));
+                let _ = write!(interface, "{}", doc(&BTreeMap::new(), "", &said, INDENT));
                 let _ = writeln!(interface, "    type {alias};\n");
                 let _ = writeln!(type_bindings, "    type {alias} = {alias};");
                 let _ = writeln!(glue_types, "/// A `struct {handle}`{of_stage}.\npub type {alias} = {ty}<stage::{stage}>;\n");
@@ -965,7 +966,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             continue;
         }
         for (ty, said, of_stage) in kinds {
-            let _ = write!(interface, "{}", doc(&BTreeMap::new(), "", &said, "    "));
+            let _ = write!(interface, "{}", doc(&BTreeMap::new(), "", &said, INDENT));
             let _ = writeln!(interface, "    type {ty};\n");
             let _ = writeln!(type_bindings, "    type {ty} = {ty};");
             let _ = writeln!(
@@ -999,7 +1000,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         let names: Vec<String> = function.params.iter().map(|p| crate::names::escaped(p.name.clone())).collect();
         let declared = !matches!(function.name.as_str(), "wc_finish" | "wc_compiler_options");
         if declared {
-            let _ = writeln!(externs, "    fn {}({}){c_ret};", function.name, names.iter().zip(&c_params).map(|(n, t)| format!("{n}: {t}")).collect::<Vec<_>>().join(", "));
+            let _ = writeln!(externs, "    fn {}({}){c_ret};", function.name, names.iter().zip(&c_params).map(|(n, t)| format!("{n}: {t}")).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR));
         }
         if let Some(reason) = not_offered(&function.name) {
             let _ = writeln!(report, "  NOT OFFERED {}: {reason}", function.name);
@@ -1020,7 +1021,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         };
         let arrow = if method_ret.is_empty() { String::new() } else { format!(" -> {method_ret}") };
         let method = METHOD.to_string();
-        let receiver = std::iter::once("&self".to_string()).chain(signature_params.iter().cloned()).collect::<Vec<_>>().join(", ");
+        let receiver = std::iter::once(RECEIVER.to_string()).chain(signature_params.iter().cloned()).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR);
         // The header's comment on the function (the callers it mirrors), then the function it calls.
         let opening = format!("{}(", function.name);
         let said = comments.iter().find(|(key, _)| key.contains(&opening)).map(|(_, text)| text.clone());
@@ -1034,9 +1035,9 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             function.name,
             if facts.is_empty() { "; plain values only".to_string() } else { format!("; {}", facts.join("; ")) }
         );
-        let typed_params: Vec<String> = signature_params.iter().map(|p| p.replace("Self::", "")).collect();
-        let receiver = std::iter::once("&self".to_string()).chain(typed_params).collect::<Vec<_>>().join(", ");
-        let typed_ret = arrow.replace("Self::", "");
+        let typed_params: Vec<String> = signature_params.iter().map(|p| p.replace(OWN_KIND, "")).collect();
+        let receiver = std::iter::once(RECEIVER.to_string()).chain(typed_params).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR);
+        let typed_ret = arrow.replace(OWN_KIND, "");
         let _ = writeln!(glue_text, "    fn {method}({receiver}){typed_ret} {{");
         for p in &params {
             for line in &p.before {
@@ -1050,7 +1051,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         let _ = writeln!(glue_text, "        #[expect(unsafe_code, reason = \"{reason}\")]");
         let _ = writeln!(glue_text, "        // SAFETY: the bridge's own function, declared as bridge.h declares it; every pointer passed is to our memory or the caller's, as long as the call reads or writes, and lives for the call.");
         let end = if tail_only { "" } else { ";" };
-        let _ = writeln!(glue_text, "        {binding}unsafe {{ {}({}) }}{end}", function.name, arguments.join(", "));
+        let _ = writeln!(glue_text, "        {binding}unsafe {{ {}({}) }}{end}", function.name, arguments.join(NAME_LIST_SEPARATOR));
         marks += 1;
         if c_ret == " -> u8" && plain_return {
             let _ = writeln!(glue_text, "        result != 0");
@@ -1073,7 +1074,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
                 let free = format!("{}_free", out.structure);
                 let mirror_name = params.iter().find(|p| p.argument.starts_with("&raw mut ")).map(|p| p.argument.trim_start_matches("&raw mut ").to_string()).unwrap_or_default();
                 let makers: Vec<String> = handles(out.structure.as_str(), &header).iter().filter(|handle| by_stage(handle)).map(|handle| format!("{}::owning", handle_type(handle))).collect();
-                let _ = writeln!(glue_text, "        let copied = {mirror_name}.owned({});", makers.join(", "));
+                let _ = writeln!(glue_text, "        let copied = {mirror_name}.owned({});", makers.join(NAME_LIST_SEPARATOR));
                 let _ = writeln!(glue_text, "        #[expect(unsafe_code, reason = \"bridge.h: {free} gives back what the bridge allocated into {mirror_name} (null pointers are given back as none: free(NULL))\")]");
                 let _ = writeln!(glue_text, "        // SAFETY: {mirror_name} is the struct the bridge filled, its shaders taken and set to null by `copied`; given back once.");
                 let _ = writeln!(glue_text, "        unsafe {{ {free}(&raw mut {mirror_name}) }};");
@@ -1117,7 +1118,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             let header_line = generic(&first.replacen(&format!("fn {METHOD}(&self, "), &format!("fn {glue_name}<S{bound}>("), 1));
             let _ = writeln!(generic_glue, "/// The glue of the bridge's `{}`, for a shader of any stage it takes.\n{}", function.name, header_line.trim_start());
             for line in lines {
-                let mut line = generic(line.strip_prefix("    ").unwrap_or(line));
+                let mut line = generic(line.strip_prefix(INDENT).unwrap_or(line));
                 if !bound.is_empty() {
                     // The bound is what keeps a stage the function does not take out: the mark names it.
                     line = line.replace("of the stage its type names (", &format!("of the stage its type names, one that `stage::{}` is implemented for, the stages STAGES_TAKEN lists for it (", taken_marker(&function.name)));
@@ -1126,7 +1127,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             }
             let arguments: Vec<String> = signature_params.iter().map(|param| param.split(':').next().unwrap_or_default().to_string()).collect();
             let call_header = first.to_string();
-            let call_text = format!("{call_header}\n        {glue_name}({})\n    }}\n\n", arguments.join(", "));
+            let call_text = format!("{call_header}\n        {glue_name}({})\n    }}\n\n", arguments.join(NAME_LIST_SEPARATOR));
             for (method, stage, stage_doc) in &instances {
                 offered += 1;
                 let fill = |text: &str| text.replace(METHOD, method).replace(STAGE_DOC, stage_doc).replace(STAGE_MARK, stage);
@@ -1150,7 +1151,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     let direct = crate_folder.join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
     std::fs::create_dir_all(&direct).map_err(|error| error.to_string())?;
     let write = |path: std::path::PathBuf, text: &str| std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()));
-    write(crate_folder.join("interface.rs"), &interface)?;
+    write(crate_folder.join(INTERFACE_FILE), &interface)?;
     write(crate_folder.join("constants.rs"), &constants)?;
     write(
         crate_folder.join(MANIFEST_FILE),

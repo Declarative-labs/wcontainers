@@ -1,6 +1,6 @@
 //! Rust's names of its number types, `bool` and `None`.
 
-use crate::cheader::NAME_LIST_SEPARATOR;
+use crate::names::NAME_LIST_SEPARATOR;
 
 /// The 8-bit unsigned integer.
 pub(crate) const U8: &str = "u8";
@@ -62,6 +62,16 @@ pub(crate) const RECEIVER: &str = "&self";
 pub(crate) const INTEGERS: [&str; 10] = [U8, U16, U32, U64, USIZE, I8, I16, I32, I64, ISIZE];
 /// Rust's floating-point number types.
 pub(crate) const FLOATS: [&str; 2] = [F32, F64];
+/// The start of a borrowed list's type.
+pub(crate) const SLICE_START: &str = "&[";
+/// The API value where a top-level trait itself names it.
+pub(crate) const API_ITSELF: &str = "Self";
+/// The API value where a trait of an object names it.
+pub(crate) const API_OF_AN_OBJECT: &str = "Self::Api";
+/// The path of a trait's own kind.
+pub(crate) const OWN_KIND: &str = "Self::";
+/// One level of indentation in the text written.
+pub(crate) const INDENT: &str = "    ";
 
 /// Returns the size and alignment in bytes of the number type named `name` on a 64-bit target, none for any other name.
 pub(crate) fn number_layout(name: &str) -> Option<(usize, usize)> {

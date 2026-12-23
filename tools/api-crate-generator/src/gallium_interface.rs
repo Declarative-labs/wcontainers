@@ -12,15 +12,15 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::c_types;
-use crate::cheader::{CFunction, CONST_PREFIX, CParam, ENUM_PREFIX, Header, NAME_LIST_SEPARATOR, NESTED_NAME_SEPARATOR, STRUCT, STRUCT_PREFIX, UNION, UNION_PREFIX};
+use crate::cheader::{CFunction, CONST_PREFIX, CParam, ENUM_PREFIX, Header, NESTED_NAME_SEPARATOR, STRUCT, STRUCT_PREFIX, UNION, UNION_PREFIX};
 use crate::complete::FIELD_SEPARATOR;
 use crate::gallium::{
     COMPUTE_STATE, CONTEXT, CONTEXT_HANDLE, COUNTED, Entry, FENCE_HANDLE, GALLIUM_STRUCTURE_PREFIX, MAP_SUFFIX, PIPE_SCREEN, PLAN, QUERY_HANDLE, QUERY_RESULT, RESOURCE_HANDLE, Role, SAMPLER_VIEW_HANDLE, SCREEN,
     SHADER_STAGE, SHADER_STATE, STREAM_OUTPUT_HANDLE, TRANSFER_HANDLE, TRANSFER_TABLE, FENCE, MAPPING, QUERY, RESOURCE, SAMPLER_VIEW, STREAM_OUTPUT_TARGET, is_mesa_data,
 };
-use crate::names::WORD_SEPARATOR;
-use crate::rust_types::{self, GENERIC_CLOSE, RESULT_START};
-use crate::tree::{CRATES_FOLDER, MANIFEST_FILE};
+use crate::names::{NAME_LIST_SEPARATOR, WORD_SEPARATOR};
+use crate::rust_types::{self, GENERIC_CLOSE, OWN_KIND, RESULT_START};
+use crate::tree::{CRATES_FOLDER, INTERFACE_FILE, MANIFEST_FILE};
 use crate::undo::FAILURE_SEPARATOR;
 
 /// The first line of every file written.
@@ -69,13 +69,11 @@ const COMPILER: &str = "Compiler";
 const STAGE_PARAMETER: &str = "stage: values::MesaShaderStage";
 const STAGE_NOTE: &str = ", one by shader stage (MESA_SHADER_*, up to MESA_SHADER_MESH_STAGES)";
 /// The path of a kind in the screen's own trait, and in the context's.
-const OWN_KIND: &str = "Self::";
 const SCREENS_KIND: &str = "<Self::Screen as Gallium>::";
 /// The bound tying a context to its screen.
 const CONTEXT_BOUND: &str = ": GalliumContext<Screen = Self>";
 /// The crate's folder and files.
 const GALLIUM_FOLDER: &str = "gallium";
-const INTERFACE_FILE: &str = "interface.rs";
 const VALUES_FILE: &str = "values.rs";
 /// The interface's doc comment and imports.
 const INTERFACE_HEAD: &str = "//! Gallium, the driver interface Mesa's OpenGL calls in our driver, as safe traits: `Gallium` (the screen) and\n//! `GalliumContext` (a rendering context), limited to the function pointers our driver sets. Every object Mesa\n//! passes is a value of one of the implementation's kinds, made only by the methods that make it and given back only\n//! by those that take it by value; a shader of one stage is a type of its own, made from mesa-compiler's received\n//! program of that stage. Plain data is owned, each object it names a reference of its kind. A kind Mesa counts\n//! (Resource, Fence, SamplerView, StreamOutputTarget) is passed as an `Arc` of it: an implementation keeps one past\n//! the call by cloning the handle, and the object ends where its last handle is dropped. Declared values are\n//! `u32`, checked by the glue.\n\nuse std::sync::Arc;\n\npub mod values;\n\n";

@@ -15,8 +15,9 @@ use std::path::Path;
 use super::{ATOMIC_INVARIANT_DEPENDENCY, MEMORY_WRITE_LOGS_DEPENDENCY, Part, Writer, direct_alias, snake};
 use crate::api::Exception;
 use crate::emit::{HELD_BYTES_TYPE, alias, package};
-use crate::rust_types;
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
+use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX};
+use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, DEFAULT_VALUE, INDENT, LIST_START, NONE_TEXT, OPTION_START, RESULT_START, SLICE_START, STRUCTURES_MODULE, UNIT};
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, TESTS_FOLDER};
 
 /// A call of the conformance suite's limit drive: its label, the method's place, the lines it needs, the call, the limit's
 /// number (src/glue.rs `MOST_ELEMENTS` or `MOST_BYTES`, or a header's range, src/api.rs `CountRange`), the answer a
@@ -922,7 +923,7 @@ impl Writer<'_, '_> {
         let Some((device_kind, heap_kind)) = self.descriptor_kinds(api) else { return String::new() };
         let Some(Exception::Descriptors { made_by, device, .. }) = self.g.descriptors_line() else { return String::new() };
         let Some(device_key) = self.g.interface_api.keys().find(|k| k.1 == *device).cloned() else { return String::new() };
-        let method = crate::names::escaped(snake(made_by.split("::").nth(1).unwrap_or_default()));
+        let method = crate::names::escaped(snake(made_by.split(PATH_SEPARATOR).nth(1).unwrap_or_default()));
         let heap_iid = self.iid(&self.g.kinds[heap_kind].newest);
         let made = format!("{}::UnknownObject::{}(heap)", alias(self.g.apis[api]), self.g.kinds[heap_kind].name);
         let mut text = String::from("    // The descriptor line's heaps (src/api.rs): one of each type its methods take.\n");
@@ -979,7 +980,7 @@ impl Writer<'_, '_> {
         let Some(Exception::Addresses { made_by, .. }) = self.g.addresses_line() else { return String::new() };
         let Some(Exception::Descriptors { device, .. }) = self.g.descriptors_line() else { return String::new() };
         let Some(device_key) = self.g.interface_api.keys().find(|k| k.1 == *device).cloned() else { return String::new() };
-        let method = crate::names::escaped(snake(made_by.split("::").nth(1).unwrap_or_default()));
+        let method = crate::names::escaped(snake(made_by.split(PATH_SEPARATOR).nth(1).unwrap_or_default()));
         let iid = self.iid(&self.g.kinds[resource_kind].newest);
         let made = format!("{}::UnknownObject::{}(buffer)", alias(self.g.apis[api]), self.g.kinds[resource_kind].name);
         let one = |buffer: &&str| format!(
@@ -1011,9 +1012,9 @@ impl Writer<'_, '_> {
         if t.starts_with(&format!("{address}<")) {
             return Some(format!("{address} {{ resource: {buffer}, offset: {} }}", offset(0)));
         }
-        let (inner, wrap): (&str, &dyn Fn(String) -> String) = if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+        let (inner, wrap): (&str, &dyn Fn(String) -> String) = if let Some(inner) = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
             (inner, &|value| format!("Some(&{value})"))
-        } else if let Some(element) = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']')) {
+        } else if let Some(element) = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']')) {
             (element, &|value| format!("&[{value}]"))
         } else if t.starts_with('&') {
             (t, &|value| format!("&{value}"))
@@ -1038,7 +1039,7 @@ impl Writer<'_, '_> {
             };
             fields.push(format!("{field}: {value}"));
         }
-        Some(wrap(format!("{path} {{ {} }}", fields.join(", "))))
+        Some(wrap(format!("{path} {{ {} }}", fields.join(NAME_LIST_SEPARATOR))))
     }
 
     /// Returns a descriptor argument the suite or the driver passes: index 1 of the heap of the type the method takes,
@@ -1051,7 +1052,7 @@ impl Writer<'_, '_> {
         let var = format!("v{counter}");
         bind_held(prelude, &var, &format!("o.{field}.as_ref()"));
         let one = format!("{path} {{ heap: {var}, index: 1 }}");
-        Some(if ty.starts_with("&[") { format!("&[{one}]") } else if ty.starts_with("Option<") { format!("Some({one})") } else { one })
+        Some(if ty.starts_with(SLICE_START) { format!("&[{one}]") } else if ty.starts_with(OPTION_START) { format!("Some({one})") } else { one })
     }
 
     /// Returns a random descriptor argument of the fuzzer, of type `ty` (one, an optional one, or a list of `count`): a
@@ -1072,13 +1073,13 @@ impl Writer<'_, '_> {
         }
         let _ = writeln!(prelude, "        let {var} = {{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }};");
         let one = format!("{path} {{ heap: {var}, index: r.value::<u32>() }}");
-        if ty.starts_with("&[") {
+        if ty.starts_with(SLICE_START) {
             *counter += 1;
             let list = format!("s{counter}");
             let _ = writeln!(prelude, "        let {list}: Vec<_> = (0..count).map(|_| {one}).collect();");
             return Some(format!("{list}.as_slice()"));
         }
-        if ty.starts_with("Option<") {
+        if ty.starts_with(OPTION_START) {
             *counter += 1;
             let optional = format!("v{counter}");
             let _ = writeln!(prelude, "        let {optional} = if r.coin() {{ Some({one}) }} else {{ None }};");
@@ -1108,19 +1109,19 @@ impl Writer<'_, '_> {
             return self.kind_named(top, name, scope).map_or(Shape::Unmakeable, |kind| Shape::Object { kind, by_ref });
         }
         let Some((path, generics)) = bare.split_once('<') else { return Shape::Other };
-        if !(generics.starts_with("'_, Self") || generics.starts_with("Self")) {
+        if !(generics.starts_with("'_, Self") || generics.starts_with(API_ITSELF)) {
             return Shape::Other;
         }
         let api_of = |path: &str| {
-            let prefix = path.rsplit_once("::").map_or("", |(prefix, _)| prefix);
+            let prefix = path.rsplit_once(PATH_SEPARATOR).map_or("", |(prefix, _)| prefix);
             self.g.apis.iter().position(|spec| alias(spec) == prefix)
         };
-        if path.ends_with("::UnknownObject") || path.ends_with("::UnknownRef") {
+        if path.ends_with("::UnknownObject") || path.ends_with(REFERENCE_OF_EVERY_KIND) {
             let Some(api) = api_of(path) else { return Shape::Other };
             let kinds: Vec<usize> = scope.iter().copied().filter(|&k| self.g.kinds[k].api == api).collect();
             return if path.ends_with("::UnknownObject") { Shape::Unknown { path: path.to_string(), kinds } } else { Shape::Ref { path: path.to_string(), kinds } };
         }
-        if path.ends_with("Ref") {
+        if path.ends_with(REFERENCE_SUFFIX) {
             let kinds: Vec<usize> = self.g.kinds_deriving(&self.enum_interface(path)).into_iter().filter(|k| scope.contains(k)).collect();
             return Shape::Ref { path: path.to_string(), kinds };
         }
@@ -1186,10 +1187,10 @@ impl Writer<'_, '_> {
             // (Every fixed array the suite passes has a known value: none is the driver's not making it.)
             return Some(known.map(|value| format!("&{value}")));
         }
-        let element = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']'))?;
+        let element = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']'))?;
         // One element, as every array the suite passes (arrays of one count must have one length): an object the
         // suite holds (or none), or a known value.
-        if let Some(object) = element.trim().strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(object) = element.trim().strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
             // The null-element drive: the element none, which C passes as a null pointer ("unbind this slot").
             if self.suite_none.get() {
                 return Some(Some("&[None]".to_string()));
@@ -1199,7 +1200,7 @@ impl Writer<'_, '_> {
                 Shape::Object { kind, by_ref: true } => Some(format!("&[{}]", self.object_of(kind))),
                 // A reference of several kinds: the first object held of any of them, or none (an expression, so that the
                 // limit drive makes each element anew).
-                Shape::Ref { path, kinds } => Some(format!("&[{}]", first_held(&self.ref_arms(&path, &kinds)).unwrap_or_else(|| "None".to_string()))),
+                Shape::Ref { path, kinds } => Some(format!("&[{}]", first_held(&self.ref_arms(&path, &kinds)).unwrap_or_else(|| NONE_TEXT.to_string()))),
                 _ => None,
             });
         }
@@ -1221,7 +1222,7 @@ impl Writer<'_, '_> {
         // elements the suite puts there, repeated to `at`.
         // The null drive: an optional list of bytes or values none (C's null: SetPrivateData's "NULL removes the data").
         if self.suite_none.get() && ty.trim().starts_with("Option<&[") && !ty.contains("[Option<") {
-            return Some("None".to_string());
+            return Some(NONE_TEXT.to_string());
         }
         let limited = self.suite_limit.borrow().iter().find(|(limited, _)| limited == name).map(|(_, how)| how.clone());
         if let Some(super::Limited::Count) = limited {
@@ -1237,7 +1238,7 @@ impl Writer<'_, '_> {
                 let structure = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix('&')?;
                 return Some(format!("{before}&{{ let mut limited = {structure}; limited.{path} = limited.{path}.iter().cycle().take(at).cloned().collect(); limited }}{after}"));
             }
-            let element = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix("&[")?.strip_suffix(']')?;
+            let element = value.strip_prefix(before)?.strip_suffix(after)?.strip_prefix(SLICE_START)?.strip_suffix(']')?;
             if !one_element(element) {
                 return None;
             }
@@ -1288,16 +1289,16 @@ impl Writer<'_, '_> {
             };
             let _ = writeln!(prelude, "        let mut {var}_writer = MemoryWriter::new();");
             let held = format!("{HELD_BYTES_TYPE} {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
-            return Some(if t.starts_with("Option<") { format!("Some({held})") } else { held });
+            return Some(if t.starts_with(OPTION_START) { format!("Some({held})") } else { held });
         }
-        if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(inner) = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
             // An object the suite holds, or a known value of plain data, so that dropping it on the way is seen.
             let inner = inner.trim();
             match self.shape(inner, scope) {
                 Shape::Object { kind, by_ref: true } => return Some(self.object_of(kind)),
                 // One of the objects a reference of several kinds may name: the first held, or none.
                 Shape::Ref { path, kinds } => {
-                    let Some(first) = first_held(&self.ref_arms(&path, &kinds)) else { return Some("None".to_string()) };
+                    let Some(first) = first_held(&self.ref_arms(&path, &kinds)) else { return Some(NONE_TEXT.to_string()) };
                     *counter += 1;
                     let var = format!("v{counter}");
                     let _ = writeln!(prelude, "        let {var} = {first};");
@@ -1314,7 +1315,7 @@ impl Writer<'_, '_> {
             if let Some(value) = self.slice_argument(place, name, inner, scope, codecs).flatten() {
                 return Some(format!("Some({value})"));
             }
-            return Some("None".to_string());
+            return Some(NONE_TEXT.to_string());
         }
         if let Some(value) = self.slice_argument(place, name, t, scope, codecs) {
             return value;
@@ -1349,7 +1350,7 @@ impl Writer<'_, '_> {
         if let Some(value) = codecs.shapes.known_argument(bare, super::record::salt_of(name)) {
             return Some(format!("{reference}{value}"));
         }
-        if bare.contains("::structures::") {
+        if bare.contains(STRUCTURES_MODULE) {
             if bare.ends_with("::Guid") || codecs.defaults.contains(bare) {
                 return Some(format!("{reference}Default::default()"));
             }
@@ -1393,12 +1394,12 @@ impl Writer<'_, '_> {
             };
             parts.push(format!("{field}: {value}"));
         }
-        Some(format!("{path} {{ {} }}", parts.join(", ")))
+        Some(format!("{path} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
     }
 
     /// Returns the kind of an object field of a structure over the API (`Option<&'a <A as path::Top>::Name>`), among `scope`.
     fn field_kind(&self, field_type: &str, scope: &[usize]) -> Option<usize> {
-        let object = field_type.trim().strip_prefix("Option<")?.strip_suffix('>')?;
+        let object = field_type.trim().strip_prefix(OPTION_START)?.strip_suffix('>')?;
         let (top, name) = object.strip_prefix("&'a <A as ")?.split_once(">::")?;
         self.kind_named(top, name, scope)
     }
@@ -1420,8 +1421,8 @@ impl Writer<'_, '_> {
             let var = format!("v{counter}");
             let _ = writeln!(prelude, "        let {var} = {};", chosen_held(&DRIVER_BUFFERS.map(|buffer| format!("o.{buffer}.as_ref()")))?);
             let beyond = crate::api::SUITE_BUFFER_WIDTH + 64;
-            let optional = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>'));
-            let element = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']'));
+            let optional = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>'));
+            let element = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']'));
             let one = optional.or(element).unwrap_or(t);
             let mut fields_prelude = String::new();
             let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| self.argument_random(&ty, scope, codecs, &mut fields_prelude, counter));
@@ -1443,9 +1444,9 @@ impl Writer<'_, '_> {
             let var = format!("b{counter}");
             let _ = writeln!(prelude, "        let mut {var} = random_bytes(r);\n        let mut {var}_writer = MemoryWriter::new();");
             let held = format!("{HELD_BYTES_TYPE} {{ bytes: &mut {var}, memory_writer: &mut {var}_writer }}");
-            return Some(if t.starts_with("Option<") { format!("if r.coin() {{ Some({held}) }} else {{ None }}") } else { held });
+            return Some(if t.starts_with(OPTION_START) { format!("if r.coin() {{ Some({held}) }} else {{ None }}") } else { held });
         }
-        if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(inner) = t.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
             if let Shape::Object { kind, by_ref: true } = self.shape(inner, scope) {
                 return Some(format!("o.k{kind}.as_ref().filter(|_| r.coin())"));
             }
@@ -1462,8 +1463,8 @@ impl Writer<'_, '_> {
         if let Some(element) = t.strip_prefix('&').and_then(rust_types::array_element) {
             return self.argument_random(element, scope, codecs, prelude, counter).map(|value| format!("&core::array::from_fn(|_| {value})"));
         }
-        if let Some(element) = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']')) {
-            let value = if let Some(object) = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(element) = t.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']')) {
+            let value = if let Some(object) = element.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
                 match self.shape(object, scope) {
                     Shape::Object { kind, by_ref: true } => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
                     // A reference of several kinds: an object held of one of them at random, or none.
@@ -1516,7 +1517,7 @@ impl Writer<'_, '_> {
                 let pattern = if at + 1 == variants.len() { "_".to_string() } else { at.to_string() };
                 arms.push(format!("{pattern} => {path}::{variant}({member})"));
             }
-            return Some(format!("{reference}match r.below({}) {{ {} }}", variants.len(), arms.join(", ")));
+            return Some(format!("{reference}match r.below({}) {{ {} }}", variants.len(), arms.join(NAME_LIST_SEPARATOR)));
         }
         // An enumeration, or a handle: one number.
         if codecs.shapes.newtypes.contains(bare) {
@@ -1543,7 +1544,7 @@ impl Writer<'_, '_> {
         };
         let mut parts = Vec::new();
         for (field, field_type) in fields {
-            let value = if let Some(element) = field_type.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
+            let value = if let Some(element) = field_type.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')) {
                 format!("(0..r.below(SLICE_LENGTHS)).map(|_| {}).collect()", in_place(element)?)
             } else if let Some(element) = rust_types::array_element(field_type) {
                 format!("core::array::from_fn(|_| {})", in_place(element)?)
@@ -1552,7 +1553,7 @@ impl Writer<'_, '_> {
                 "match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c\"POSITION\")), _ => Some(std::ffi::CString::default()) }".to_string()
             } else if field_type.ends_with("CString") {
                 "if r.coin() { std::ffi::CString::from(c\"POSITION\") } else { std::ffi::CString::default() }".to_string()
-            } else if field_type.starts_with("Option<") {
+            } else if field_type.starts_with(OPTION_START) {
                 format!("o.k{}.as_ref().filter(|_| r.coin())", self.field_kind(field_type, scope)?)
             } else {
                 in_place(field_type)?
@@ -1560,7 +1561,7 @@ impl Writer<'_, '_> {
             parts.push(format!("{field}: {value}"));
         }
         let path = bare.split_once('<').map_or(bare, |(path, _)| path);
-        Some(format!("{path} {{ {} }}", parts.join(", ")))
+        Some(format!("{path} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
     }
 
     /// Returns the kinds in the driver's reach from API `api`: its own and those of the APIs it extends.
@@ -1679,7 +1680,7 @@ impl Writer<'_, '_> {
             Part::InterfaceOut { riid } => Some(glued.parts[*riid].0.clone()),
             _ => None,
         })?;
-        let inner = match result.strip_prefix("Result<") { Some(rest) => rest.rsplit_once(',').map_or(result, |(value, _)| value).trim(), None => result.trim() };
+        let inner = match result.strip_prefix(RESULT_START) { Some(rest) => rest.rsplit_once(',').map_or(result, |(value, _)| value).trim(), None => result.trim() };
         let Shape::Unknown { kinds, .. } = self.shape(inner, scope) else { return None };
         let api = self.g.kinds[*kinds.first()?].api;
         let of_device = super::same_present(receiver, self.descriptor_kinds(api).map(|(device, _)| device));
@@ -1707,7 +1708,7 @@ impl Writer<'_, '_> {
                 _ => {}
             }
         }
-        let pattern = if parts.len() > 1 { format!("({})", (0..parts.len()).map(|p| format!("p{p}")).collect::<Vec<_>>().join(", ")) } else { "p0".to_string() };
+        let pattern = if parts.len() > 1 { format!("({})", (0..parts.len()).map(|p| format!("p{p}")).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR)) } else { "p0".to_string() };
         if !stores.is_empty()
             && let Some((prelude, made)) = driven
         {
@@ -1794,7 +1795,7 @@ impl Writer<'_, '_> {
         text.push_str(&heap_empty);
         text.push_str(&buffer_empty);
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
-        let _ = writeln!(text, "        }}\n    }}\n\n    /// How many kinds have an object.\n    pub fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", held.join(", "));
+        let _ = writeln!(text, "        }}\n    }}\n\n    /// How many kinds have an object.\n    pub fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", held.join(NAME_LIST_SEPARATOR));
         let _ = writeln!(text, "impl Default for Objects {{\n    fn default() -> Objects {{\n        Objects::new()\n    }}\n}}\n");
         // The API's own kinds by name, so that a test can take one and give one it made with a valid description.
         let _ = writeln!(text, "impl Objects {{");
@@ -1813,7 +1814,7 @@ impl Writer<'_, '_> {
                     continue;
                 }
                 let saved = self.current.replace(sig_api);
-                let (inputs, result) = self.trait_signature(method, sig_api, "Self::Api", &place);
+                let (inputs, result) = self.trait_signature(method, sig_api, API_OF_AN_OBJECT, &place);
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
                 let call = DrivenCall { place: &place, bind: Some(k), trait_path: &trait_path, rust_name: &rust_name, inputs: &inputs, scope: &scope, riid: None };
@@ -1850,7 +1851,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// `drive`, of the methods of the interfaces (or the exports) `wanted` names only.\npub fn drive_where(o: &Objects, bytes: &dyn Fn() -> LyingBytes, wanted: &dyn Fn(&str) -> bool) -> Driven {{\n    let mut driven = Driven::default();");
         let mut interface_names: BTreeSet<String> = BTreeSet::new();
         for (place, prelude, call) in &calls {
-            let interface = place.split("::").next().unwrap_or(place).split(' ').next().unwrap_or(place);
+            let interface = place.split(PATH_SEPARATOR).next().unwrap_or(place).split(' ').next().unwrap_or(place);
             // An export by its constant in its API's `names` module; an interface by a constant of this file's.
             let named = match self.g.text_path(interface) {
                 Some(path) => path,
@@ -1871,7 +1872,7 @@ impl Writer<'_, '_> {
         for &a in &in_reach {
             for effects in g.apis[a].effects {
                 let listed: Vec<String> = effects.interfaces.iter().map(|name| format!("\"{name}\"")).collect();
-                groups.push(format!("    (&[{}], \"{}\"),", listed.join(", "), effects.why.replace('"', "'")));
+                groups.push(format!("    (&[{}], \"{}\"),", listed.join(NAME_LIST_SEPARATOR), effects.why.replace('"', "'")));
             }
         }
         let _ = writeln!(text, "/// Each effects judgment of the APIs in reach (src/api.rs `effects`): the interfaces (or exports) judged together, and\n/// the judgment.\npub const EFFECTS: &[(&[&str], &str)] = &[\n{}\n];\n", groups.join("\n"));
@@ -1892,7 +1893,7 @@ impl Writer<'_, '_> {
         }
         let _ = writeln!(text, "}}\n");
         let listed: Vec<String> = fuzzed.iter().enumerate().map(|(index, (place, ..))| format!("({}, fuzz_{index})", self.text_constant(place))).collect();
-        let _ = writeln!(text, "/// Every method's fuzzer with the method's place, picked from at random.\nconst FUZZERS: [(&str, fn(&Objects, &mut Rng) -> bool); {}] = [{}];\n", fuzzed.len(), listed.join(", "));
+        let _ = writeln!(text, "/// Every method's fuzzer with the method's place, picked from at random.\nconst FUZZERS: [(&str, fn(&Objects, &mut Rng) -> bool); {}] = [{}];\n", fuzzed.len(), listed.join(NAME_LIST_SEPARATOR));
         let _ = writeln!(text, "/// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and\n/// makes them again (`reseed` gives those of valid descriptions the makers cannot make). A call that panics back (the caller's own lie) is counted.\npub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects)) -> Fuzzed {{\n    fuzz_of(o, r, calls, reseed, &|_| true)\n}}\n\n/// `fuzz`, of the methods `wanted` names only.\npub fn fuzz_of(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects), wanted: &dyn Fn(&str) -> bool) -> Fuzzed {{\n    let fuzzers: Vec<_> = FUZZERS.iter().filter(|(place, _)| wanted(place)).collect();\n    let mut fuzzed = Fuzzed::default();\n    for n in 1..=calls {{\n        if n % REMAKE_EVERY == 0 {{\n            drop_some(o, r, DROP_ONE_IN);\n            make_all(o);\n            reseed(o);\n            make_all(o);\n            fuzzed.remade += 1;\n        }}\n        let objects = &*o;\n        if let Some((_, fuzzer)) = fuzzers.get(r.below(fuzzers.len())) {{\n            fuzzed.driven.attempt(|| fuzzer(objects, r));\n        }}\n    }}\n    fuzzed\n}}");
         let _ = writeln!(text, "\n/// How many fuzzed calls between two drops and remakes of objects.\nconst REMAKE_EVERY: u64 = 4096;\n\n/// One object in this many is dropped at a remake.\nconst DROP_ONE_IN: usize = 4;");
         (text, calls.len(), makers.len())
@@ -1935,7 +1936,7 @@ fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, counter: 
     *counter += 1;
     let var = format!("v{counter}");
     // (A list of its own length is passed as any list is, so that each choice is of one type.)
-    let whole = |value: &str| if value.starts_with("&[") { format!("{value}[..]") } else { value.to_string() };
+    let whole = |value: &str| if value.starts_with(SLICE_START) { format!("{value}[..]") } else { value.to_string() };
     let arms: String = valid.iter().enumerate().map(|(at, value)| format!("{at} => {}, ", whole(value))).collect();
     let _ = writeln!(prelude, "        let {var} = match r.below({}) {{ {arms}_ => {random} }};", 2 * valid.len());
     var
@@ -1943,7 +1944,7 @@ fn suited_argument(valid: &[&str], random: &str, prelude: &mut String, counter: 
 
 /// Returns whether a method of the result type `result` answers a `Result`, and the types of the values it answers: a tuple's parts, or the one value.
 fn answer_parts(result: &str) -> (bool, Vec<String>) {
-    let value = result.strip_prefix("Result<").map(|rest| rest.rsplit_once(',').map_or(result, |(value, _)| value));
+    let value = result.strip_prefix(RESULT_START).map(|rest| rest.rsplit_once(',').map_or(result, |(value, _)| value));
     let inner = value.unwrap_or(result).trim();
     let parts = rust_types::tuple_parts(inner).unwrap_or_else(|| vec![inner.to_string()]);
     (value.is_some(), parts)
@@ -2199,14 +2200,14 @@ impl Shapes {
         if ty.ends_with("CString") {
             return Ok(Some(format!("std::ffi::CString::from(c{KNOWN_TEXT:?})")));
         }
-        if let Some(element) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(element) = ty.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')) {
             return Ok(self.known_in(element, salt, valid)?.map(|value| format!("vec![{value}]")));
         }
         if ty == "Option<std::ffi::CString>" {
             return Ok(Some(format!("Some(std::ffi::CString::from(c{KNOWN_TEXT:?}))")));
         }
-        if ty.starts_with("Option<") {
-            return Ok(Some("None".to_string()));
+        if ty.starts_with(OPTION_START) {
+            return Ok(Some(NONE_TEXT.to_string()));
         }
         if let Some((element, _)) = ty.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
             return Ok(self.known_in(element, salt, valid)?.map(|value| format!("core::array::from_fn(|_| {value})")));
@@ -2245,7 +2246,7 @@ impl Shapes {
         }
         match union_met {
             Some(union) => Err(union),
-            None => Ok(Some(format!("{ty} {{ {} }}", parts.join(", ")))),
+            None => Ok(Some(format!("{ty} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))),
         }
     }
 
@@ -2275,7 +2276,7 @@ impl Shapes {
         }
         let mut ignored = vec![false; size];
         let parts: Option<Vec<String>> = fields.iter().map(|(name, field)| self.read_value(field, &bytes, 0, &mut ignored).map(|value| format!("{name}: {value}"))).collect();
-        parts.map(|parts| format!("{ty} {{ {} }}", parts.join(", ")))
+        parts.map(|parts| format!("{ty} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
     }
 
     /// Returns the C size and alignment of `ty` as the Rust form names it (x86-64 and ARM64 Windows); none where not known here.
@@ -2335,7 +2336,7 @@ impl Shapes {
         if let Some((element, length)) = self.array_of(ty) {
             let (size, _) = self.layout(element)?;
             let items: Option<Vec<String>> = (0..length).map(|index| self.read_value(element, bytes, at + index * size, read)).collect();
-            return items.map(|items| format!("[{}]", items.join(", ")));
+            return items.map(|items| format!("[{}]", items.join(NAME_LIST_SEPARATOR)));
         }
         if let Some(inner) = self.inner.get(ty) {
             return self.read_value(inner, bytes, at, read).map(|value| format!("{ty}({value})"));
@@ -2349,7 +2350,7 @@ impl Shapes {
             parts.push(format!("{name}: {}", self.read_value(field, bytes, at + field_at, read)?));
             offset = field_at + field_size;
         }
-        Some(format!("{ty} {{ {} }}", parts.join(", ")))
+        Some(format!("{ty} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
     }
 
     /// Returns a Rust expression of type `ty` that is all zero bytes, made only of literals (a structure's fields each
@@ -2377,7 +2378,7 @@ impl Shapes {
             return None;
         }
         let parts: Option<Vec<String>> = fields.iter().map(|(name, field)| self.zero(field).map(|value| format!("{name}: {value}"))).collect();
-        parts.map(|parts| format!("{ty} {{ {} }}", parts.join(", ")))
+        parts.map(|parts| format!("{ty} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
     }
 
     /// Returns the text an answer's line shows (`answer_summary`) of `known`'s value of type `ty`.
@@ -2398,18 +2399,18 @@ impl Shapes {
         if ty.ends_with("CString") {
             return Some(format!("{KNOWN_TEXT:?}"));
         }
-        if let Some(element) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(element) = ty.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')) {
             return self.known_text(element, drawn).map(|value| format!("[{value}]"));
         }
         if ty == "Option<std::ffi::CString>" {
             return Some(format!("Some({KNOWN_TEXT:?})"));
         }
-        if ty.starts_with("Option<") {
+        if ty.starts_with(OPTION_START) {
             return Some(rust_types::NONE_TEXT.to_string());
         }
         if let Some((element, length)) = self.array_of(ty) {
             let items: Option<Vec<String>> = (0..length).map(|_| self.known_text(element, drawn)).collect();
-            return items.map(|items| format!("[{}]", items.join(", ")));
+            return items.map(|items| format!("[{}]", items.join(NAME_LIST_SEPARATOR)));
         }
         if self.values.contains_key(ty) || self.newtypes.contains(ty) {
             return Some(format!("{}({})", debug_name(ty), next_drawn(drawn)));
@@ -2425,7 +2426,7 @@ impl Shapes {
         let parts: Option<Vec<String>> = fields.iter().map(|(name, field)| self.known_text(field, drawn).map(|value| format!("{name}: {value}"))).collect();
         let shown = struct_text(bare, &parts?);
         // A structure that holds an object is summarized as one (its values drawn all the same).
-        Some(if ty.contains("Self") { AN_OBJECT_TEXT.to_string() } else { shown })
+        Some(if ty.contains(API_ITSELF) { AN_OBJECT_TEXT.to_string() } else { shown })
     }
 
     /// Returns the text an answer's line shows of `zero`'s value of type `ty`.
@@ -2443,15 +2444,15 @@ impl Shapes {
         if ty == rust_types::BOOL {
             return Some("false".to_string());
         }
-        if ty.starts_with("Option<") {
+        if ty.starts_with(OPTION_START) {
             return Some(rust_types::NONE_TEXT.to_string());
         }
-        if ty.starts_with("Vec<") {
+        if ty.starts_with(LIST_START) {
             return Some("[]".to_string());
         }
         if let Some((element, length)) = self.array_of(ty) {
             let items: Option<Vec<String>> = (0..length).map(|_| self.zero_text(element)).collect();
-            return items.map(|items| format!("[{}]", items.join(", ")));
+            return items.map(|items| format!("[{}]", items.join(NAME_LIST_SEPARATOR)));
         }
         if self.newtypes.contains(ty) {
             return Some(format!("{}(0)", debug_name(ty)));
@@ -2480,7 +2481,7 @@ fn next_drawn(drawn: &mut usize) -> usize {
 
 /// Returns the name `Debug` shows of the structure or newtype at `path`: its last segment.
 fn debug_name(path: &str) -> &str {
-    path.rsplit("::").next().unwrap_or(path)
+    path.rsplit(PATH_SEPARATOR).next().unwrap_or(path)
 }
 
 /// Returns the `Debug` text of the structure at `path` whose fields show as `parts` (`name: value`).
@@ -2488,7 +2489,7 @@ fn struct_text(path: &str, parts: &[String]) -> String {
     if parts.is_empty() {
         return debug_name(path).to_string();
     }
-    format!("{} {{ {} }}", debug_name(path), parts.join(", "))
+    format!("{} {{ {} }}", debug_name(path), parts.join(NAME_LIST_SEPARATOR))
 }
 
 /// Sets the writer's shapes of the set's plain data once, after the interface crates are written and before any glue.
@@ -2505,7 +2506,7 @@ pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path) {
     let mut values = writer.struct_values.borrow_mut();
     values.clear();
     for path in &codecs.defaults {
-        values.insert(path.clone(), "Default::default()".to_string());
+        values.insert(path.clone(), DEFAULT_VALUE.to_string());
     }
     // A structure of zero bytes as literals, which needs no decoder; a decoder of zero bytes only where none can be
     // written (a union).
@@ -2680,7 +2681,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join(MANIFEST_FILE), manifest).map_err(|error| error.to_string())?;
     if lies_tested(spec.folder) {
-        let tests = folder.join("tests");
+        let tests = folder.join(TESTS_FOLDER);
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("lies.rs"), super::write::serialized(include_str!("../harness/hostile/lies.rs"))).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("effects.rs"), super::write::serialized(include_str!("../harness/hostile/effects.rs"))).map_err(|error| error.to_string())?;
@@ -2692,13 +2693,13 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     let listed = LISTED_TEST.replace("HOSTILE_CRATE", &format!("{}_hostile", package(spec).replace('-', "_"))).replace("API_ALIAS", &alias(spec));
     for (file, text) in [("listed.rs", Some(listed)), ("choices.rs", of_this(&CHOICE_TESTS)), ("noted.rs", of_this(&NOTED_TESTS))] {
         let Some(text) = text else { continue };
-        let tests = folder.join("tests");
+        let tests = folder.join(TESTS_FOLDER);
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
         std::fs::write(tests.join(file), format!("//! {}\n//!\n{text}", crate::emit::HEADER)).map_err(|error| error.to_string())?;
     }
     // The descriptor line's API: its driver fuzzed through both glues, descriptors of every heap held at random indices.
     if writer.descriptor_kinds(api).is_some() {
-        let tests = folder.join("tests");
+        let tests = folder.join(TESTS_FOLDER);
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("fuzz.rs"), format!("//! {}\n//!\n{}", crate::emit::HEADER, super::write::serialized(include_str!("../templates/direct3d-12-direct/fuzz.rs")))).map_err(|error| error.to_string())?;
     }
@@ -3276,7 +3277,7 @@ impl Writer<'_, '_> {
         text.push_str(&buffer_empty);
         text.push_str("            alone: checks::alone(),\n");
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
-        let _ = writeln!(text, "        }}\n    }}\n\n    fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", if held.is_empty() { "false".to_string() } else { held.join(", ") });
+        let _ = writeln!(text, "        }}\n    }}\n\n    fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", if held.is_empty() { "false".to_string() } else { held.join(NAME_LIST_SEPARATOR) });
         let mut calls: Vec<(String, String, String, String)> = Vec::new();
         let mut makers: Vec<Maker> = Vec::new();
         // The limit drive's calls (label, place, prelude, call, the limit, the answer a refused call gives) and the limits
@@ -3284,7 +3285,7 @@ impl Writer<'_, '_> {
         let mut limit_calls: Vec<LimitCall> = Vec::new();
         let mut limits_skipped: Vec<String> = Vec::new();
         let check = |result: &str, call: &str, scope: &[usize]| -> String {
-            if result.starts_with("Result<") {
+            if result.starts_with(RESULT_START) {
                 format!("failure_is_negative({call})")
             } else if matches!(self.shape(result, scope), Shape::Object { by_ref: false, .. }) {
                 format!("equals_its_clone({call})")
@@ -3315,7 +3316,7 @@ impl Writer<'_, '_> {
             let mut lines = String::new();
             // The place by its constant in its API's `names` module.
             let named = self.text_constant(place);
-            if result != "()" {
+            if result != UNIT {
                 let (summary, what) = answer_summary(result, "&answer", "v");
                 count(what, place);
                 let _ = write!(lines, "answers.push(format!(\"{{}} -> {{}}\", {named}, {summary})); ");
@@ -3337,7 +3338,7 @@ impl Writer<'_, '_> {
             for (interface_key, trait_path, sig_api, method, glued) in self.kind_methods(k) {
                 let place = format!("{}::{}", interface_key.1, method.name);
                 let saved = self.current.replace(sig_api);
-                let (inputs, result) = self.trait_signature(method, sig_api, "Self::Api", &place);
+                let (inputs, result) = self.trait_signature(method, sig_api, API_OF_AN_OBJECT, &place);
                 self.current.set(saved);
                 let rust_name = Self::method_name(method);
                 let asked = glued.as_ref().and_then(|glued| self.asked_interface(glued, &result, &scope, Some(k)));
@@ -3580,7 +3581,7 @@ impl Writer<'_, '_> {
             // A call of no result notes `nothing` only when it writes no caller's bytes (`compared`).
             let refused = if refused.as_deref() == Some("nothing") && !call.contains("-> nothing") { None } else { refused.clone() };
             let what = label.strip_prefix(&format!("{place} ")).unwrap_or(label);
-            format!("    ({}, \"{what}\", {}, {asked_first}),", self.text_constant(place), refused.map_or("None".to_string(), |text| format!("Some(\"{text}\")")))
+            format!("    ({}, \"{what}\", {}, {asked_first}),", self.text_constant(place), refused.map_or(NONE_TEXT.to_string(), |text| format!("Some(\"{text}\")")))
         }).collect();
         let _ = writeln!(text, "/// The limit drive's calls, in its order: the method and what is limited (its label is the two, `limit_label`), and\n/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation\n/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).\nconst LIMITS: [checks::Limit<'static>; {}] = [\n{}\n];\n", rows.len(), rows.join("\n"));
         // Each by its method's constant, then what is limited and why (a line `{place} {what}: {why}`).
@@ -3695,7 +3696,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
     for implementation in ["hostile", "recorder"] {
         write_runs(writer, api, crate_folder, implementation, Some(&text), &mut runs)?;
     }
-    Ok(format!("SUITE {}: written; run by {}\n{answers}", spec.folder, if runs.is_empty() { "none".to_string() } else { runs.join(", ") }))
+    Ok(format!("SUITE {}: written; run by {}\n{answers}", spec.folder, if runs.is_empty() { "none".to_string() } else { runs.join(NAME_LIST_SEPARATOR) }))
 }
 
 /// The places of the methods a suite compares no answer of, split as a recorder's test holds them.
@@ -3816,7 +3817,7 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
             // values, never a type's default); the hostile implementation's answers are its lies, so only checked.
             let run = if implementation == "recorder" {
                 let recorder_crate = format!("{}_recorder", package(spec).replace('-', "_"));
-                format!("//! The conformance suite of {}, run on this implementation through both glues (`served`), every answer and every\n//! argument the implementation received compared with the same call made on the implementation directly.\n\n{suite_crate}::tests!(\n    {direct_crate}::served({value}),\n    {value},\n    {recorder_crate}::arguments_logged,\n    {recorder_crate}::arguments_since,\n    {recorder_crate}::calls,\n    &[{refused}],\n    &[{extra}],\n    {recorder_crate}::answer_lists_of\n);\n", spec.folder, refused = crate::api::SUITE_DIFFERENT.iter().map(|(place, _)| package_path(&writer.text_constant(place))).collect::<Vec<_>>().join(", "), extra = crate::api::SUITE_EXTRA_CALLS.iter().map(|(place, line, _)| format!("({}, \"{line}\")", package_path(&writer.text_constant(place)))).collect::<Vec<_>>().join(", "))
+                format!("//! The conformance suite of {}, run on this implementation through both glues (`served`), every answer and every\n//! argument the implementation received compared with the same call made on the implementation directly.\n\n{suite_crate}::tests!(\n    {direct_crate}::served({value}),\n    {value},\n    {recorder_crate}::arguments_logged,\n    {recorder_crate}::arguments_since,\n    {recorder_crate}::calls,\n    &[{refused}],\n    &[{extra}],\n    {recorder_crate}::answer_lists_of\n);\n", spec.folder, refused = crate::api::SUITE_DIFFERENT.iter().map(|(place, _)| package_path(&writer.text_constant(place))).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR), extra = crate::api::SUITE_EXTRA_CALLS.iter().map(|(place, line, _)| format!("({}, \"{line}\")", package_path(&writer.text_constant(place)))).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR))
             } else {
                 format!("//! The conformance suite of {}, run on this implementation through both glues (`served`).\n\n{suite_crate}::tests!({direct_crate}::served({value}));\n", spec.folder)
             };
@@ -3865,24 +3866,24 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
 /// which a refusal of the serving glue's reaches it as. None for a type it has no such text of.
 fn refused_answer(ty: &str) -> Option<String> {
     let ty = ty.trim();
-    if ty == "()" {
+    if ty == UNIT {
         return Some("nothing".to_string());
     }
-    let summarized = ty.contains("Self");
+    let summarized = ty.contains(API_ITSELF);
     if let Some(parts) = rust_types::tuple_parts(ty) {
         let parts: Option<Vec<String>> = parts.iter().map(|part| if summarized { refused_answer(part) } else { refused_debug(part) }).collect();
-        return Some(format!("({})", parts?.join(", ")));
+        return Some(format!("({})", parts?.join(NAME_LIST_SEPARATOR)));
     }
     if !summarized {
         return refused_debug(ty);
     }
-    if ty.starts_with("Result<") {
+    if ty.starts_with(RESULT_START) {
         return Some("Err(0x80070057)".to_string());
     }
-    if ty.starts_with("Vec<") {
+    if ty.starts_with(LIST_START) {
         return Some("[]".to_string());
     }
-    if ty.starts_with("Option<") {
+    if ty.starts_with(OPTION_START) {
         return Some(rust_types::NONE_TEXT.to_string());
     }
     None
@@ -3891,18 +3892,18 @@ fn refused_answer(ty: &str) -> Option<String> {
 /// Returns `refused_answer` of a type the answer line shows by its `Debug` form.
 fn refused_debug(ty: &str) -> Option<String> {
     let ty = ty.trim();
-    if ty.starts_with("Result<") {
+    if ty.starts_with(RESULT_START) {
         return Some("Err(HResult(-2147024809))".to_string());
     }
-    if ty.starts_with("Vec<") {
+    if ty.starts_with(LIST_START) {
         return Some("[]".to_string());
     }
-    if ty.starts_with("Option<") {
+    if ty.starts_with(OPTION_START) {
         return Some(rust_types::NONE_TEXT.to_string());
     }
     if let Some(parts) = rust_types::tuple_parts(ty) {
         let parts: Option<Vec<String>> = parts.iter().map(|part| refused_debug(part)).collect();
-        return Some(format!("({})", parts?.join(", ")));
+        return Some(format!("({})", parts?.join(NAME_LIST_SEPARATOR)));
     }
     match ty {
         integer_type if rust_types::INTEGERS.contains(&integer_type) => Some("0".to_string()),
@@ -3921,7 +3922,7 @@ const PACKAGE_PREFIX: &str = "wcontainers_";
 
 /// Returns the call, its answer noted among every call's under the label the drive's block binds (`CALL_LABEL`).
 fn every_noted(result: &str, call: &str) -> String {
-    if result.trim() == "()" {
+    if result.trim() == UNIT {
         return format!("{{ let answer = {call}; answers.every(format!(\"{{{CALL_LABEL}}} -> nothing\")); answer }}");
     }
     let (summary, _) = answer_summary(result, "&answer", "v");
@@ -3938,25 +3939,25 @@ const NULLED: &str = "with every object element and optional list none";
 
 fn answer_summary(ty: &str, expr: &str, name: &str) -> (String, &'static str) {
     let ty = ty.trim();
-    if !ty.contains("Self") {
+    if !ty.contains(API_ITSELF) {
         let what = if ty.starts_with("Result<()") { "a status only: compared" } else { "plain data: compared, every field" };
         return (format!("format!(\"{{:?}}\", {expr})"), what);
     }
     // Each level its own variable, named after the one it is inside of.
     let v = format!("{name}0");
     let holding = "holds objects: compared, every value but an object's identity";
-    if let Some(inner) = ty.strip_prefix("Result<").and_then(|rest| rest.strip_suffix('>')) {
+    if let Some(inner) = ty.strip_prefix(RESULT_START).and_then(|rest| rest.strip_suffix('>')) {
         let parts = rust_types::split_types(inner);
         let (ok, what) = answer_summary(parts.first().map_or("", String::as_str), &v, &v);
         let what = if what.starts_with("an object only") { "an object, or a failure: compared, its success and the failure's code" } else { what };
         return (format!("match {expr} {{ Ok({v}) => ok({ok}), Err({v}) => err({v}.0) }}"), what);
     }
-    if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+    if let Some(inner) = ty.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
         let (some, what) = answer_summary(inner, &v, &v);
         let what = if what.starts_with("an object only") { "an object or none: compared, whether there is one" } else { what };
         return (format!("match {expr} {{ Some({v}) => some({some}), None => NONE.to_string() }}"), what);
     }
-    if let Some(inner) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
+    if let Some(inner) = ty.strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')) {
         let (each, what) = answer_summary(inner, &v, &v);
         let what = if what.starts_with("an object") { "a list of objects: compared, its length and which are none" } else { holding };
         // (A borrowed answer's method and field are reached through the answer itself, which auto-borrows.)
@@ -3966,7 +3967,7 @@ fn answer_summary(ty: &str, expr: &str, name: &str) -> (String, &'static str) {
     if let Some(parts) = rust_types::tuple_parts(ty) {
         let names: Vec<String> = (0..parts.len()).map(|at| format!("{name}t{at}")).collect();
         let shown: Vec<String> = parts.iter().zip(&names).map(|(part, part_name)| answer_summary(part, part_name, part_name).0).collect();
-        return (format!("{{ let ({}) = {expr}; tuple(vec![{}]) }}", names.join(", "), shown.join(", ")), holding);
+        return (format!("{{ let ({}) = {expr}; tuple(vec![{}]) }}", names.join(NAME_LIST_SEPARATOR), shown.join(NAME_LIST_SEPARATOR)), holding);
     }
     // A mapping: its pitches are values; its memory is the lent bytes, compared by what the caller reads and writes.
     if ty.contains("::MappedSubresource<") {
@@ -4012,7 +4013,7 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
                     continue;
                 }
                 if let Some((path, list)) = variants.as_mut() {
-                    if let Some((name, ty)) = line.strip_prefix("    ").and_then(|rest| rest.strip_suffix("),")).and_then(|rest| rest.split_once('(')) {
+                    if let Some((name, ty)) = line.strip_prefix(INDENT).and_then(|rest| rest.strip_suffix("),")).and_then(|rest| rest.split_once('(')) {
                         list.push((name.to_string(), ty.replace("crate::", &format!("{own}::"))));
                     } else if line == "}" {
                         shapes.enums.insert(path.clone(), list.clone());
@@ -4076,7 +4077,7 @@ fn first_held(arms: &[String]) -> Option<String> {
 /// at random, or none, each as likely; none when there is no kind.
 fn random_held(held: &[String]) -> Option<String> {
     let arms: Vec<String> = held.iter().enumerate().map(|(at, one)| format!("{at} => {one}")).collect();
-    (!arms.is_empty()).then(|| format!("match r.below({}) {{ {}, _ => None }}", held.len() + 1, arms.join(", ")))
+    (!arms.is_empty()).then(|| format!("match r.below({}) {{ {}, _ => None }}", held.len() + 1, arms.join(NAME_LIST_SEPARATOR)))
 }
 
 /// Returns the block choosing one held of `held` (each an `Option` of one kind's object) at random, leaving the call

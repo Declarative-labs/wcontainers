@@ -12,8 +12,8 @@ use super::Writer;
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
-use crate::names::PATH_SEPARATOR;
-use crate::rust_types;
+use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT};
 use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 /// The served crate's library and its folder, and what its package's name adds to the API's.
@@ -24,8 +24,6 @@ const SERVED_PREFIX: &str = "Served";
 /// The name each top-level trait gives the type of the memory a Map lends.
 const MAPPED: &str = "Mapped";
 /// The API value where a trait of an object, or a top-level trait itself, names it.
-const API_OF_AN_OBJECT: &str = "Self::Api";
-const API_ITSELF: &str = "Self";
 /// The implementation, or its object, that a wrapper holds.
 const WRAPPED: &str = "&self.0";
 /// What a function left out answers where the method has a status.
@@ -95,7 +93,7 @@ fn nothing_of_one(writer: &Writer<'_, '_>, ty: &str) -> Option<String> {
     let members = writer.shapes.borrow().members_of(ty);
     if let Some(members) = members {
         let parts: Option<Vec<String>> = members.iter().map(|(name, field)| nothing(writer, field).map(|value| format!("{name}: {value}"))).collect();
-        return parts.map(|parts| format!("{ty} {{ {} }}", parts.join(", ")));
+        return parts.map(|parts| format!("{ty} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)));
     }
     if ty.contains(rust_types::STRUCTURES_MODULE) {
         return writer.made_value(ty);

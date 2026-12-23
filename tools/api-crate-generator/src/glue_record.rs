@@ -10,7 +10,8 @@ use super::{ATOMIC_INVARIANT_DEPENDENCY, Glued, MEMORY_WRITE_LOGS_DEPENDENCY, Pa
 use crate::api::Exception;
 use crate::emit::{HEADER, Key, alias, package};
 use crate::metadata::Method;
-use crate::rust_types;
+use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX};
+use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, DEFAULT_VALUE, LIST_START, NONE_TEXT, OPTION_START, RESULT_START, SLICE_START, STRUCTURES_MODULE, UNIT};
 use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
 
 /// A method's answer as the recorder's body answers it (recorder.rs).
@@ -33,7 +34,7 @@ pub(super) enum Answer {
 impl Answer {
     /// Returns the answer of a method whose result is `result` and whose answer shows as `shown`.
     pub(super) fn of(result: &str, shown: Option<String>) -> Answer {
-        if result == "()" {
+        if result == UNIT {
             Answer::Logged
         } else {
             shown.map_or(Answer::Unknown, Answer::Shown)
@@ -61,13 +62,13 @@ fn shown_answer(mut texts: Vec<Option<String>>, value: &str) -> Option<String> {
     match texts.len() {
         0 => Some(value.to_string()),
         1 => texts.remove(0),
-        _ => texts.into_iter().collect::<Option<Vec<String>>>().map(|parts| format!("({})", parts.join(", "))),
+        _ => texts.into_iter().collect::<Option<Vec<String>>>().map(|parts| format!("({})", parts.join(NAME_LIST_SEPARATOR))),
     }
 }
 
 /// Returns the text an answer's line shows of E_NOTIMPL answered by a method whose result is `result`.
 fn not_implemented_text(result: &str) -> String {
-    if result.contains("Self") {
+    if result.contains(API_ITSELF) {
         format!("Err({NOT_IMPLEMENTED_CODE:#x})")
     } else {
         format!("Err(HResult({}))", i32::from_ne_bytes(NOT_IMPLEMENTED_CODE.to_ne_bytes()))
@@ -79,7 +80,7 @@ fn not_implemented_text(result: &str) -> String {
 /// None where an element has no one text.
 fn list_text(length: usize, mut each: impl FnMut() -> Option<String>) -> Option<String> {
     let items: Option<Vec<String>> = (0..length).map(|_| each()).collect();
-    items.map(|items| format!("[{}]", items.join(", ")))
+    items.map(|items| format!("[{}]", items.join(NAME_LIST_SEPARATOR)))
 }
 
 /// The source a recorder's method draws the salts of the caller's bytes it fills from (recorder.rs `known_fill`).
@@ -92,7 +93,7 @@ const FILL_SOURCE: &str = "filled";
 /// `result` is the getter's result, `made` the call making the object (src/api.rs `Exception::BoundObject`): the object
 /// when a test asked for one (`answer_bound`), else none. None of its answers is noted, so a held place fails generation.
 fn bound_object_answer(result: &str, made: String) -> String {
-    if result.starts_with("Result<") { format!("{made}.ok_or(E_NOTIMPL)") } else { made }
+    if result.starts_with(RESULT_START) { format!("{made}.ok_or(E_NOTIMPL)") } else { made }
 }
 
 /// Returns the generator's failure where an element of a recorder's known list at `place` holds a C union (`why`,
@@ -142,11 +143,11 @@ pub(super) fn salt_of(place: &str) -> usize {
 /// identities, `identity_of`; bytes and plain data hold no object).
 fn presence_of(name: &str, ty: &str) -> Option<String> {
     let ty = ty.trim();
-    if !ty.contains("Self") {
+    if !ty.contains(API_ITSELF) {
         return None;
     }
-    let element = ty.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']'))?;
-    (!element.trim().starts_with("Option<")).then(|| format!("{name}.len()"))
+    let element = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']'))?;
+    (!element.trim().starts_with(OPTION_START)).then(|| format!("{name}.len()"))
 }
 
 /// The recorder's log, objects, bytes and helpers, the same in every recorder crate.
@@ -544,7 +545,7 @@ impl Writer<'_, '_> {
             if let Some(value) = self.struct_values.borrow().get(ty) {
                 return Some(value.clone());
             }
-            if ty.contains("::structures::") || ty.contains(" as ") || ty.starts_with('<') {
+            if ty.contains(STRUCTURES_MODULE) || ty.contains(" as ") || ty.starts_with('<') {
                 return None;
             }
             Some(rust_types::DEFAULT_VALUE.to_string())
@@ -571,22 +572,22 @@ impl Writer<'_, '_> {
     /// None where it is not known here (a C union).
     pub(super) fn made_text(&self, ty: &str) -> Option<String> {
         let ty = ty.trim();
-        if ty.starts_with("Vec<") {
+        if ty.starts_with(LIST_START) {
             return Some("[]".to_string());
         }
-        if ty.starts_with("Option<") {
+        if ty.starts_with(OPTION_START) {
             return Some(rust_types::NONE_TEXT.to_string());
         }
         if let Some(parts) = rust_types::tuple_parts(ty) {
             let parts: Option<Vec<String>> = parts.iter().map(|part| self.made_text(part)).collect();
-            return parts.map(|parts| format!("({})", parts.join(", ")));
+            return parts.map(|parts| format!("({})", parts.join(NAME_LIST_SEPARATOR)));
         }
         // A structure the recorder makes, of `Default` or decoded from zero bytes, shows each field's zero (`zero_text`):
         // zero bytes are each field's zero, whatever the field.
         let shapes = self.shapes.borrow();
         if let Some((element, length)) = shapes.array_of(ty) {
             let items: Option<Vec<String>> = (0..length).map(|_| self.made_text(element)).collect();
-            return items.map(|items| format!("[{}]", items.join(", ")));
+            return items.map(|items| format!("[{}]", items.join(NAME_LIST_SEPARATOR)));
         }
         // (A type `made_value` makes none of is never answered: its body is the generator's failure.)
         shapes.zero_text(ty)
@@ -597,9 +598,9 @@ impl Writer<'_, '_> {
         match element {
             Part::StructIn { coded, .. } => self.made_value(&coded.path).unwrap_or_else(|| {
                 self.failures.borrow_mut().push(format!("PANIC BODY recorder: no value of {}", coded.path));
-                "Default::default()".to_string()
+                DEFAULT_VALUE.to_string()
             }),
-            _ => "Default::default()".to_string(),
+            _ => DEFAULT_VALUE.to_string(),
         }
     }
 
@@ -614,14 +615,14 @@ impl Writer<'_, '_> {
         if let Some(held) = self.held_identity(name, ty) {
             return Some(held);
         }
-        if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(inner) = ty.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
             let one = self.identity_of("object", inner)?;
-            if inner.trim().starts_with("&[") {
+            if inner.trim().starts_with(SLICE_START) {
                 return Some(format!("{name}.map(|object| {one})"));
             }
             return Some(format!("{name}.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})"));
         }
-        if let Some(element) = ty.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(element) = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']')) {
             let element = element.trim();
             // A list of descriptors: each by its heap's identity and its index.
             if let Some(one) = self.descriptor_identity("object", element) {
@@ -631,13 +632,13 @@ impl Writer<'_, '_> {
             if let Some(one) = self.held_identity("object", &format!("&{element}")) {
                 return Some(format!("{name}.iter().map(|object| {one}).collect::<Vec<_>>()"));
             }
-            let inner = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>'))?;
+            let inner = element.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>'))?;
             let one = self.identity_of("object", inner)?;
             return Some(format!("{name}.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})).collect::<Vec<_>>()"));
         }
         if let Some((top, kind)) = ty.strip_prefix("&<Self::Api as ").or_else(|| ty.strip_prefix("&<Self as ")).and_then(|rest| rest.split_once(">::")) {
             // The kind by its API's alias and name (two APIs may each have a kind of one name).
-            let api = top.split("::").next().unwrap_or(top);
+            let api = top.split(PATH_SEPARATOR).next().unwrap_or(top);
             return Some(format!("named({}, {name}.identity())", Self::kind_constant(api, kind)));
         }
         if let Some(one) = self.descriptor_identity(name, ty) {
@@ -645,11 +646,11 @@ impl Writer<'_, '_> {
         }
         // (Every reference enum of the traits is `<Name>Ref<'_, Self::Api>` or `<Name>Ref<'_, Self>`.)
         let (path, _) = ty.split_once('<')?;
-        if !path.ends_with("Ref") {
+        if !path.ends_with(REFERENCE_SUFFIX) {
             return None;
         }
-        let mut arms: Vec<String> = if path.ends_with("::UnknownRef") {
-            let prefix = path.trim_end_matches("::UnknownRef");
+        let mut arms: Vec<String> = if path.ends_with(REFERENCE_OF_EVERY_KIND) {
+            let prefix = path.trim_end_matches(REFERENCE_OF_EVERY_KIND);
             let api = self.g.apis.iter().position(|spec| alias(spec) == prefix)?;
             let mut arms: Vec<String> = (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api).map(|k| format!("{path}::{}(x) => named({}, x.identity())", self.g.kinds[k].name, Self::kind_constant(prefix, &self.g.kinds[k].name))).collect();
             arms.push(format!("{path}::Unknown(_) => \"foreign\".to_string()"));
@@ -661,7 +662,7 @@ impl Writer<'_, '_> {
             return None;
         }
         arms.dedup();
-        Some(format!("match &{name} {{ {} }}", arms.join(", ")))
+        Some(format!("match &{name} {{ {} }}", arms.join(NAME_LIST_SEPARATOR)))
     }
 
     /// Returns an argument holding GPU addresses (the GPU address line's `GpuAddress<'_, ...>`), each named by its
@@ -691,13 +692,13 @@ impl Writer<'_, '_> {
                     None => format!("{field}: {value}.{field}"),
                 })
                 .collect();
-            Some(format!("format!(\"{{:?}}\", {path} {{ {} }})", fields.join(", ")))
+            Some(format!("format!(\"{{:?}}\", {path} {{ {} }})", fields.join(NAME_LIST_SEPARATOR)))
         };
         let path_of = |inner: &str| inner.trim().trim_start_matches('&').split_once('<').map(|(path, _)| path.to_string());
-        if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+        if let Some(inner) = ty.strip_prefix(OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
             return Some(format!("{name}.map(|value| {})", structure("value", &path_of(inner)?)?));
         }
-        if let Some(element) = ty.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']')) {
+        if let Some(element) = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(']')) {
             return Some(format!("{name}.iter().map(|value| {}).collect::<Vec<_>>()", structure("value", &path_of(element)?)?));
         }
         structure(name, &path_of(ty)?)
@@ -708,7 +709,7 @@ impl Writer<'_, '_> {
     /// none); none for any other type.
     fn held_identity(&self, name: &str, ty: &str) -> Option<String> {
         let (pattern, values) = self.held_shown(name, ty, "")?;
-        Some(format!("format!(\"{pattern}\", {})", values.join(", ")))
+        Some(format!("format!(\"{pattern}\", {})", values.join(NAME_LIST_SEPARATOR)))
     }
 
     /// Returns `held_identity`'s format text and its values, so that a member shown inside another is one format.
@@ -724,7 +725,7 @@ impl Writer<'_, '_> {
             return None;
         }
         let fields = self.shapes.borrow().fields_of(path)?;
-        let short = path.rsplit("::").next().unwrap_or(path);
+        let short = path.rsplit(PATH_SEPARATOR).next().unwrap_or(path);
         let mut shown: Vec<String> = Vec::new();
         let mut values: Vec<String> = Vec::new();
         for (field, field_type) in &fields {
@@ -736,7 +737,7 @@ impl Writer<'_, '_> {
             let variants = self.shapes.borrow().variants_of(field_type);
             match object {
                 Some((top, kind)) => {
-                    let api = top.split("::").next().unwrap_or(top);
+                    let api = top.split(PATH_SEPARATOR).next().unwrap_or(top);
                     let kind_constant = Self::kind_constant(api, kind);
                     let one = if self.hostile.get() {
                         self.object_paths.borrow_mut().push(format!("{at}{field}"));
@@ -755,9 +756,9 @@ impl Writer<'_, '_> {
                     for (variant, member) in &variants {
                         let member = member.split_once('<').map_or(member.as_str(), |(bare, _)| bare);
                         let (pattern, member_values) = self.held_shown("member", &format!("&{member}<'_, Self::Api>"), &format!("{at}{field}.{variant}."))?;
-                        arms.push(format!("{enum_path}::{variant}(member) => format!(\"{variant}({pattern})\", {})", member_values.join(", ")));
+                        arms.push(format!("{enum_path}::{variant}(member) => format!(\"{variant}({pattern})\", {})", member_values.join(NAME_LIST_SEPARATOR)));
                     }
-                    values.push(format!("match &{name}.{field} {{ {} }}", arms.join(", ")));
+                    values.push(format!("match &{name}.{field} {{ {} }}", arms.join(NAME_LIST_SEPARATOR)));
                 }
                 // (Any other field over the API, borrowed for the structure's lifetime (an object of several kinds, a list of them,
                 // a structure holding one): not shown.)
@@ -770,7 +771,7 @@ impl Writer<'_, '_> {
                 }
             }
         }
-        Some((format!("{short} {{{{ {} }}}}", shown.join(", ")), values))
+        Some((format!("{short} {{{{ {} }}}}", shown.join(NAME_LIST_SEPARATOR)), values))
     }
 
     /// Returns a descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index (`#n@i`); none for any other type.
@@ -819,7 +820,7 @@ impl Writer<'_, '_> {
     fn recorded_method_text(&self, method: &Method, glued: Option<&Glued>, rust_name: &str, inputs: &[(String, String)], result: &str, place: &str, from: usize) -> String {
         let mut text = String::new();
         let parameters: String = inputs.iter().map(|(name, ty)| format!(", {name}: {ty}")).collect();
-        let returns = if result == "()" { String::new() } else { format!(" -> {result}") };
+        let returns = if result == UNIT { String::new() } else { format!(" -> {result}") };
         let _ = writeln!(text, "    fn {rust_name}(&self{parameters}){returns} {{");
         for (name, _) in inputs {
             let _ = writeln!(text, "        let _ = &{name};");
@@ -839,7 +840,7 @@ impl Writer<'_, '_> {
         if value_names.is_empty() {
             let _ = writeln!(text, "        record(called({named_place}));");
         } else {
-            let _ = writeln!(text, "        record(format!(\"{{}}({})\", {named_place}, {}));", values.join(", "), value_names.join(", "));
+            let _ = writeln!(text, "        record(format!(\"{{}}({})\", {named_place}, {}));", values.join(NAME_LIST_SEPARATOR), value_names.join(NAME_LIST_SEPARATOR));
         }
         // The hostile implementation counts the objects present in each list it receives (an element left out, or an object
         // field left out, counts none), so that a fuzz can show objects in lists reach it.
@@ -859,7 +860,7 @@ impl Writer<'_, '_> {
         if self.hostile.get() {
             for (name, ty) in inputs {
                 self.object_paths.borrow_mut().clear();
-                if ty.trim().starts_with("&[")
+                if ty.trim().starts_with(SLICE_START)
                     && let Some(shown) = self.identity_of(name, ty)
                 {
                     let _ = writeln!(text, "        record_objects({named_place}, &format!(\"{{:?}}\", {shown}));");
@@ -896,7 +897,7 @@ impl Writer<'_, '_> {
                     // Objects are not compared by value: which are there is, so that a glue dropping one is seen.
                     shown.push(format!("{name}={{:?}}"));
                     shown_values.push(presence);
-                } else if ty.contains("Self") || ty.contains("VolatileBytes") {
+                } else if ty.contains(API_ITSELF) || ty.contains("VolatileBytes") {
                     shown.push(format!("{name}=an object or the caller's bytes"));
                 } else {
                     shown.push(format!("{name}={{:?}}"));
@@ -907,35 +908,35 @@ impl Writer<'_, '_> {
             if values.is_empty() && shown.is_empty() {
                 let _ = writeln!(text, "        record_arguments(called({named_place}));");
             } else {
-                let _ = writeln!(text, "        record_arguments(format!(\"{{}}({})\", {named_place}{values}));", shown.join(", "));
+                let _ = writeln!(text, "        record_arguments(format!(\"{{}}({})\", {named_place}{values}));", shown.join(NAME_LIST_SEPARATOR));
             }
         }
         // The hostile implementation uses every byte lent to it, as the system writes and reads all it is told of.
         if self.hostile.get() {
             for (name, ty) in inputs.iter().filter(|(_, ty)| ty.contains("VolatileBytes")) {
-                if ty.trim_start().starts_with("Option<") {
+                if ty.trim_start().starts_with(OPTION_START) {
                     let _ = writeln!(text, "        if let Some(bytes) = {name} {{ touch(bytes); }}");
                 } else {
                     let _ = writeln!(text, "        touch({name});");
                 }
             }
         }
-        let fallback = if result.starts_with("Result<") {
+        let fallback = if result.starts_with(RESULT_START) {
             "Err(E_NOTIMPL)".to_string()
-        } else if result == "()" {
+        } else if result == UNIT {
             String::new()
-        } else if result.starts_with("Option<") {
-            "None".to_string()
+        } else if result.starts_with(OPTION_START) {
+            NONE_TEXT.to_string()
         } else {
-            "Default::default()".to_string()
+            DEFAULT_VALUE.to_string()
         };
         let Some(glued) = glued else {
             // A slot the glue does not carry is never reached through C.
             let none = match self.made_value(result) {
-                Some(value) if fallback == "Default::default()" => value,
-                _ if fallback == "Default::default()" => {
+                Some(value) if fallback == DEFAULT_VALUE => value,
+                _ if fallback == DEFAULT_VALUE => {
                     self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no value of {result}"));
-                    "Default::default()".to_string()
+                    DEFAULT_VALUE.to_string()
                 }
                 _ => fallback.clone(),
             };
@@ -956,7 +957,7 @@ impl Writer<'_, '_> {
                 // not the bytes are given, so that each of the caller's bytes has a salt of its own and the method's
                 // answer draws from its own source as every other method's does.
                 let salt = format!("{FILL_SOURCE}.draw::<usize>()");
-                if ty.trim_start().starts_with("Option<") {
+                if ty.trim_start().starts_with(OPTION_START) {
                     let _ = writeln!(fills, "        let {name}_salt = {salt};\n        if let Some(bytes) = {name} {{ known_fill(bytes, {name}_salt); }}");
                 } else {
                     let _ = writeln!(fills, "        known_fill({name}, {salt});");
@@ -964,7 +965,7 @@ impl Writer<'_, '_> {
             }
         }
         // The type of the answer at a position of the result's tuple (or the whole result's).
-        let inner = result.strip_prefix("Result<").and_then(|rest| rest.strip_suffix('>')).map_or(result.to_string(), |rest| rust_types::split_types(rest).first().cloned().unwrap_or_default());
+        let inner = result.strip_prefix(RESULT_START).and_then(|rest| rest.strip_suffix('>')).map_or(result.to_string(), |rest| rust_types::split_types(rest).first().cloned().unwrap_or_default());
         let tuple_types = rust_types::tuple_parts(inner.trim()).unwrap_or_default();
         // (A tuple has two parts or more: the trait writes no tuple of one.)
         let type_at = |at: usize| if tuple_types.is_empty() { inner.clone() } else { tuple_types.get(at).cloned().unwrap_or_default() };
@@ -973,7 +974,7 @@ impl Writer<'_, '_> {
         // the values before it are: `KNOWN_MARK`).
         let mut texts: Vec<Option<String>> = Vec::new();
         if glued.returned.is_some() {
-            answers.push(if known { KNOWN_MARK.to_string() } else { "Default::default()".to_string() });
+            answers.push(if known { KNOWN_MARK.to_string() } else { DEFAULT_VALUE.to_string() });
             texts.push(None);
         }
         let one_of = self.g.exceptions().find_map(|exception| match exception {
@@ -1025,7 +1026,7 @@ impl Writer<'_, '_> {
                         texts.push(None);
                     }
                     _ => {
-                        answers.push(if known { KNOWN_MARK.to_string() } else { "Default::default()".to_string() });
+                        answers.push(if known { KNOWN_MARK.to_string() } else { DEFAULT_VALUE.to_string() });
                         texts.push(None);
                     }
                 },
@@ -1070,11 +1071,11 @@ impl Writer<'_, '_> {
                     } else {
                         // A length the caller or a test sets: known values, of no one text.
                         let ty = type_at(answers.len());
-                        let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default().to_string();
+                        let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')).unwrap_or_default().to_string();
                         let made = self.known_list(&element, &number).unwrap_or_else(|why| self.fail_known_list(place, &why));
                         answers.push(made.unwrap_or_else(|| {
                             self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
-                            "Default::default()".to_string()
+                            DEFAULT_VALUE.to_string()
                         }));
                     }
                     texts.push(None);
@@ -1092,13 +1093,13 @@ impl Writer<'_, '_> {
                 }
                 Part::InterfaceOut { riid } => {
                     // An object of the kind the interface id names, of the API whose interface holds the method.
-                    let owner = place.split_once("::").and_then(|(interface, _)| self.g.interface_api.iter().find(|(k, _)| k.1 == interface).map(|(_, &a)| a)).unwrap_or(self.current.get());
+                    let owner = place.split_once(PATH_SEPARATOR).and_then(|(interface, _)| self.g.interface_api.iter().find(|(k, _)| k.1 == interface).map(|(_, &a)| a)).unwrap_or(self.current.get());
                     let riid_name = &glued.parts[*riid].0;
                     let mut arms = String::new();
                     for kind in (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == owner) {
                         let k = &self.g.kinds[kind];
                         let iids: Vec<String> = k.ancestors.iter().filter(|a| self.g.interface_api.contains_key(*a)).map(|a| self.iid(a)).collect();
-                        let _ = write!(arms, "if [{}].contains({riid_name}) {{ {}::UnknownObject::{}({}::new()) }} else ", iids.join(", "), alias(self.g.apis[owner]), k.name, self.recorded_type(kind, from));
+                        let _ = write!(arms, "if [{}].contains({riid_name}) {{ {}::UnknownObject::{}({}::new()) }} else ", iids.join(NAME_LIST_SEPARATOR), alias(self.g.apis[owner]), k.name, self.recorded_type(kind, from));
                     }
                     let _ = write!(arms, "{{ return Err(E_NOINTERFACE); }}");
                     answers.push(arms);
@@ -1118,7 +1119,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(text, "        {value}\n    }}");
                     return text;
                 }
-                Part::BoundOut { .. } if !self.hostile.get() && self.g.bound_object(place).is_some() && (result.starts_with("Result<") || result.starts_with("Option<")) => {
+                Part::BoundOut { .. } if !self.hostile.get() && self.g.bound_object(place).is_some() && (result.starts_with(RESULT_START) || result.starts_with(OPTION_START)) => {
                     // A bound object: the one the API value that binds it makes when a test asked for one, else none.
                     let Some(Exception::BoundObject { name, .. }) = self.g.bound_object(place) else { return text };
                     let answer = bound_object_answer(result, format!("A::made_{}()", super::snake(name)));
@@ -1126,9 +1127,9 @@ impl Writer<'_, '_> {
                     return text;
                 }
                 Part::StructOut { .. } | Part::BoundOut { .. } => {
-                    let none = if fallback == "Default::default()" {
+                    let none = if fallback == DEFAULT_VALUE {
                         self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no structure or bound object of {result}"));
-                        "Default::default()".to_string()
+                        DEFAULT_VALUE.to_string()
                     } else {
                         fallback.clone()
                     };
@@ -1152,7 +1153,7 @@ impl Writer<'_, '_> {
             let part_salt = salt + KNOWN_STEP * (at + 1);
             // Drawn in order, as the answer's parts are: a list's elements each.
             let made = if listed {
-                let element = ty.trim().strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
+                let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix('>')).unwrap_or_default();
                 texts[at] = list_text(LIST_LENGTH, || self.shapes.borrow().known_text(element, &mut drawn));
                 self.known_list(element, &format!("{LIST_LENGTH}_u32")).unwrap_or_else(|why| self.fail_known_list(place, &why))
             } else {
@@ -1167,7 +1168,7 @@ impl Writer<'_, '_> {
             };
             *answer = made.unwrap_or_else(|| {
                 self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
-                "Default::default()".to_string()
+                DEFAULT_VALUE.to_string()
             });
         }
         let value = match answers.len() {
@@ -1175,14 +1176,14 @@ impl Writer<'_, '_> {
             // touched the bytes all the same), so that both answers cross both glues.
             0 if glued.not_yet.is_some() => (!self.hostile.get()).to_string(),
             1 => answers.remove(0),
-            _ => format!("({})", answers.join(", ")),
+            _ => format!("({})", answers.join(NAME_LIST_SEPARATOR)),
         };
         text.push_str(&fills);
         let shown = shown_answer(texts, &value);
         self.note_answer(place, Answer::of(result, if glued.status { shown.map(|shown| format!("Ok({shown})")) } else { shown }));
         if glued.status {
             let _ = writeln!(text, "        Ok({value})\n    }}");
-        } else if value == "()" {
+        } else if value == UNIT {
             text.push_str("    }\n");
         } else {
             let _ = writeln!(text, "        {value}\n    }}");
@@ -1193,7 +1194,7 @@ impl Writer<'_, '_> {
     /// Returns what the API value's maker of a bound object of `kind` answers: the recorder's, one when a test asked
     /// for one (`answer_bound`); the hostile implementation's, none (its getters of a bound object answer as before).
     fn bound_made(hostile: bool, kind: &str) -> String {
-        if hostile { "None".to_string() } else { format!("answering_bound().then(Recorded{kind}::new)") }
+        if hostile { NONE_TEXT.to_string() } else { format!("answering_bound().then(Recorded{kind}::new)") }
     }
 
     /// Returns the text of API `api`'s recorder crate.
@@ -1259,7 +1260,7 @@ impl Writer<'_, '_> {
             bindings.push("Mapped = RecordedBytes".to_string());
         }
         let supers: Vec<String> = spec.supertraits.iter().map(|folder| format!("{}::Recorded", recorder_alias(folder))).collect();
-        let mut bound = format!("{top}<{}>", bindings.join(", "));
+        let mut bound = format!("{top}<{}>", bindings.join(NAME_LIST_SEPARATOR));
         for s in &supers {
             bound.push_str(&format!(" + {s}"));
         }
@@ -1286,7 +1287,7 @@ impl Writer<'_, '_> {
                 }
                 for slot in self.slots(interface_key).iter().filter(|slot| self.own_method(slot, interface_key)) {
                     let place = format!("{}::{}", interface_key.1, slot.method.name);
-                    let (inputs, result) = self.trait_signature(slot.method, api, "Self::Api", &place);
+                    let (inputs, result) = self.trait_signature(slot.method, api, API_OF_AN_OBJECT, &place);
                     text.push_str(&self.recorded_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, &place, api));
                 }
                 let _ = writeln!(text, "}}\n");
@@ -1309,7 +1310,7 @@ impl Writer<'_, '_> {
                     let slots = self.slots(face);
                     for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
                         let place = format!("{}::{}", interface_key.1, slot.method.name);
-                        let (inputs, result) = self.trait_signature(slot.method, face_api, "Self::Api", &place);
+                        let (inputs, result) = self.trait_signature(slot.method, face_api, API_OF_AN_OBJECT, &place);
                         text.push_str(&self.recorded_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, &place, api));
                     }
                     self.current.set(saved);

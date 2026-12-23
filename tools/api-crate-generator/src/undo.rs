@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::tree::CRATES_FOLDER;
+use crate::tree::{CRATES_FOLDER, RUST_EXTENSION};
 
 /// The report's statement of [`Reliance::Layout`].
 const LAYOUT_STATEMENT: &str = "a table's or record's layout is the one the metadata declares";
@@ -165,7 +165,6 @@ fn reliances_of(reason: &str) -> Option<&'static [Reliance]> {
 }
 
 /// The extension of a Rust file.
-const RUST_EXTENSION: &str = "rs";
 /// The lint a mark names before its reason (`#[expect(unsafe_code, reason = "...")]`).
 const MARK_LINT: &str = "unsafe_code,";
 /// The text that opens a mark's reason.

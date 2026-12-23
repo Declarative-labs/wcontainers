@@ -18,8 +18,9 @@ use windows_metadata::Type;
 use super::{GUID, Generator, Key, Typedef, UNKNOWN, enum_integer, integer_argument, key, named, pointee, primitive};
 use crate::api::{Exception, HANDLES, HandleKind, Hold, Special, Values};
 use crate::metadata::{Attribute, Literal, Method, Record, RecordKind, attribute_named};
+use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR};
 use crate::rust_types;
-use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, RUST_EXTENSION, TESTS_FOLDER};
 
 /// The closed list of kinds a parameter, a return or a field is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -598,7 +599,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
         let mut treatment = if refused.is_empty() { if checks.is_empty() { Treatment::Passed } else { Treatment::Checked(checks.clone()) } } else { Treatment::Refused(refused.clone()) };
         for pin in &pins {
             let relies: Vec<String> = pin.relies.iter().map(|reliance| format!("{reliance:?}")).collect();
-            owed.push(Owed { what: format!("the row of {place} (holds: {})", if relies.is_empty() { "a parameter's kind".to_string() } else { relies.join(", ") }), folder: g.apis[*api].folder, method: place.clone(), test: pin.test, not_called: matches!(pin.hold, Hold::NotCalled { .. }) });
+            owed.push(Owed { what: format!("the row of {place} (holds: {})", if relies.is_empty() { "a parameter's kind".to_string() } else { relies.join(NAME_LIST_SEPARATOR) }), folder: g.apis[*api].folder, method: place.clone(), test: pin.test, not_called: matches!(pin.hold, Hold::NotCalled { .. }) });
             match pin.hold {
                 Hold::NotCalled { .. } => treatment = Treatment::NotCalled,
                 Hold::Answers { .. } => {
@@ -645,7 +646,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
         };
         let parameters: Vec<String> = kinds.iter().map(|(name, kind)| format!("{name}={}", kind.text())).collect();
         let returns = returned.as_ref().map_or("nothing".to_string(), Kind::text);
-        let _ = writeln!(lines, "  METHOD {place} ({owner}): {}{why}; params: {}; returns {returns}", treatment.name(), if parameters.is_empty() { "none".to_string() } else { parameters.join(", ") });
+        let _ = writeln!(lines, "  METHOD {place} ({owner}): {}{why}; params: {}; returns {returns}", treatment.name(), if parameters.is_empty() { "none".to_string() } else { parameters.join(NAME_LIST_SEPARATOR) });
         treatments.insert(place.clone(), treatment);
     }
     // Every enumeration met is judged, once.
@@ -657,7 +658,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
         let specials: Vec<String> = g.apis.iter().flat_map(|api| api.specials.iter()).filter(|special| special.enumeration == name).map(|special| format!("{} {:?} ({})", special.value, special.rule, special.why)).collect();
         match judgments.as_slice() {
             [judged] => {
-                let _ = writeln!(enumeration_lines, "  {name} ({} values, {}): {:?}{} -- {}", record.fields.len(), if flags { "flag set" } else { "selector" }, judged.values, if specials.is_empty() { String::new() } else { format!(", {}", specials.join(", ")) }, judged.why);
+                let _ = writeln!(enumeration_lines, "  {name} ({} values, {}): {:?}{} -- {}", record.fields.len(), if flags { "flag set" } else { "selector" }, judged.values, if specials.is_empty() { String::new() } else { format!(", {}", specials.join(NAME_LIST_SEPARATOR)) }, judged.why);
             }
             [] => classifier.fail(format!("UNJUDGED ENUMERATION: {name} ({} values, {}): no line of src/api.rs judges its values", record.fields.len(), if flags { "flag set" } else { "selector" })),
             _ => classifier.fail(format!("ENUMERATION JUDGED TWICE: {name}")),
@@ -708,7 +709,7 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
                     classifier.fail(format!("STALE EFFECTS: {} judges {interface}, which is no interface or export of its metadata", spec.folder));
                 }
             }
-            let _ = writeln!(effect_lines, "  {}: {} -- {}", spec.folder, effects.interfaces.join(", "), effects.why);
+            let _ = writeln!(effect_lines, "  {}: {} -- {}", spec.folder, effects.interfaces.join(NAME_LIST_SEPARATOR), effects.why);
         }
     }
     let mut owners: BTreeSet<&str> = BTreeSet::new();
@@ -732,8 +733,8 @@ pub(super) fn classify(g: &Generator<'_>) -> Result<Classified, String> {
     for treatment in treatments.values() {
         *counted.entry(treatment.name()).or_default() += 1;
     }
-    let _ = writeln!(report, "  TREATMENTS of {} methods: {}", treatments.len(), counted.iter().map(|(name, count)| format!("{name} {count}")).collect::<Vec<_>>().join(", "));
-    let _ = writeln!(report, "  PARTS by kind: {}", by_kind.iter().map(|(name, count)| format!("{name} {count}")).collect::<Vec<_>>().join(", "));
+    let _ = writeln!(report, "  TREATMENTS of {} methods: {}", treatments.len(), counted.iter().map(|(name, count)| format!("{name} {count}")).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR));
+    let _ = writeln!(report, "  PARTS by kind: {}", by_kind.iter().map(|(name, count)| format!("{name} {count}")).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR));
     let _ = writeln!(report, "ENUMERATIONS met, each judged:");
     report.push_str(&enumeration_lines);
     let _ = writeln!(report, "EFFECTS judged, by interface:");
@@ -760,7 +761,7 @@ fn test_sources(out: &Path) -> String {
         for path in paths {
             if path.is_dir() {
                 folders.push(path);
-            } else if path.extension().is_some_and(|extension| extension == "rs") && path.parent().is_some_and(|parent| parent.ends_with("tests")) {
+            } else if path.extension().is_some_and(|extension| extension == RUST_EXTENSION) && path.parent().is_some_and(|parent| parent.ends_with(TESTS_FOLDER)) {
                 text.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
             }
         }
@@ -773,7 +774,7 @@ fn test_sources(out: &Path) -> String {
 fn never_calls_out(out: &Path, folder: &str, method: &str) -> Option<bool> {
     let path = out.join(CRATES_FOLDER).join(folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER).join("call.rs");
     let text = std::fs::read_to_string(path).ok()?;
-    let name = crate::names::snake_case(method.rsplit("::").next()?);
+    let name = crate::names::snake_case(method.rsplit(PATH_SEPARATOR).next()?);
     let mut found = false;
     for (at, _) in text.match_indices(&format!("fn {name}(")) {
         let body = &text[at..];

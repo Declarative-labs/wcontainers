@@ -35,7 +35,7 @@ use std::process::ExitCode;
 
 use windows_metadata::reader::TypeIndex;
 
-use cheader::NAME_LIST_SEPARATOR;
+use crate::names::NAME_LIST_SEPARATOR;
 
 /// The command that prints a C header's census.
 const C_HEADER: &str = "c-header";

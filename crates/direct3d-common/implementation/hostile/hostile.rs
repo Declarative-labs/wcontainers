@@ -781,6 +781,34 @@ mod known_values_tests {
 static NOTING: AtomicBool = AtomicBool::new(false);
 /// One choice: the method's place, the part of its arguments chosen, and what it was.
 pub type Choice = (&'static str, &'static str, &'static str);
+/// That a call reached the implementation at all.
+const CALLED: &str = "called";
+/// An optional value that is given.
+const GIVEN: &str = "given";
+/// An optional value that is not given.
+const NONE: &str = "none";
+/// A Boolean that is false.
+const FALSE: &str = "false";
+/// A Boolean that is true.
+const TRUE: &str = "true";
+/// A text of no character.
+const EMPTY: &str = "empty";
+/// A text of one character or more.
+const TEXT: &str = "text";
+/// The number zero, or a list of no element.
+const ZERO: &str = "0";
+/// A number other than zero.
+const ANOTHER_NUMBER: &str = "other";
+/// A list of one element.
+const ONE: &str = "1";
+/// A list of two elements or more.
+const MORE: &str = "more";
+/// An element of a list unlike the first.
+const UNLIKE_THE_FIRST: &str = "unlike the first";
+/// A resource other than the last one named at the same place.
+const UNLIKE_THE_LAST: &str = "unlike the last";
+/// An object of no kind of these APIs.
+const FOREIGN: &str = "foreign";
 /// Each choice noted.
 static CHOSEN: Mutex<std::collections::BTreeSet<Choice>> =
     Mutex::new(std::collections::BTreeSet::new());
@@ -823,21 +851,21 @@ fn addressed(place: &'static str, part: &'static str, identity: u64) {
         .unwrap_or_else(PoisonError::into_inner)
         .insert((place, part), identity);
     if last.is_some_and(|last| last != identity) {
-        chose(place, part, "unlike the last");
+        chose(place, part, UNLIKE_THE_LAST);
     }
 }
 
-/// How a number, written `shown`, is noted: `0` or `other`.
+/// How a number, written `shown`, is noted: `ZERO` or `ANOTHER_NUMBER`.
 fn number(shown: &str) -> &'static str {
-    if shown == "0" { "0" } else { "other" }
+    if shown == ZERO { ZERO } else { ANOTHER_NUMBER }
 }
 
-/// How a list's length is noted: `0`, `1` or `more`.
+/// How a list's length is noted: `ZERO`, `ONE` or `MORE`.
 fn length(elements: usize) -> &'static str {
     match elements {
-        0 => "0",
-        1 => "1",
-        _ => "more",
+        0 => ZERO,
+        1 => ONE,
+        _ => MORE,
     }
 }
 
@@ -1034,7 +1062,7 @@ impl<A: Hostile> direct3d_common::Blob for HostileBlob<A> {
             chose(
                 direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
                 "",
-                "called",
+                CALLED,
             );
         }
         Default::default()
@@ -1072,7 +1100,7 @@ impl<A: Hostile> direct3d_common::DestructionNotifier for HostileDestructionNoti
             chose(
                 direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
                 "",
-                "called",
+                CALLED,
             );
             chose(
                 direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
@@ -1122,17 +1150,17 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
         direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
         "",
-        &["called"],
+        &[CALLED],
     ),
     (
         direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
         "",
-        &["called"],
+        &[CALLED],
     ),
     (
         direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
         "callback_id",
-        &["0", "other"],
+        &[ZERO, ANOTHER_NUMBER],
     ),
 ];
 

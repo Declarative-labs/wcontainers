@@ -11,7 +11,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
+use crate::cheader::{LINE_COMMENT_START, STRUCT_PREFIX};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, RUST_EXTENSION};
 
 /// Counts every identifier of `text` into `into`, comments included (a doc naming an item keeps it public).
 fn identifiers(text: &str, into: &mut BTreeMap<String, usize>) {
@@ -35,7 +36,7 @@ fn rust_files(folder: &Path, files: &mut Vec<PathBuf>) {
     for path in paths {
         if path.is_dir() {
             rust_files(&path, files);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
+        } else if path.extension().is_some_and(|extension| extension == RUST_EXTENSION) {
             files.push(path);
         }
     }
@@ -59,7 +60,7 @@ fn declared(line: &str) -> Option<String> {
 /// Returns the declaration starting at line `at`: to its first `{` or `;` at no depth, or a struct's whole body.
 fn signature(lines: &[&str], at: usize) -> String {
     let mut text = String::new();
-    let whole_body = lines[at].contains("struct ");
+    let whole_body = lines[at].contains(STRUCT_PREFIX);
     let mut depth = 0_i32;
     for (index, line) in lines[at..].iter().enumerate() {
         // Of a structure's body only its public fields' lines: a private field may hold a type of the crate's own.
@@ -165,7 +166,7 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
         for (path, text) in &texts {
             if own.contains(path) {
                 // In its own crate, a use is code: a comment naming an item uses nothing.
-                let code: String = text.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+                let code: String = text.lines().filter(|line| !line.trim_start().starts_with(LINE_COMMENT_START)).collect::<Vec<_>>().join("\n");
                 identifiers(&code, &mut inside);
             } else {
                 named_through(text, &paths, &mut others);
@@ -210,7 +211,7 @@ pub fn narrow(out: &Path, folders: &[&str]) -> Result<String, String> {
             let elsewhere = if dead_allowed.contains(name) { elsewhere.max(1) } else { elsewhere };
             // An implementation's own types (`System…`) are what the crate exports; a kind's table of interfaces is
             // what another API's glue binds.
-            let implementation_type = name.starts_with("System") && text.contains("struct ") || name.ends_with("_interfaces");
+            let implementation_type = name.starts_with("System") && text.contains(STRUCT_PREFIX) || name.ends_with("_interfaces");
             let reached = others.contains(name) || associated.contains(name) && others_loose.contains_key(name);
             if reached || elsewhere == 0 || implementation_type {
                 public.insert(name.clone());

@@ -12,10 +12,10 @@
 use std::fmt::Write as _;
 
 use crate::c_types;
-use crate::cheader::{HANDLE_PREFIX, Header, NAME_LIST_SEPARATOR, STRUCT_PREFIX};
+use crate::cheader::{HANDLE_PREFIX, Header, STRUCT_PREFIX};
 use crate::gallium::{CONTEXT, DESTROY, Entry, PIPE_CONTEXT, PIPE_SCREEN, PLAN, Role};
 use crate::gallium_glue::{HEADER_C, HEADER_RUST, c_flat, rust_flat};
-use crate::names;
+use crate::names::{self, NAME_LIST_SEPARATOR};
 use crate::rust_types;
 
 /// Mesa's bounds of the slice's two lists (p_state.h).

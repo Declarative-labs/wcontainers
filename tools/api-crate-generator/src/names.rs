@@ -4,6 +4,12 @@
 pub(crate) const PATH_SEPARATOR: &str = "::";
 /// The character between two words, and after a name that is a Rust keyword.
 pub(crate) const WORD_SEPARATOR: char = '_';
+/// The mark between two items of a list.
+pub(crate) const NAME_LIST_SEPARATOR: &str = ", ";
+/// The end of the name of a reference of several kinds.
+pub(crate) const REFERENCE_SUFFIX: &str = "Ref";
+/// The end of the path of a reference of every kind of an API.
+pub(crate) const REFERENCE_OF_EVERY_KIND: &str = "::UnknownRef";
 /// The letter that stays with the number before it (`2D`).
 const DIMENSION: char = 'D';
 /// The Hungarian prefixes of a pointer's name (`pDesc`, `ppBuffer`).

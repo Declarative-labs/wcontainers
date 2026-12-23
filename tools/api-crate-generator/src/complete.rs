@@ -8,13 +8,10 @@ use std::path::{Path, PathBuf};
 
 use crate::cheader::LINE_COMMENT_START;
 use crate::rust_types::NONE_TEXT;
-use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, TESTS_FOLDER};
 
 /// What a generated implementation's body may not hold: each panics when reached.
 const PANICS: [&str; 4] = ["unimplemented!(", "todo!(", "panic!(", "unreachable!("];
-
-/// The folder of an implementation that holds no body it serves: its tests.
-pub(crate) const TESTS_FOLDER: &str = "tests";
 
 /// A Rust file's extension.
 const RUST_FILE: &str = ".rs";

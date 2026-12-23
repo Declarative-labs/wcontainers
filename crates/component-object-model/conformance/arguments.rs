@@ -1029,17 +1029,18 @@ fn differences_from(
 }
 
 /// What an object of no kind of these APIs is matched as, and noted as.
-const FOREIGN_ARM: (&str, &str) = ("Unknown", "foreign");
+const FOREIGN_ARM: (&str, &str) = ("Unknown", "FOREIGN");
 
 /// Returns how many arms a hostile crate's notes have, and each that notes another kind or member than it matches.
 ///
 /// `notes` is the crate's text; an arm is what it matches with what it notes, by name.
 pub fn arms_misnamed(notes: &str) -> (usize, Vec<(&str, &str)>) {
     let arms = arms_noted(notes);
+    let letters = |name: &str| name.replace('_', "").to_lowercase();
     (
         arms.len(),
         arms.into_iter()
-            .filter(|arm| arm.0 != arm.1 && *arm != FOREIGN_ARM)
+            .filter(|arm| letters(arm.0) != letters(arm.1) && *arm != FOREIGN_ARM)
             .collect(),
     )
 }
@@ -1056,12 +1057,17 @@ fn arms_noted(notes: &str) -> Vec<(&str, &str)> {
     };
     let mut arms = Vec::new();
     for (kind, after) in matched("(_) =>") {
-        // (rustfmt puts a long arm's text in braces of its own.)
+        // (rustfmt puts a long arm in braces of its own.) A kind is noted by its text's constant, `alias::names::KIND_KIND`.
         let noted = after
             .trim_start_matches(|character: char| character.is_whitespace() || character == '{');
-        if let Some(noted) = noted.strip_prefix('"') {
-            let whole = noted.split('"').next().unwrap_or_default();
-            arms.push((kind, whole.rsplit("::").next().unwrap_or_default()));
+        let path = &noted[..noted
+            .find(|character: char| {
+                !character.is_alphanumeric() && character != '_' && character != ':'
+            })
+            .unwrap_or(noted.len())];
+        let constant = path.rsplit("::").next().unwrap_or_default();
+        if constant == FOREIGN_ARM.1 || path.contains("::names::") {
+            arms.push((kind, constant.strip_suffix("_KIND").unwrap_or(constant)));
         }
     }
     for (member, after) in matched("(member) =>") {

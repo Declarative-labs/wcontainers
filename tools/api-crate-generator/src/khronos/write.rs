@@ -9,9 +9,9 @@ use super::classify::{Classified, Method, Part, Return, Scalar};
 use super::registry::{Param, Registry};
 use super::sets::Set;
 use crate::c_types;
-use crate::names;
-use crate::rust_types;
-use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
+use crate::names::{self, NAME_LIST_SEPARATOR};
+use crate::rust_types::{self, NONE_TEXT, OWN_KIND, RECEIVER, UNIT};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, INTERFACE_FILE, MANIFEST_FILE, SOURCE_FILE, TESTS_FOLDER};
 
 /// Where the pinned inputs live, named in every generated file's first line and in each value's link.
 pub struct Sources {
@@ -180,7 +180,7 @@ fn return_parts(method: &Method) -> (Option<String>, Vec<String>) {
 }
 
 fn tuple(types: &[String]) -> String {
-    if types.len() == 1 { types[0].clone() } else { format!("({})", types.join(", ")) }
+    if types.len() == 1 { types[0].clone() } else { format!("({})", types.join(NAME_LIST_SEPARATOR)) }
 }
 
 fn return_type(method: &Method) -> Option<String> {
@@ -193,29 +193,29 @@ fn return_type(method: &Method) -> Option<String> {
         (_, Some(base), true) => Some(base),
         (_, Some(base), false) => Some(tuple(&[vec![base], outs].concat())),
     };
-    if method.extensions.is_empty() { inner } else { Some(format!("Option<{}>", inner.unwrap_or_else(|| "()".to_string()))) }
+    if method.extensions.is_empty() { inner } else { Some(format!("Option<{}>", inner.unwrap_or_else(|| UNIT.to_string()))) }
 }
 
 fn signature(set: &Set, method: &Method, with_self_types: bool) -> String {
-    let mut params = vec!["&self".to_string()];
+    let mut params = vec![RECEIVER.to_string()];
     for (part, param) in method.parts.iter().zip(&method.command.params) {
         if let Some(ty) = trait_type(part) {
-            let ty = if with_self_types { ty } else { ty.replace("Self::", "") };
+            let ty = if with_self_types { ty } else { ty.replace(OWN_KIND, "") };
             params.push(format!("{}: {ty}", param_name(param)));
         }
     }
     let ret = return_type(method).map(|r| format!(" -> {r}")).unwrap_or_default();
-    format!("fn {}({}){ret}", method_name(set, &method.command.name), params.join(", "))
+    format!("fn {}({}){ret}", method_name(set, &method.command.name), params.join(NAME_LIST_SEPARATOR))
 }
 
 fn doc(set: &Set, method: &Method) -> String {
     let mut notes = Vec::new();
     if !method.extensions.is_empty() {
-        notes.push(format!("None where the context names none of {}", method.extensions.join(", ")));
+        notes.push(format!("None where the context names none of {}", method.extensions.join(NAME_LIST_SEPARATOR)));
     }
     for part in &method.parts {
         match part {
-            Part::GuardedOut { refused, .. } if !refused.is_empty() => notes.push(format!("refuses {}", refused.join(", "))),
+            Part::GuardedOut { refused, .. } if !refused.is_empty() => notes.push(format!("refuses {}", refused.join(NAME_LIST_SEPARATOR))),
             Part::PixelUnpack { .. } | Part::PixelPack { .. } | Part::CompressedUnpack => {
                 notes.push("bytes only with no pixel buffer bound and long enough, an offset only with one".to_string())
             }
@@ -358,7 +358,7 @@ fn c_return_type(ret: &Return) -> Option<String> {
 fn entry_type(method: &Method) -> String {
     let params: Vec<String> = method.parts.iter().map(c_param_type).collect();
     let ret = c_return_type(&method.ret).map(|r| format!(" -> {r}")).unwrap_or_default();
-    format!("unsafe extern \"system\" fn({}){ret}", params.join(", "))
+    format!("unsafe extern \"system\" fn({}){ret}", params.join(NAME_LIST_SEPARATOR))
 }
 
 /// The glue's statements for one call: checks and copies before, the C arguments, and what comes back.
@@ -440,7 +440,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
                 let by_name = param_name(&command.params[*by]);
                 if !refused.is_empty() {
                     let list: Vec<String> = refused.iter().map(|r| format!("constants::{}", value_name(set, r))).collect();
-                    body.before.push(format!("if [{}].contains(&{by_name}) {}", list.join(", "), refuse("INVALID_ENUM")));
+                    body.before.push(format!("if [{}].contains(&{by_name}) {}", list.join(NAME_LIST_SEPARATOR), refuse("INVALID_ENUM")));
                 }
                 body.before.push(format!("let mut {name}_room = [{}::default(); {guard}];", elem.c));
                 body.after.push(format!(
@@ -457,7 +457,7 @@ fn gl_body(set: &Set, method: &Method) -> Body {
                 format!("{name}_room.as_ptr()")
             }
             Part::PixelUnpack { width, height, depth, format, type_ } => {
-                let depth = depth.map(|d| format!("Some({})", param_name(&command.params[d]))).unwrap_or_else(|| "None".to_string());
+                let depth = depth.map(|d| format!("Some({})", param_name(&command.params[d]))).unwrap_or_else(|| NONE_TEXT.to_string());
                 body.before.push(format!(
                     "let Some({name}) = self.unpack_pointer({name}, {}, {}, {depth}, {}, {}) else {{ {REFUSED}; }};",
                     param_name(&command.params[*width]),
@@ -615,7 +615,7 @@ fn result_text(method: &Method, body: &Body, egl: bool) -> String {
     let inner = match (&method.ret, base, body.outs.is_empty()) {
         (Return::Success, _, true) => "result != 0".to_string(),
         (Return::Success, _, false) => format!("(result != 0).then_some({})", tuple(&body.outs)),
-        (_, None, true) => "()".to_string(),
+        (_, None, true) => UNIT.to_string(),
         (_, None, false) => tuple(&body.outs),
         (_, Some(base), true) => base,
         (_, Some(base), false) => tuple(&[vec![base], body.outs.clone()].concat()),
@@ -648,7 +648,7 @@ fn method_text(set: &Set, method: &Method) -> String {
         let _ = writeln!(text, "        let Some(entries) = self.enter() else {{ {REFUSED}; }};");
         if !method.extensions.is_empty() {
             let names: Vec<String> = method.extensions.iter().map(|e| format!("c\"{e}\"")).collect();
-            let _ = writeln!(text, "        if !self.has_extension(&[{}]) {{ return None; }}", names.join(", "));
+            let _ = writeln!(text, "        if !self.has_extension(&[{}]) {{ return None; }}", names.join(NAME_LIST_SEPARATOR));
             let _ = writeln!(text, "        let entry = entries.{field}?;");
         } else {
             let _ = writeln!(text, "        let Some(entry) = entries.{field} else {{ self.refuse(constants::INVALID_OPERATION); {REFUSED}; }};");
@@ -663,12 +663,12 @@ fn method_text(set: &Set, method: &Method) -> String {
     let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"{}\")]", reason(set, method, &body).replace('"', "'"));
     let _ = writeln!(text, "        // SAFETY: the entry point is the library's own for this command, of the type gl.xml or egl.xml declares; every pointer passed is to memory of ours or the caller's, as long as the command reads or writes, and lives for the call.");
     let result_binding = if matches!(method.ret, Return::Unit) { "" } else { "let result = " };
-    let _ = writeln!(text, "        {result_binding}unsafe {{ entry({}) }};", body.arguments.join(", "));
+    let _ = writeln!(text, "        {result_binding}unsafe {{ entry({}) }};", body.arguments.join(NAME_LIST_SEPARATOR));
     for line in &body.after {
         let _ = writeln!(text, "        {line}");
     }
     let result = result_text(method, &body, egl);
-    if result != "()" {
+    if result != UNIT {
         let _ = writeln!(text, "        {result}");
     }
     text.push_str("    }\n");
@@ -723,7 +723,7 @@ fn inside_type(command: &super::registry::Command) -> Result<String, String> {
         (0, ptype) => format!(" -> {}", super::classify_scalar(ptype).map(|s| s.c).ok_or_else(|| format!("{}: returns {ptype}", command.name))?),
         _ => return Err(format!("{}: return", command.name)),
     };
-    Ok(format!("unsafe extern \"system\" fn({}){ret}", params?.join(", ")))
+    Ok(format!("unsafe extern \"system\" fn({}){ret}", params?.join(NAME_LIST_SEPARATOR)))
 }
 
 fn forced_text(set: &Set) -> String {
@@ -741,7 +741,7 @@ fn forced_text(set: &Set) -> String {
         } else {
             let _ = writeln!(text, "/// Forced into {command}'s attribute list: nothing.");
         }
-        let _ = writeln!(text, "const FORCED_{}: &[(i32, i32)] = &[{}];", names::snake_case(command).to_ascii_uppercase(), pairs.join(", "));
+        let _ = writeln!(text, "const FORCED_{}: &[(i32, i32)] = &[{}];", names::snake_case(command).to_ascii_uppercase(), pairs.join(NAME_LIST_SEPARATOR));
     }
     text
 }
@@ -842,7 +842,7 @@ fn suite_call(set: &Set, method: &Method) -> String {
         arguments.push(argument);
     }
     let bind = if return_type(method).is_some() { "let _ = " } else { "" };
-    let call = format!("{bind}gl.{}({});", method_name(set, &method.command.name), arguments.join(", "));
+    let call = format!("{bind}gl.{}({});", method_name(set, &method.command.name), arguments.join(NAME_LIST_SEPARATOR));
     if prepared.is_empty() { format!("            {call}\n") } else { format!("            {{\n                {}\n                {call}\n            }}\n", prepared.join("\n                ")) }
 }
 
@@ -883,7 +883,7 @@ fn write_suite(set: &Set, classified: &Classified, template: &str) -> String {
             gated,
             "    {{\n        {}\n        assert!(named(&[{}]) || !answered, \"{} answered with none of its extensions named\");\n    }}",
             call.replace("\n                ", "\n        "),
-            names.join(", "),
+            names.join(NAME_LIST_SEPARATOR),
             method_name(set, &method.command.name)
         );
     }
@@ -911,7 +911,7 @@ pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], out:
             std::fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?;
         }
         let write = |path: std::path::PathBuf, text: &str| std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()));
-        write(folder.join("interface.rs"), &write_interface(set, classified))?;
+        write(folder.join(INTERFACE_FILE), &write_interface(set, classified))?;
         write(folder.join("constants.rs"), &write_constants(registry, set, &mut report)?)?;
         let package = format!("wcontainers-{}", set.folder);
         let mut manifest = format!("[package]\nname = \"{package}\"\ndescription = \"{}\"\nversion.workspace = true\nedition.workspace = true\nrust-version.workspace = true\nlicense.workspace = true\nrepository.workspace = true\npublish = false\n\n[lib]\npath = \"interface.rs\"\n", set.summary);
@@ -929,7 +929,7 @@ pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], out:
             let fakes = out.join("fakes").join(set.folder);
             std::fs::create_dir_all(&fakes).map_err(|e| e.to_string())?;
             write(fakes.join("fake_egl.c"), &write_fake(set, classified, templates.fake))?;
-            let tests = direct.join("tests");
+            let tests = direct.join(TESTS_FOLDER);
             std::fs::create_dir_all(&tests).map_err(|e| e.to_string())?;
             write(tests.join("conformance.rs"), &format!("{}{}", header(set), templates.gl_direct_test))?;
             write(tests.join("kept.rs"), &format!("{}{}", header(set), templates.gl_direct_kept))?;
@@ -944,7 +944,7 @@ pub fn write(registry: &Registry, sets: &[&Set], classified: &[Classified], out:
             .sum();
         let _ = writeln!(report, "CRATE {}: methods {} (+{} composed), inside {}, marks {marks}", set.folder, classified.methods.len(), set.composed.len(), set.inside.len());
         for composed in set.composed {
-            let _ = writeln!(report, "  COMPOSED {} of {}: {}", composed.name, composed.calls.join(", "), composed.reason);
+            let _ = writeln!(report, "  COMPOSED {} of {}: {}", composed.name, composed.calls.join(NAME_LIST_SEPARATOR), composed.reason);
         }
         for (kind, count) in &classified.counts {
             let _ = writeln!(report, "  {kind}: {count}");
@@ -1059,7 +1059,7 @@ fn fake_method(method: &Method) -> String {
         let value = if ret.contains('*') { "fake_handle()".to_string() } else { format!("({ret})fake_value()") };
         let _ = writeln!(body, "    return {value};");
     }
-    format!("static {ret} fake_{name}({}) {{\n{body}}}\n", if params.is_empty() { c_types::VOID.to_string() } else { params.join(", ") })
+    format!("static {ret} fake_{name}({}) {{\n{body}}}\n", if params.is_empty() { c_types::VOID.to_string() } else { params.join(NAME_LIST_SEPARATOR) })
 }
 
 /// Returns the fake's OpenGL ES part: each command not written by hand, and the table eglGetProcAddress answers from.

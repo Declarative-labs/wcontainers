@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER};
+use crate::tree::{CRATES_FOLDER, DIRECT_FOLDER, RUST_EXTENSION, TESTS_FOLDER};
 
 /// Who writes a trait's implementation that the glue meets.
 #[derive(Clone, Copy, Debug)]
@@ -496,10 +496,10 @@ fn direct_files(folder: &Path, files: &mut Vec<std::path::PathBuf>) {
     for path in paths {
         if path.is_dir() {
             // The harness's tests and stand-ins are no glue.
-            if !path.ends_with("harness") && !path.ends_with("tests") && !path.ends_with("recorder") {
+            if !path.ends_with("harness") && !path.ends_with(TESTS_FOLDER) && !path.ends_with("recorder") {
                 direct_files(&path, files);
             }
-        } else if path.extension().is_some_and(|extension| extension == "rs") && path.components().any(|part| part.as_os_str() == DIRECT_FOLDER) {
+        } else if path.extension().is_some_and(|extension| extension == RUST_EXTENSION) && path.components().any(|part| part.as_os_str() == DIRECT_FOLDER) {
             files.push(path);
         }
     }

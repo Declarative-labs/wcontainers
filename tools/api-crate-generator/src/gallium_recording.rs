@@ -8,10 +8,10 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::cheader::{NAME_LIST_SEPARATOR, WORD_SEPARATOR};
+use crate::cheader::WORD_SEPARATOR;
 use crate::gallium::{CONTEXT, SCREEN};
 use crate::gallium_interface::MAPPED_START;
-use crate::names::PATH_SEPARATOR;
+use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR};
 use crate::rust_types;
 use crate::tree::{IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, SOURCE_FILE};
 

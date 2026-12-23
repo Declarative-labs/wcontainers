@@ -21,8 +21,9 @@ use super::{Glued, Part, Writer, direct_alias, snake};
 use crate::c_types;
 use crate::emit::{HEADER, Key, package};
 use crate::metadata::Method;
-use crate::rust_types;
-use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE};
+use crate::names::{NAME_LIST_SEPARATOR, PATH_SEPARATOR};
+use crate::rust_types::{self, UNIT};
+use crate::tree::{DIRECT_FOLDER, IMPLEMENTATIONS_FOLDER, MANIFEST_FILE, TESTS_FOLDER};
 
 /// The glue's limit on array elements, as a number for C (src/glue.rs `MOST_ELEMENTS`).
 const MOST: u64 = super::MOST_ELEMENTS_NUMBER;
@@ -97,7 +98,7 @@ fn c_type(rust: &str) -> &'static str {
         "*mut u8" => "uint8_t *",
         "*const Raw" => "void *const *",
         "*mut Raw" => "void **",
-        "()" => c_types::VOID,
+        UNIT => c_types::VOID,
         super::GUID_ABI => "GuidAbi",
         _ => c_types::of_rust(rust).unwrap_or_default(),
     }
@@ -166,7 +167,7 @@ impl Writer<'_, '_> {
             return Err(format!("{}: a return of C type {returned} the C caller has no form for", method.name));
         }
         let mut text = String::new();
-        let _ = writeln!(text, "        typedef {ret} (*F)({});", if types.is_empty() { c_types::VOID.to_string() } else { types.join(", ") });
+        let _ = writeln!(text, "        typedef {ret} (*F)({});", if types.is_empty() { c_types::VOID.to_string() } else { types.join(NAME_LIST_SEPARATOR) });
         let _ = writeln!(text, "        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
         // Counts first: each array it counts is allocated by it.
         let mut counts: BTreeMap<usize, String> = BTreeMap::new();
@@ -300,7 +301,7 @@ impl Writer<'_, '_> {
                                 let puts: String = offsets.iter().map(|offset| format!(" o = s->limit_on ? NULL : pick_object(s, 1); memcpy(e + {offset}, &o, sizeof o);")).collect();
                                 let _ = write!(cases, " case {value}:{puts} break;");
                             }
-                            let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {n}, MOST); i++) {{\n            uint8_t *e = {a} + i * {size};\n            if (!s->limit_on && below(s, 8) == 0) continue;\n            static const int32_t picked[] = {{{}}};\n            int32_t pick = picked[below(s, {})];\n            memcpy(e + {}, &pick, sizeof pick);\n            void *o;\n            switch (pick) {{{cases} }}\n        }}", values.join(", "), values.len(), selected.at);
+                            let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {n}, MOST); i++) {{\n            uint8_t *e = {a} + i * {size};\n            if (!s->limit_on && below(s, 8) == 0) continue;\n            static const int32_t picked[] = {{{}}};\n            int32_t pick = picked[below(s, {})];\n            memcpy(e + {}, &pick, sizeof pick);\n            void *o;\n            switch (pick) {{{cases} }}\n        }}", values.join(NAME_LIST_SEPARATOR), values.len(), selected.at);
                         }
                         for (_, _, _, offset, _) in &coded.addresses {
                             let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ROOM(s, {n}, MOST); i++) {{ uint64_t value = pick_address(s); memcpy({a} + i * {size} + {offset}, &value, 8); }}");
@@ -428,7 +429,7 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "        if (s->null_out == {position}) {{ free((void *){a}); {a} = NULL; }}");
             }
         }
-        let call = format!("f({})", args.join(", "));
+        let call = format!("f({})", args.join(NAME_LIST_SEPARATOR));
         if glued.status {
             let _ = writeln!(text, "        int32_t st = {call};\n        int ok = st >= 0;");
             // A zeroed checked description is refused E_INVALIDARG before the implementation is asked.
@@ -490,7 +491,7 @@ impl Writer<'_, '_> {
             bytes.extend(guid.data3.to_le_bytes());
             bytes.extend(guid.data4);
             let listed: Vec<String> = bytes.iter().map(|b| format!("{b:#04x}")).collect();
-            let _ = writeln!(c, "    {{{}}}, /* {} */", listed.join(", "), key.1);
+            let _ = writeln!(c, "    {{{}}}, /* {} */", listed.join(NAME_LIST_SEPARATOR), key.1);
         }
         let _ = writeln!(c, "}};\n\nstatic const int BASE[INTERFACES] = {{");
         for key in &plan.interfaces {
@@ -616,8 +617,8 @@ impl Writer<'_, '_> {
         let reach = self.reach(plan, &case_interface, &case_makes, &export_makes);
         let _ = writeln!(c, "#define CASES {case}\n#define EXPORTS {}\n", exports.len());
         let interfaces_of_cases: Vec<String> = case_interface.iter().map(ToString::to_string).collect();
-        let _ = writeln!(c, "/* The interface each case's entry is in. */\nstatic const uint16_t CASE_INTERFACE[CASES ? CASES : 1] = {{{}}};\n", if interfaces_of_cases.is_empty() { "0".to_string() } else { interfaces_of_cases.join(", ") });
-        let flags = |takes: &[bool]| if takes.is_empty() { "0".to_string() } else { takes.iter().map(|takes| if *takes { "1" } else { "0" }).collect::<Vec<_>>().join(", ") };
+        let _ = writeln!(c, "/* The interface each case's entry is in. */\nstatic const uint16_t CASE_INTERFACE[CASES ? CASES : 1] = {{{}}};\n", if interfaces_of_cases.is_empty() { "0".to_string() } else { interfaces_of_cases.join(NAME_LIST_SEPARATOR) });
+        let flags = |takes: &[bool]| if takes.is_empty() { "0".to_string() } else { takes.iter().map(|takes| if *takes { "1" } else { "0" }).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR) };
         let _ = writeln!(c, "/* Whether each case, and each export, takes the id of the interface it hands out. */\nstatic const uint8_t CASE_RIID[CASES ? CASES : 1] = {{{}}};\nstatic const uint8_t EXPORT_RIID[EXPORTS ? EXPORTS : 1] = {{{}}};\n/* Whether each case hands out an object of a kind its parameters do not name by id. */\nstatic const uint8_t CASE_MAKES[CASES ? CASES : 1] = {{{}}};\n", flags(&case_riid), flags(&export_riid), flags(&case_object_out));
         let _ = writeln!(c, "/* Whether each case's call asks the implementation once (else never: a getter answered from what the glue recorded,\n   an exception line); every export's asks it once. */\nstatic const uint8_t CASE_ASKS[CASES ? CASES : 1] = {{{}}};\n", flags(&case_asks));
         let _ = writeln!(c, "/* Whether each case, and each export, takes a description the header's ranges judge (an exception line). */\nstatic const uint8_t CASE_CHECKED[CASES ? CASES : 1] = {{{}}};\nstatic const uint8_t EXPORT_CHECKED[EXPORTS ? EXPORTS : 1] = {{{}}};\n", flags(&case_checked), flags(&export_checked));
@@ -633,16 +634,16 @@ impl Writer<'_, '_> {
             if listed.is_empty() {
                 let _ = writeln!(c, "static const uint16_t CASES_OF_{interface_index}[1] = {{0}};\n#define COUNT_OF_{interface_index} 0");
             } else {
-                let _ = writeln!(c, "static const uint16_t CASES_OF_{interface_index}[] = {{{}}};\n#define COUNT_OF_{interface_index} {}", listed.join(", "), listed.len());
+                let _ = writeln!(c, "static const uint16_t CASES_OF_{interface_index}[] = {{{}}};\n#define COUNT_OF_{interface_index} {}", listed.join(NAME_LIST_SEPARATOR), listed.len());
             }
         }
         let of: Vec<String> = (0..plan.interfaces.len()).map(|at| format!("CASES_OF_{at}")).collect();
         let counts: Vec<String> = (0..plan.interfaces.len()).map(|at| format!("COUNT_OF_{at}")).collect();
-        let _ = writeln!(c, "static const uint16_t *const CASES_OF[INTERFACES] = {{{}}};\nstatic const uint32_t CASE_COUNT[INTERFACES] = {{{}}};\n", of.join(", "), counts.join(", "));
+        let _ = writeln!(c, "static const uint16_t *const CASES_OF[INTERFACES] = {{{}}};\nstatic const uint32_t CASE_COUNT[INTERFACES] = {{{}}};\n", of.join(NAME_LIST_SEPARATOR), counts.join(NAME_LIST_SEPARATOR));
         let outs: Vec<String> = case_outs.iter().map(|mask| format!("{mask:#x}u")).collect();
-        let _ = writeln!(c, "/* Each case's out-pointers, by parameter position (bit n: parameter n). */\nstatic const uint32_t CASE_OUTS[CASES ? CASES : 1] = {{{}}};\n", if outs.is_empty() { "0".to_string() } else { outs.join(", ") });
+        let _ = writeln!(c, "/* Each case's out-pointers, by parameter position (bit n: parameter n). */\nstatic const uint32_t CASE_OUTS[CASES ? CASES : 1] = {{{}}};\n", if outs.is_empty() { "0".to_string() } else { outs.join(NAME_LIST_SEPARATOR) });
         let export_masks: Vec<String> = export_outs.iter().map(|mask| format!("{mask:#x}u")).collect();
-        let _ = writeln!(c, "/* Each export's out-pointers, by parameter position. */\nstatic const uint32_t EXPORT_OUTS[EXPORTS ? EXPORTS : 1] = {{{}}};\n", if export_masks.is_empty() { "0".to_string() } else { export_masks.join(", ") });
+        let _ = writeln!(c, "/* Each export's out-pointers, by parameter position. */\nstatic const uint32_t EXPORT_OUTS[EXPORTS ? EXPORTS : 1] = {{{}}};\n", if export_masks.is_empty() { "0".to_string() } else { export_masks.join(NAME_LIST_SEPARATOR) });
         c.push_str(C_RUN);
         let _ = writeln!(c, "static void call_slot(State *s, uint64_t which, void *right) {{\n    switch (which) {{\n{cases}{SELF_CASES}    default: break;\n    }}\n}}\n");
         let _ = writeln!(c, "static void call_export(State *s, const uintptr_t *exports, uint64_t which) {{\n    if (which < EXPORTS) s->reached[CASES + which]++;\n    switch (which) {{\n{export_cases}    default: (void)exports; break;\n    }}\n}}\n");
@@ -946,14 +947,14 @@ fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Resul
     if ret.is_empty() {
         return Err(format!("a refused entry's return of C type {returned} the C caller has no form for"));
     }
-    let _ = writeln!(text, "        typedef {ret} (*F)({});", c_types.join(", "));
+    let _ = writeln!(text, "        typedef {ret} (*F)({});", c_types.join(NAME_LIST_SEPARATOR));
     let _ = writeln!(text, "        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
     if status {
-        let _ = writeln!(text, "        if (f({}) != (int32_t)0x80004001u) s->counted[REFUSED_WRONG]++;", args.join(", "));
+        let _ = writeln!(text, "        if (f({}) != (int32_t)0x80004001u) s->counted[REFUSED_WRONG]++;", args.join(NAME_LIST_SEPARATOR));
     } else if ret == c_types::VOID {
-        let _ = writeln!(text, "        f({});", args.join(", "));
+        let _ = writeln!(text, "        f({});", args.join(NAME_LIST_SEPARATOR));
     } else {
-        let _ = writeln!(text, "        (void)f({});", args.join(", "));
+        let _ = writeln!(text, "        (void)f({});", args.join(NAME_LIST_SEPARATOR));
     }
     text.push_str(&checks);
     let _ = writeln!(text, "        s->counted[REFUSED]++;");
@@ -1018,14 +1019,14 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         .zip(&reach.reachable)
         .filter(|(_, reachable)| !**reachable)
         .map(|(name, _)| {
-            let interface = name.split("::").next().unwrap_or_default();
+            let interface = name.split(PATH_SEPARATOR).next().unwrap_or_default();
             (name.clone(), listed.iter().find(|(listed, _)| *listed == interface).map_or("", |(_, why)| *why))
         })
         .collect();
     // The C caller is the direct crate's own integration test (tests/c_caller), its C compiled by the direct crate's
     // build.rs only under the `c-caller` feature, which the suite's job turns on: the root manifest is not changed.
     let direct = crates.join(g.apis[d3d11].folder).join(IMPLEMENTATIONS_FOLDER).join(DIRECT_FOLDER);
-    let folder = direct.join("tests").join("c_caller");
+    let folder = direct.join(TESTS_FOLDER).join("c_caller");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     std::fs::write(folder.join("caller.c"), c).map_err(|error| error.to_string())?;
     std::fs::write(direct.join("build.rs"), include_str!("../harness/c-caller/build.rs")).map_err(|error| error.to_string())?;
@@ -1033,7 +1034,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     std::fs::write(folder.join("main.rs"), main).map_err(|error| error.to_string())?;
     // The exactly sized C caller and stand-in system (tests/exact): they need every shape's rules and the reference
     // (lengths_reference.rs).
-    let exact = direct.join("tests").join("exact");
+    let exact = direct.join(TESTS_FOLDER).join("exact");
     std::fs::create_dir_all(&exact).map_err(|error| format!("{}: {error}", exact.display()))?;
     std::fs::write(exact.join("exact.c"), include_str!("../templates/direct3d-11-direct/exact.c")).map_err(|error| error.to_string())?;
     std::fs::write(exact.join("main.rs"), format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-11-direct/exact.rs"))).map_err(|error| error.to_string())?;
@@ -1050,7 +1051,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     uses.push(format!("use {}_hostile::HostileLibrary;", package(g.apis[d3d11]).replace('-', "_")));
     let _ = writeln!(lib, "{}\n", uses.join("\n"));
     let names: Vec<String> = COUNTED.iter().map(|name| format!("\"{name}\"")).collect();
-    let _ = writeln!(lib, "/// What one run counts, in the order the C writes them.\npub const COUNTED: [&str; {}] = [{}];\n", COUNTED.len(), names.join(", "));
+    let _ = writeln!(lib, "/// What one run counts, in the order the C writes them.\npub const COUNTED: [&str; {}] = [{}];\n", COUNTED.len(), names.join(NAME_LIST_SEPARATOR));
     let _ = writeln!(lib, "/// How many exports the C takes.\npub const EXPORTS: usize = {};\n", exports.len());
     let _ = writeln!(lib, "/// How many table entries and exports the C calls.\npub const CALLED: usize = {called};\n");
     // A method's or an export's text by its constant in its API's `names` module (src/emit.rs `text_path`), any other
@@ -1066,7 +1067,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         unreachable.len(),
         unreachable_rows.join("\n")
     );
-    let words = |of: Vec<String>| of.chunks(16).map(|chunk| format!("    {},", chunk.join(", "))).collect::<Vec<_>>().join("\n");
+    let words = |of: Vec<String>| of.chunks(16).map(|chunk| format!("    {},", chunk.join(NAME_LIST_SEPARATOR))).collect::<Vec<_>>().join("\n");
     let _ = writeln!(
         lib,
         "/// Per case, then per export: the out-pointers (bit n: parameter n) through which, passed null, the call goes on and\n/// hands out nothing, having asked the implementation as the call asks it: every out-pointer the header annotates optional,\n/// of an entry the glues serve.\npub const NULL_ANSWERED: [u32; {}] = [\n{}\n];\n",
@@ -1080,7 +1081,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         .flat_map(|(name, outs)| outs.iter().map(move |(position, kind)| format!("    ({}, {position}, \"{}\"),", named(name), kind.name())))
         .collect();
     let kinds: Vec<String> = OutKind::ALL.iter().map(|kind| format!("\"{}\"", kind.name())).collect();
-    let _ = writeln!(lib, "/// The kinds of out-pointer the header's annotation gives (src/glue_c_caller.rs `OutKind`).\npub const OUT_KINDS: [&str; {}] = [{}];\n", kinds.len(), kinds.join(", "));
+    let _ = writeln!(lib, "/// The kinds of out-pointer the header's annotation gives (src/glue_c_caller.rs `OutKind`).\npub const OUT_KINDS: [&str; {}] = [{}];\n", kinds.len(), kinds.join(NAME_LIST_SEPARATOR));
     let _ = writeln!(
         lib,
         "/// Every out-pointer of every case, then every export, the header annotates as optional and written: the entry, the\n/// parameter's place and its kind (`OUT_KINDS`).\npub const OPTIONAL_OUTS: [(&str, u32, &str); {}] = [\n{}\n];\n",
@@ -1126,18 +1127,18 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         let _ = writeln!(lib, "    let library_{api} = {}::exports({library});", direct_alias(g.apis[*api].folder));
     }
     let fields: Vec<String> = exports.iter().map(|(api, name)| format!("library_{api}.{name} as usize")).collect();
-    let _ = writeln!(lib, "    vec![{}]\n}}\n", fields.join(", "));
+    let _ = writeln!(lib, "    vec![{}]\n}}\n", fields.join(NAME_LIST_SEPARATOR));
     // The recorders, whose answers are known values, the same for the same call: the comparing sweep's implementations,
     // whose own logs count the calls they are asked (the sweep runs on one thread).
     // (Each API's objects are its own recorder crate's types, each crate with a log of its own.)
     let recorders: Vec<String> = g.apis.iter().filter(|spec| spec.top_trait.is_some()).map(|spec| format!("{}_recorder::logged()", package(spec).replace('-', "_"))).collect();
-    let _ = writeln!(lib, "/// How many calls the recorders logged so far, which the comparing sweep reads before and after a call of its own.\nextern \"C\" fn recorders_asked() -> u64 {{\n    let logged = [{}];\n    logged.iter().map(|count| u64::try_from(*count).unwrap_or(u64::MAX)).fold(0, u64::wrapping_add)\n}}\n", recorders.join(", "));
+    let _ = writeln!(lib, "/// How many calls the recorders logged so far, which the comparing sweep reads before and after a call of its own.\nextern \"C\" fn recorders_asked() -> u64 {{\n    let logged = [{}];\n    logged.iter().map(|count| u64::try_from(*count).unwrap_or(u64::MAX)).fold(0, u64::wrapping_add)\n}}\n", recorders.join(NAME_LIST_SEPARATOR));
     let recorder_of = |api: usize| format!("{}_recorder::Recorder", package(g.apis[if own_library(api) { api } else { d3d11 }]).replace('-', "_"));
     let _ = writeln!(lib, "/// The recorders served as the libraries' exports, each as the address C calls, in C's order.\npub fn recorder_exports() -> Vec<usize> {{");
     for api in &served {
         let _ = writeln!(lib, "    let library_{api} = {}::exports({});", direct_alias(g.apis[*api].folder), recorder_of(*api));
     }
-    let _ = writeln!(lib, "    vec![{}]\n}}\n", fields.join(", "));
+    let _ = writeln!(lib, "    vec![{}]\n}}\n", fields.join(NAME_LIST_SEPARATOR));
     // Every hostile crate whose objects answer an entry or export the null sweep calls with an out-pointer null that is
     // answered by handing out nothing: each counts the calls it is asked on each thread.
     let hostiles: Vec<usize> = writer.asked_apis()?.into_iter().collect();

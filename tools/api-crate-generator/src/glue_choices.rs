@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 use super::Writer;
 use crate::api::Hold;
 use crate::emit::alias;
-use crate::names::{self, PATH_SEPARATOR};
-use crate::rust_types;
+use crate::names::{self, PATH_SEPARATOR, REFERENCE_OF_EVERY_KIND, REFERENCE_SUFFIX};
+use crate::rust_types::{self, SLICE_START};
 
 /// One part of a method's arguments the fuzz chooses at random, with every choice it has.
 ///
@@ -39,24 +39,26 @@ const INDEX_FIELD: &str = "index";
 /// The starts of the type of an object of one kind: an argument's, and a structure's field's.
 const OBJECT_STARTS: [&str; 2] = ["&<", "&'a <"];
 /// The end of the name of a reference of several kinds, and the one of every kind of an API.
-const REFERENCE_SUFFIX: &str = "Ref";
-const REFERENCE_OF_EVERY_KIND: &str = "::UnknownRef";
 /// The type parameter of a structure generic over its GPU addresses.
 const ADDRESS_PARAMETER: &str = "Address";
 /// The start of a borrowed list's type.
-const SLICE_START: &str = "&[";
 /// The kind of an object that is neither side's own.
 const FOREIGN: &str = "foreign";
 /// The texts told apart: an empty one and any other.
-const TEXTS: [&str; 2] = ["empty", "text"];
+const TEXTS: [&str; 2] = [EMPTY, TEXT];
+const EMPTY: &str = "empty";
+const TEXT: &str = "text";
 /// The lengths of a list told apart: none, one element, and more (whose elements a glue may mix up).
-const LENGTHS: [&str; 3] = ["0", "1", "more"];
+const LENGTHS: [&str; 3] = [ZERO, ONE, MORE];
+const ONE: &str = "1";
+const MORE: &str = "more";
 /// What is told of a list's or an array's elements together, which no fuzz repeating the first passes.
 const UNLIKE: &str = "unlike the first";
 /// What is told of the resource a GPU address names, which no fuzz of one buffer passes.
 const UNLIKE_LAST: &str = "unlike the last";
 /// The numbers told apart, an enumeration's and a handle's too: zero, which a glue that drops one passes, and any other.
-const NUMBERS: [&str; 2] = ["0", ANOTHER_NUMBER];
+const NUMBERS: [&str; 2] = [ZERO, ANOTHER_NUMBER];
+const ZERO: &str = "0";
 const ANOTHER_NUMBER: &str = "other";
 /// The mark between a part and a part of it, what a list's length and its elements are named, and the field of a number.
 const FIELD_MARK: char = '.';
@@ -65,9 +67,29 @@ const ELEMENTS_MARK: &str = "[]";
 const NUMBER_FIELD: &str = "0";
 const LENT_LENGTH: &str = "bytes.len()";
 /// The two Booleans, as Rust writes them.
-const TRUTHS: [&str; 2] = ["false", "true"];
+const TRUTHS: [&str; 2] = [FALSE, TRUE];
+const FALSE: &str = "false";
+const TRUE: &str = "true";
+/// The choices the notes name by a constant of the hostile crate, each with the constant's name and what it says.
+const NAMED_CHOICES: [(&str, &str, &str); 14] = [
+    (CALLED, "CALLED", "That a call reached the implementation at all."),
+    (GIVEN, "GIVEN", "An optional value that is given."),
+    (NONE, "NONE", "An optional value that is not given."),
+    (FALSE, "FALSE", "A Boolean that is false."),
+    (TRUE, "TRUE", "A Boolean that is true."),
+    (EMPTY, "EMPTY", "A text of no character."),
+    (TEXT, "TEXT", "A text of one character or more."),
+    (ZERO, "ZERO", "The number zero, or a list of no element."),
+    (ANOTHER_NUMBER, "ANOTHER_NUMBER", "A number other than zero."),
+    (ONE, "ONE", "A list of one element."),
+    (MORE, "MORE", "A list of two elements or more."),
+    (UNLIKE, "UNLIKE_THE_FIRST", "An element of a list unlike the first."),
+    (UNLIKE_LAST, "UNLIKE_THE_LAST", "A resource other than the last one named at the same place."),
+    (FOREIGN, "FOREIGN", "An object of no kind of these APIs."),
+];
+
 /// The choice each condition of a pin (src/api.rs `Hold::Refuses`) refuses, where it refuses one whole.
-const REFUSED_CHOICES: [(&str, &str); 2] = [("{}", "true"), ("{} != 0", ANOTHER_NUMBER)];
+const REFUSED_CHOICES: [(&str, &str); 2] = [("{}", TRUE), ("{} != 0", ANOTHER_NUMBER)];
 
 /// What `CHOICES` does not tell of an argument, and why, in the doc comment of every one written.
 const LEFT_OUT: &str = "/// It leaves out, each for its reason:
@@ -91,16 +113,17 @@ const NOT_FUZZED: &str = "this API has no library to load, so no fuzz of this\n/
 
 /// Returns the hostile crate's notes of the choices that reached it, the same in every hostile crate.
 pub(super) fn hostile_choices() -> String {
-    HOSTILE_CHOICES.replace("@UNLIKE_LAST@", UNLIKE_LAST)
+    let constants: String = NAMED_CHOICES.iter().map(|(choice, name, summary)| format!("/// {summary}\nconst {name}: &str = {choice:?};\n")).collect();
+    HOSTILE_CHOICES.replace("@NAMED_CHOICES@", &constants)
 }
 
-/// The notes, `@UNLIKE_LAST@` standing for the choice of that name.
+/// The notes, `@NAMED_CHOICES@` standing for the constants of `NAMED_CHOICES`.
 const HOSTILE_CHOICES: &str = r#"
 /// Whether the choices of the calls that reach the implementation are noted (`note_choices`).
 static NOTING: AtomicBool = AtomicBool::new(false);
 /// One choice: the method's place, the part of its arguments chosen, and what it was.
 pub type Choice = (&'static str, &'static str, &'static str);
-/// Each choice noted.
+@NAMED_CHOICES@/// Each choice noted.
 static CHOSEN: Mutex<std::collections::BTreeSet<Choice>> = Mutex::new(std::collections::BTreeSet::new());
 
 /// Notes the choices of every call that reaches the implementation from now on.
@@ -130,21 +153,21 @@ static ADDRESSED: Mutex<BTreeMap<(&'static str, &'static str), u64>> = Mutex::ne
 fn addressed(place: &'static str, part: &'static str, identity: u64) {
     let last = ADDRESSED.lock().unwrap_or_else(PoisonError::into_inner).insert((place, part), identity);
     if last.is_some_and(|last| last != identity) {
-        chose(place, part, "@UNLIKE_LAST@");
+        chose(place, part, UNLIKE_THE_LAST);
     }
 }
 
-/// How a number, written `shown`, is noted: `0` or `other`.
+/// How a number, written `shown`, is noted: `ZERO` or `ANOTHER_NUMBER`.
 fn number(shown: &str) -> &'static str {
-    if shown == "0" { "0" } else { "other" }
+    if shown == ZERO { ZERO } else { ANOTHER_NUMBER }
 }
 
-/// How a list's length is noted: `0`, `1` or `more`.
+/// How a list's length is noted: `ZERO`, `ONE` or `MORE`.
 fn length(elements: usize) -> &'static str {
     match elements {
-        0 => "0",
-        1 => "1",
-        _ => "more",
+        0 => ZERO,
+        1 => ONE,
+        _ => MORE,
     }
 }
 
@@ -180,7 +203,7 @@ mod choices_tests {
             choices_reached().into_iter().filter(|(at, ..)| *at == place).collect()
         };
         assert_eq!(noted("the same resource", &[("a", 1), ("a", 1), ("b", 2), ("b", 2)]), []);
-        assert_eq!(noted("another resource", &[("a", 1), ("b", 1), ("a", 2)]), [("another resource", "a", "@UNLIKE_LAST@")]);
+        assert_eq!(noted("another resource", &[("a", 1), ("b", 1), ("a", 2)]), [("another resource", "a", "unlike the last")]);
     }
 
     /// A number is told from zero alone, a length up to one.
@@ -208,10 +231,15 @@ fn owned(choices: &[&str]) -> Vec<String> {
     choices.iter().map(|choice| (*choice).to_string()).collect()
 }
 
+/// Returns the constant of the hostile crate that names `choice` (`NAMED_CHOICES`); the text itself for any other.
+fn named(choice: &str) -> String {
+    NAMED_CHOICES.iter().find(|(text, ..)| *text == choice).map_or_else(|| format!("{choice:?}"), |(_, name, _)| (*name).to_string())
+}
+
 /// Returns the expression of which of `TEXTS` the C text `value` is.
 fn text_choice(value: &str) -> String {
-    let [empty, text] = TEXTS;
-    format!("if {value}.is_empty() {{ {empty:?} }} else {{ {text:?} }}")
+    let [empty, text] = TEXTS.map(named);
+    format!("if {value}.is_empty() {{ {empty} }} else {{ {text} }}")
 }
 
 /// Returns the path of the part `field` of `whole`.
@@ -235,7 +263,7 @@ impl Writer<'_, '_> {
     /// `named_place` is the constant holding the method's place.
     pub(super) fn noted_choices(&self, named_place: &str, inputs: &[(String, String)], choices: &mut Vec<Choice>) -> String {
         choices.push((WHOLE_CALL.to_string(), owned(&[CALLED])));
-        let called = chose(named_place, WHOLE_CALL, &format!("{CALLED:?}"));
+        let called = chose(named_place, WHOLE_CALL, &named(CALLED));
         inputs.iter().fold(called, |lines, (name, ty)| lines + &self.noted_choice(named_place, name, name, ty, choices))
     }
 
@@ -244,10 +272,10 @@ impl Writer<'_, '_> {
         if let Some(inner) = ty.strip_prefix(rust_types::OPTION_START).and_then(|rest| rest.strip_suffix(rust_types::GENERIC_CLOSE)) {
             if is_text(inner) {
                 choices.push((part.to_string(), std::iter::once(NONE).chain(TEXTS).map(str::to_string).collect()));
-                return chose(place, part, &format!("{value}.as_ref().map_or({NONE:?}, |given| {})", text_choice(GIVEN)));
+                return chose(place, part, &format!("{value}.as_ref().map_or({}, |given| {})", named(NONE), text_choice(GIVEN)));
             }
             choices.push((part.to_string(), owned(&[GIVEN, NONE])));
-            let mut lines = chose(place, part, &format!("if {value}.is_some() {{ {GIVEN:?} }} else {{ {NONE:?} }}"));
+            let mut lines = chose(place, part, &format!("if {value}.is_some() {{ {} }} else {{ {} }}", named(GIVEN), named(NONE)));
             let below = self.noted_choice(place, part, GIVEN, inner, choices);
             if !below.is_empty() {
                 let _ = write!(lines, "if let Some(given) = &{value} {{\n{below}}}\n");
@@ -271,8 +299,8 @@ impl Writer<'_, '_> {
         }
         if ty == rust_types::BOOL {
             choices.push((part.to_string(), owned(&TRUTHS)));
-            let [no, yes] = TRUTHS;
-            return chose(place, part, &format!("if {value}.to_string() == {yes:?} {{ {yes:?} }} else {{ {no:?} }}"));
+            let [no, yes] = TRUTHS.map(named);
+            return chose(place, part, &format!("if {value}.to_string() == {yes} {{ {yes} }} else {{ {no} }}"));
         }
         if rust_types::INTEGERS.contains(&ty) || rust_types::FLOATS.contains(&ty) {
             choices.push((part.to_string(), owned(&NUMBERS)));
@@ -311,7 +339,7 @@ impl Writer<'_, '_> {
             let mut arms = String::new();
             for (name, member) in &variants {
                 let below = self.noted_choice(place, &part_of(part, name), MEMBER, member, choices);
-                let _ = write!(arms, "{path}::{name}(member) => {{\n{}{below}}}\n", chose(place, part, &format!("{name:?}")));
+                let _ = write!(arms, "{path}::{name}(member) => {{\n{}{below}}}\n", chose(place, part, &named(name)));
             }
             return format!("match &{value} {{\n{arms}}}\n");
         }
@@ -334,22 +362,22 @@ impl Writer<'_, '_> {
         // An object by its identity, anything else by its `Debug`.
         let shown = self.identity_of(ELEMENT, element).or_else(|| self.identity_of(ELEMENT, &format!("{}{element}", rust_types::REFERENCE))).unwrap_or_else(|| format!("format!(\"{{{ELEMENT}:?}}\")"));
         choices.push((part.clone(), owned(&[UNLIKE])));
-        let noted = chose(place, &part, &format!("{UNLIKE:?}"));
+        let noted = chose(place, &part, &named(UNLIKE));
         let below = self.noted_choice(place, &part, ELEMENT, element, choices);
         format!("if unlike({value}.iter().map(|element| {shown})) {{\n{noted}}}\nfor element in {value}.iter() {{\n{below}}}\n")
     }
 
     /// Returns the lines noting the kind a reference of several kinds, `value` of the enum `path`, names.
     fn noted_reference(&self, place: &str, part: &str, value: &str, path: &str, choices: &mut Vec<Choice>) -> String {
-        let named = |kind: &crate::emit::Kind| (kind.name.clone(), [alias(self.g.apis[kind.api]).as_str(), kind.name.as_str()].join(PATH_SEPARATOR));
+        let known = |kind: &crate::emit::Kind| (kind.name.clone(), [alias(self.g.apis[kind.api]).as_str(), kind.name.as_str()].join(PATH_SEPARATOR));
         let kinds: BTreeSet<(String, String)> = match path.strip_suffix(REFERENCE_OF_EVERY_KIND) {
-            Some(api) => self.g.kinds.iter().filter(|kind| alias(self.g.apis[kind.api]) == api).map(named).collect(),
-            None => self.g.kinds_deriving(&self.enum_interface(path)).into_iter().map(|kind| named(&self.g.kinds[kind])).collect(),
+            Some(api) => self.g.kinds.iter().filter(|kind| alias(self.g.apis[kind.api]) == api).map(known).collect(),
+            None => self.g.kinds_deriving(&self.enum_interface(path)).into_iter().map(|kind| known(&self.g.kinds[kind])).collect(),
         };
-        let mut arms: String = kinds.iter().map(|(kind, text)| format!("{path}::{kind}(_) => {text:?},\n")).collect();
+        let mut arms: String = kinds.iter().map(|(kind, text)| format!("{path}::{kind}(_) => {},\n", self.text_constant(text))).collect();
         if path.ends_with(REFERENCE_OF_EVERY_KIND) {
             // (A foreign object: the fuzz holds none, so it is no choice of its.)
-            let _ = writeln!(arms, "{path}::Unknown(_) => {FOREIGN:?},");
+            let _ = writeln!(arms, "{path}::Unknown(_) => {},", named(FOREIGN));
         }
         choices.push((part.to_string(), kinds.into_iter().map(|(_, text)| text).collect()));
         chose(place, part, &format!("match &{value} {{\n{arms}}}"))
@@ -370,21 +398,23 @@ impl Writer<'_, '_> {
     /// Returns the `CHOICES` of API `api`'s hostile crate, of every choice listed (`listed_choices`).
     pub(super) fn choices_table(&self, api: usize) -> String {
         let mut rows: Vec<String> = Vec::new();
+        // (A kind of object by its text's constant, as the notes name it.)
+        let shown = |choice: &String| if choice.contains(PATH_SEPARATOR) { self.text_constant(choice) } else { named(choice) };
         // (Another API's export is this crate's method too, but its own driver's to call.)
         let exports: Vec<&str> = self.exported(api).iter().map(|function| function.name.as_str()).collect();
         let mut never_rows = BTreeSet::new();
         for (place, (part, choices)) in self.listed_choices.borrow().iter().filter(|(place, _)| place.contains(PATH_SEPARATOR) || exports.contains(&place.as_str())) {
             let (never, choices): (Vec<&String>, Vec<&String>) = choices.iter().partition(|choice| self.never_crosses(place, part, choice));
-            never_rows.extend(never.into_iter().map(|choice| format!("    ({}, {part:?}, {choice:?}),\n", self.text_constant(place))));
-            let row = format!("    ({}, {part:?}, &{choices:?}),\n", self.text_constant(place));
+            never_rows.extend(never.into_iter().map(|choice| format!("    ({}, {part:?}, {}),\n", self.text_constant(place), shown(choice))));
+            let row = format!("    ({}, {part:?}, &[{}]),\n", self.text_constant(place), choices.into_iter().map(shown).collect::<Vec<_>>().join(", "));
             if !rows.contains(&row) {
                 rows.push(row);
             }
         }
         // An API of no exports has no driver, so no fuzz of its own (src/glue_hostile.rs `driver`).
-        let shown = if exports.is_empty() { NOT_FUZZED } else { FUZZED };
+        let reached = if exports.is_empty() { NOT_FUZZED } else { FUZZED };
         format!(
-            "/// Each part of the arguments of a method the calling glue calls through, by its method's place and its path from the\n/// argument's name down, with every choice it has: {shown}\n///\n{LEFT_OUT}pub const CHOICES: &[(&str, &str, &[&str])] = &[\n{}];\n\n/// Each choice of an argument no call through both glues hands the implementation (src/api.rs `NEVER_CROSSES`, a pin's\n/// refusal): a fuzz shows it never reaches the implementation.\npub const NEVER_CROSSING: &[Choice] = &[\n{}];\n",
+            "/// Each part of the arguments of a method the calling glue calls through, by its method's place and its path from the\n/// argument's name down, with every choice it has: {reached}\n///\n{LEFT_OUT}pub const CHOICES: &[(&str, &str, &[&str])] = &[\n{}];\n\n/// Each choice of an argument no call through both glues hands the implementation (src/api.rs `NEVER_CROSSES`, a pin's\n/// refusal): a fuzz shows it never reaches the implementation.\npub const NEVER_CROSSING: &[Choice] = &[\n{}];\n",
             rows.concat(),
             never_rows.into_iter().collect::<String>()
         )

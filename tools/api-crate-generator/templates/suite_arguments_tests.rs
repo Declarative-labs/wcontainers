@@ -219,7 +219,7 @@ fn an_empty_list_differs_at_every_method() {
 
 #[test]
 fn an_arm_is_what_it_matches_and_what_it_notes() {
-    let notes = "match &a { b::AnyRef::Buffer(_) => \"b::Buffer\", b::AnyRef::Unknown(_) => {\n    \"foreign\"\n} c::Err(_) => { self.calls += 1; } }\nmatch &p { b::P::Whole(member) => { chose(PLACE, \"p\", \"Text\"); } b::P::Whole(member) => format!(\"Whole({})\", 1), b::P::Text(member) => {\n chose(\n PLACE,\n \"p\",\n \"Text\",\n ); } }";
-    assert_eq!(arms_noted(notes), [("Buffer", "Buffer"), ("Unknown", "foreign"), ("Whole", "Text"), ("Text", "Text")]);
-    assert_eq!(arms_misnamed(notes), (4, vec![("Whole", "Text")]));
+    let notes = "match &a { b::AnyRef::Texture1D(_) => b::names::TEXTURE_1D_KIND, b::AnyRef::Buffer(_) => {\n    b::names::DEVICE_KIND\n} b::AnyRef::Unknown(_) => FOREIGN, c::Err(_) => { self.calls += 1; } c::Err(_) => None, }\nmatch &p { b::P::Whole(member) => { chose(PLACE, \"p\", \"Text\"); } b::P::Whole(member) => format!(\"Whole({})\", 1), b::P::Text(member) => {\n chose(\n PLACE,\n \"p\",\n \"Text\",\n ); } }";
+    assert_eq!(arms_noted(notes), [("Texture1D", "TEXTURE_1D"), ("Buffer", "DEVICE"), ("Unknown", "FOREIGN"), ("Whole", "Text"), ("Text", "Text")]);
+    assert_eq!(arms_misnamed(notes), (5, vec![("Buffer", "DEVICE"), ("Whole", "Text")]));
 }

@@ -43,7 +43,7 @@ impl Writer<'_, '_> {
             Some(path) => {
                 let raw = |owner: String| if owner.is_empty() { "object.raw()".to_string() } else { format!("{{ {owner}object.raw() }}") };
                 let variants: Vec<String> = self.g.kinds_deriving(&self.enum_interface(path)).iter().map(|&k| format!("{path}::{}(object) => {}", self.g.kinds[k].name, raw(owner("object")))).collect();
-                format!("match held {{ {} }}", variants.join(", "))
+                format!("match held {{ {} }}", variants.join(NAME_LIST_SEPARATOR))
             }
             None if self.judged_argument(kinds) => format!("{{ {}held.raw() }}", owner("held")),
             None => "held.raw()".to_string(),
@@ -59,7 +59,7 @@ impl Writer<'_, '_> {
     /// Returns the device a call of the calling glue is of, as a `Raw` of an `Option` (the descriptor line): the object
     /// itself for a method of the device, else the device that made the object, if any.
     fn call_device(&self, place: &str) -> String {
-        let interface = place.split("::").next().unwrap_or_default();
+        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
         let device_kind = self.descriptor_kinds(self.current.get()).map(|(device, _)| device);
         let of_device = super::same_present(self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)).copied(), device_kind);
         if of_device { "Some(self.object.raw())".to_string() } else { "self.device.as_ref().map(|device| device.raw())".to_string() }
@@ -68,7 +68,7 @@ impl Writer<'_, '_> {
     /// Returns the calling glue's field of the table entry of the Mapped line's Unmap, for the Map at `place`.
     fn mapped_until_slot(&self, place: &str) -> Option<String> {
         let Some(Exception::Mapped { until, .. }) = self.g.mapped_line_of(place) else { return None };
-        let (interface, method) = until.split_once("::")?;
+        let (interface, method) = until.split_once(PATH_SEPARATOR)?;
         let trait_name = self.g.trait_names.iter().find(|(k, _)| k.1 == interface).map(|(_, name)| name.clone())?;
         Some(format!("{}_{}", snake(&trait_name), snake(method)))
     }
@@ -112,12 +112,12 @@ impl Writer<'_, '_> {
                 None => format!("{field}: {value}.{field}"),
             })
             .collect();
-        let built = format!("{} {{ {} }}", coded.path.replace('<', "::<"), fields.join(", "));
+        let built = format!("{} {{ {} }}", coded.path.replace('<', "::<"), fields.join(NAME_LIST_SEPARATOR));
         if let [one] = each.as_slice() {
             return format!("({one}).map(|a0| {built})");
         }
         let bound: Vec<String> = (0..each.len()).map(|at| format!("Some(a{at})")).collect();
-        format!("match ({},) {{ ({},) => Some({built}), _ => None }}", each.join(", "), bound.join(", "))
+        format!("match ({},) {{ ({},) => Some({built}), _ => None }}", each.join(NAME_LIST_SEPARATOR), bound.join(NAME_LIST_SEPARATOR))
     }
 
     /// Writes how the calling glue writes each field of the structure `name` (encoded into `{name}_bytes`) that points at memory
@@ -214,7 +214,7 @@ impl Writer<'_, '_> {
     /// stripped, in snake case), its arguments and its result, as the trait states them.
     pub(super) fn export_signature(&self, function: &Method, api: usize) -> (String, Vec<(String, String)>, String) {
         let stripped = crate::names::strip_first(&function.name, self.g.apis[api].function_prefixes);
-        let (inputs, result) = self.trait_signature(function, api, "Self", &function.name);
+        let (inputs, result) = self.trait_signature(function, api, API_ITSELF, &function.name);
         (names::escaped(snake(stripped)), inputs, result)
     }
 
@@ -243,14 +243,14 @@ impl Writer<'_, '_> {
             return Some("false".to_string());
         }
         if ty == self.g.outside_guid_path() {
-            return Some("Default::default()".to_string());
+            return Some(DEFAULT_VALUE.to_string());
         }
-        if ty.contains("::structures::") {
+        if ty.contains(STRUCTURES_MODULE) {
             let record_key = self.g.read.records.keys().find(|k| self.record_path(k) == ty)?.clone();
             // A handle's newtype derives `Default` (zero); a structure is its fields' zeros as literals, or (a union) zero
             // bytes decoded.
             if !matches!(self.g.read.records[&record_key].kind, crate::metadata::RecordKind::Struct | crate::metadata::RecordKind::Union) {
-                return Some("Default::default()".to_string());
+                return Some(DEFAULT_VALUE.to_string());
             }
             if let Some(zero) = self.shapes.borrow().zero(ty) {
                 return Some(zero);
@@ -262,7 +262,7 @@ impl Writer<'_, '_> {
             return None;
         }
         // A primitive, or an enumeration's or handle's newtype, each of which derives `Default` (zero).
-        Some("Default::default()".to_string())
+        Some(DEFAULT_VALUE.to_string())
     }
 
     /// Records what the calling glue wrote for a method.
@@ -277,7 +277,7 @@ impl Writer<'_, '_> {
         let (rust_name, inputs, result) = self.export_signature(function, other);
         let mut text = String::new();
         let parameters: String = inputs.iter().map(|(n, t)| format!(", {n}: {t}")).collect();
-        let returns = if result == "()" { String::new() } else { format!(" -> {result}") };
+        let returns = if result == UNIT { String::new() } else { format!(" -> {result}") };
         let _ = writeln!(text, "    fn {rust_name}(&self{parameters}){returns} {{");
         for (n, _) in &inputs {
             let _ = writeln!(text, "        let _ = {n};");
@@ -292,18 +292,18 @@ impl Writer<'_, '_> {
     /// value that holds nothing; never a panic (a type of which none can be written fails the generator, naming
     /// `place`).
     fn refused_answer(&self, result: &str, place: &str) -> (String, String) {
-        if result.starts_with("Result<") {
+        if result.starts_with(RESULT_START) {
             return ("Err(E_NOTIMPL)".to_string(), "E_NOTIMPL".to_string());
         }
-        if result == "()" {
+        if result == UNIT {
             return (String::new(), "no result (nothing done)".to_string());
         }
-        if result.starts_with("Option<") {
-            return ("None".to_string(), "no object".to_string());
+        if result.starts_with(OPTION_START) {
+            return (NONE_TEXT.to_string(), "no object".to_string());
         }
         let nothing = self.nothing_of(result).unwrap_or_else(|| {
             self.failures.borrow_mut().push(format!("PANIC BODY calling glue {place}: no value that holds nothing of {result}"));
-            "Default::default()".to_string()
+            DEFAULT_VALUE.to_string()
         });
         let words = format!("a value that holds nothing (`{nothing}`)");
         (nothing, words)
@@ -317,13 +317,13 @@ impl Writer<'_, '_> {
         // Every ask of the caller's values is made through the model of this function, by value (src/trust.rs).
         let model = crate::trust::Model::new(&self.g.asked, format!("calling glue {place}{}", face.map_or(String::new(), |(table, _)| format!(" through {table}"))));
         let parameters: String = inputs.iter().map(|(name, ty)| format!(", {name}: {ty}")).collect();
-        let returns = if result == "()" { String::new() } else { format!(" -> {result}") };
+        let returns = if result == UNIT { String::new() } else { format!(" -> {result}") };
         let _ = writeln!(text, "    fn {rust_name}(&self{parameters}){returns} {{");
         let status = glued.is_some_and(|g| g.status);
         let refused = self.refused_answer(result, place);
-        let fail = if result.starts_with("Result<") {
+        let fail = if result.starts_with(RESULT_START) {
             "return Err(E_INVALIDARG);".to_string()
-        } else if result == "()" {
+        } else if result == UNIT {
             "return;".to_string()
         } else {
             format!("return {};", refused.0)
@@ -471,7 +471,7 @@ impl Writer<'_, '_> {
         if let Some((face_table, face_iid)) = face {
             let _ = writeln!(body, "        #[expect(unsafe_code, reason = \"QueryInterface for another interface the object answers\")]");
             let _ = writeln!(body, "        // SAFETY: `{face_iid}` names the interface `{face_table}` lays out.");
-            let _ = writeln!(body, "        let Some(object) = (unsafe {{ self.object.query::<{face_table}>(&{face_iid}) }}) else {{ {} }};", if result.starts_with("Result<") { "return Err(E_NOINTERFACE);" } else { &fail });
+            let _ = writeln!(body, "        let Some(object) = (unsafe {{ self.object.query::<{face_table}>(&{face_iid}) }}) else {{ {} }};", if result.starts_with(RESULT_START) { "return Err(E_NOINTERFACE);" } else { &fail });
         }
         // The counts of arrays out already judged against the glue's limit: once each, however many arrays they count (one
         // comparison per count, which a test reaches at and one past the limit).
@@ -844,7 +844,7 @@ impl Writer<'_, '_> {
                 }
                 Part::UnknownIn { optional } => {
                     // The UnknownRef of the API whose interface holds the method (a face's is its own API's).
-                    let owner = place.split_once("::").and_then(|(interface, _)| self.g.interface_api.iter().find(|(k, _)| k.1 == interface).map(|(_, &a)| a)).unwrap_or(self.current.get());
+                    let owner = place.split_once(PATH_SEPARATOR).and_then(|(interface, _)| self.g.interface_api.iter().find(|(k, _)| k.1 == interface).map(|(_, &a)| a)).unwrap_or(self.current.get());
                     let kinds: Vec<usize> = (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == owner).collect();
                     let path = format!("{}::UnknownRef", alias(self.g.apis[owner]));
                     // An `_opt_` pointer reaches the trait as an `Option`; a required one as the reference itself.
@@ -854,7 +854,7 @@ impl Writer<'_, '_> {
                     if *optional {
                         arms.push("None => null_mut()".to_string());
                     }
-                    let _ = writeln!(body, "        let {name}_raw: Raw = match {name} {{ {} }};", arms.join(", "));
+                    let _ = writeln!(body, "        let {name}_raw: Raw = match {name} {{ {} }};", arms.join(NAME_LIST_SEPARATOR));
                     args.push(format!("{name}_raw"));
                 }
                 Part::Riid => {
@@ -877,7 +877,7 @@ impl Writer<'_, '_> {
                 }
                 Part::InterfaceOut { riid } => {
                     // The UnknownObject of the API whose interface holds the method (a face's is its own API's).
-                    let owner = place.split_once("::").and_then(|(interface, _)| self.g.interface_api.iter().find(|(k, _)| k.1 == interface).map(|(_, &a)| a)).unwrap_or(self.current.get());
+                    let owner = place.split_once(PATH_SEPARATOR).and_then(|(interface, _)| self.g.interface_api.iter().find(|(k, _)| k.1 == interface).map(|(_, &a)| a)).unwrap_or(self.current.get());
                     let adopt = if owner == self.current.get() { "unknown_object_of".to_string() } else { format!("{}::unknown_object_of", direct_alias(self.g.apis[owner].folder)) };
                     let riid_name = &glued.parts[*riid].0;
                     let _ = writeln!(body, "        let mut {name}: Raw = null_mut();");
@@ -888,7 +888,7 @@ impl Writer<'_, '_> {
                     // The descriptor line: what a method of the device made records the device; a heap the line's making
                     // method made records where the system's descriptors start, their count, type and increment.
                     if owner == self.current.get() && let Some((device_kind, _)) = self.descriptor_kinds(owner) {
-                        let interface = place.split("::").next().unwrap_or_default();
+                        let interface = place.split(PATH_SEPARATOR).next().unwrap_or_default();
                         let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
                         if of_device && face.is_none() {
                             let _ = writeln!(after, "        let {name} = made_by_device({name}, &self.object);");
@@ -913,7 +913,7 @@ impl Writer<'_, '_> {
                     let Some(Part::ObjectIn { enum_path: Some(enum_path), .. }) = glued.parts.get(*resource).map(|(_, part)| part) else { continue };
                     let (raw, keep) = self.ref_raw_and_keep(enum_path, resource_name);
                     let until_slot = self.g.lent_of(place).and_then(|exception| match exception {
-                        Exception::Lent { until, .. } => until.split_once("::"),
+                        Exception::Lent { until, .. } => until.split_once(PATH_SEPARATOR),
                         _ => None,
                     }).and_then(|(interface, method)| {
                         let trait_name = self.g.trait_names.iter().find(|(k, _)| k.1 == interface).map(|(_, name)| name.clone())?;
@@ -1008,7 +1008,7 @@ impl Writer<'_, '_> {
             }
         }
         let target = if face.is_some() { "object".to_string() } else { call_target.to_string() };
-        let callee = if this { format!("({target}.entry_points().{slot})({target}.raw(){})", args.iter().map(|a| format!(", {a}")).collect::<String>()) } else { format!("({target}.{slot})({})", args.join(", ")) };
+        let callee = if this { format!("({target}.entry_points().{slot})({target}.raw(){})", args.iter().map(|a| format!(", {a}")).collect::<String>()) } else { format!("({target}.{slot})({})", args.join(NAME_LIST_SEPARATOR)) };
         let (first_callee, callee) = asked.iter().fold((callee.clone(), callee), |(first, second), name| {
             let mark = format!("{ASKED_ARRAY}{name}{ASKED_ARRAY}");
             (first.replace(&mark, "null_mut()"), second.replace(&mark, &format!("{name}_words.as_mut_ptr().cast::<u8>()")))
@@ -1053,12 +1053,12 @@ impl Writer<'_, '_> {
         values.extend(outs);
         let value = match values.len() {
             1 => values.remove(0),
-            _ => format!("({})", values.join(", ")),
+            _ => format!("({})", values.join(NAME_LIST_SEPARATOR)),
         };
         let value = if glued.not_yet.is_some() { "true".to_string() } else { value };
         if status {
             let _ = writeln!(body, "        Ok({value})");
-        } else if value != "()" {
+        } else if value != UNIT {
             let _ = writeln!(body, "        {value}");
         }
         text.push_str(&body);
@@ -1072,15 +1072,15 @@ impl Writer<'_, '_> {
         let kinds = self.g.kinds_deriving(&self.enum_interface(enum_path));
         let raw: Vec<String> = kinds.iter().map(|&k| format!("{enum_path}::{}(object) => object.raw()", self.g.kinds[k].name)).collect();
         let keep: Vec<String> = kinds.iter().map(|&k| format!("{enum_path}::{}(object) => Box::new((*object).clone())", self.g.kinds[k].name)).collect();
-        (format!("match &{value} {{ {} }}", raw.join(", ")), format!("match &{value} {{ {} }}", keep.join(", ")))
+        (format!("match &{value} {{ {} }}", raw.join(NAME_LIST_SEPARATOR)), format!("match &{value} {{ {} }}", keep.join(NAME_LIST_SEPARATOR)))
     }
 
     /// Returns the interface a `<Interface>Ref` enum is of, by its path: two APIs may each have a trait of that name
     /// (Direct3D 11's and DXGI's `Resource`), so the crate alias the path starts with picks the API, and the smallest
     /// key decides any tie, never a hash map's order.
     pub(super) fn enum_interface(&self, enum_path: &str) -> Key {
-        let (prefix, last) = enum_path.rsplit_once("::").unwrap_or(("", enum_path));
-        let name = last.trim_end_matches("Ref");
+        let (prefix, last) = enum_path.rsplit_once(PATH_SEPARATOR).unwrap_or(("", enum_path));
+        let name = last.trim_end_matches(REFERENCE_SUFFIX);
         let api = self.g.apis.iter().position(|spec| alias(spec) == prefix);
         self.g
             .trait_names
@@ -1189,7 +1189,7 @@ impl Writer<'_, '_> {
                 let table = format!("{}Table", g.trait_names[newest]);
                 let iids: Vec<String> = k.ancestors.iter().filter(|a| g.interface_api.contains_key(*a)).map(|a| self.iid(a)).collect();
                 let protected = self.g.exceptions().any(|exception| matches!(exception, Exception::ProtectThreads { kind: protected, .. } if k.root.1 == *protected));
-                let _ = writeln!(text, "        if [{}].contains(riid) {{", iids.join(", "));
+                let _ = writeln!(text, "        if [{}].contains(riid) {{", iids.join(NAME_LIST_SEPARATOR));
                 let _ = writeln!(text, "            #[expect(unsafe_code, reason = \"QueryInterface for the newest interface of the kind\")]\n            // SAFETY: `{}` names the interface `{table}` lays out.", self.iid(newest));
                 let _ = writeln!(text, "            if let Some(object) = unsafe {{ unknown.query::<{table}>(&{}) }} {{", self.iid(newest));
                 let _ = writeln!(text, "                let object = System{} {{ object, api: PhantomData{} }};", k.name, self.new_fields(kind));
@@ -1256,13 +1256,13 @@ impl Writer<'_, '_> {
             }
             let _ = writeln!(text, "        other => other,\n    }}\n}}\n");
             let slot_of = |place: &str| -> String {
-                let (interface, method) = place.split_once("::").unwrap_or_default();
+                let (interface, method) = place.split_once(PATH_SEPARATOR).unwrap_or_default();
                 let trait_name = g.trait_names.iter().find(|(k, _)| k.1 == interface).map(|(_, name)| name.clone()).unwrap_or_default();
                 format!("{}_{}", snake(&trait_name), snake(method))
             };
             let heap_name = &g.kinds[heap_kind].name;
             // The description's type: what `desc` of the making method points at.
-            let (maker_interface, maker_method) = made_by.split_once("::").unwrap_or_default();
+            let (maker_interface, maker_method) = made_by.split_once(PATH_SEPARATOR).unwrap_or_default();
             let desc_path = g
                 .read
                 .interfaces
@@ -1294,7 +1294,7 @@ impl Writer<'_, '_> {
                 && let Some(Exception::Addresses { address, made_by, desc, .. }) = g.addresses_line()
             {
                 let resource_name = &g.kinds[resource_kind].name;
-                let (maker_interface, maker_method) = made_by.split_once("::").unwrap_or_default();
+                let (maker_interface, maker_method) = made_by.split_once(PATH_SEPARATOR).unwrap_or_default();
                 let desc_path = g
                     .read
                     .interfaces
@@ -1327,7 +1327,7 @@ impl Writer<'_, '_> {
         }
         let supers: Vec<String> = g.supertraits[api].iter().map(|&other| format!("{}::System", direct_alias(g.apis[other].folder))).collect();
         if spec.top_trait.is_some() {
-            let mut bound = format!("{top}<{}>", bindings.join(", "));
+            let mut bound = format!("{top}<{}>", bindings.join(NAME_LIST_SEPARATOR));
             for s in &supers {
                 bound.push_str(&format!(" + {s}"));
             }
@@ -1350,7 +1350,7 @@ impl Writer<'_, '_> {
                 let slots = self.slots(interface_key);
                 for slot in slots.iter().filter(|slot| self.own_method(slot, interface_key)) {
                     let place = format!("{}::{}", interface_key.1, slot.method.name);
-                    let (inputs, result) = self.trait_signature(slot.method, api, "Self::Api", &place);
+                    let (inputs, result) = self.trait_signature(slot.method, api, API_OF_AN_OBJECT, &place);
                     text.push_str(&self.calling_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, "self.object", &slot.name, true, "A", &place, None));
                 }
                 let _ = writeln!(text, "}}\n");
@@ -1377,7 +1377,7 @@ impl Writer<'_, '_> {
                     for slot in slots.iter().filter(|slot| self.own_method(slot, &interface_key)) {
                         let place = format!("{}::{}", interface_key.1, slot.method.name);
                         // The face's trait names its own API's types (its UnknownRef, its Object enums).
-                        let (inputs, result) = self.trait_signature(slot.method, face_api, "Self::Api", &place);
+                        let (inputs, result) = self.trait_signature(slot.method, face_api, API_OF_AN_OBJECT, &place);
                         self.current.set(saved);
                         text.push_str(&self.calling_method(slot.method, slot.glued.as_ref(), &Self::method_name(slot.method), &inputs, &result, "self.object", &slot.name, true, "A", &place, Some((&face_table, &face_iid))));
                         self.current.set(face_api);
@@ -1407,7 +1407,7 @@ impl Writer<'_, '_> {
                 let names_list: Vec<String> = fields.iter().map(|(f, _)| f.clone()).collect();
                 let _ = writeln!(text, "    /// Returns the API over the C side's library.\n    ///\n    /// # Safety\n    /// Each entry is the library's own export of that name, which takes the parameters its metadata gives.");
                 let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"the promise that each entry is the library's export\")]");
-                let _ = writeln!(text, "    pub unsafe fn new({}) -> {name} {{\n        {name} {{ {} }}\n    }}\n}}\n", parameters.join(", "), names_list.join(", "));
+                let _ = writeln!(text, "    pub unsafe fn new({}) -> {name} {{\n        {name} {{ {} }}\n    }}\n}}\n", parameters.join(NAME_LIST_SEPARATOR), names_list.join(NAME_LIST_SEPARATOR));
             }
             let mut top_bindings: Vec<String> = own_kinds.iter().map(|&k| format!("    type {} = System{}<Self>;", g.kinds[k].name, g.kinds[k].name)).collect();
             for exception in spec.exceptions {
@@ -1425,7 +1425,7 @@ impl Writer<'_, '_> {
             for function in functions {
                 let (rust_name, inputs, result) = self.export_signature(function, api);
                 let glued = exports.iter().find(|(n, _)| *n == snake(&function.name)).map(|(_, g)| *g);
-                text.push_str(&self.calling_method(function, glued, &rust_name, &inputs, &result, "self.library", &snake(&function.name), false, "Self", &function.name, None));
+                text.push_str(&self.calling_method(function, glued, &rust_name, &inputs, &result, "self.library", &snake(&function.name), false, API_ITSELF, &function.name, None));
             }
             let _ = writeln!(text, "}}\n\nimpl System for {name} {{}}\n");
             // The APIs this one extends, with their kinds from their own direct crates.
@@ -1465,8 +1465,8 @@ impl Writer<'_, '_> {
     }
 }
 
-use crate::names;
-use crate::rust_types;
+use crate::names::{self, NAME_LIST_SEPARATOR, PATH_SEPARATOR, REFERENCE_SUFFIX};
+use crate::rust_types::{self, API_ITSELF, API_OF_AN_OBJECT, DEFAULT_VALUE, NONE_TEXT, OPTION_START, RESULT_START, STRUCTURES_MODULE, UNIT};
 
 /// The calling glue's record of the system's memory lent by Map, until its Unmap: by context, resource and subresource.
 const LENT_BOOKKEEPING: &str = r#"/// The system's memory each Map lent and no Unmap has ended, by context, resource and subresource; none while a Map of

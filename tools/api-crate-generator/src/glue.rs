@@ -20,8 +20,8 @@ use super::{FOUNDATION, GUID, Generator, Key, ListMember, Module, Typedef, UNKNO
 use crate::api::{Exception, Shape};
 use crate::layout::Layouts;
 use crate::metadata::{Method, Param, Record, RecordKind, attribute_named};
-use crate::names;
-use crate::rust_types;
+use crate::names::{self, NAME_LIST_SEPARATOR, REFERENCE_SUFFIX};
+use crate::rust_types::{self, DEFAULT_VALUE, EMPTY_LIST, NONE_TEXT, UNIT};
 
 /// The most elements an array parameter may hold before the glue refuses it, so that no count C passes can make
 /// it allocate without bound: the generated code names COM's bookkeeping crate's constant
@@ -588,7 +588,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                         let _ = writeln!(select_decode, "            {value} => {enum_path}::{variant}(decode_{}(&bytes[{at}..{end}])),", coded.ident);
                         let _ = writeln!(select_encode, "        {enum_path}::{variant}(member) => {{\n            put_i32(bytes, {picking}, {value});\n            encode_{}(member, &mut bytes[{at}..{end}]);\n        }}", coded.ident);
                         let _ = writeln!(select_fill, "        {enum_path}::{variant}(member) => {{\n            {}\n        }}", fills.join("\n            "));
-                        let _ = writeln!(select_of, "        {enum_path}::{variant}(member) => vec![{}],", objects.join(", "));
+                        let _ = writeln!(select_of, "        {enum_path}::{variant}(member) => vec![{}],", objects.join(NAME_LIST_SEPARATOR));
                     }
                     selected_kind?;
                     union_rust = name.clone();
@@ -647,7 +647,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                     }
                     None => None,
                 };
-                let empty = if matches!(what, Pointed::Object { .. }) { "None" } else { "Vec::new()" };
+                let empty = if matches!(what, Pointed::Object { .. }) { NONE_TEXT } else { EMPTY_LIST };
                 let _ = writeln!(mirror_fields, "    {name}: usize,");
                 let _ = writeln!(decode, "        {name}: {empty},");
                 let _ = writeln!(decode_with, "        {name}: {empty},");
@@ -795,7 +795,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
         if !texts.is_empty() {
             let offsets: Vec<&str> = texts.iter().map(|(_, at, _, _)| at.as_str()).collect();
-            let _ = writeln!(text, "/// The offsets of `{}`'s texts, in the order of its fields.\npub(crate) const TEXTS_{}: [usize; {}] = [{}];\n", record.name, ident.to_ascii_uppercase(), texts.len(), offsets.join(", "));
+            let _ = writeln!(text, "/// The offsets of `{}`'s texts, in the order of its fields.\npub(crate) const TEXTS_{}: [usize; {}] = [{}];\n", record.name, ident.to_ascii_uppercase(), texts.len(), offsets.join(NAME_LIST_SEPARATOR));
             let _ = writeln!(text, "/// Reads `{}` from the {size} bytes C lays it out in, its texts the ones given, in the order of its fields{}.", record.name, if texts.iter().any(|text| text.3) { " (none for a null one that may be)" } else { "" });
             let _ = writeln!(text, "pub fn decode_{ident}_with(bytes: &[u8], texts: Vec<Option<std::ffi::CString>>) -> {path} {{\n    let mut texts = texts.into_iter();\n    {expression} {{\n{decode_with}    }}\n}}\n");
         }
@@ -824,7 +824,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
         let offsets: Vec<String> = coded.indirect.iter().map(|item| format!("({}, {})", item.at, item.count.as_ref().map_or("0".to_string(), |(at, ..)| at.clone()))).collect();
         let labels: Vec<&str> = coded.indirect.iter().map(|item| item.label.as_str()).collect();
-        let _ = writeln!(self.codecs.borrow_mut(), "/// The offsets in `{}` of {}, each with its count's or length's (zero for an object).\npub(crate) const POINTED_{}: [(usize, usize); {}] = [{}];\n", coded.mirror, labels.join(", "), coded.ident.to_ascii_uppercase(), offsets.len(), offsets.join(", "));
+        let _ = writeln!(self.codecs.borrow_mut(), "/// The offsets in `{}` of {}, each with its count's or length's (zero for an object).\npub(crate) const POINTED_{}: [(usize, usize); {}] = [{}];\n", coded.mirror, labels.join(NAME_LIST_SEPARATOR), coded.ident.to_ascii_uppercase(), offsets.len(), offsets.join(NAME_LIST_SEPARATOR));
     }
 
     /// Returns what a field of `record` points at, when it points at memory of its own or is an object (an `Indirect`):
@@ -1086,7 +1086,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return Err(format!("no object kind of the set is an {}", interface_key.1));
         }
         let single = kinds.len() == 1 && self.g.kind_of.get(interface_key) == kinds.first();
-        let enum_path = (!single).then(|| self.g.outside_enum_path(interface_key, "Ref"));
+        let enum_path = (!single).then(|| self.g.outside_enum_path(interface_key, REFERENCE_SUFFIX));
         Ok((kinds, enum_path))
     }
 
@@ -1175,7 +1175,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         let (returned, answer, stated) = if named(&method.return_type).is_some_and(|k| k == key(FOUNDATION, "HRESULT")) {
             (rust_types::I32.to_string(), "wcontainers_component_object_model::constants::E_NOTIMPL.0".to_string(), "E_NOTIMPL".to_string())
         } else if method.return_type == Type::Void {
-            ("()".to_string(), String::new(), "no result (nothing done)".to_string())
+            (UNIT.to_string(), String::new(), "no result (nothing done)".to_string())
         } else if pointee(&method.return_type).is_some() {
             ("*mut u8".to_string(), "core::ptr::null_mut()".to_string(), "null".to_string())
         } else {
@@ -1183,7 +1183,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             if c == "*const u8" {
                 ("*mut u8".to_string(), "core::ptr::null_mut()".to_string(), "null".to_string())
             } else {
-                (c, "Default::default()".to_string(), "zero".to_string())
+                (c, DEFAULT_VALUE.to_string(), "zero".to_string())
             }
         };
         Ok(Refusal { params, returned, answer, stated })
@@ -1381,7 +1381,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return None;
         }
         let coded = self.codec_of(&named_key)?;
-        (!coded.texts.is_empty()).then(|| coded.texts.iter().map(|(name, _, _, _)| name.as_str()).collect::<Vec<_>>().join(", "))
+        (!coded.texts.is_empty()).then(|| coded.texts.iter().map(|(name, _, _, _)| name.as_str()).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR))
     }
 
     /// Returns an element of an array: a value, or a structure the glue copies as bytes both ways.
