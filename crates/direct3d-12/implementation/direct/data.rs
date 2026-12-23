@@ -3118,325 +3118,184 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_shader_resource_view_des
 ) {
     bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
         .fill(u8::MIN);
-    let mut chosen = (
-        usize::MIN,
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()],
-    );
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_srv(
-                &value.buffer,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                    buffer
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        buffer
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferSrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferSrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferSrvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_srv(
-                &value.texture_1d,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                    texture_1d
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        texture_1d
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dSrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dSrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dSrvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_srv(
-                &value.texture_1d_array,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                    texture_1d_array
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        texture_1d_array
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArraySrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArraySrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArraySrvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_srv(
-                &value.texture_2d,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                    texture_2d
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        texture_2d
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dSrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dSrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dSrvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_srv(
-                &value.texture_2d_array,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_srv(
+            &value.texture_2d_array,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                texture_2d_array
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
                     texture_2d_array
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        texture_2d_array
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArraySrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArraySrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArraySrvLayout>(),
-                scratch,
-            );
-        }
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArraySrvLayout>()],
+        );
     }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_srv(
-                &value.texture_2dms,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_srv(
+            &value.buffer,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                buffer
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                    texture_2dms
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        texture_2dms
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsSrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsSrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsSrvLayout>(),
-                scratch,
-            );
-        }
+                    buffer
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferSrvLayout>()],
+        );
     }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_srv(
-                &value.texture_2dms_array,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_srv(
+            &value.texture_1d_array,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                texture_1d_array
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                    texture_2dms_array
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        texture_2dms_array
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArraySrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArraySrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArraySrvLayout>(),
-                scratch,
-            );
-        }
+                    texture_1d_array
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArraySrvLayout>()],
+        );
     }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_srv(
-                &value.texture_3d,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                    texture_3d
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        texture_3d
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dSrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dSrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dSrvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_srv(
-                &value.texture_cube,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                    texture_cube
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        texture_cube
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeSrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeSrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeSrvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_array_srv(
-                &value.texture_cube_array,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_array_srv(
+            &value.texture_cube_array,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                texture_cube_array
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
                     texture_cube_array
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        texture_cube_array
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeArraySrvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeArraySrvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeArraySrvLayout>(),
-                scratch,
-            );
-        }
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeArraySrvLayout>()],
+        );
     }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_raytracing_acceleration_structure_srv(
-                &value.raytracing_acceleration_structure,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_srv(
+            &value.texture_2d,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                texture_2d
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                    texture_2d
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dSrvLayout>()],
+        );
+    }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_srv(
+            &value.texture_1d,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                texture_1d
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                    texture_1d
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dSrvLayout>()],
+        );
+    }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_srv(
+            &value.texture_3d,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                texture_3d
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                    texture_3d
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dSrvLayout>()],
+        );
+    }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_texcube_srv(
+            &value.texture_cube,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                texture_cube
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                    texture_cube
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12TexcubeSrvLayout>()],
+        );
+    }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_srv(
+            &value.texture_2dms_array,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                texture_2dms_array
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                    texture_2dms_array
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArraySrvLayout>()],
+        );
+    }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_raytracing_acceleration_structure_srv(
+            &value.raytracing_acceleration_structure,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                raytracing_acceleration_structure
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
                     raytracing_acceleration_structure
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
-                        raytracing_acceleration_structure
-                    ) + size_of::<
-                        WindowsWin32GraphicsDirect3d12D3d12RaytracingAccelerationStructureSrvLayout,
-                    >()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12RaytracingAccelerationStructureSrvLayout>(
-            ) > chosen.0
-        {
-            chosen = (
-                size_of::<
+                ) + size_of::<
                     WindowsWin32GraphicsDirect3d12D3d12RaytracingAccelerationStructureSrvLayout,
-                >(),
-                scratch,
-            );
-        }
+                >()],
+        );
     }
-    bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
-        .copy_from_slice(&chosen.1);
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+        == [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_srv(
+            &value.texture_2dms,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                texture_2dms
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout,
+                    texture_2dms
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsSrvLayout>()],
+        );
+    }
 }
 
 /// `D3D12_SHADER_RESOURCE_VIEW_DESC` as C lays it out: its offsets and size are this type's.
@@ -4082,236 +3941,126 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_render_target_view_desc_
 ) {
     bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
         .fill(u8::MIN);
-    let mut chosen = (
-        usize::MIN,
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()],
-    );
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_rtv(
-                &value.buffer,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                    buffer
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                        buffer
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferRtvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferRtvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferRtvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_rtv(
-                &value.texture_1d,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                    texture_1d
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                        texture_1d
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_rtv(
-                &value.texture_1d_array,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                    texture_1d_array
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                        texture_1d_array
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArrayRtvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArrayRtvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArrayRtvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_rtv(
-                &value.texture_2d,
-                &mut bytes[offset_of!(
-                    WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                    texture_2d
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                        texture_2d
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout>(),
-                scratch,
-            );
-        }
-    }
-    {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_rtv(
-                &value.texture_2d_array,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_array_rtv(
+            &value.texture_2d_array,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                texture_2d_array
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
                     texture_2d_array
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                        texture_2d_array
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArrayRtvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArrayRtvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArrayRtvLayout>(),
-                scratch,
-            );
-        }
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dArrayRtvLayout>()],
+        );
     }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_rtv(
-                &value.texture_2dms,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_buffer_rtv(
+            &value.buffer,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                buffer
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                    texture_2dms
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                        texture_2dms
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsRtvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsRtvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsRtvLayout>(),
-                scratch,
-            );
-        }
+                    buffer
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12BufferRtvLayout>()],
+        );
     }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_rtv(
-                &value.texture_2dms_array,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_array_rtv(
+            &value.texture_1d_array,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                texture_1d_array
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                    texture_2dms_array
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                        texture_2dms_array
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArrayRtvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArrayRtvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArrayRtvLayout>(),
-                scratch,
-            );
-        }
+                    texture_1d_array
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dArrayRtvLayout>()],
+        );
     }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_rtv(
-                &value.texture_3d,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_3d_rtv(
+            &value.texture_3d,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                texture_3d
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
                     texture_3d
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
-                        texture_3d
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout>(),
-                scratch,
-            );
-        }
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex3dRtvLayout>()],
+        );
     }
-    bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
-        .copy_from_slice(&chosen.1);
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2d_rtv(
+            &value.texture_2d,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                texture_2d
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                    texture_2d
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dRtvLayout>()],
+        );
+    }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_array_rtv(
+            &value.texture_2dms_array,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                texture_2dms_array
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                    texture_2dms_array
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsArrayRtvLayout>()],
+        );
+    }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_1d_rtv(
+            &value.texture_1d,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                texture_1d
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                    texture_1d
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex1dRtvLayout>()],
+        );
+    }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()]
+    {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_tex_2dms_rtv(
+            &value.texture_2dms,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                texture_2dms
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout,
+                    texture_2dms
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12Tex2dmsRtvLayout>()],
+        );
+    }
 }
 
 /// `D3D12_RENDER_TARGET_VIEW_DESC` as C lays it out: its offsets and size are this type's.
@@ -4765,62 +4514,35 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(
     bytes: &mut [u8],
 ) {
     bytes[..size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()].fill(u8::MIN);
-    let mut chosen = (
-        usize::MIN,
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()],
-    );
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()]
     {
-        let mut scratch =
-            [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            for (index, item) in value.color.iter().enumerate() {
-                put_f32(
-                    bytes,
-                    offset_of!(
-                        WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout,
-                        color
-                    ) + index * size_of::<f32>(),
-                    *item,
-                );
-            }
-        }
-        if scratch
-            != [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()]
-            && size_of::<[f32; 4]>() > chosen.0
-        {
-            chosen = (size_of::<[f32; 4]>(), scratch);
+        for (index, item) in value.color.iter().enumerate() {
+            put_f32(
+                bytes,
+                offset_of!(
+                    WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout,
+                    color
+                ) + index * size_of::<f32>(),
+                *item,
+            );
         }
     }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()]
     {
-        let mut scratch =
-            [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_value(
-                &value.depth_stencil,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_value(
+            &value.depth_stencil,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout,
+                depth_stencil
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout,
                     depth_stencil
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout,
-                        depth_stencil
-                    ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilValueLayout>()],
-            );
-        }
-        if scratch
-            != [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilValueLayout>() > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilValueLayout>(),
-                scratch,
-            );
-        }
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilValueLayout>()],
+        );
     }
-    bytes[..size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()]
-        .copy_from_slice(&chosen.1);
 }
 
 /// `D3D12_CLEAR_VALUE` as C lays it out: its offsets and size are this type's.
@@ -5154,65 +4876,34 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_texture_copy_location_an
 ) {
     bytes[..size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
         .fill(u8::MIN);
-    let mut chosen = (
-        usize::MIN,
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()],
-    );
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            encode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
-                &value.placed_footprint,
-                &mut bytes[offset_of!(
+        encode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
+            &value.placed_footprint,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
+                placed_footprint
+            )
+                ..offset_of!(
                     WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
                     placed_footprint
-                )
-                    ..offset_of!(
-                        WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
-                        placed_footprint
-                    ) + size_of::<
-                        WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout,
-                    >()],
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
-            && size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>()
-                > chosen.0
-        {
-            chosen = (
-                size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>(),
-                scratch,
-            );
-        }
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>(
+                )],
+        );
     }
+    if bytes[..size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
+        == [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
     {
-        let mut scratch = [u8::MIN;
-            size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
-        {
-            let bytes = &mut scratch[..];
-            put_u32(
-                bytes,
-                offset_of!(
-                    WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
-                    subresource_index
-                ),
-                value.subresource_index,
-            );
-        }
-        if scratch
-            != [u8::MIN;
-                size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
-            && size_of::<u32>() > chosen.0
-        {
-            chosen = (size_of::<u32>(), scratch);
-        }
+        put_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
+                subresource_index
+            ),
+            value.subresource_index,
+        );
     }
-    bytes[..size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
-        .copy_from_slice(&chosen.1);
 }
 
 /// `D3D12_TEXTURE_COPY_LOCATION` as C lays it out: its offsets and size are this type's.
@@ -6599,13 +6290,39 @@ fn windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous_writes
         full.raytracing_acceleration_structure,
         "_Anonymous_e__Union member raytracing_acceleration_structure alone"
     );
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &full, &mut bytes,
+    );
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes),
+        full,
+        "_Anonymous_e__Union every member"
+    );
     let ones = decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
         &[u8::MAX;
             size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()],
     );
     let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
+        texture_2d_array: full.texture_2d_array,
+        buffer: ones.buffer,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &both, &mut bytes,
+    );
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
+            .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before buffer"
+    );
+    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
         buffer: full.buffer,
-        texture_2d_array: ones.texture_2d_array,
+        texture_1d_array: ones.texture_1d_array,
         ..zero
     };
     let mut bytes =
@@ -6617,39 +6334,7 @@ fn windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous_writes
         decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
             .buffer,
         full.buffer,
-        "_Anonymous_e__Union buffer before texture_2d_array, of one size"
-    );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_1d: full.texture_1d,
-        texture_3d: ones.texture_3d,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_1d,
-        full.texture_1d,
-        "_Anonymous_e__Union texture_1d before texture_3d, of one size"
-    );
-    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_1d: full.texture_1d,
-        texture_cube: ones.texture_cube,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
-        &both, &mut bytes,
-    );
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_1d,
-        full.texture_1d,
-        "_Anonymous_e__Union texture_1d before texture_cube, of one size"
+        "_Anonymous_e__Union buffer before texture_1d_array"
     );
     let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
         texture_1d_array: full.texture_1d_array,
@@ -6665,11 +6350,11 @@ fn windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous_writes
         decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
             .texture_1d_array,
         full.texture_1d_array,
-        "_Anonymous_e__Union texture_1d_array before texture_cube_array, of one size"
+        "_Anonymous_e__Union texture_1d_array before texture_cube_array"
     );
     let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
-        texture_2dms_array: full.texture_2dms_array,
-        raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+        texture_cube_array: full.texture_cube_array,
+        texture_2d: ones.texture_2d,
         ..zero
     };
     let mut bytes =
@@ -6679,9 +6364,41 @@ fn windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous_writes
     );
     assert_eq!(
         decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
-            .texture_2dms_array,
-        full.texture_2dms_array,
-        "_Anonymous_e__Union texture_2dms_array before raytracing_acceleration_structure, of one size"
+            .texture_cube_array,
+        full.texture_cube_array,
+        "_Anonymous_e__Union texture_cube_array before texture_2d"
+    );
+    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
+        texture_2d: full.texture_2d,
+        texture_1d: ones.texture_1d,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &both, &mut bytes,
+    );
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
+            .texture_2d,
+        full.texture_2d,
+        "_Anonymous_e__Union texture_2d before texture_1d"
+    );
+    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
+        texture_1d: full.texture_1d,
+        texture_3d: ones.texture_3d,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &both, &mut bytes,
+    );
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
+            .texture_1d,
+        full.texture_1d,
+        "_Anonymous_e__Union texture_1d before texture_3d"
     );
     let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
         texture_3d: full.texture_3d,
@@ -6697,7 +6414,55 @@ fn windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous_writes
         decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
             .texture_3d,
         full.texture_3d,
-        "_Anonymous_e__Union texture_3d before texture_cube, of one size"
+        "_Anonymous_e__Union texture_3d before texture_cube"
+    );
+    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
+        texture_cube: full.texture_cube,
+        texture_2dms_array: ones.texture_2dms_array,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &both, &mut bytes,
+    );
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
+            .texture_cube,
+        full.texture_cube,
+        "_Anonymous_e__Union texture_cube before texture_2dms_array"
+    );
+    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
+        texture_2dms_array: full.texture_2dms_array,
+        raytracing_acceleration_structure: ones.raytracing_acceleration_structure,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &both, &mut bytes,
+    );
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
+            .texture_2dms_array,
+        full.texture_2dms_array,
+        "_Anonymous_e__Union texture_2dms_array before raytracing_acceleration_structure"
+    );
+    let both = direct3d_12::structures::ShaderResourceViewDescAnonymous {
+        raytracing_acceleration_structure: full.raytracing_acceleration_structure,
+        texture_2dms: ones.texture_2dms,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ShaderResourceViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(
+        &both, &mut bytes,
+    );
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_shader_resource_view_desc_anonymous(&bytes)
+            .raytracing_acceleration_structure,
+        full.raytracing_acceleration_structure,
+        "_Anonymous_e__Union raytracing_acceleration_structure before texture_2dms"
     );
 }
 
@@ -6982,12 +6747,34 @@ fn windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous_writes_e
         full.texture_3d,
         "_Anonymous_e__Union member texture_3d alone"
     );
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&full, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes),
+        full,
+        "_Anonymous_e__Union every member"
+    );
     let ones = decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(
         &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()],
     );
     let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
+        texture_2d_array: full.texture_2d_array,
+        buffer: ones.buffer,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
+            .texture_2d_array,
+        full.texture_2d_array,
+        "_Anonymous_e__Union texture_2d_array before buffer"
+    );
+    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
         buffer: full.buffer,
-        texture_2d_array: ones.texture_2d_array,
+        texture_1d_array: ones.texture_1d_array,
         ..zero
     };
     let mut bytes =
@@ -6996,21 +6783,7 @@ fn windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous_writes_e
     assert_eq!(
         decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes).buffer,
         full.buffer,
-        "_Anonymous_e__Union buffer before texture_2d_array, of one size"
-    );
-    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
-        texture_1d: full.texture_1d,
-        texture_2dms: ones.texture_2dms,
-        ..zero
-    };
-    let mut bytes =
-        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
-    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
-    assert_eq!(
-        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
-            .texture_1d,
-        full.texture_1d,
-        "_Anonymous_e__Union texture_1d before texture_2dms, of one size"
+        "_Anonymous_e__Union buffer before texture_1d_array"
     );
     let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
         texture_1d_array: full.texture_1d_array,
@@ -7024,7 +6797,21 @@ fn windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous_writes_e
         decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
             .texture_1d_array,
         full.texture_1d_array,
-        "_Anonymous_e__Union texture_1d_array before texture_3d, of one size"
+        "_Anonymous_e__Union texture_1d_array before texture_3d"
+    );
+    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
+        texture_3d: full.texture_3d,
+        texture_2d: ones.texture_2d,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
+            .texture_3d,
+        full.texture_3d,
+        "_Anonymous_e__Union texture_3d before texture_2d"
     );
     let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
         texture_2d: full.texture_2d,
@@ -7038,7 +6825,35 @@ fn windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous_writes_e
         decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
             .texture_2d,
         full.texture_2d,
-        "_Anonymous_e__Union texture_2d before texture_2dms_array, of one size"
+        "_Anonymous_e__Union texture_2d before texture_2dms_array"
+    );
+    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
+        texture_2dms_array: full.texture_2dms_array,
+        texture_1d: ones.texture_1d,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
+            .texture_2dms_array,
+        full.texture_2dms_array,
+        "_Anonymous_e__Union texture_2dms_array before texture_1d"
+    );
+    let both = direct3d_12::structures::RenderTargetViewDescAnonymous {
+        texture_1d: full.texture_1d,
+        texture_2dms: ones.texture_2dms,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12RenderTargetViewDescAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&both, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_render_target_view_desc_anonymous(&bytes)
+            .texture_1d,
+        full.texture_1d,
+        "_Anonymous_e__Union texture_1d before texture_2dms"
     );
 }
 
@@ -7168,6 +6983,27 @@ fn windows_win32_graphics_direct_3d12_clear_value_anonymous_writes_each_member_a
         full.depth_stencil,
         "_Anonymous_e__Union member depth_stencil alone"
     );
+    let mut bytes = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&full, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&bytes),
+        full,
+        "_Anonymous_e__Union every member"
+    );
+    let ones = decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()],
+    );
+    let both = direct3d_12::structures::ClearValueAnonymous {
+        color: full.color,
+        depth_stencil: ones.depth_stencil,
+    };
+    let mut bytes = [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12ClearValueAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&both, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&bytes).color,
+        full.color,
+        "_Anonymous_e__Union color before depth_stencil"
+    );
 }
 
 /// `_Anonymous_e__Union`: every byte of its layout is written, whatever the buffer held.
@@ -7294,6 +7130,30 @@ fn windows_win32_graphics_direct_3d12_texture_copy_location_anonymous_writes_eac
             .subresource_index,
         full.subresource_index,
         "_Anonymous_e__Union member subresource_index alone"
+    );
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&full, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&bytes),
+        full,
+        "_Anonymous_e__Union every member"
+    );
+    let ones = decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+        &[u8::MAX; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()],
+    );
+    let both = direct3d_12::structures::TextureCopyLocationAnonymous {
+        placed_footprint: full.placed_footprint,
+        subresource_index: ones.subresource_index,
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&both, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&bytes)
+            .placed_footprint,
+        full.placed_footprint,
+        "_Anonymous_e__Union placed_footprint before subresource_index"
     );
 }
 

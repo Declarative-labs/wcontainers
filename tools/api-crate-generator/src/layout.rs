@@ -3,6 +3,7 @@
 //! The assertions hold against the headers a C compiler has (MinGW's, through zig), so that a wrong size or offset
 //! fails to compile.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -117,6 +118,29 @@ impl Layouts<'_> {
             }
         }
         Some((round_up(size, align), align))
+    }
+
+    /// Returns the bytes of a value of type `ty` that a field of it is read from, all but its padding; none when a layout is
+    /// unknown.
+    pub(crate) fn covered(&self, ty: &Type, outer: &Record) -> Option<BTreeSet<u64>> {
+        let (size, _) = self.of_type(ty, outer)?;
+        let moved = |bytes: BTreeSet<u64>, by: u64| bytes.into_iter().map(move |byte| byte + by);
+        let record = match ty {
+            Type::ArrayFixed(element, _) => {
+                let (element_size, _) = self.of_type(element, outer)?;
+                let one = self.covered(element, outer)?;
+                return Some((0..size).step_by(usize::try_from(element_size).ok()?).flat_map(|at| moved(one.clone(), at)).collect());
+            }
+            Type::Name(name) if name.namespace.is_empty() => outer.nested.iter().find(|nested| nested.name == name.name),
+            Type::Name(name) => self.read.records.get(&(name.namespace.clone(), name.name.clone())),
+            _ => None,
+        };
+        let Some(record) = record.filter(|record| matches!(record.kind, RecordKind::Struct | RecordKind::Union)) else { return Some((0..size).collect()) };
+        let mut covered = BTreeSet::new();
+        for (field, (at, _)) in record.fields.iter().zip(self.field_places(record)?) {
+            covered.extend(moved(self.covered(&field.ty, record)?, at));
+        }
+        Some(covered)
     }
 
     /// Returns every field's offset and size, anonymous members included; none when a field's layout is unknown.
@@ -268,6 +292,34 @@ mod by_the_c_rules {
         let union = record(RecordKind::Union, &[("Byte", Type::U8), ("Half", Type::U16), ("Word", Type::U32)]);
         assert_eq!(layouts.of_record(&union), Some((4, 4)));
         assert_eq!(layouts.field_places(&union), Some(vec![(0, 1), (0, 2), (0, 4)]));
+    }
+
+    /// Checks which bytes of a value its fields are read from: all but its padding, in a structure, a nested structure, a
+    /// union and each element of an array of them.
+    ///
+    /// Made up: `INNER` is a 32-bit value and a byte (8 bytes, 5 covered); `OUTER` a byte, unused but as the holder of `Anonymous`, a 16-bit value and a 32-bit one (8 bytes, 6 covered).
+    #[test]
+    fn a_values_covered_bytes_are_all_but_its_padding() {
+        let mut read = Namespaces::default();
+        let named = |name: &str| Type::Name(windows_metadata::TypeName { namespace: "Made".to_string(), name: name.to_string(), generics: Vec::new() });
+        read.records.insert(("Made".to_string(), "INNER".to_string()), record(RecordKind::Struct, &[("Word", Type::U32), ("Byte", Type::U8)]));
+        read.records.insert(("Made".to_string(), "EITHER".to_string()), record(RecordKind::Union, &[("Byte", Type::U8), ("Half", Type::U16)]));
+        let mut mixed = record(RecordKind::Struct, &[("Half", Type::U16), ("Word", Type::U32)]);
+        mixed.name = "Anonymous".to_string();
+        let mut outer = record(RecordKind::Struct, &[]);
+        outer.nested = vec![mixed];
+        let layouts = Layouts { read: &read };
+        let covered = |ty: Type| layouts.covered(&ty, &outer).map(|bytes| bytes.into_iter().collect::<Vec<u64>>());
+        assert_eq!(covered(Type::U16), Some(vec![0, 1]));
+        assert_eq!(covered(named("INNER")), Some(vec![0, 1, 2, 3, 4]));
+        assert_eq!(covered(named("EITHER")), Some(vec![0, 1]));
+        assert_eq!(covered(Type::ArrayFixed(Box::new(named("INNER")), 2)), Some(vec![0, 1, 2, 3, 4, 8, 9, 10, 11, 12]));
+        let mut nested = named("Anonymous");
+        if let Type::Name(name) = &mut nested {
+            name.namespace.clear();
+        }
+        assert_eq!(covered(nested), Some(vec![0, 1, 4, 5, 6, 7]));
+        assert_eq!(covered(named("MISSING")), None);
     }
 }
 
