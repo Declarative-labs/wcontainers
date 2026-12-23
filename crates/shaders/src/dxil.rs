@@ -1946,6 +1946,42 @@ mod tests {
         crate::validate(&module).expect("the module validates");
     }
 
+    /// Whether a pixel is a helper is its coverage at the start, and true from a discard on, in a function the entry point
+    /// calls as in itself.
+    #[test]
+    fn a_pixel_is_a_helper_without_coverage_or_after_a_discard() {
+        use crate::evaluator::{End, Machine, f, u};
+        let flag = naga::front::spv::HELPER_INVOCATION;
+        let text = format!(
+            "var<private> {flag}: bool;
+             var<private> x: f32;
+             fn asked() -> f32 {{ if x > 2.0 {{ discard; }} return select(0.0, 1.0, {flag}); }}
+             @fragment fn main(@location(0) v: f32) -> @location(0) vec4<f32> {{
+                 x = v;
+                 let before = select(0.0, 1.0, {flag});
+                 if v < 1.0 {{ discard; }}
+                 let here = select(0.0, 1.0, {flag});
+                 return vec4<f32>(before, here, asked(), 0.0);
+             }}"
+        );
+        let mut m = naga::front::wgsl::parse_str(&text).expect("parses");
+        helper_invocations(&mut m);
+        crate::validate(&m).unwrap_or_else(|e| panic!("{e}"));
+        for (v, coverage, want) in [
+            (1.5, 1, [0.0, 0.0, 0.0]),
+            (1.5, 0, [1.0, 1.0, 1.0]),
+            (0.5, 3, [0.0, 1.0, 1.0]),
+            (2.5, 1, [0.0, 0.0, 1.0]),
+        ] {
+            let mut machine = Machine::new(&m);
+            machine.demotes = true;
+            let End::Returned(Some(got)) = machine.enter(alloc::vec![f(v), u(coverage)]) else {
+                panic!("a colour")
+            };
+            assert_eq!(got.floats()[..3], want, "{v} covered {coverage}");
+        }
+    }
+
     /// Registers the resource list declares but the program leaves unused still take their slots, as
     /// a front reading the container numbers them.
     #[test]

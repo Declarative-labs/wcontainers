@@ -553,6 +553,38 @@ mod tests {
         }
     }
 
+    /// What the converter does not build is refused by name of a program another route made too, and a module naga's
+    /// validator refuses is refused with each reason under the one before.
+    #[test]
+    fn a_program_of_another_route_is_refused_with_its_reasons() {
+        let given = |text: &str, flags| {
+            let module = naga::front::wgsl::parse_str(text).expect("parses");
+            let empty = builtin::pixel_program_for_variant(&VariantKey::default());
+            let reflection = empty.expect("a pixel program").reflection;
+            let variant = VariantKey {
+                flags,
+                ..VariantKey::default()
+            };
+            rewrite(module, reflection, &variant, &[0; 32]).map(|_| ())
+        };
+        let plain = VariantFlags::empty();
+        let whole = "@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(); }";
+        assert_eq!(given(whole, plain), Ok(()));
+        let refused = ConvertError::Unsupported(crate::refusal::PROVOKING_REWRITE);
+        assert_eq!(given(whole, VariantFlags::PROVOKING_LAST), Err(refused));
+        let twice = "struct Out { @location(0) a: vec4<f32>, @location(0) b: vec4<f32> }
+             @fragment fn main() -> Out { return Out(); }";
+        let Err(ConvertError::Invalid(why)) = given(twice, plain) else {
+            panic!("a location given twice")
+        };
+        let reasons: Vec<&str> = why.split(": ").collect();
+        assert!(
+            reasons.len() > 1 && reasons.iter().all(|r| !r.is_empty()),
+            "{why}"
+        );
+        assert!(reasons[1..].concat().contains("location"), "{why}");
+    }
+
     /// A geometry shader refuses by name each rewrite its draw's own vertex program does not make, asked
     /// alone, and takes the others.
     #[test]

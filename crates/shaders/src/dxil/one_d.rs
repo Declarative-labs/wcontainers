@@ -460,6 +460,64 @@ mod tests {
         assert_eq!(read, [[5, 6], [7, 0]]);
     }
 
+    /// A sample of a 1D texture is of its row's middle, its slopes along the row alone and its offset in no other row; a load
+    /// is of row 0.
+    #[test]
+    fn a_lines_operands_stay_in_its_row() {
+        use crate::evaluator::{Level, Machine, Texture, f, i, parts};
+        let mut m = naga::front::wgsl::parse_str(
+            "@group(0) @binding(0) var line: texture_1d<f32>;
+             @group(0) @binding(1) var way: sampler;
+             @fragment fn main(@location(0) x: f32) -> @location(0) vec4<f32> {
+                 return textureSample(line, way, x) + textureSampleLevel(line, way, x, 0.0);
+             }",
+        )
+        .expect("parses");
+        // The first sample takes an offset and gradients, which WGSL gives no 1D texture.
+        let sampled = &mut m.entry_points[0].function;
+        let mut constant = |literal| {
+            sampled
+                .expressions
+                .append(Expression::Literal(literal), Span::UNDEFINED)
+        };
+        let offset = constant(Literal::I32(-3));
+        let (x, y) = (constant(Literal::F32(0.125)), constant(Literal::F32(0.375)));
+        let sample = sampled.expressions.iter_mut().find_map(|(_, e)| match e {
+            Expression::ImageSample { offset, level, .. } => Some((offset, level)),
+            _ => None,
+        });
+        let (at, level) = sample.expect("a sample");
+        *at = Some(offset);
+        *level = SampleLevel::Gradient { x, y };
+        // Its operands come before it.
+        naga::compact::compact(&mut m, naga::compact::KeepUnused::Yes);
+        assert_eq!(as_two_d(&mut m, &[]), Ok(()));
+        let mut machine = Machine::new(&m).textured(|_| parts(f, &[1.0; 4]));
+        machine.enter(alloc::vec![f(0.25)]);
+        let [
+            Texture::Sample {
+                coordinate,
+                offset,
+                level,
+                ..
+            },
+            Texture::Sample {
+                coordinate: second, ..
+            },
+        ] = &machine.textures[..]
+        else {
+            panic!("{:?}", machine.textures)
+        };
+        for coordinate in [coordinate, second] {
+            assert_eq!(coordinate, &parts(f, &[0.25, 0.5]));
+        }
+        assert_eq!(offset, &Some(parts(i, &[-3, 0])));
+        assert_eq!(
+            level,
+            &Level::Gradient(parts(f, &[0.125, 0.0]), parts(f, &[0.375, 0.0]))
+        );
+    }
+
     /// An atomic operation on a 1D texture's texel, which naga's reader leaves as an access into the image, is
     /// refused by name; one on another image is none of this pass's.
     #[test]

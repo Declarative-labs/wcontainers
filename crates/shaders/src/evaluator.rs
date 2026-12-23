@@ -207,6 +207,8 @@ pub(crate) struct Machine<'m> {
     /// Whether a load past a runtime array's end gives zero and a store there does nothing, as Direct3D has them; for
     /// any other machine a load gives what no test expects, and a store there fails.
     pub(crate) kept_inside: bool,
+    /// Whether a pixel discarded runs on; its end is as any other's then.
+    pub(crate) demotes: bool,
     /// Its place among the invocations of a workgroup it runs with.
     turn: Option<(&'m Turns, u32)>,
 }
@@ -383,6 +385,7 @@ impl<'m> Machine<'m> {
             depth: 0,
             steps: 0,
             kept_inside: false,
+            demotes: false,
             turn: None,
         };
         packed(module);
@@ -938,6 +941,8 @@ impl<'m> Machine<'m> {
                 let value = self.some(frame, value);
                 return Flow::End(End::Returned(value));
             }
+            // WGSL's `discard` makes the pixel a helper, which runs on.
+            Statement::Kill if self.demotes => {}
             Statement::Kill => return Flow::End(End::Killed),
             Statement::ControlBarrier(_) => {
                 if let Some((turns, me)) = self.turn {
