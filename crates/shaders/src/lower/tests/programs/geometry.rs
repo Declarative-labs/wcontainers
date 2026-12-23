@@ -165,7 +165,8 @@ fn check_inputs(p: &Program, machine: &Machine, records: &[u32], numbers: [u32; 
 /// takes records p * n on, a strip's p on (its odd triangles their last two swapped, which keeps the
 /// winding), a tessellated one the records the list names; the primitive's number, a tessellated one's
 /// being its patch's, the geometry instance's and the vertex count are those of the invocation, signed
-/// or not.
+/// or not. An indexed strip made a list has its total alone listed: neither its list nor its points, a stand-in of one, is
+/// read further.
 #[test]
 fn a_geometry_programs_inputs_are_its_vertices_records() {
     let (primitives, instances, count) = (3, 2, 100);
@@ -179,7 +180,7 @@ fn a_geometry_programs_inputs_are_its_vertices_records() {
                 &[returns()],
             );
             let (m, _) = p.lowered(&VariantKey::default());
-            for (strip, listed) in [(0, 0), (1, 0), (0, 1)] {
+            for (strip, listed, total) in [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)] {
                 for x in 0..primitives * instances {
                     for api in 0..2 {
                         let (prim, gi) = (x / instances, x % instances);
@@ -191,19 +192,21 @@ fn a_geometry_programs_inputs_are_its_vertices_records() {
                                 (word::PRIMITIVES, primitives),
                                 (word::STRIP, strip),
                                 (word::LISTED, listed),
-                                (word::LISTED_TOTAL, 0),
+                                (word::LISTED_TOTAL, total),
                                 (word::INSTANCES, 2),
                                 (word::INDEX_BASE, 1000),
                             ]),
                         );
                         // The list: a total, three unused words, then record numbers.
                         let names = |at: u32| (at * 5 + 3) % 17;
+                        let named = if total == 1 { 0 } else { primitives * n };
                         let listing: Vec<u32> = [primitives * n, 88, 88, 88]
                             .into_iter()
-                            .chain((0..primitives * n).map(names))
+                            .chain((0..named).map(names))
                             .collect();
                         machine.set(stage::LIST_VARIABLE, parts(u, &listing));
-                        let points = (0..17).map(|r| parts(u, &[0, 0, 0, 600 + r]));
+                        let held = if total == 1 { 1 } else { 17 };
+                        let points = (0..held).map(|r| parts(u, &[0, 0, 0, 600 + r]));
                         machine.set("stage_points", Value::Parts(points.collect()));
                         let words = (0..2 * count * 7).map(|s| parts(u, &slot(0, 0, s)));
                         machine.set(stage::VERTICES_VARIABLE, Value::Parts(words.collect()));
@@ -224,6 +227,10 @@ fn a_geometry_programs_inputs_are_its_vertices_records() {
                             _ => prim,
                         };
                         check_inputs(&p, &machine, &records, [number, gi]);
+                        assert_eq!(
+                            machine.past, 0,
+                            "{strip} {listed} {total}: loads past an end"
+                        );
                     }
                 }
             }

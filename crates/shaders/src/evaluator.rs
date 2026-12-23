@@ -207,6 +207,8 @@ pub(crate) struct Machine<'m> {
     /// Whether a load past a runtime array's end gives zero and a store there does nothing, as Direct3D has them; for
     /// any other machine a load gives what no test expects, and a store there fails.
     pub(crate) kept_inside: bool,
+    /// The loads past a runtime array's end so far.
+    pub(crate) past: usize,
     /// Whether a pixel discarded runs on; its end is as any other's then.
     pub(crate) demotes: bool,
     /// Its place among the invocations of a workgroup it runs with.
@@ -385,6 +387,7 @@ impl<'m> Machine<'m> {
             depth: 0,
             steps: 0,
             kept_inside: false,
+            past: 0,
             demotes: false,
             turn: None,
         };
@@ -588,6 +591,7 @@ impl<'m> Machine<'m> {
     fn read(&mut self, place: &(Root, Vec<usize>)) -> Value {
         const ANY: u32 = 0xa5a5_a5a5;
         let (inside, past) = self.inside(place);
+        self.past += usize::from(past);
         let v = self.at(&inside).clone();
         match past {
             true if self.kept_inside => v.each(&|k, _| Value::Scalar(k, [0; LANES])),

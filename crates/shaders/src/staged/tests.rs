@@ -941,7 +941,7 @@ fn a_stream_past_the_fourth_is_malformed() {
 }
 
 /// A patch's header names a slot for 32 locations of its control points and 32 of its own: a hull program writing past
-/// them is refused by name, for either, and one writing the last is made.
+/// them is refused by name, for either, and one writing the last is made. What it reads is in no patch, wherever it is.
 #[test]
 fn a_hull_program_writes_no_location_past_the_headers() {
     let given = "outer = array<f32, 4>(1.0, 1.0, 1.0, 1.0); inner = array<f32, 2>(1.0, 1.0);";
@@ -952,8 +952,14 @@ fn a_hull_program_writes_no_location_past_the_headers() {
         ("rows_out", 30),
         ("pair", 31),
         ("rows_patch", 30),
+        ("rows_in", u32::MAX),
+        ("u_in", u32::MAX),
     ] {
-        for (location, want) in [(last, None), (last + 1, Some(refused.clone()))] {
+        let places = match last {
+            u32::MAX => [(31, None), (32, None)],
+            last => [(last, None), (last + 1, Some(refused.clone()))],
+        };
+        for (location, want) in places {
             let m = naga::front::wgsl::parse_str(&text).expect("parses");
             let mut values = hull_values(&m);
             let of = variable(&m, name);
