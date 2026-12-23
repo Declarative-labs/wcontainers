@@ -1768,6 +1768,21 @@ fn a_triangle_reaching_without_end_covers_what_it_crosses() {
             assert_eq!(s.texel(x, y)[0], 1.0, "({x}, {y}) across {across:?}");
         }
     }
+    // Toward each corner of the target, from two vertices beyond the one across from it.
+    for (x, y) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+        let vertices = [
+            corner(-3.0 * x, y, 1.0),
+            corner(x, -3.0 * y, 1.0),
+            corner(x, y, 0.0),
+        ];
+        let mut s = Scene::new((4, 4), Format::Rgba32Float, 1, None, &vertices);
+        let p = s.program("direct", "white");
+        s.draw(&p, None);
+        s.healthy();
+        for (px, py, _, _) in centres(4, 4) {
+            assert_eq!(s.texel(px, py)[0], 1.0, "({px}, {py}) toward ({x}, {y})");
+        }
+    }
     for vertices in [
         [corner(0.0, 0.0, 0.0); 3],
         [
