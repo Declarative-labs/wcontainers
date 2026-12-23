@@ -447,3 +447,77 @@ fn a_traced_device_answers_as_the_one_it_wraps() {
     assert_eq!(b.binding_layout_key(&set).unfilterable_textures, 0b100);
     assert_eq!(format!("{b:?}"), "Traced(3 objects)");
 }
+
+/// A traced device holds each object from its making to its destruction: a shader, the program made of it, a buffer
+/// and a set, not a read back, a fence or the helpers' ring; destroying an object again changes nothing. Its workgroups are those every dispatch ran.
+#[test]
+fn a_traced_device_counts_what_it_holds_and_the_workgroups_it_ran() {
+    use wcontainers_gpu::draw::{DispatchCall, DispatchGroups};
+    use wcontainers_gpu::resource::{BindingEntry, BindingResource, BufferRange};
+    use wcontainers_gpu::shader::{Program, ShaderModule, ShaderStage, StageSet};
+    use wcontainers_gpu::{Object, RingKind};
+    let mut b = unrecorded(None);
+    assert_eq!((b.held(), b.workgroups()), (0, 0));
+    let text = "@group(0) @binding(0) var<storage, read_write> ran: array<u32, 4>;
+        @compute @workgroup_size(1) fn main() { ran[0] += 1u; }";
+    let module = ShaderModule::from_wgsl(text, "main", ShaderStage::Compute).expect("a module");
+    let shader = b.create_shader(&module).expect("a shader");
+    assert_eq!(b.held(), 1);
+    let program = b.create_program(&Program::Compute(&shader));
+    let program = program.expect("a program");
+    assert_eq!(b.held(), 2);
+    b.destroy(Object::Shader(shader));
+    assert_eq!(b.held(), 1);
+    let buffer = b
+        .create_buffer(&BufferDesc {
+            size: 16,
+            usage: BufferUsage::STORAGE | BufferUsage::COPY_SRC | BufferUsage::READ_BACK,
+            intent: MapIntent::Rarely,
+        })
+        .expect("a buffer");
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageBuffer {
+                range: BufferRange {
+                    buffer: &buffer,
+                    offset: 0,
+                    size: 16,
+                },
+                writable: true,
+            },
+        }])
+        .expect("a set");
+    assert_eq!(b.held(), 3);
+    for groups in [[2, 3, 1], [5, 1, 2]] {
+        b.dispatch(&DispatchCall {
+            program: &program,
+            bindings: [Some(&set), None, None, None],
+            immediates: &[],
+            groups: DispatchGroups::Direct(groups),
+        })
+        .expect("a dispatch");
+    }
+    assert_eq!(b.workgroups(), 16);
+    let source = ReadSource::Buffer {
+        buffer: &buffer,
+        offset: 0,
+        size: 4,
+    };
+    let mut ran = [0; 4];
+    b.read_back_now(&source, &mut ran).expect("read back");
+    assert_eq!(u32::from_le_bytes(ran), 16);
+    b.read_back(&source).expect("a read back");
+    b.write_buffer_ring(RingKind::Data, &[&[0; 4]], 4, &mut [0])
+        .expect("the ring");
+    b.submit();
+    assert_eq!(b.held(), 3);
+    b.destroy(Object::BindingSet(set));
+    b.destroy(Object::Buffer(buffer));
+    b.destroy(Object::Program(program));
+    assert_eq!(b.held(), 0);
+    b.destroy(Object::Program(program));
+    assert_eq!(b.held(), 0);
+    assert_eq!(b.inner().violations(), [""; 0]);
+}

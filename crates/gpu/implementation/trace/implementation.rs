@@ -46,6 +46,8 @@ fn traced<B: Gpu>(inner: B, file: Option<std::fs::File>) -> Traced<B> {
             frame: Vec::new(),
         },
         next: 0,
+        held: 0,
+        workgroups: 0,
         scratch: Vec::new(),
         helpers: Helpers::default(),
     }
@@ -58,8 +60,27 @@ pub struct Traced<B: Gpu> {
     table: Table<B>,
     out: Out,
     next: u32,
+    held: usize,
+    workgroups: u64,
     scratch: Vec<u8>,
     helpers: Helpers<Traced<B>>,
+}
+
+impl<B: Gpu> Traced<B> {
+    /// The back end the calls run on.
+    pub fn inner(&self) -> &B {
+        &self.inner
+    }
+
+    /// The objects made and not yet destroyed.
+    pub fn held(&self) -> usize {
+        self.held
+    }
+
+    /// The workgroups every direct dispatch so far has run, together.
+    pub fn workgroups(&self) -> u64 {
+        self.workgroups
+    }
 }
 
 impl<B: Gpu> core::fmt::Debug for Traced<B> {
@@ -125,10 +146,17 @@ fn run<B: Gpu>(t: &mut Traced<B>, call: Call) -> Result<Answer, GpuError> {
     )
 }
 
-/// Records a call that makes an object and answers its number.
-fn make<B: Gpu>(t: &mut Traced<B>, f: impl FnOnce(H) -> Call) -> Result<H, GpuError> {
+/// Records a call whose answer the stream numbers, and gives its number.
+fn numbered<B: Gpu>(t: &mut Traced<B>, f: impl FnOnce(H) -> Call) -> Result<H, GpuError> {
     let h = id(t);
     run(t, f(h)).map(|_| h)
+}
+
+/// Records a call that makes an object, which is held until it is destroyed, and gives its number.
+fn make<B: Gpu>(t: &mut Traced<B>, f: impl FnOnce(H) -> Call) -> Result<H, GpuError> {
+    let h = numbered(t, f)?;
+    t.held += 1;
+    Ok(h)
 }
 
 fn void<B: Gpu>(t: &mut Traced<B>, call: Call) {
@@ -296,6 +324,7 @@ impl<B: Gpu> Gpu for Traced<B> {
             .write(&Call::CreateShader(h, Box::new(Shader::of(module))));
         let s = self.inner.create_shader(module)?;
         self.table.shaders.insert(h, s);
+        self.held += 1;
         Ok(h)
     }
 
@@ -356,7 +385,10 @@ impl<B: Gpu> Gpu for Traced<B> {
             Object::Surface(h) => (Kind::Surface, h),
             Object::ResourceTable(_) => return,
         };
-        void(self, Call::Destroy(kind, h));
+        match run(self, Call::Destroy(kind, h)) {
+            Ok(_) => self.held -= 1,
+            Err(e) => eprintln!("gpu trace: a call the stream holds failed: {e:?}"),
+        }
     }
 
     fn write_buffer(&mut self, buffer: &H, offset: u64, data: &[u8], mode: WriteMode) {
@@ -501,11 +533,11 @@ impl<B: Gpu> Gpu for Traced<B> {
 
     fn read_back(&mut self, src: &ReadSource<'_, Self>) -> Result<H, GpuError> {
         let s = source(src);
-        make(self, |h| Call::ReadBack(h, s))
+        numbered(self, |h| Call::ReadBack(h, s))
     }
 
     fn read_queries(&mut self, set: &H, first: u32, count: u32) -> Result<H, GpuError> {
-        make(self, |h| Call::ReadQueries(h, *set, first, count))
+        numbered(self, |h| Call::ReadQueries(h, *set, first, count))
     }
 
     fn read_state(&mut self, readback: &H) -> ReadState {
@@ -547,7 +579,7 @@ impl<B: Gpu> Gpu for Traced<B> {
     }
 
     fn current_texture(&mut self, surface: &H) -> Result<H, GpuError> {
-        make(self, |h| Call::CurrentTexture(h, *surface))
+        numbered(self, |h| Call::CurrentTexture(h, *surface))
     }
 
     fn present(&mut self, surface: &H) -> Result<(), GpuError> {
@@ -700,6 +732,9 @@ impl<B: Gpu> Gpu for Traced<B> {
     }
 
     fn dispatch(&mut self, call: &DispatchCall<'_, Self>) -> Result<(), GpuError> {
+        if let DispatchGroups::Direct(groups) = call.groups {
+            self.workgroups += groups.iter().map(|&n| u64::from(n)).product::<u64>();
+        }
         run(
             self,
             Call::Dispatch(Box::new(Dispatch {
