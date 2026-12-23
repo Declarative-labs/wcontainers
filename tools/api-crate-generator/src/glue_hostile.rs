@@ -843,12 +843,6 @@ impl FromRng for f32 {
     }
 }
 
-impl FromRng for f64 {
-    fn from_rng(rng: &mut Rng) -> f64 {
-        [0.0, 1.0, -1.0, f64::NAN, f64::INFINITY, 1.0e300][rng.below(6)]
-    }
-}
-
 /// A fuzzed call's slices hold fewer elements than this, all of one call the same number.
 const SLICE_LENGTHS: usize = 4;
 
@@ -1896,15 +1890,11 @@ impl Writer<'_, '_> {
         for (t, visible) in self.descriptor_heap_types(api) {
             let _ = writeln!(text, "    if r.below(one_in) == 0 {{\n        o.{} = None;\n    }}", heap_field(t, visible));
         }
-        // (The GPU address line's buffers, each time: only one the device held made has an address its lists pass.)
-        for buffer in DRIVER_BUFFERS.iter().filter(|_| self.address_kinds(api).is_some()) {
-            let _ = writeln!(text, "    o.{buffer} = None;");
-        }
         let _ = writeln!(text, "}}\n");
         let listed: Vec<String> = (0..fuzzed.len()).map(|index| format!("fuzz_{index}")).collect();
         let _ = writeln!(text, "/// Every method's fuzzer, picked from at random.\nconst FUZZERS: [fn(&Objects, &mut Rng) -> bool; {}] = [{}];\n", fuzzed.len(), listed.join(", "));
         let _ = writeln!(text, "/// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and\n/// makes them again (`reseed` gives those of valid descriptions the makers cannot make). A call that panics back (the caller's own lie) is counted.\npub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects)) -> Fuzzed {{\n    let mut fuzzed = Fuzzed::default();\n    for n in 1..=calls {{\n        if n % REMAKE_EVERY == 0 {{\n            drop_some(o, r, DROP_ONE_IN);\n            make_all(o);\n            reseed(o);\n            make_all(o);\n            fuzzed.remade += 1;\n        }}\n        let objects = &*o;\n        if let Some(fuzzer) = FUZZERS.get(r.below(FUZZERS.len())) {{\n            fuzzed.driven.attempt(|| fuzzer(objects, r));\n        }}\n    }}\n    fuzzed\n}}");
-        let _ = writeln!(text, "\n/// How many fuzzed calls between two drops and remakes of objects.\npub const REMAKE_EVERY: u64 = 4096;\n\n/// One object in this many is dropped at a remake.\nconst DROP_ONE_IN: usize = 4;");
+        let _ = writeln!(text, "\n/// How many fuzzed calls between two drops and remakes of objects.\nconst REMAKE_EVERY: u64 = 4096;\n\n/// One object in this many is dropped at a remake.\nconst DROP_ONE_IN: usize = 4;");
         (text, calls.len(), makers.len())
     }
 }

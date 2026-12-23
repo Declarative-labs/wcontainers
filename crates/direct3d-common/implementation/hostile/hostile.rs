@@ -1030,6 +1030,13 @@ impl<A: Hostile> direct3d_common::Blob for HostileBlob<A> {
     }
     fn get_buffer_size(&self) -> usize {
         record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE));
+        if noting() {
+            chose(
+                direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
+                "",
+                "called",
+            );
+        }
         Default::default()
     }
 }
@@ -1062,6 +1069,11 @@ impl<A: Hostile> direct3d_common::DestructionNotifier for HostileDestructionNoti
             callback_id
         ));
         if noting() {
+            chose(
+                direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+                "",
+                "called",
+            );
             chose(
                 direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
                 "callback_id",
@@ -1100,11 +1112,23 @@ pub const OBJECT_PATHS: [(&str, &str); 0] = [];
 ///   by a rule with a test of its own;
 /// - how many elements more than one a list has, and which of them are unlike the first;
 /// - which choices of two parts are made in one call.
-pub const CHOICES: &[(&str, &str, &[&str])] = &[(
-    direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
-    "callback_id",
-    &["0", "other"],
-)];
+pub const CHOICES: &[(&str, &str, &[&str])] = &[
+    (
+        direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+        "callback_id",
+        &["0", "other"],
+    ),
+];
 
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).
 pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProtected", "true")];

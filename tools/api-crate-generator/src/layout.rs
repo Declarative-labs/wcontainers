@@ -120,8 +120,7 @@ impl Layouts<'_> {
         Some((round_up(size, align), align))
     }
 
-    /// Returns the bytes of a value of type `ty` that a field of it is read from, all but its padding; none when a layout is
-    /// unknown.
+    /// Returns the bytes of a value of type `ty` but its padding; none when a layout is unknown.
     pub(crate) fn covered(&self, ty: &Type, outer: &Record) -> Option<BTreeSet<u64>> {
         let (size, _) = self.of_type(ty, outer)?;
         let moved = |bytes: BTreeSet<u64>, by: u64| bytes.into_iter().map(move |byte| byte + by);
@@ -294,10 +293,10 @@ mod by_the_c_rules {
         assert_eq!(layouts.field_places(&union), Some(vec![(0, 1), (0, 2), (0, 4)]));
     }
 
-    /// Checks which bytes of a value its fields are read from: all but its padding, in a structure, a nested structure, a
-    /// union and each element of an array of them.
+    /// Checks the bytes a value covers: all but its padding, at any depth and in each element of an array.
     ///
-    /// Made up: `INNER` is a 32-bit value and a byte (8 bytes, 5 covered); `OUTER` a byte, unused but as the holder of `Anonymous`, a 16-bit value and a 32-bit one (8 bytes, 6 covered).
+    /// Made up: `INNER` is a 32-bit value and a byte (8 bytes, 5 covered), `EITHER` a union of one byte and two, and the
+    /// nested `Anonymous` a 16-bit value and a 32-bit one (8 bytes, 6 covered).
     #[test]
     fn a_values_covered_bytes_are_all_but_its_padding() {
         let mut read = Namespaces::default();

@@ -1,9 +1,7 @@
 //! The random choices the hostile crates' fuzz makes, as the implementation behind both glues sees them.
 //!
-//! Every method the calling glue calls through lists what each of its arguments may be (`CHOICES`). The lists are made of
-//! the trait's types alone and share no code with the fuzz (src/glue_hostile.rs `argument_random`), so that a fuzz that
-//! never makes one of its choices is seen. A type of no form listed here fails generation (`noted_choice`): a form is
-//! left out only by `LEFT_OUT`, which the doc comment of every `CHOICES` states.
+//! `CHOICES` lists what each argument may be, made of the trait's types alone: it shares no code with the fuzz
+//! (src/glue_hostile.rs `argument_random`). A type of no form fails generation, and what is left out is `LEFT_OUT`.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -19,6 +17,9 @@ use crate::rust_types;
 /// The part is its path from the argument's name down.
 pub(super) type Choice = (String, Vec<String>);
 
+/// The part of a call that is no argument's, and what is told of it: that a fuzz calls the method at all.
+const WHOLE_CALL: &str = "";
+const CALLED: &str = "called";
 /// The choices of an optional value.
 const GIVEN: &str = "given";
 const NONE: &str = "none";
@@ -35,8 +36,7 @@ const RESOURCE_FIELD: &str = "resource";
 const OFFSET_FIELD: &str = "offset";
 const DESCRIPTOR: &str = "::Descriptor";
 const INDEX_FIELD: &str = "index";
-/// The starts of the type of an object of one kind, a reference to an associated type of the API's trait: an argument's own,
-/// and a structure's field's.
+/// The starts of the type of an object of one kind: an argument's, and a structure's field's.
 const OBJECT_STARTS: [&str; 2] = ["&<", "&'a <"];
 /// The end of the name of a reference of several kinds, and the one of every kind of an API.
 const REFERENCE_SUFFIX: &str = "Ref";
@@ -51,14 +51,11 @@ const FOREIGN: &str = "foreign";
 const TEXTS: [&str; 2] = ["empty", "text"];
 /// The lengths of a list told apart: none, one element, and more (whose elements a glue may mix up).
 const LENGTHS: [&str; 3] = ["0", "1", "more"];
-/// The one thing told of the elements of a list or an array together: that one is unlike the first, which no glue or fuzz
-/// that repeats the first passes.
+/// What is told of a list's or an array's elements together, which no fuzz repeating the first passes.
 const UNLIKE: &str = "unlike the first";
-/// The one thing told of the resource a GPU address names: that it is unlike the last one, which no fuzz of one buffer
-/// passes.
+/// What is told of the resource a GPU address names, which no fuzz of one buffer passes.
 const UNLIKE_LAST: &str = "unlike the last";
-/// The numbers told apart: zero, which a glue that drops one passes, and any other. An enumeration's and a handle's values
-/// are told apart as their numbers are.
+/// The numbers told apart, an enumeration's and a handle's too: zero, which a glue that drops one passes, and any other.
 const NUMBERS: [&str; 2] = ["0", ANOTHER_NUMBER];
 const ANOTHER_NUMBER: &str = "other";
 /// The two Booleans, as Rust writes them.
@@ -81,7 +78,7 @@ pub(super) fn hostile_choices() -> String {
     HOSTILE_CHOICES.replace("@UNLIKE_LAST@", UNLIKE_LAST)
 }
 
-/// `hostile_choices`' text, `@UNLIKE_LAST@` the choice of that name.
+/// The notes, `@UNLIKE_LAST@` standing for the choice of that name.
 const HOSTILE_CHOICES: &str = r#"
 /// Whether the choices of the calls that reach the implementation are noted (`note_choices`).
 static NOTING: AtomicBool = AtomicBool::new(false);
@@ -207,15 +204,16 @@ fn chose(place: &str, part: &str, choice: &str) -> String {
 }
 
 impl Writer<'_, '_> {
-    /// Returns the lines noting each choice the arguments `inputs` of a method carry, and adds each to `choices`.
+    /// Returns the lines noting a call of a method and each choice its arguments `inputs` carry, and adds each to `choices`.
     ///
     /// `named_place` is the constant holding the method's place.
     pub(super) fn noted_choices(&self, named_place: &str, inputs: &[(String, String)], choices: &mut Vec<Choice>) -> String {
-        inputs.iter().map(|(name, ty)| self.noted_choice(named_place, name, name, ty, choices)).collect()
+        choices.push((WHOLE_CALL.to_string(), owned(&[CALLED])));
+        let called = chose(named_place, WHOLE_CALL, &format!("{CALLED:?}"));
+        inputs.iter().fold(called, |lines, (name, ty)| lines + &self.noted_choice(named_place, name, name, ty, choices))
     }
 
-    /// Returns the lines noting each choice `value`, of type `ty`, carries at `part` and below it, and adds each to
-    /// `choices`.
+    /// Returns the lines noting each choice of `value`, of type `ty`, at `part` and below, and adds each to `choices`.
     fn noted_choice(&self, place: &str, part: &str, value: &str, ty: &str, choices: &mut Vec<Choice>) -> String {
         if let Some(inner) = ty.strip_prefix(rust_types::OPTION_START).and_then(|rest| rest.strip_suffix('>')) {
             if is_text(inner) {
@@ -302,8 +300,9 @@ impl Writer<'_, '_> {
         fields.iter().map(|(field, field_type)| self.noted_choice(place, &format!("{part}.{field}"), &format!("{value}.{field}"), &held(field_type), choices)).collect()
     }
 
-    /// Returns the lines noting that an element of the list or array `value`, each of type `element`, is unlike the first,
-    /// and each choice the elements carry, and adds each to `choices`.
+    /// Returns the lines noting each choice of the elements, of type `element`, of `value`, and adds each to `choices`.
+    ///
+    /// `value` is a list or an array; that one of its elements is unlike the first is a choice of its own.
     fn noted_elements(&self, place: &str, part: &str, value: &str, element: &str, choices: &mut Vec<Choice>) -> String {
         let part = format!("{part}[]");
         // An object by its identity, anything else by its `Debug`.
@@ -372,8 +371,7 @@ mod tests {
     const PLACE: &str = "PLACE";
     const PART: &str = "part";
 
-    /// Returns made-up shapes: a structure, a C union, an enumeration, a structure of an address, and a union whose member a
-    /// field picks.
+    /// Returns made-up shapes: a structure, a C union, a structure of an address and an enumeration.
     fn shapes() -> Shapes {
         let mut shapes = Shapes::of_structures(&[
             ("a::structures::Pair", &[("wide", rust_types::BOOL), ("mode", "a::enumerations::Mode")], false),
@@ -394,6 +392,7 @@ mod tests {
             *writer.shapes.borrow_mut() = shapes();
             let mut choices = Vec::new();
             writer.noted_choices(PLACE, &[(PART.to_string(), ty.to_string())], &mut choices);
+            assert_eq!(choices.remove(0), (String::new(), vec!["called".to_string()]), "the call itself first");
             answer = (choices, writer.failures.borrow().clone());
         });
         answer
@@ -436,8 +435,9 @@ mod tests {
         }
     }
 
-    /// Checks that a form is left out only where `LEFT_OUT` says so: an object of one kind lists nothing, and any type of no
-    /// form fails generation, with the type and the part named.
+    /// Checks that any type of no form fails generation, with the type and the part named.
+    ///
+    /// Only an object of one kind lists nothing, as `LEFT_OUT` says.
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_type_of_no_form_fails_generation() {

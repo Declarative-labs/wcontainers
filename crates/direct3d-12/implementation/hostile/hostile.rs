@@ -1536,6 +1536,13 @@ pub trait Hostile:
 impl<A: Hostile> direct3d_12::CommandAllocator for HostileCommandAllocator<A> {
     fn reset(&self) -> Result<(), component_object_model::structures::HResult> {
         record(called(direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET,
+                "",
+                "called",
+            );
+        }
         Ok(())
     }
 }
@@ -1574,6 +1581,11 @@ impl<A: Hostile> direct3d_12::CommandQueue for HostileCommandQueue<A> {
             ),
         );
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
                 "command_lists.len()",
@@ -1630,6 +1642,11 @@ impl<A: Hostile> direct3d_12::CommandQueue for HostileCommandQueue<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_COMMAND_QUEUE_SIGNAL,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_COMMAND_QUEUE_SIGNAL,
                 "value",
                 number(&value.to_string()),
             );
@@ -1649,6 +1666,13 @@ impl<A: Hostile> direct3d_12::Object for HostileCommandQueue<A> {
 impl<A: Hostile> direct3d_12::DescriptorHeap for HostileDescriptorHeap<A> {
     fn get_desc(&self) -> direct3d_12::structures::DescriptorHeapDesc {
         record(called(direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC,
+                "",
+                "called",
+            );
+        }
         direct3d_12::structures::DescriptorHeapDesc {
             type_: direct3d_12::enumerations::DescriptorHeapType(0),
             num_descriptors: 0_u32,
@@ -1679,6 +1703,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
                 "desc.type_",
@@ -1838,6 +1867,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
                 "type_",
                 number(&type_.0.to_string()),
             );
@@ -1976,6 +2010,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
                 "desc.root_signature",
@@ -2762,6 +2801,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
                 "desc.root_signature",
                 if desc.root_signature.is_some() {
                     "given"
@@ -2973,6 +3017,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
                 "node_mask",
                 number(&node_mask.to_string()),
             );
@@ -3125,6 +3174,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
                 "descriptor_heap_desc.type_",
@@ -3284,6 +3338,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             node_mask
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
                 "node_mask",
@@ -3448,6 +3507,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
                 "resource",
@@ -3778,6 +3842,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
                 "resource",
                 if resource.is_some() { "given" } else { "none" },
             );
@@ -3942,6 +4011,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             initial_resource_state
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
                 "heap_properties.type_",
@@ -4223,6 +4297,7 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
             flags
         ));
         if noting() {
+            chose(direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE, "", "called");
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
                 "initial_value",
@@ -4382,6 +4457,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
                 "resource_desc.dimension",
                 number(&resource_desc.dimension.0.to_string()),
             );
@@ -4483,6 +4563,11 @@ impl<A: Hostile> direct3d_12::Device for HostileDevice<A> {
         let _ = &riid;
         record(called(direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
                 "desc.type_",
@@ -4630,6 +4715,13 @@ impl<A: Hostile> direct3d_12::Object for HostileDevice<A> {
 impl<A: Hostile> direct3d_12::Fence for HostileFence<A> {
     fn get_completed_value(&self) -> u64 {
         record(called(direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE,
+                "",
+                "called",
+            );
+        }
         Default::default()
     }
     fn set_event_on_completion(
@@ -4646,6 +4738,11 @@ impl<A: Hostile> direct3d_12::Fence for HostileFence<A> {
             h_event
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
                 "value",
@@ -4674,6 +4771,13 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLOSE,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLOSE,
+                "",
+                "called",
+            );
+        }
         Ok(())
     }
     fn reset(
@@ -4687,6 +4791,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
                 "initial_state",
@@ -4719,6 +4828,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             start_instance_location
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INSTANCED,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INSTANCED,
                 "vertex_count_per_instance",
@@ -4766,6 +4880,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INDEXED_INSTANCED,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INDEXED_INSTANCED,
                 "index_count_per_instance",
                 number(&index_count_per_instance.to_string()),
             );
@@ -4810,6 +4929,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DISPATCH,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DISPATCH,
                 "thread_group_count_x",
                 number(&thread_group_count_x.to_string()),
             );
@@ -4846,6 +4970,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             num_bytes
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_BUFFER_REGION,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_BUFFER_REGION,
                 "dst_offset",
@@ -4886,6 +5015,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
             dst_z
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
                 "dst.resource",
@@ -5077,6 +5211,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
                 "primitive_topology",
                 number(&primitive_topology.0.to_string()),
             );
@@ -5090,6 +5229,13 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_PIPELINE_STATE,
         ));
+        if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_PIPELINE_STATE,
+                "",
+                "called",
+            );
+        }
     }
     fn resource_barrier(
         &self,
@@ -5101,6 +5247,11 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
         ));
         record_objects(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, &format!("{:?}", barriers.iter().map(|object| format!("ResourceBarrier {{ flags: {:?}, anonymous: {} }}", object.flags, match &object.anonymous { direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => format!("Transition(ResourceTransitionBarrier {{ resource: {}, subresource: {:?}, state_before: {:?}, state_after: {:?} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Transition.resource", direct3d_12::names::RESOURCE_KIND, object.identity())), member.subresource, member.state_before, member.state_after), direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => format!("Aliasing(ResourceAliasingBarrier {{ resource_before: {}, resource_after: {} }})", member.resource_before.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Aliasing.resource_before", direct3d_12::names::RESOURCE_KIND, object.identity())), member.resource_after.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Aliasing.resource_after", direct3d_12::names::RESOURCE_KIND, object.identity()))), direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => format!("Uav(ResourceUavBarrier {{ resource: {} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named_at("anonymous.Uav.resource", direct3d_12::names::RESOURCE_KIND, object.identity()))) })).collect::<Vec<_>>()));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
                 "barriers.len()",
@@ -5216,6 +5367,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
                 "descriptor_heaps.len()",
                 length(descriptor_heaps.len()),
             );
@@ -5251,6 +5407,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
                 "root_signature",
                 if root_signature.is_some() {
                     "given"
@@ -5269,6 +5430,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
                 "root_signature",
@@ -5295,6 +5461,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE,
                 "root_parameter_index",
                 number(&root_parameter_index.to_string()),
             );
@@ -5318,6 +5489,7 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             root_parameter_index
         ));
         if noting() {
+            chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, "", "called");
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, "root_parameter_index", number(&root_parameter_index.to_string()));
             addressed(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, "buffer_location.resource", buffer_location.resource.identity());
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, "buffer_location.offset", number(&buffer_location.offset.to_string()));
@@ -5336,6 +5508,7 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             root_parameter_index
         ));
         if noting() {
+            chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, "", "called");
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, "root_parameter_index", number(&root_parameter_index.to_string()));
             addressed(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, "buffer_location.resource", buffer_location.resource.identity());
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, "buffer_location.offset", number(&buffer_location.offset.to_string()));
@@ -5354,6 +5527,7 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             root_parameter_index
         ));
         if noting() {
+            chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, "", "called");
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, "root_parameter_index", number(&root_parameter_index.to_string()));
             addressed(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, "buffer_location.resource", buffer_location.resource.identity());
             chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, "buffer_location.offset", number(&buffer_location.offset.to_string()));
@@ -5370,6 +5544,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
                 "view",
@@ -5438,6 +5617,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             ),
         );
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
                 "start_slot",
@@ -5544,6 +5728,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             ),
         );
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
                 "start_slot",
@@ -5668,6 +5857,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
                 "render_target_descriptors.len()",
                 length(render_target_descriptors.len()),
             );
@@ -5725,6 +5919,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
                 "render_target_view.index",
@@ -5798,6 +5997,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
         if noting() {
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
+                "",
+                "called",
+            );
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
                 "type_",
                 number(&type_.0.to_string()),
             );
@@ -5824,6 +6028,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             index
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
                 "type_",
@@ -5860,6 +6069,11 @@ chose(direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, "barrie
             aligned_destination_buffer_offset
         ));
         if noting() {
+            chose(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
+                "",
+                "called",
+            );
             chose(
                 direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
                 "type_",
@@ -5941,6 +6155,9 @@ impl<A: Hostile> direct3d_12::Resource for HostileResource<A> {
     }
     fn get_desc(&self) -> direct3d_12::structures::ResourceDesc {
         record(called(direct3d_12::names::ID3D12_RESOURCE_GET_DESC));
+        if noting() {
+            chose(direct3d_12::names::ID3D12_RESOURCE_GET_DESC, "", "called");
+        }
         direct3d_12::structures::ResourceDesc {
             dimension: direct3d_12::enumerations::ResourceDimension(0),
             alignment: 0_u64,
@@ -6007,6 +6224,7 @@ impl direct3d_12::Direct3D12 for HostileLibrary {
             minimum_feature_level
         ));
         if noting() {
+            chose(direct3d_12::names::D3D12_CREATE_DEVICE, "", "called");
             chose(
                 direct3d_12::names::D3D12_CREATE_DEVICE,
                 "adapter",
@@ -6230,6 +6448,16 @@ pub const OBJECT_PATHS: [(&str, &str); 9] = [
 /// - which choices of two parts are made in one call.
 pub const CHOICES: &[(&str, &str, &[&str])] = &[
     (
+        direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+        "",
+        &["called"],
+    ),
+    (
         direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
         "command_lists.len()",
         &["0", "1", "more"],
@@ -6251,8 +6479,23 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_COMMAND_QUEUE_SIGNAL,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_COMMAND_QUEUE_SIGNAL,
         "value",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
@@ -6301,6 +6544,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
         "type_",
         &["0", "other"],
     ),
@@ -6328,6 +6576,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
         "riid.data4[]",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
@@ -6801,6 +7054,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
         "desc.root_signature",
         &["given", "none"],
     ),
@@ -6871,6 +7129,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
         "node_mask",
         &["0", "other"],
     ),
@@ -6908,6 +7171,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
         "riid.data4[]",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
@@ -6956,6 +7224,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
         "node_mask",
         &["0", "other"],
     ),
@@ -6998,6 +7271,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
         "riid.data4[]",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
@@ -7216,6 +7494,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
         "resource",
         &["given", "none"],
     ),
@@ -7328,6 +7611,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
         "dest_descriptor.index",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
@@ -7476,6 +7764,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
         "initial_value",
         &["0", "other"],
     ),
@@ -7508,6 +7801,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
         "riid.data4[]",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
@@ -7581,6 +7879,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
         "desc.type_",
         &["0", "other"],
     ),
@@ -7620,6 +7923,16 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         &["0", "other"],
     ),
     (
+        direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
+        "",
+        &["called"],
+    ),
+    (
         direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
         "value",
         &["0", "other"],
@@ -7630,9 +7943,24 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         &["0", "other"],
     ),
     (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLOSE,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
+        "",
+        &["called"],
+    ),
+    (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
         "initial_state",
         &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INSTANCED,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INSTANCED,
@@ -7653,6 +7981,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INSTANCED,
         "start_instance_location",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INDEXED_INSTANCED,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INDEXED_INSTANCED,
@@ -7681,6 +8014,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DISPATCH,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DISPATCH,
         "thread_group_count_x",
         &["0", "other"],
     ),
@@ -7696,6 +8034,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_BUFFER_REGION,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_BUFFER_REGION,
         "dst_offset",
         &["0", "other"],
     ),
@@ -7708,6 +8051,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_BUFFER_REGION,
         "num_bytes",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
@@ -7851,8 +8199,23 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
         "primitive_topology",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_PIPELINE_STATE,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
@@ -7911,6 +8274,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
         "descriptor_heaps.len()",
         &["0", "1", "more"],
     ),
@@ -7926,13 +8294,28 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
         "root_signature",
         &["given", "none"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
         "root_signature",
         &["given", "none"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE,
@@ -7946,6 +8329,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW,
         "root_parameter_index",
         &["0", "other"],
     ),
@@ -7961,6 +8349,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
         "root_parameter_index",
         &["0", "other"],
     ),
@@ -7976,6 +8369,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
         "root_parameter_index",
         &["0", "other"],
     ),
@@ -7988,6 +8386,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
         "buffer_location.offset",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
@@ -8013,6 +8416,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
         "view.format",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
@@ -8048,6 +8456,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
         "views[].stride_in_bytes",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
@@ -8101,6 +8514,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
         "render_target_descriptors.len()",
         &["0", "1", "more"],
     ),
@@ -8123,6 +8541,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
         "depth_stencil_descriptor.index",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
@@ -8171,6 +8594,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
         "type_",
         &["0", "other"],
     ),
@@ -8181,6 +8609,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
+        "",
+        &["called"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
         "type_",
         &["0", "other"],
     ),
@@ -8188,6 +8621,11 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
         "index",
         &["0", "other"],
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
+        "",
+        &["called"],
     ),
     (
         direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
@@ -8209,6 +8647,12 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
         "aligned_destination_buffer_offset",
         &["0", "other"],
     ),
+    (
+        direct3d_12::names::ID3D12_RESOURCE_GET_DESC,
+        "",
+        &["called"],
+    ),
+    (direct3d_12::names::D3D12_CREATE_DEVICE, "", &["called"]),
     (
         direct3d_12::names::D3D12_CREATE_DEVICE,
         "adapter",
@@ -8372,12 +8816,6 @@ impl FromRng for bool {
 impl FromRng for f32 {
     fn from_rng(rng: &mut Rng) -> f32 {
         [0.0, 1.0, -1.0, f32::NAN, f32::INFINITY, 1.0e30][rng.below(6)]
-    }
-}
-
-impl FromRng for f64 {
-    fn from_rng(rng: &mut Rng) -> f64 {
-        [0.0, 1.0, -1.0, f64::NAN, f64::INFINITY, 1.0e300][rng.below(6)]
     }
 }
 
@@ -15995,8 +16433,6 @@ fn drop_some(o: &mut Objects, r: &mut Rng, one_in: usize) {
     if r.below(one_in) == 0 {
         o.d3 = None;
     }
-    o.b0 = None;
-    o.b1 = None;
 }
 
 /// Every method's fuzzer, picked from at random.
@@ -16030,7 +16466,7 @@ pub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objec
 }
 
 /// How many fuzzed calls between two drops and remakes of objects.
-pub const REMAKE_EVERY: u64 = 4096;
+const REMAKE_EVERY: u64 = 4096;
 
 /// One object in this many is dropped at a remake.
 const DROP_ONE_IN: usize = 4;
