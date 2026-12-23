@@ -1409,8 +1409,7 @@ impl Writer<'_, '_> {
 
     /// The expression of one random argument, with the lines that bind what it needs (each leaving the call with `false`
     /// when an object is missing); none when the fuzzer cannot make it. Slices of one call share the length `count`.
-    fn argument_random(&self, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
-        let t = ty.trim();
+    fn argument_random(&self, t: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
         if let Some(descriptor) = self.descriptor_random(t, scope, prelude, counter) {
             return Some(descriptor);
         }
@@ -1449,7 +1448,6 @@ impl Writer<'_, '_> {
             return Some(if t.starts_with("Option<") { format!("if r.coin() {{ Some({held}) }} else {{ None }}") } else { held });
         }
         if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
-            let inner = inner.trim();
             if let Shape::Object { kind, by_ref: true } = self.shape(inner, scope) {
                 return Some(format!("o.k{kind}.as_ref().filter(|_| r.coin())"));
             }
@@ -1467,14 +1465,11 @@ impl Writer<'_, '_> {
             return self.argument_random(element, scope, codecs, prelude, counter).map(|value| format!("&core::array::from_fn(|_| {value})"));
         }
         if let Some(element) = t.strip_prefix("&[").and_then(|rest| rest.strip_suffix(']')) {
-            let element = element.trim();
             let value = if let Some(object) = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
-                match self.shape(object.trim(), scope) {
+                match self.shape(object, scope) {
                     Shape::Object { kind, by_ref: true } => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
                     // A reference of several kinds: an object held of one of them at random, or none.
-                    Shape::Ref { path, kinds } => {
-                        random_held(&self.held_references(&path, &kinds))?
-                    }
+                    Shape::Ref { path, kinds } => random_held(&self.held_references(&path, &kinds))?,
                     _ => return None,
                 }
             } else {
@@ -1510,13 +1505,13 @@ impl Writer<'_, '_> {
             Shape::Unknown { .. } | Shape::Unmakeable => return None,
             Shape::Other => {}
         }
-        let bare = t.trim_start_matches('&').trim();
+        let bare = t.trim_start_matches('&');
         let reference = &t[..t.len() - t.trim_start_matches('&').len()];
         // A structure pointing at memory of its own or holding an object (src/glue.rs `Indirect`): field by field, each list a
         // few random elements, each text one of two, each object the one held or none.
         // The enum of a union whose member a field picks (src/api.rs `Selected`): one variant at random, its member random.
         if let Some(variants) = codecs.shapes.variants_of(bare) {
-            let path = bare.split_once('<').map_or(bare, |(path, _)| path).trim();
+            let path = bare.split_once('<').map_or(bare, |(path, _)| path);
             let mut arms = Vec::new();
             for (at, (variant, member)) in variants.iter().enumerate() {
                 let mut member_prelude = String::new();
@@ -1533,22 +1528,15 @@ impl Writer<'_, '_> {
         if codecs.shapes.newtypes.contains(bare) {
             return Some(format!("{reference}{bare}(r.value())"));
         }
-        if bare.contains("::structures::")
-            && let Some(fields) = codecs.shapes.fields_of(bare)
-        {
-            // (A structure of a field the fuzzer cannot make has a decoder below, or is not made.)
-            if let Some(made) = self.structure_random(bare, &fields, scope, codecs, counter) {
-                return Some(format!("{reference}{made}"));
-            }
-        }
-        if bare.contains("::structures::") {
-            let (module, ident, size) = codecs.decoders.get(bare)?;
-            return Some(format!("{reference}{module}::decode_{ident}(&r.words({size}))"));
+        if let Some(fields) = codecs.shapes.fields_of(bare) {
+            return self.structure_random(bare, &fields, scope, codecs, counter).map(|made| format!("{reference}{made}"));
         }
         if rust_types::INTEGERS.contains(&bare) || rust_types::FLOATS.contains(&bare) || bare == rust_types::BOOL {
             return Some(format!("{reference}r.value::<{bare}>()"));
         }
-        None
+        // A C union, read from random bytes; any other type is not made.
+        let (module, ident, size) = codecs.decoders.get(bare)?;
+        Some(format!("{reference}{module}::decode_{ident}(&r.words({size}))"))
     }
 
     /// The structure `bare`, of the fields `fields`, made field by field at random: each list a few random elements, each
