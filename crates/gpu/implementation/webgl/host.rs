@@ -322,6 +322,7 @@ pub(crate) fn decode(format: Format, blocks: &[u8], blocks_wide: usize) -> Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wcontainers_gpu::resource::TextureUsage;
 
     /// Blocks two wide and two high decode into texels at their own places, each row of blocks as
     /// many texel rows high as a block is, and nothing past them: two-pixel blocks (R, G0, B, G1 make
@@ -358,5 +359,129 @@ mod tests {
             .flat_map(|y| (0..8).flat_map(move |x| colours[y / 4][x / 4]))
             .collect();
         assert_eq!(decode(Format::Bc1RgbaUnorm, &blocks, 2), want);
+    }
+
+    /// A texture of `format`, 4 by 4 with levels of 4, 2 and 1 texels and three layers.
+    fn layered(format: Format) -> TextureDesc {
+        TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: 4,
+            height: 4,
+            depth_or_layers: 3,
+            mip_levels: 3,
+            samples: 1,
+            usage: TextureUsage::SAMPLE,
+            cube: false,
+            reinterpret: false,
+        }
+    }
+
+    /// A component's smallest value is -128 in a signed normalised byte and -32768 in a 16-bit one, whose bytes are
+    /// 0 and 0x80 in the component's own place: the same bytes across two components are other values.
+    #[test]
+    fn a_signed_minimum_is_found_in_its_own_component() {
+        for (texels, held) in [
+            (&[0x7f, 0x81, 0, 1][..], false),
+            (&[0x7f, 0x81, 0x80, 1], true),
+        ] {
+            assert_eq!(
+                holds_minimum(Format::Rgba8Snorm, texels),
+                held,
+                "{texels:x?}"
+            );
+        }
+        for (texels, held) in [
+            (&[0x01, 0x80, 0xff, 0x7f][..], false),
+            (&[0x01, 0x00, 0x80, 0x00], false),
+            (&[0x01, 0x80, 0x00, 0x80], true),
+        ] {
+            assert_eq!(
+                holds_minimum(Format::Rg16Snorm, texels),
+                held,
+                "{texels:x?}"
+            );
+        }
+    }
+
+    /// A write's minimum is looked for in the texels it takes alone: not in what lies between its rows and layers.
+    #[test]
+    fn a_written_minimum_is_one_of_the_texels_taken() {
+        let desc = layered(Format::R8Snorm);
+        // Two layers of two rows of two texels, rows four bytes apart and layers three rows.
+        let taken = |at: usize| {
+            let mut data = [1u8; 24];
+            data[at] = 0x80;
+            write_holds_minimum(&desc, [1, 1, 0], [2, 2, 2], &data, 4, 3)
+        };
+        let held: Vec<usize> = (0..24).filter(|&at| taken(at)).collect();
+        assert_eq!(held, [0, 1, 4, 5, 12, 13, 16, 17]);
+    }
+
+    /// A copy keeps each level's own texels: a minimum written to one is held by that level alone, a copy of the copy
+    /// holds what it held, and only a write of a level's every texel covers it.
+    #[test]
+    fn a_host_copy_holds_each_levels_texels() {
+        let desc = layered(Format::R8Snorm);
+        for level in 0..3 {
+            let copy = HostCopy::new(&desc);
+            copy.write(&desc, level, [0, 0, 2], [1, 1, 1], &[0x80], 1, 1);
+            let other = HostCopy::new(&desc);
+            other.copy_from(&copy);
+            for (which, copy) in [copy, other].iter().enumerate() {
+                let held = [0, 1, 2].map(|mip| copy.holds_minimum(Format::R8Snorm, mip));
+                assert_eq!(held, [0, 1, 2].map(|mip| mip == level), "{which}");
+                let mut texel = [0];
+                let read = copy.read(&desc, level, [0, 0, 2], [1, 1, 1], &mut texel);
+                assert_eq!((read, texel), (1, [0x80]), "{which}");
+            }
+        }
+        for (mip, extent, whole) in [
+            (0, [4, 4, 3], true),
+            (0, [4, 4, 2], false),
+            (0, [4, 3, 3], false),
+            (0, [3, 4, 3], false),
+            (1, [2, 2, 3], true),
+            (2, [1, 1, 3], true),
+        ] {
+            assert_eq!(
+                covers_level(&desc, mip, [0; 3], extent),
+                whole,
+                "{mip} {extent:?}"
+            );
+        }
+    }
+
+    /// BC4 and BC5 blocks decode into half floats (Direct3D 11.3's formats): of endpoints 255 and 0, index 0 is one,
+    /// index 1 zero and index 2 six sevenths; signed ones reach from -1 to 1, -128 being -1 too.
+    #[test]
+    fn one_and_two_channel_blocks_decode_into_half_floats() {
+        // Texels 0, 1 and 2 have indices 0, 1 and 2 of three bits each, the others index 0.
+        let block = |first: u8, second: u8| [first, second, 0b1000_1000, 0, 0, 0, 0, 0];
+        let half = |v: f32| half::f16::from_f32(v).to_bits().to_le_bytes();
+        let sevenths = |a: f32, b: f32| (6.0 * a + b) / 7.0;
+        for (format, first, second, [a, b]) in [
+            (Format::Bc4RUnorm, 255, 0, [1.0, 0.0]),
+            (Format::Bc4RSnorm, 0x7f, 0x81, [1.0, -1.0]),
+            (Format::Bc4RSnorm, 0x7f, 0x80, [1.0, -1.0]),
+        ] {
+            let mut want = [half(a); 16];
+            want[1] = half(b);
+            want[2] = half(sevenths(a, b));
+            assert_eq!(
+                decode(format, &block(first, second), 1),
+                want.concat(),
+                "{format:?}"
+            );
+        }
+        for (format, red, green, [r, g]) in [
+            (Format::Bc5RgUnorm, 255, 51, [1.0, 0.2]),
+            (Format::Bc5RgSnorm, 0x81, 0x7f, [-1.0, 1.0]),
+        ] {
+            let solid = |v: u8| [v, v, 0, 0, 0, 0, 0, 0];
+            let texel = [half(r), half(g)].concat();
+            let got = decode(format, &[solid(red), solid(green)].concat(), 1);
+            assert_eq!(got, texel.repeat(16), "{format:?}");
+        }
     }
 }

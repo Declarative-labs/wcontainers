@@ -4397,3 +4397,86 @@ fn a_draw_from_another_buffer_enables_no_attribute_again() {
     );
     assert_eq!(c.picture(), [255, 0, 0, 255]);
 }
+
+/// A fence is not done while GL says its sync object has not signalled, and is once GL says it has.
+#[test]
+fn a_fence_is_done_once_gl_says_it_signalled() {
+    let mut b = recorded();
+    let fence = b.submit();
+    let says = |b: &mut Recorded, status: u32| {
+        let mut answers = b.gl.answers.borrow_mut();
+        answers.insert(gles::SYNC_STATUS, status as i32);
+    };
+    says(&mut b, gles::UNSIGNALED);
+    assert!(!b.fence_done(&fence));
+    assert!(!b.fence_done(&fence));
+    says(&mut b, gles::SIGNALED);
+    assert!(b.fence_done(&fence));
+}
+
+/// A write past a level, on either axis, past its layers, or into a level the texture has not, is refused by what
+/// it names and reaches GL in no call; one that ends where the level does is made.
+#[test]
+fn a_region_past_its_level_is_refused() {
+    for (width, height, origin, layer, mip, inside) in [
+        (4, 4, [0, 0], 0, 0, true),
+        (2, 2, [2, 2], 1, 0, true),
+        (2, 2, [0, 0], 1, 1, true),
+        (3, 2, [2, 2], 0, 0, false),
+        (2, 3, [2, 2], 0, 0, false),
+        (4, 4, [0, 0], 2, 0, false),
+        (3, 1, [0, 0], 0, 1, false),
+        (1, 1, [0, 0], 0, 2, false),
+    ] {
+        let mut b = recorded();
+        let t = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Rgba8Unorm,
+                width: 4,
+                height: 4,
+                depth_or_layers: 2,
+                mip_levels: 2,
+                samples: 1,
+                usage: TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+                cube: false,
+                reinterpret: false,
+            })
+            .expect("create_texture");
+        let region = TextureRegion {
+            texture: &t,
+            mip,
+            layer,
+            origin: Origin {
+                x: origin[0],
+                y: origin[1],
+                z: 0,
+            },
+            stencil: false,
+        };
+        let extent = Extent {
+            width,
+            height,
+            depth_or_layers: 1,
+        };
+        let bytes = [7; 4 * 4 * 4];
+        let made = calls_of(&mut b, |b| {
+            b.write_texture(
+                &region,
+                extent,
+                &bytes,
+                4 * width,
+                height,
+                WriteMode::Ordered,
+            );
+        });
+        let what = format!("{width} by {height} at {origin:?} of layer {layer}, level {mip}");
+        assert_eq!(
+            b.last_log().contains("outside its level"),
+            !inside,
+            "{what}"
+        );
+        let written = made.iter().any(|c| c.starts_with("tex_sub_image"));
+        assert_eq!(written, inside, "{what}: {made:?}");
+    }
+}
