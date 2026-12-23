@@ -1,0 +1,292 @@
+//! What the back end still holds once a front destroyed what it made, and while a front changes sizes and offsets.
+//!
+//! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
+
+use super::draw;
+use super::writes::device;
+
+use wcontainers_gpu::{
+    Gpu, Object,
+    draw::{
+        ColorAttachment, DrawCall, DrawRange, EmptyPass, LoadOp, PassDesc, StoreOp, VertexBinding,
+    },
+    error::DeviceStatus,
+    format::Format,
+    resource::{
+        AddressMode, BindingEntry, BindingResource, BorderColor, BufferDesc, BufferRange,
+        BufferUsage, Filter, MapIntent, QueryKind, SamplerDesc, TextureUsage, WriteMode,
+    },
+    shader::{Program, ShaderModule, ShaderStage, StageSet},
+    state::{StepMode, Topology, VertexFormat},
+};
+use wcontainers_gpu_webgpu::WebGpu;
+
+const DRAWN: &str = "
+struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) v: vec4u }
+@group(0) @binding(0) var<uniform> moved: vec4f;
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) v: vec4u) -> O {
+    return O(vec4f(f32(i) * 0.5 - 0.75, 0.0, 0.0, 1.0) + moved, v);
+}
+@fragment fn ps(i: O) -> @location(0) vec4u { return i.v; }
+";
+
+/// How many of each kind of object the back end holds, the blocks and what it made with them.
+fn held(b: &WebGpu) -> Vec<(&'static str, usize)> {
+    let o = &b.objects;
+    let [blends, depth_stencils, rasters, layouts] = b.blocks.held();
+    let (pipelines, program_layouts) = b.caches.held();
+    let (plans, shadows) = b.vertices.held();
+    vec![
+        ("buffers", o.buffers.len()),
+        ("textures", o.textures.len()),
+        ("views", o.views.len()),
+        ("samplers", o.samplers.len()),
+        ("shaders", o.shaders.len()),
+        ("programs", o.programs.len()),
+        ("blends", o.blends.len() + blends),
+        ("depth-stencils", o.depth_stencils.len() + depth_stencils),
+        ("rasters", o.rasters.len() + rasters),
+        ("vertex layouts", o.vertex_layouts.len() + layouts),
+        ("sets", o.sets.len()),
+        ("query sets", o.query_sets.len()),
+        ("read backs", o.readbacks.len()),
+        ("pipelines", pipelines),
+        ("program layouts", program_layouts),
+        ("vertex plans", plans),
+        ("shadows", shadows),
+    ]
+}
+
+/// What a draw of two points of `DRAWN` names, and the objects it is made of.
+struct Drawn {
+    objects: Vec<Object<WebGpu>>,
+    program: <WebGpu as Gpu>::Program,
+    blend: <WebGpu as Gpu>::Blend,
+    depth_stencil: <WebGpu as Gpu>::DepthStencil,
+    raster: <WebGpu as Gpu>::Raster,
+    layout: <WebGpu as Gpu>::VertexLayout,
+    set: <WebGpu as Gpu>::BindingSet,
+    vertices: <WebGpu as Gpu>::Buffer,
+}
+
+impl Drawn {
+    /// `n` makes its blocks and shaders its own.
+    fn new(b: &mut WebGpu, n: u32) -> Drawn {
+        let text = format!("{DRAWN}// {n}");
+        let [vertex, fragment] =
+            [("vs", ShaderStage::Vertex), ("ps", ShaderStage::Fragment)].map(|(entry, stage)| {
+                let module = ShaderModule::from_wgsl(&text, entry, stage).unwrap();
+                b.create_shader(&module).unwrap()
+            });
+        let program = b.create_program(&Program::Render {
+            vertex: &vertex,
+            fragment: Some(&fragment),
+        });
+        let program = program.unwrap();
+        let mut blend = draw::opaque();
+        blend.alpha_to_coverage = false;
+        let blend = b.create_blend(&blend).unwrap();
+        let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+        let raster = b.create_raster(&draw::solid()).unwrap();
+        let layout = b.create_vertex_layout(&draw::layout(
+            &[(4, StepMode::Vertex)],
+            &[(0, 0, VertexFormat::Uint8x3)],
+        ));
+        let layout = layout.unwrap();
+        let vertices = draw::buffer(b, &[7; 2048], BufferUsage::VERTEX).unwrap();
+        let uniforms = b.create_buffer(&BufferDesc {
+            size: 256,
+            usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+            intent: MapIntent::Often,
+        });
+        let uniforms = uniforms.unwrap();
+        b.write_buffer(&uniforms, 0, &[0; 16], WriteMode::Discard);
+        let range = BufferRange {
+            buffer: &uniforms,
+            offset: 0,
+            size: 16,
+        };
+        let set = b.create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::VERTEX,
+            resource: BindingResource::UniformBuffer(range),
+        }]);
+        let set = set.unwrap();
+        Drawn {
+            objects: vec![
+                Object::Shader(vertex),
+                Object::Shader(fragment),
+                Object::Program(program.clone()),
+                Object::Blend(blend.clone()),
+                Object::DepthStencil(depth_stencil.clone()),
+                Object::Raster(raster.clone()),
+                Object::VertexLayout(layout.clone()),
+                Object::Buffer(vertices.clone()),
+                Object::Buffer(uniforms.clone()),
+                Object::BindingSet(set.clone()),
+            ],
+            program,
+            blend,
+            depth_stencil,
+            raster,
+            layout,
+            set,
+            vertices,
+        }
+    }
+
+    fn draw(&self, b: &mut WebGpu, offset: u64) {
+        b.draw(&DrawCall {
+            program: &self.program,
+            blend: &self.blend,
+            depth_stencil: &self.depth_stencil,
+            raster: &self.raster,
+            vertex_layout: &self.layout,
+            bindings: [Some(&self.set), None, None, None],
+            vertex_buffers: &[Some(VertexBinding {
+                buffer: &self.vertices,
+                offset,
+            })],
+            index: None,
+            topology: Topology::PointList,
+            restart: false,
+            viewports: &[],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 2,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+    }
+}
+
+fn cleared<'a>(view: &'a <WebGpu as Gpu>::TextureView) -> PassDesc<'a, WebGpu> {
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([0; 4]),
+        store: StoreOp::Store,
+    });
+    pass
+}
+
+/// Every object made, drawn with and destroyed leaves nothing of itself, nor what the back end made with it; one block
+/// made twice is held until its second is destroyed.
+#[test]
+fn what_is_destroyed_is_held_no_more() {
+    let mut b = device();
+    let before = held(&b);
+    for n in 0..3 {
+        let drawn = Drawn::new(&mut b, n);
+        let usage = TextureUsage::RENDER | TextureUsage::SAMPLE;
+        let (texture, view) = draw::texture_2d(&mut b, Format::Rgba8Uint, 4, 1, usage).unwrap();
+        let sampler = b.create_sampler(&SamplerDesc {
+            min: Filter::Linear,
+            mag: Filter::Linear,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0, 1.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        });
+        let queries = b.create_query_set(QueryKind::OcclusionAny, 1).unwrap();
+        let twice = [
+            Object::Blend(b.create_blend(&draw::opaque()).unwrap()),
+            Object::DepthStencil(b.create_depth_stencil(&draw::no_depth()).unwrap()),
+            Object::Raster(b.create_raster(&draw::solid()).unwrap()),
+        ];
+        let pass = PassDesc {
+            occlusion: Some(&queries),
+            ..cleared(&view)
+        };
+        b.begin_pass(&pass);
+        b.begin_query(0);
+        drawn.draw(&mut b, 4);
+        b.end_query();
+        b.end_pass();
+        let read = b.read_queries(&queries, 0, 1).unwrap();
+        b.wait_read(&read);
+        b.finish_read(read, &mut [0; 8]);
+        for object in twice {
+            b.destroy(object);
+        }
+        let now = held(&b);
+        assert!(
+            now.iter()
+                .zip(&before)
+                .all(|(a, z)| a.1 > z.1 || a.0 == "read backs"),
+            "{now:?}"
+        );
+        for object in drawn.objects.into_iter().chain([
+            Object::Texture(texture),
+            Object::TextureView(view),
+            Object::Sampler(sampler.unwrap()),
+            Object::QuerySet(queries),
+        ]) {
+            b.destroy(object);
+        }
+        b.submit();
+        assert_eq!(held(&b), before, "time {n}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Passes without attachments, targets of a packed format and converted vertex streams of ever other sizes and offsets
+/// each hold no more textures or shadows than their table keeps, and draw as before.
+#[test]
+fn ever_other_sizes_and_offsets_hold_a_few() {
+    let mut b = device();
+    let most = crate::draw::MOST_SIZES;
+    for n in 0..3 * most {
+        let width = 1 + n as u32;
+        b.begin_pass(&PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: Some(EmptyPass {
+                width,
+                height: 2,
+                samples: 1,
+            }),
+            occlusion: None,
+        });
+        b.end_pass();
+        assert_eq!(b.caches.own_targets_held(), 1 + n % most, "empty pass {n}");
+        let (_, view) =
+            draw::texture_2d(&mut b, Format::B5g6r5Unorm, width, 1, TextureUsage::RENDER).unwrap();
+        b.begin_pass(&cleared(&view));
+        b.end_pass();
+        assert_eq!(
+            b.fills.quantise_copies_held(),
+            1 + n % most,
+            "packed target {n}"
+        );
+    }
+    let drawn = Drawn::new(&mut b, 0);
+    let (_, view) =
+        draw::texture_2d(&mut b, Format::Rgba8Uint, 4, 1, TextureUsage::RENDER).unwrap();
+    let most = crate::vertex::MOST_SHADOWS;
+    b.begin_pass(&cleared(&view));
+    for n in 0..most + 10 {
+        drawn.draw(&mut b, 4 * n as u64);
+        assert_eq!(b.vertices.held().1, 1 + n % most, "offset {n}");
+    }
+    // One kept is drawn from again.
+    drawn.draw(&mut b, 4 * most as u64);
+    assert_eq!(b.vertices.held().1, 10);
+    b.end_pass();
+    b.submit();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

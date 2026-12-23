@@ -91,6 +91,19 @@ pub(crate) struct BlockTables {
 
 pub(crate) struct BlockTable<D>(HashMap<D, Weak<Block<D>>>);
 
+#[cfg(test)]
+impl BlockTables {
+    /// How many blend, depth-stencil and raster blocks and vertex layouts are held.
+    pub(crate) fn held(&self) -> [usize; 4] {
+        [
+            self.blends.0.len(),
+            self.depth_stencils.0.len(),
+            self.rasters.0.len(),
+            self.vertex_layouts.0.len(),
+        ]
+    }
+}
+
 /// What one creation holds of a block or a binding set it gives out.
 const ONE_CREATION: u32 = 1;
 
@@ -329,8 +342,12 @@ pub(crate) struct Caches {
         (u64, [BindingLayoutKey; MAX_BINDING_SETS]),
         (wgpu::ComputePipeline, Rc<ProgramLayout>),
     >,
+    /// The targets of passes without attachments, by size and sample count, at most [`MOST_SIZES`].
     own_targets: HashMap<(u32, u32, u32), wgpu::TextureView>,
 }
+
+/// The sizes a table of the back end's own textures keeps, whatever number of them a guest draws at.
+pub(crate) const MOST_SIZES: usize = 8;
 
 impl Caches {
     /// Forgets the layouts and pipelines made with program or block `id`, destroyed.
@@ -356,6 +373,12 @@ impl Caches {
             self.pipelines.len() + self.computes.len(),
             self.layouts.len(),
         )
+    }
+
+    /// How many sizes of passes without attachments hold a target.
+    #[cfg(test)]
+    pub(crate) fn own_targets_held(&self) -> usize {
+        self.own_targets.len()
     }
 
     /// How many bind groups the table holds.
@@ -1171,10 +1194,11 @@ pub(crate) fn begin_pass_impl(gpu: &mut WebGpu, pass: &PassDesc<'_, WebGpu>) {
         targets.samples = e.samples;
         (width, height) = (e.width, e.height);
         let device = &gpu.device;
-        let view = gpu
-            .caches
-            .own_targets
-            .entry((e.width, e.height, e.samples))
+        let own_targets = &mut gpu.caches.own_targets;
+        let key = (e.width, e.height, e.samples);
+        crate::memory::room(own_targets, &key, MOST_SIZES);
+        let view = own_targets
+            .entry(key)
             .or_insert_with(|| {
                 device
                     .create_texture(&wgpu::TextureDescriptor {

@@ -104,6 +104,14 @@ impl Spare {
     }
 }
 
+/// Starts `table` afresh where it holds `most` entries and none at `key`, before one is made there. What work already
+/// recorded uses of the old ones it holds itself.
+pub(crate) fn room<K: Eq + std::hash::Hash, V>(table: &mut HashMap<K, V>, key: &K, most: usize) {
+    if table.len() >= most && !table.contains_key(key) {
+        table.clear();
+    }
+}
+
 /// Storage that renamed buffers or textures gave up, reused once the GPU has finished with it.
 /// Each buffer or texture counts the storage its renames made; destroying it destroys as much of
 /// the pool's storage of its key, so the pool holds no more than its live objects made.

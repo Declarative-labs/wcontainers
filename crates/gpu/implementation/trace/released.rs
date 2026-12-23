@@ -61,6 +61,7 @@ fn each_call_refused<S>(
             Err(e) => assert_eq!(e, GpuError::OutOfMemory, "call {calls}"),
         }
         refused += 1;
+        assert!(refused < 300, "each refusal leaves an object more");
         let kept = b.held().saturating_sub(before) as u32;
         calls = (calls + 1).saturating_sub(2 * kept);
     }
