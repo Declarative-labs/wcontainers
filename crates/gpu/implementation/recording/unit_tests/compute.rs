@@ -1149,6 +1149,45 @@ fn a_dispatch_may_bind_one_buffer_read_only_twice() {
     assert!(r.violations.is_empty(), "{:?}", r.violations);
 }
 
+/// A dispatch may bind one buffer as writable storage twice where the ranges have no byte in common (WebGPU's rule
+/// for writable bindings), whichever comes first; one common byte breaks the rule.
+#[test]
+fn a_dispatch_may_bind_two_apart_ranges_of_one_buffer_writable() {
+    for (first, second, allowed) in [
+        ((0, 256), (256, 64), true),
+        ((256, 64), (0, 256), true),
+        ((0, 260), (256, 64), false),
+        ((256, 64), (0, 260), false),
+        ((256, 64), (256, 64), false),
+    ] {
+        let mut r = full();
+        let out = buffer(&mut r, 512, BufferUsage::STORAGE);
+        let p = compute(&mut r, "ids").unwrap();
+        let entry = |binding, (offset, size)| BindingEntry {
+            binding,
+            stages: StageSet::COMPUTE,
+            resource: BindingResource::StorageBuffer {
+                range: BufferRange {
+                    buffer: &out,
+                    offset,
+                    size,
+                },
+                writable: true,
+            },
+        };
+        let set = r
+            .create_binding_set(&[entry(0, first), entry(1, second)])
+            .unwrap();
+        let ran = dispatch(&mut r, &p, &set, [2, 1, 1]);
+        assert_eq!(ran.is_ok(), allowed, "{first:?} and {second:?}");
+        let broken: &[&str] = match allowed {
+            true => &[],
+            false => &["a dispatch binding a buffer as writable storage and another way"],
+        };
+        assert_eq!(r.violations, broken, "{first:?} and {second:?}");
+    }
+}
+
 #[test]
 fn timestamps_count_the_calls_run_and_keep_to_their_rules() {
     let mut r = full();

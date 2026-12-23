@@ -1737,6 +1737,11 @@ fn rasterise(
                 },
             };
             let flat: Vec<Varying> = verts[provoking].1.clone();
+            // A clip depth from -w to w as the one from 0 to w it is at.
+            let from_zero = |[x, y, z, w]: [f64; 4]| match raster.depth_minus_one {
+                true => [x, y, (z + w) / 2.0, w],
+                false => [x, y, z, w],
+            };
             let polygon: Vec<ClipVertex> = verts
                 .iter()
                 .map(|(pos, vals)| {
@@ -1747,7 +1752,7 @@ fn rasterise(
                             .collect()
                     };
                     ClipVertex {
-                        position: *pos,
+                        position: from_zero(*pos),
                         perspective: pick(Interpolation::Perspective),
                         linear: pick(Interpolation::Linear),
                     }

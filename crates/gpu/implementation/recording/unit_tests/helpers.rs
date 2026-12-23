@@ -1793,10 +1793,10 @@ fn the_occlusion_counter_sums_on_the_gpu_within_its_buffers_usage() {
         Err(GpuError::Invalid("dispatch refused"))
     );
     assert_eq!((k.calls("clear_buffer"), k.calls("dispatch")), (1, 1));
-    // The summing program's first atomic add, into its workgroup's part.
+    // The summing program's workgroup shares its part of the sum.
     assert_eq!(
         k.r.violations,
-        ["statement Atomic { pointer: [31], fun: Add, value: [32], result: Some([33]) }"]
+        ["a program whose workgroup shares memory is not run by the recording back end"]
     );
 }
 

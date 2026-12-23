@@ -739,6 +739,35 @@ fn a_triangle_is_clipped_where_its_depth_passes_w() {
     assert_eq!(red, [1.0, 1.0, 0.0, 0.0]);
 }
 
+/// Under a clip depth from -w to w (OpenGL's) a depth z is stored as (z + 1) / 2 and clipped past -1 and 1: of depth
+/// 1.5 x over a row of four pixels, centred at x = -0.75, -0.25, 0.25 and 0.75, the middle two are drawn, at
+/// 0.3125 and 0.6875.
+#[test]
+fn a_clip_depth_from_minus_one_is_stored_from_zero() {
+    let mut vertices = OVER_ALL;
+    for v in &mut vertices {
+        v[2] = 1.5 * v[0];
+    }
+    let depth = Some(Format::Depth32Float);
+    let mut s = Scene::new((4, 1), Format::Rgba32Float, 1, depth, &vertices);
+    s.with_raster(RasterDesc {
+        depth_minus_one: true,
+        ..raster()
+    });
+    let p = s.program("direct", "white");
+    s.draw(&p, None);
+    s.healthy();
+    let red: Vec<f32> = (0..4).map(|x| s.texel(x, 0)[0]).collect();
+    assert_eq!(red, [0.0, 1.0, 1.0, 0.0]);
+    let depths = s.depths();
+    let words = depths.as_chunks::<4>().0.iter();
+    for (got, want) in words.zip([1.0, 0.3125, 0.6875, 1.0]) {
+        let got = f64::from(f32::from_le_bytes(*got));
+        // Corners are placed on a grid of 1/256 pixel, and a pixel is 0.375 deep.
+        assert!((got - want).abs() < 1e-3, "{got} of {want}");
+    }
+}
+
 /// Positions are divided by w: a triangle given with w 2 (every coordinate doubled) is drawn where
 /// the same one with w 1 is, (0, 0), (2.4, 0) and (0, 2.4) on a 4 by 4 target, which covers the
 /// pixel centres (0.5, 0.5), (1.5, 0.5) and (0.5, 1.5); its depth 0.4 / 2 = 0.2 is written there,

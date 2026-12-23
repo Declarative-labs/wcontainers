@@ -241,6 +241,7 @@ fn full_caps() -> Caps {
             | Features::BASE_VERTEX_INSTANCE
             | Features::INSTANCE_STEP_RATE
             | Features::CLIP_DEPTH_ZERO_ONE
+            | Features::CLIP_DEPTH_MINUS_ONE
             | Features::FRAGMENT_STORAGE_WRITE
             | Features::VERTEX_STORAGE_READ
             | Features::COMPUTE
@@ -1721,14 +1722,16 @@ impl Gpu for Recorder {
             if !desc.depth_clip {
                 return Err(GpuError::Absent(Features::DEPTH_CLAMP));
             }
-            if desc.depth_minus_one {
-                return Err(GpuError::Absent(Features::CLIP_DEPTH_MINUS_ONE));
-            }
+
             let has = self.caps.features;
             let needs = [
                 (
-                    !has.contains(Features::CLIP_DEPTH_ZERO_ONE),
+                    !desc.depth_minus_one && !has.contains(Features::CLIP_DEPTH_ZERO_ONE),
                     Features::CLIP_DEPTH_ZERO_ONE,
+                ),
+                (
+                    desc.depth_minus_one && !has.contains(Features::CLIP_DEPTH_MINUS_ONE),
+                    Features::CLIP_DEPTH_MINUS_ONE,
                 ),
                 (
                     desc.provoking == ProvokingVertex::First

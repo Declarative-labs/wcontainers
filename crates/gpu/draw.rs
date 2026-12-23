@@ -229,7 +229,8 @@ pub struct DrawCall<'a, B: Gpu> {
 }
 
 /// One compute dispatch, outside a pass. Each dispatch is one usage scope (WebGPU's): a buffer it binds
-/// as writable storage it binds no other way. Each count of [`DispatchGroups::Direct`] is at most
+/// as writable storage it binds no other way, and twice as writable storage only where the two ranges have
+/// no byte in common. Each count of [`DispatchGroups::Direct`] is at most
 /// [`crate::caps::Limits::max_dispatch`]; the program's workgroup is at most [`crate::caps::Limits::compute_size`]
 /// on each axis, [`crate::caps::Limits::compute_invocations`] in all, and its workgroup variables at most
 /// [`crate::caps::Limits::compute_workgroup_storage`] bytes.

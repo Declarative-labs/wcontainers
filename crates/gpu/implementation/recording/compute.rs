@@ -16,6 +16,17 @@ use wcontainers_gpu::{caps::*, draw::*, error::*, resource::*, shader::*, *};
 
 type Refusal = Result<String, GpuError>;
 
+/// The bytes of the variables the invocations of a compute program's workgroup share.
+fn workgroup_memory(shader: &ShaderModule, ep: usize) -> u64 {
+    let info = shader.info.get_entry_point(ep);
+    let m = &shader.module;
+    m.global_variables
+        .iter()
+        .filter(|(h, g)| g.space == naga::AddressSpace::WorkGroup && !info[*h].is_empty())
+        .map(|(_, g)| u64::from(m.types[g.ty].inner.size(m.to_ctx())))
+        .sum()
+}
+
 /// Checks a compute program's workgroup against the limits.
 pub(crate) fn workgroup_limits(rec: &Recorder, shader: &ShaderModule) -> Result<(), &'static str> {
     let l = rec.caps().limits;
@@ -26,15 +37,7 @@ pub(crate) fn workgroup_limits(rec: &Recorder, shader: &ShaderModule) -> Result<
     {
         return Err("a workgroup past the compute limits");
     }
-    let info = shader.info.get_entry_point(ep);
-    let m = &shader.module;
-    let storage: u64 = m
-        .global_variables
-        .iter()
-        .filter(|(h, g)| g.space == naga::AddressSpace::WorkGroup && !info[*h].is_empty())
-        .map(|(_, g)| u64::from(m.types[g.ty].inner.size(m.to_ctx())))
-        .sum();
-    if storage > u64::from(l.compute_workgroup_storage) {
+    if workgroup_memory(shader, ep) > u64::from(l.compute_workgroup_storage) {
         return Err("workgroup variables past the limit");
     }
     Ok(())
@@ -66,29 +69,40 @@ pub(crate) fn dispatch_call(
     binding_limits(rec, &call.bindings, call.immediates).map_err(Ok)?;
     let sets = sets_of(rec, &call.bindings).map_err(Ok)?;
     program_bindings(rec, &[&shader], &sets).map_err(Ok)?;
-    // One usage scope: a buffer bound writable is bound no other way.
-    let buffers: Vec<(Id, bool)> = sets
+    // One usage scope: a buffer bound writable is bound no other way, nor writable twice over common bytes.
+    let buffers: Vec<(Id, bool, u64, u64)> = sets
         .iter()
         .flatten()
         .flatten()
         .filter_map(|(_, _, b)| match *b {
             Bound::Buffer {
-                buffer, writable, ..
-            } => Some((buffer, writable)),
+                buffer,
+                offset,
+                size,
+                writable,
+                ..
+            } => Some((buffer, writable, offset, offset + size)),
             _ => None,
         })
         .collect();
-    if buffers
-        .iter()
-        .any(|&(b, w)| w && buffers.iter().filter(|(o, _)| *o == b).count() > 1)
-    {
-        return Err(Ok(
-            "a dispatch binding a buffer as writable storage and another way".into(),
-        ));
+    for (i, &(buffer, writable, start, end)) in buffers.iter().enumerate() {
+        for &(other, also, from, to) in &buffers[..i] {
+            if other == buffer && (writable != also || writable && start < to && from < end) {
+                return Err(Ok(
+                    "a dispatch binding a buffer as writable storage and another way".into(),
+                ));
+            }
+        }
     }
     touch_bound(rec, &sets).map_err(Ok)?;
     let m = &shader.module;
     let ep = entry(&shader).map_err(Ok)?;
+    // Programs run one invocation at a time.
+    if workgroup_memory(&shader, ep) > 0 {
+        return Err(Ok(
+            "a program whose workgroup shares memory is not run by the recording back end".into(),
+        ));
+    }
     let fun = &m.entry_points[ep].function;
     let size = m.entry_points[ep].workgroup_size;
     let writes = RefCell::default();
