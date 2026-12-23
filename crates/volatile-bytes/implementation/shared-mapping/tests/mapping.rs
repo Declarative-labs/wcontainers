@@ -2,6 +2,7 @@
 //! process writes, and every check of a file mapping.
 #![cfg(target_os = "linux")]
 
+use wcontainers_memory_write_logs::memory_writer::MemoryWriter;
 use wcontainers_volatile_bytes::{SharedVolatileBytesMut, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_shared_mapping::{Mapped, SharedMapping};
 
@@ -32,6 +33,7 @@ fn page() -> usize {
 fn copies_across_page_edges_exactly() {
     let page = page();
     let mut whole = anonymous(4 * page);
+    let mut memory_writer = MemoryWriter::new();
     let pattern: Vec<u8> = (0..2 * page).map(|index| (index * 7) as u8 | 1).collect();
     for edge in [page, 2 * page] {
         for count in (1..=65).chain([page - 1, page, page + 1]) {
@@ -39,10 +41,10 @@ fn copies_across_page_edges_exactly() {
                 let start = edge - before;
                 // The bytes copied and 16 on either side, which start as zero and must stay so.
                 let window = (start - 16) as u64;
-                whole.write_at(window, &vec![0; count + 32]);
-                whole.write_at(start as u64, &pattern[..count]);
+                whole.write_at(&mut memory_writer, window, &vec![0; count + 32]);
+                whole.write_at(&mut memory_writer, start as u64, &pattern[..count]);
                 let mut all = vec![0; count + 32];
-                whole.read_at(window, &mut all);
+                whole.read_at(&mut memory_writer, window, &mut all);
                 assert_eq!(all[16..16 + count], pattern[..count], "{count} at {start}");
                 assert!(all[..16].iter().chain(&all[16 + count..]).all(|&byte| byte == 0), "{count} at {start}");
             }
@@ -52,10 +54,11 @@ fn copies_across_page_edges_exactly() {
 
 /// Writes the other party's bytes, each of the two values in turn, until the stop byte is set.
 fn write_until_stopped(memory: &mut SharedMapping) {
+    let mut memory_writer = MemoryWriter::new();
     let mut byte = [0];
     for round in 0.. {
-        memory.write_at(0, &[WRITTEN[round % 2]; OTHER]);
-        memory.read_at(STOP, &mut byte);
+        memory.write_at(&mut memory_writer, 0, &[WRITTEN[round % 2]; OTHER]);
+        memory.read_at(&mut memory_writer, STOP, &mut byte);
         if byte[0] != 0 {
             return;
         }
@@ -65,19 +68,20 @@ fn write_until_stopped(memory: &mut SharedMapping) {
 /// Copies this thread's bytes in and back while the other party writes the bytes before them, checks that each byte of
 /// the other party's it reads holds a value written, and then stops the other party.
 fn copy_while_another_writes(memory: &mut SharedMapping) {
+    let mut memory_writer = MemoryWriter::new();
     let (mut read, mut seen) = (vec![0; OTHER.max(MINE)], [false; 2]);
     for round in 0..ROUNDS {
         let value = 0x10 + (round % 16) as u8;
-        memory.write_at(OTHER as u64, &[value; MINE]);
-        memory.read_at(OTHER as u64, &mut read[..MINE]);
+        memory.write_at(&mut memory_writer, OTHER as u64, &[value; MINE]);
+        memory.read_at(&mut memory_writer, OTHER as u64, &mut read[..MINE]);
         assert!(read[..MINE].iter().all(|&byte| byte == value), "the other party's copies changed this thread's bytes");
-        memory.read_at(0, &mut read[..OTHER]);
+        memory.read_at(&mut memory_writer, 0, &mut read[..OTHER]);
         for &byte in &read[..OTHER] {
             assert!(byte == 0 || WRITTEN.contains(&byte), "{byte:#x} was never written");
             seen.iter_mut().zip(WRITTEN).for_each(|(seen, written)| *seen |= byte == written);
         }
     }
-    memory.write_at(STOP, &[1]);
+    memory.write_at(&mut memory_writer, STOP, &[1]);
     assert_eq!(seen, [true; 2], "the other party's writes were never seen");
 }
 
@@ -142,9 +146,10 @@ mod file {
             .spawn()
             .expect("the other process starts");
         let (deadline, mut first) = (Instant::now() + Duration::from_secs(30), [0]);
-        memory.read(&mut first);
+        let mut memory_writer = MemoryWriter::new();
+        memory.read(&mut memory_writer, &mut first);
         while first[0] == 0 {
-            memory.read(&mut first);
+            memory.read(&mut memory_writer, &mut first);
             assert!(Instant::now() < deadline, "the other process never started");
         }
         copy_while_another_writes(&mut memory);
@@ -196,7 +201,10 @@ mod file {
         assert_eq!(rustix::io::pwrite(&file, &every, 0), Ok(every.len()));
         let offset = page() - 8;
         let mut read = vec![0; page()];
-        map(&file, offset as u64, page()).expect("inside").read(&mut read);
+        map(&file, offset as u64, page()).expect("inside").read(
+            &mut MemoryWriter::new(),
+            &mut read,
+        );
         assert_eq!(read, every[offset..offset + page()]);
     }
 
@@ -206,10 +214,11 @@ mod file {
         let length = 2 * page();
         let file = memory_file(length as u64, SealFlags::SHRINK);
         let mut memory = map(&file, 0, length).expect("inside");
+        let mut memory_writer = MemoryWriter::new();
         let (mut expected, written) = (vec![0; length], [u8::MAX, u8::MAX - 1]);
         for offset in [0, 1, page() - 1, page(), length - 1] {
             let count = written.len().min(length - offset);
-            memory.write_at(offset as u64, &written[..count]);
+            memory.write_at(&mut memory_writer, offset as u64, &written[..count]);
             expected[offset..].iter_mut().zip(written).for_each(|(byte, written)| *byte = written);
             let mut read = vec![0; length];
             assert_eq!(rustix::io::pread(&file, &mut read, 0), Ok(length));

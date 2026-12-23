@@ -3,13 +3,14 @@
 use vstd::prelude::*;
 use wcontainers_interrupter::InterruptFlag;
 use wcontainers_logical_core::TranslationLookasideBuffer;
+use wcontainers_memory::MemoryWriterOf;
 use wcontainers_memory_capability_table::MemoryCapabilityTable;
 use wcontainers_memory_shard::{Access, MemoryShard};
+use wcontainers_memory_write_logs::memory_writer::{MemoryWriter as _, MemoryWriterState};
 use wcontainers_precise_instruction_set::PreciseInstructionSet;
 use wcontainers_processor_architecture::{
     InstructionBehavior, MemoryDelta, ProcessorArchitecture, ProcessorState, RelativeMachineState,
 };
-use wcontainers_volatile_bytes::memory_allocation::MemoryWrite;
 
 verus! {
 
@@ -64,7 +65,7 @@ pub trait Execution<
     >(
         self,
         core: &mut Core,
-        memory_writer: &mut wcontainers_volatile_bytes::memory_writer::MemoryWriter,
+        memory_writer: &mut MemoryWriterOf<Memory>,
         // we have to pass memory in as a parameter since the executed instructions might touch memory directly (as opposed to through a syscall),
         // so the values need to be immediately available.
         memory_capabilities: &MemoryCapabilities,
@@ -83,10 +84,11 @@ pub trait Execution<
                 self.supported_instructions().contains(
                     #[trigger] precise_instruction_set.pinned_behavior(instruction),
                 ),
-        ensures
-            old(memory_writer).writer_logs@.identifiers().submap_of(
-                final(memory_writer).writer_logs@.identifiers(),
+            wcontainers_logical_core::may_access_memory_capabilities(
+                old(memory_writer).writer_state(),
+                *memory_capabilities,
             ),
+        ensures
             final(core).index() == old(core).index(),
             final(core).machine() == old(core).machine(),
             final(core).allocation_log_sequence() == old(core).allocation_log_sequence(),
@@ -98,30 +100,58 @@ pub trait Execution<
             ),
             stopped matches Stop::Interrupt(interrupt_receipt)
                 ==> self.interrupt_flag().was_interrupted(interrupt_receipt),
-            exists|
-                processors: Seq<Architecture::ProcessorState>,
-                write_logs: Seq<Seq<MemoryWrite>>,
-                instruction_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
-                data_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
-            |
-                {
-                    &&& #[trigger] steps(
-                        *precise_instruction_set,
-                        final(core).translation_lookaside_buffer(),
-                        *memory_capabilities,
-                        processors,
-                        instruction_memory,
-                        data_memory,
-                        write_logs,
-                    )
-                    &&& processors[0] == *old(processor_state)
-                    &&& processors.last() == *final(processor_state)
-                    &&& write_logs[0] == old(memory_writer).writer_logs@.write_log_sequence()
-                    &&& write_logs.last() == final(memory_writer).writer_logs@.write_log_sequence()
-                    &&& is_expected_stop::<Architecture, _>(processors, stopped)
-                },
+            executes(
+                *precise_instruction_set,
+                final(core).translation_lookaside_buffer(),
+                *memory_capabilities,
+                *final(processor_state),
+                *old(processor_state),
+                final(memory_writer).writer_state(),
+                old(memory_writer).writer_state(),
+                stopped,
+            ),
         no_unwind
     ;
+}
+
+/// Whether running instructions on the core's copies took the processor and the memory writer from the first states to the last and ended in the stop.
+pub open spec fn executes<
+    Architecture: ProcessorArchitecture,
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+    InterruptReceipt,
+>(
+    precise_instruction_set: impl PreciseInstructionSet<Architecture>,
+    copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+    processor_after: Architecture::ProcessorState,
+    processor_before: Architecture::ProcessorState,
+    writer_after: MemoryWriterState,
+    writer_before: MemoryWriterState,
+    stopped: Stop<InterruptReceipt>,
+) -> bool where Architecture::PreciseInstruction: InstructionBehavior<Architecture> {
+    exists|
+        processors: Seq<Architecture::ProcessorState>,
+        writer_states: Seq<MemoryWriterState>,
+        instruction_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
+        data_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
+    |
+        {
+            &&& #[trigger] steps(
+                precise_instruction_set,
+                copies,
+                memory_capabilities,
+                processors,
+                instruction_memory,
+                data_memory,
+                writer_states,
+            )
+            &&& processors[0] == processor_before
+            &&& processors.last() == processor_after
+            &&& writer_states[0] == writer_before
+            &&& writer_states.last() == writer_after
+            &&& is_expected_stop::<Architecture, _>(processors, stopped)
+        }
 }
 
 /// Whether each processor after the first is the one before it after one instruction, fetched and run on what the core's copies had.
@@ -136,45 +166,65 @@ pub open spec fn steps<
     processors: Seq<Architecture::ProcessorState>,
     instruction_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
     data_memory: Seq<Seq<MemoryDelta<'static, Architecture>>>,
-    write_logs: Seq<Seq<MemoryWrite>>,
+    writer_states: Seq<MemoryWriterState>,
 ) -> bool where Architecture::PreciseInstruction: InstructionBehavior<Architecture> {
-    &&& write_logs.len() == processors.len()
+    &&& writer_states.len() == processors.len()
     &&& forall|index: int|
         0 <= index < processors.len() - 1 ==> {
-            let (processor, log, next_log) = (
-                processors[index],
-                write_logs[index],
-                write_logs[index + 1],
-            );
+            let processor = processors[index];
             let before = RelativeMachineState { processor, memory_mutations: data_memory[index] };
             let after = wcontainers_precise_instruction_set::state_after(
                 precise_instruction_set,
                 before,
                 instruction_memory[index],
             );
-            let stored = after.memory_mutations.skip(data_memory[index].len() as int).map_values(
-                |change: MemoryDelta<'static, Architecture>|
-                    match change {
-                        MemoryDelta::ValueAssignment { start, bytes } => Seq::new(
-                            bytes@.len(),
-                            |offset: int| ((start + offset) as u64, bytes@[offset]),
-                        ),
-                        MemoryDelta::PermissionAssignment { .. } => Seq::empty(),
-                    },
-            ).flatten();
-            let written = next_log.skip(log.len() as int);
-            &&& reads(
-                copies,
-                memory_capabilities,
-                #[trigger] instruction_memory[index],
-                Access::Execute,
-                log,
-            )
-            &&& reads(copies, memory_capabilities, data_memory[index], Access::Read, log)
+            let stored = assigned_bytes(
+                after.memory_mutations.skip(data_memory[index].len() as int),
+            );
+            &&& exists|fetched: MemoryWriterState, loaded: MemoryWriterState|
+                {
+                    &&& reads(
+                        copies,
+                        memory_capabilities,
+                        #[trigger] instruction_memory[index],
+                        Access::Execute,
+                        fetched,
+                        writer_states[index],
+                    )
+                    &&& #[trigger] reads(
+                        copies,
+                        memory_capabilities,
+                        data_memory[index],
+                        Access::Read,
+                        loaded,
+                        fetched,
+                    )
+                    &&& accesses_bytes(
+                        copies,
+                        memory_capabilities,
+                        stored,
+                        Access::Write,
+                        writer_states[index + 1],
+                        loaded,
+                    )
+                }
             &&& forall|earlier_instruction_memory: Seq<_>, earlier_data_memory: Seq<_>|
-                reads(copies, memory_capabilities, earlier_instruction_memory, Access::Execute, log)
-                    && reads(copies, memory_capabilities, earlier_data_memory, Access::Read, log)
-                    ==> wcontainers_precise_instruction_set::state_after(
+                (exists|fetched: MemoryWriterState, loaded: MemoryWriterState|
+                    reads(
+                        copies,
+                        memory_capabilities,
+                        earlier_instruction_memory,
+                        Access::Execute,
+                        fetched,
+                        writer_states[index],
+                    ) && #[trigger] reads(
+                        copies,
+                        memory_capabilities,
+                        earlier_data_memory,
+                        Access::Read,
+                        loaded,
+                        fetched,
+                    )) ==> wcontainers_precise_instruction_set::state_after(
                     precise_instruction_set,
                     RelativeMachineState {
                         processor,
@@ -185,16 +235,6 @@ pub open spec fn steps<
                     processor: processors[index + 1],
                     memory_mutations: earlier_data_memory + after.memory_mutations,
                 }
-            &&& log.is_prefix_of(next_log)
-            &&& written.len() == stored.len()
-            &&& forall|byte: int|
-                0 <= byte < stored.len() ==> wcontainers_logical_core::copy_wrote_value(
-                    copies,
-                    memory_capabilities,
-                    stored[byte].0,
-                    stored[byte].1,
-                    #[trigger] written[byte],
-                )
         }
 }
 
@@ -208,19 +248,13 @@ pub open spec fn reads<
     memory_capabilities: MemoryCapabilities,
     changes: Seq<MemoryDelta<'static, Architecture>>,
     access: Access,
-    write_log: Seq<MemoryWrite>,
+    after: MemoryWriterState,
+    before: MemoryWriterState,
 ) -> bool {
-    forall|index: int|
+    &&& accesses_bytes(copies, memory_capabilities, assigned_bytes(changes), access, after, before)
+    &&& forall|index: int|
         0 <= index < changes.len() ==> match #[trigger] changes[index] {
-            MemoryDelta::ValueAssignment { start, bytes } => forall|offset: int|
-                0 <= offset < bytes@.len() ==> #[trigger] wcontainers_logical_core::copy_read_value(
-                    copies,
-                    memory_capabilities,
-                    (start + offset) as u64,
-                    bytes@[offset],
-                    access,
-                    write_log,
-                ),
+            MemoryDelta::ValueAssignment { .. } => true,
             MemoryDelta::PermissionAssignment { addresses, permission } => exists|
                 any_access: Access,
                 start_in_task: u64,
@@ -238,6 +272,63 @@ pub open spec fn reads<
                     any_access,
                 ) && Architecture::page_permission(shard.permissions) == permission,
         }
+}
+
+/// Whether the memory writer accessed each byte at its address, in order, through a copy the core holds that allows the access.
+pub open spec fn accesses_bytes<
+    Memory: wcontainers_memory::Memory,
+    MemoryCapabilities: MemoryCapabilityTable<Memory>,
+>(
+    copies: TranslationLookasideBuffer<Memory, MemoryCapabilities>,
+    memory_capabilities: MemoryCapabilities,
+    bytes: Seq<(u64, u8)>,
+    access: Access,
+    after: MemoryWriterState,
+    before: MemoryWriterState,
+) -> bool {
+    exists|states: Seq<MemoryWriterState>|
+        {
+            &&& #[trigger] states.len() == bytes.len() + 1
+            &&& states[0] == before
+            &&& states.last() == after
+            &&& forall|index: int|
+                0 <= index < bytes.len() ==> if access is Write {
+                    wcontainers_logical_core::copy_wrote_value(
+                        copies,
+                        memory_capabilities,
+                        bytes[index].0,
+                        bytes[index].1,
+                        #[trigger] states[index + 1],
+                        states[index],
+                    )
+                } else {
+                    wcontainers_logical_core::copy_read_value(
+                        copies,
+                        memory_capabilities,
+                        bytes[index].0,
+                        bytes[index].1,
+                        access,
+                        #[trigger] states[index + 1],
+                        states[index],
+                    )
+                }
+        }
+}
+
+/// The address and value of each byte the changes assign, in order.
+pub open spec fn assigned_bytes<Architecture: ProcessorArchitecture>(
+    changes: Seq<MemoryDelta<'static, Architecture>>,
+) -> Seq<(u64, u8)> {
+    changes.map_values(
+        |change: MemoryDelta<'static, Architecture>|
+            match change {
+                MemoryDelta::ValueAssignment { start, bytes } => Seq::new(
+                    bytes@.len(),
+                    |offset: int| ((start + offset) as u64, bytes@[offset]),
+                ),
+                MemoryDelta::PermissionAssignment { .. } => Seq::empty(),
+            },
+    ).flatten()
 }
 
 /// Whether the stop is the one the processors call for: an exception that the last one holds, or an interrupt with none.

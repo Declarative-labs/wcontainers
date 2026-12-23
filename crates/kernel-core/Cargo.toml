@@ -8,6 +8,7 @@ path = "interface.rs"
 
 [dependencies]
 wcontainers-address-space = { path = "../address-space" }
+wcontainers-core-account = { path = "../core-account" }
 wcontainers-capability-table = { path = "../capability-table" }
 wcontainers-guest-executor = { path = "../guest-executor" }
 wcontainers-interrupter = { path = "../interrupter" }
@@ -17,6 +18,7 @@ wcontainers-machine-owned = { path = "../machine-owned" }
 wcontainers-memory = { path = "../memory" }
 wcontainers-memory-capability-table = { path = "../memory-capability-table" }
 wcontainers-memory-shard = { path = "../memory-shard" }
+wcontainers-memory-write-logs = { path = "../memory-write-logs" }
 wcontainers-precise-instruction-set = { path = "../precise-instruction-set" }
 wcontainers-processor-architecture = { path = "../processor-architecture" }
 wcontainers-processor = { path = "../processor" }

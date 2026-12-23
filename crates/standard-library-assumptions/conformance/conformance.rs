@@ -9,11 +9,8 @@ mod proofs;
 use alloc::boxed::Box;
 use alloc::collections::TryReserveError;
 use alloc::sync::Arc;
-use alloc::task::Wake;
 use alloc::vec::Vec;
 use core::slice::GetDisjointMutError;
-use core::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use core::task::{Context, Waker};
 
 /// The largest slice the checks build, which with one more index past its end covers every case that small arrays reach.
 pub const LONGEST_SLICE: usize = 5;
@@ -158,59 +155,6 @@ where
     }
 }
 
-/// Counts the wakes of the task it stands for.
-struct CountedTask {
-    wakes: AtomicUsize,
-}
-
-impl Wake for CountedTask {
-    fn wake(self: Arc<Self>) {
-        self.wakes.fetch_add(1, SeqCst);
-    }
-}
-
-/// Makes a waker of a counted task, and gives back both.
-fn counted_waker() -> (Waker, Arc<CountedTask>) {
-    let task = Arc::new(CountedTask {
-        wakes: AtomicUsize::new(0),
-    });
-    (Waker::from(task.clone()), task)
-}
-
-/// Checks that the waker a context hands out is the one it was made from.
-pub fn check_context_waker(
-    waker_of: impl for<'context, 'waker> Fn(&'context Context<'waker>) -> &'waker Waker,
-) {
-    let (waker, _task) = counted_waker();
-    let context = Context::from_waker(&waker);
-    let handed_out = waker_of(&context);
-    assert!(
-        handed_out.data() == waker.data() && handed_out.vtable() == waker.vtable(),
-        "the context hands out another waker"
-    );
-}
-
-/// Checks that a waker and its clone wake the same task and that wakers of two tasks do not.
-pub fn check_will_wake(will_wake: impl Fn(&Waker, &Waker) -> bool) {
-    let (first, _first_task) = counted_waker();
-    let (second, _second_task) = counted_waker();
-    assert!(
-        will_wake(&first, &first.clone()),
-        "a clone does not wake the same task"
-    );
-    assert!(
-        !will_wake(&first, &second),
-        "wakers of two tasks wake the same task"
-    );
-}
-
-/// Checks that waking wakes the task once.
-pub fn check_wake(wake: impl Fn(Waker)) {
-    let (waker, task) = counted_waker();
-    wake(waker);
-    assert_eq!(task.wakes.load(SeqCst), 1, "the task was not woken once");
-}
-
 /// Checks that a new vector holds nothing and allocates nothing.
 pub fn check_new_vector(new: impl Fn() -> Vec<u64>) {
     let made = new();
@@ -347,6 +291,18 @@ where
     }
 }
 
+/// Checks that copying between byte slices of equal length leaves the destination equal to the source.
+pub fn check_copy_byte_slice(copy: impl Fn(&mut [u8], &[u8])) {
+    for length in 0..=LONGEST_SLICE {
+        for value in STORED_BYTES {
+            let source: Vec<u8> = (0..length).map(|position| value ^ position as u8).collect();
+            let mut destination: Vec<u8> = source.iter().map(|byte| !byte).collect();
+            copy(&mut destination, &source);
+            assert_eq!(destination, source, "the destination is not the source");
+        }
+    }
+}
+
 /// Checks that reserving leaves the elements and, when it succeeds, holds the additional places; counts successes and failures.
 pub fn check_try_reserve(
     try_reserve: impl Fn(&mut Vec<u64>, usize) -> Result<(), TryReserveError>,
@@ -443,6 +399,13 @@ pub fn check_try_new_box<Value, Error>(
 /// Checks that a new atomic holds the value it was made with.
 pub fn check_new_atomic<Atomic>(make: impl Fn(bool) -> Atomic, load: impl Fn(&Atomic) -> bool) {
     for value in [false, true] {
+        assert_eq!(load(&make(value)), value, "the atomic holds another value");
+    }
+}
+
+/// Checks that a new 64-bit atomic holds the value it was made with.
+pub fn check_new_atomic_u64<Atomic>(make: impl Fn(u64) -> Atomic, load: impl Fn(&Atomic) -> u64) {
+    for value in STORED_VALUES {
         assert_eq!(load(&make(value)), value, "the atomic holds another value");
     }
 }

@@ -1,0 +1,23 @@
+[package]
+name = "wcontainers-memory-write-logs-atomic-invariant"
+description = "The write logs of each allocation as one central record that its caller holds, with their proof."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-memory-write-logs = { path = "../.." }
+wcontainers-machine-owned = { path = "../../../machine-owned" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true

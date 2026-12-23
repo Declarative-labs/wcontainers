@@ -4,7 +4,8 @@ use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_address_space::{AddressSpace, OutOfMemory};
 use wcontainers_capability_table::CapabilityTable;
-use wcontainers_machine_owned::MachineOwned;
+use wcontainers_core_account::{AddressSpaceAccount as _, AllocationAccountingLoc};
+use wcontainers_machine_owned::{MachineIdentifier, MachineOwned};
 
 verus! {
 
@@ -16,27 +17,43 @@ verus! {
 pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwned + CapabilityTable<
     u64,
     <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
-    <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
-    OutOfMemory,
+    Self::AddressSpace,
     PlacementError,
     PlacementError,
     PlacementError,
-    Config = Memory,
 > {
     type AddressSpace: AddressSpace<Memory>;
+
+    /// Makes an empty table for address spaces of the machine and the accounting.
+    #[allow(
+        reviewable::proof_only_argument,
+        reason = "the identity of a machine and of an accounting exist only in proofs"
+    )]
+    fn new(
+        machine: Ghost<MachineIdentifier>,
+        allocation_accounting: Ghost<AllocationAccountingLoc>,
+    ) -> (made: Result<Self, OutOfMemory>) where Self: Sized
+        ensures
+            made matches Ok(table) ==> {
+                &&& table.state() == Map::<
+                    u64,
+                    <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
+                >::empty()
+                &&& table.machine() == machine@
+                &&& table.allocation_accounting() == allocation_accounting@
+            },
+        no_unwind
+    ;
+
+    /// The accounting of allocations in which each of the task's address spaces has its account.
+    spec fn allocation_accounting(&self) -> AllocationAccountingLoc;
 
     proof fn lemma_ensures_on_change(&self, after: &Self)
         requires
             self.ensures_on_change(after),
         ensures
             after.machine() == self.machine(),
-    ;
-
-    proof fn lemma_ensures_on_new(&self, memory: &Memory)
-        requires
-            self.ensures_on_new(memory),
-        ensures
-            self.machine() == memory.machine(),
+            after.allocation_accounting() == self.allocation_accounting(),
     ;
 
     broadcast proof fn lemma_always_true(&self)
@@ -47,24 +64,39 @@ pub trait MemoryCapabilityTable<Memory: wcontainers_memory::Memory>: MachineOwne
                 capability: <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
                 failure: PlacementError,
             |
-                #![trigger self.create_failure_is_applicable(start, capability, failure)]
                 #![trigger self.duplicate_within_failure_is_applicable(start, capability, failure)]
                 #![trigger self.duplicate_from_failure_is_applicable(start, capability, failure)]
-                self.create_failure_is_applicable(start, capability, failure)
-                    || self.duplicate_within_failure_is_applicable(start, capability, failure)
+                self.duplicate_within_failure_is_applicable(start, capability, failure)
                     || self.duplicate_from_failure_is_applicable(start, capability, failure)
                     ==> placement_failure_is_applicable(self.state(), start, capability, failure),
+            forall|start: u64, address_space: Self::AddressSpace, failure: PlacementError|
+             #[trigger]
+                self.create_failure_is_applicable(start, address_space, failure)
+                    ==> placement_failure_is_applicable(
+                    self.state(),
+                    start,
+                    address_space.capability(),
+                    failure,
+                ),
             forall|start: u64| #[trigger]
                 self.state().contains_key(start) ==> self.state().index(start).machine()
                     == self.machine(),
-            forall|
-                start: u64,
-                capability: <Self::AddressSpace as AddressSpace<Memory>>::AddressSpaceCapability,
-            | #[trigger]
-                self.create_requirements(start, capability) == (capability.machine()
-                    == self.machine()),
+            self.configs().dom() == self.state().dom(),
+            forall|start: u64| #[trigger]
+                self.state().contains_key(start) ==> {
+                    &&& self.configs().index(start).config.capability() == self.state().index(start)
+                    &&& self.configs().index(start).config.account().accounting()
+                        == self.allocation_accounting()
+                },
+            forall|start: u64, address_space: Self::AddressSpace| #[trigger]
+                self.create_requirements(start, address_space) == {
+                    &&& address_space.machine() == self.machine()
+                    &&& address_space.account().accounting() == self.allocation_accounting()
+                    &&& address_space.is_accounted_for()
+                },
             forall|other: &Self| #[trigger]
-                self.duplicate_from_requirements(other) == (other.machine() == self.machine()),
+                self.duplicate_from_requirements(other) == (other.machine() == self.machine()
+                    && other.allocation_accounting() == self.allocation_accounting()),
     ;
 
     proof fn lemma_ensures_on_duplicate(

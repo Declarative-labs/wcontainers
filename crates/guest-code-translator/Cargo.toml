@@ -10,6 +10,7 @@ path = "interface.rs"
 thiserror = { version = "2.0.21", default-features = false }
 wcontainers-byte-array-ref = { path = "../byte-array-ref" }
 wcontainers-memory-shard = { path = "../memory-shard" }
+wcontainers-memory-write-logs = { path = "../memory-write-logs" }
 wcontainers-precise-instruction-set = { path = "../precise-instruction-set" }
 wcontainers-processor-architecture = { path = "../processor-architecture" }
 wcontainers-sink = { path = "../sink" }

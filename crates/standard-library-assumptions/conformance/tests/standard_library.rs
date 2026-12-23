@@ -3,14 +3,14 @@ use std::alloc::AllocError;
 use std::collections::TryReserveError;
 use std::slice::GetDisjointMutError;
 use std::sync::Arc;
-use std::task::Waker;
 
-use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate};
+use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate, AtomicU64};
 use vstd::prelude::*;
 use wcontainers_standard_library_assumptions::{
-    fill_array, insert_within_capacity_vector, new_ghost_atomic_bool, new_vector, pop_vector,
-    remove_vector, swap_remove_vector, try_new_arc_ghost_atomic_bool, try_new_box, try_push_vector,
-    try_reserve_vector, try_resize_byte_vector,
+    copy_byte_slice, fill_array, insert_within_capacity_vector, new_ghost_atomic_bool,
+    new_ghost_atomic_u64, new_vector, pop_vector, remove_vector, swap_remove_vector, try_new_arc,
+    try_new_arc_ghost_atomic_bool, try_new_box, try_push_vector, try_reserve_vector,
+    try_resize_byte_vector,
 };
 use wcontainers_standard_library_assumptions_conformance as suite;
 
@@ -31,6 +31,19 @@ fn make_atomic(value: bool) -> CheckedAtomic {
 }
 
 fn load_atomic(atomic: &CheckedAtomic) -> bool {
+    atomic.load()
+}
+
+impl AtomicInvariantPredicate<(), u64, ()> for AnyValue {}
+
+/// The atomic that `new_ghost_atomic_u64` makes for the checks, under an invariant that every value meets.
+type CheckedAtomicU64 = AtomicU64<(), (), AnyValue>;
+
+fn make_atomic_u64(value: u64) -> CheckedAtomicU64 {
+    new_ghost_atomic_u64::<(), (), AnyValue>(Ghost::assume_new(), value, Tracked::assume_new())
+}
+
+fn load_atomic_u64(atomic: &CheckedAtomicU64) -> u64 {
     atomic.load()
 }
 
@@ -104,39 +117,6 @@ fn map_of_references_hands_back_the_same_places() {
     *y = 20;
     *z = 30;
     assert_eq!(storage, [Some(10), Some(20), Some(30)]);
-}
-
-#[test]
-fn context_hands_out_its_waker() {
-    suite::check_context_waker(|context| context.waker());
-}
-
-#[test]
-#[should_panic(expected = "the context hands out another waker")]
-fn context_waker_check_refuses_a_stand_in_that_hands_out_another() {
-    suite::check_context_waker(|_| Waker::noop());
-}
-
-#[test]
-fn will_wake_tells_the_same_task() {
-    suite::check_will_wake(Waker::will_wake);
-}
-
-#[test]
-#[should_panic(expected = "wakers of two tasks wake the same task")]
-fn will_wake_check_refuses_a_stand_in_that_always_agrees() {
-    suite::check_will_wake(|_, _| true);
-}
-
-#[test]
-fn wake_wakes_once() {
-    suite::check_wake(Waker::wake);
-}
-
-#[test]
-#[should_panic(expected = "the task was not woken once")]
-fn wake_check_refuses_a_stand_in_that_drops_the_waker() {
-    suite::check_wake(drop);
 }
 
 #[test]
@@ -218,6 +198,20 @@ fn fill_array_fills_every_element() {
 fn fill_array_check_refuses_a_stand_in_that_counts() {
     suite::check_fill_array::<ARRAY_LENGTH, _>(|value| {
         std::array::from_fn(|index| value ^ index as u64)
+    });
+}
+
+#[test]
+fn copy_byte_slice_copies_every_byte() {
+    suite::check_copy_byte_slice(copy_byte_slice);
+}
+
+#[test]
+#[should_panic(expected = "the destination is not the source")]
+fn copy_byte_slice_check_refuses_a_stand_in_that_leaves_the_last_byte() {
+    suite::check_copy_byte_slice(|destination, source| {
+        let copied = source.len().saturating_sub(1);
+        destination[..copied].copy_from_slice(&source[..copied]);
     });
 }
 
@@ -309,6 +303,22 @@ fn new_ghost_atomic_bool_holds_the_value() {
 #[should_panic(expected = "the atomic holds another value")]
 fn new_ghost_atomic_bool_check_refuses_a_stand_in_with_the_other_value() {
     suite::check_new_atomic(|value: bool| make_atomic(!value), load_atomic);
+}
+
+#[test]
+fn new_ghost_atomic_u64_holds_the_value() {
+    suite::check_new_atomic_u64(make_atomic_u64, load_atomic_u64);
+}
+
+#[test]
+#[should_panic(expected = "the atomic holds another value")]
+fn new_ghost_atomic_u64_check_refuses_a_stand_in_with_another_value() {
+    suite::check_new_atomic_u64(|value: u64| make_atomic_u64(value ^ 1), load_atomic_u64);
+}
+
+#[test]
+fn try_new_arc_shares_the_value() {
+    suite::check_try_new_arc(make_atomic, load_atomic, try_new_arc);
 }
 
 #[test]

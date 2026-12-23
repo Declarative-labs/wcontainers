@@ -33,10 +33,12 @@ impl ByteSource for VecDeque<u8> {
         Ok(count)
     }
 
-    fn read_volatile(&mut self, into: &mut impl VolatileBytesMut, into_offset: u64) -> Result<
-        u64,
-        BoundedSourceError<Infallible>,
-    > {
+    fn read_volatile<Bytes: VolatileBytesMut>(
+        &mut self,
+        into: &mut Bytes,
+        memory_writer: &mut Bytes::MemoryWriter,
+        into_offset: u64,
+    ) -> Result<u64, BoundedSourceError<Infallible>> {
         if self.is_empty() {
             return Err(BoundedSourceError::Empty);
         }
@@ -47,14 +49,18 @@ impl ByteSource for VecDeque<u8> {
         } else {
             length as usize
         };
-        into.write_at(into_offset, &front[..from_front]);
+        into.write_at(memory_writer, into_offset, &front[..from_front]);
         let room = length - from_front as u64;
         let from_back = if back.len() as u64 <= room {
             back.len()
         } else {
             room as usize
         };
-        into.write_at(into_offset + from_front as u64, &back[..from_back]);
+        into.write_at(
+            memory_writer,
+            into_offset + from_front as u64,
+            &back[..from_back],
+        );
         let count = from_front + from_back;
         self.drain(..count);
         Ok(count as u64)
@@ -65,7 +71,9 @@ impl ByteSource for VecDeque<u8> {
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
-    use core::cell::RefCell;
+    use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
+    use wcontainers_volatile_bytes::VolatileBytes;
+    use wcontainers_volatile_bytes_exclusive_slice::ExclusiveSlice;
 
     use super::*;
 
@@ -74,8 +82,13 @@ mod tests {
         let bytes = b"queued bytes";
         let mut queue = VecDeque::from(*bytes);
         let mut buffer = [u8::MIN; size_of::<u64>()];
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
-            queue.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
+            queue.read_volatile(
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
+                u64::MIN,
+            ),
             Ok(size_of::<u64>() as u64)
         );
         assert_eq!(buffer, bytes[..buffer.len()]);
@@ -92,8 +105,13 @@ mod tests {
         queue.extend(&bytes[..moved]);
         let held: Vec<u8> = queue.iter().copied().collect();
         let mut buffer = [u8::MIN; b"queued bytes".len()];
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
-            queue.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
+            queue.read_volatile(
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
+                u64::MIN,
+            ),
             Ok(bytes.len() as u64)
         );
         assert_eq!(buffer, held.as_slice());
@@ -104,13 +122,22 @@ mod tests {
     fn an_empty_queue_is_empty_until_its_holder_pushes_into_volatile_bytes() {
         let mut queue = VecDeque::new();
         let mut buffer = [u8::MIN; size_of::<u64>()];
+        let mut memory_writer = <ExclusiveSlice as VolatileBytes>::MemoryWriter::new();
         assert_eq!(
-            queue.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
+            queue.read_volatile(
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
+                u64::MIN,
+            ),
             Err(BoundedSourceError::Empty)
         );
         queue.push_back(u8::MAX);
         assert_eq!(
-            queue.read_volatile(&mut RefCell::new(&mut buffer[..]), u64::MIN),
+            queue.read_volatile(
+                &mut ExclusiveSlice::new(&mut buffer[..], &mut memory_writer),
+                &mut memory_writer,
+                u64::MIN,
+            ),
             Ok(size_of::<u8>() as u64)
         );
     }

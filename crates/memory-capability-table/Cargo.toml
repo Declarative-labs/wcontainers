@@ -8,6 +8,7 @@ path = "interface.rs"
 
 [dependencies]
 wcontainers-address-space = { path = "../address-space" }
+wcontainers-core-account = { path = "../core-account" }
 wcontainers-capability-table = { path = "../capability-table" }
 wcontainers-machine-owned = { path = "../machine-owned" }
 wcontainers-memory = { path = "../memory" }

@@ -10,7 +10,7 @@ build.
 
 ## The unsafe item (1)
 
-1. implementation.rs:89, in `new`, the one call to `PointerAndLength::new` with the map's address and length. Rests
+1. implementation.rs:92, in `new`, the one call to `PointerAndLength::new` with the map's address and length. Rests
    on: the `Arc` keeps the bytes mapped while any view lives; a `Mapped` is made only by `anonymous` or by `file`,
    both readable and writable, with a private field so no reference over it is formed; `file`'s checks run in this
    order: length and offset, the shrink seal, not huge pages, then the size.
@@ -23,6 +23,11 @@ build.
 - memmap2: `MmapRaw` keeps the range mapped until it drops, hands out only an address, and returns the address of the
   offset asked.
 - No code in this process breaks I/O safety between `file`'s checks and the mapping.
+- The clauses of the bytes traits on the memory writer, who may write the bytes and what value each byte ever had:
+  every such operation forwards to `PointerBytes`, where they are assumed (crates/memory-write-logs/README.md, items
+  2, 11 and 12).
+- That its bytes are `Coherent`: the mapping is ordinary memory with the one cached memory type
+  (crates/memory-write-logs/README.md, item 11).
 
 ## Running
 

@@ -14,4 +14,7 @@ pub trait MachineOwned {
 /// We cannot verify that ownership exclusivity, so that property is a trusted assumption that implementations must uphold.
 pub ghost struct MachineIdentifier(pub vstd::tokens::InstanceId);
 
+/// The number that identifies one logical core of a machine, which exec code passes as a `u64` of the same value.
+pub type CoreIndex = nat;
+
 } // verus!

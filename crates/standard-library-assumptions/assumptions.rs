@@ -19,7 +19,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::alloc::AllocError;
 
-use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate};
+use vstd::atomic_ghost::{AtomicBool, AtomicInvariantPredicate, AtomicU64};
 use vstd::prelude::*;
 #[allow(
     unused_imports,
@@ -130,32 +130,6 @@ pub assume_specification<T, const N: usize, F: FnMut(T) -> U, U>[ <[T; N]>::map:
             0 <= i < N ==> call_ensures(f, (array@[i],), mapped@[i]),
 ;
 
-// VERUS: no description of `core::task::Waker` in vstd yet, so the type is named to Verus here.
-#[verifier::external_type_specification]
-#[verifier::external_body]
-#[allow(dead_code, reason = "only Verus reads the type, and no code reads its field")]
-pub struct ExWaker(core::task::Waker);
-
-// VERUS: no description of `core::task::Context::waker` in vstd yet, so it is assumed here with no clause.
-#[allow(unsafe_code, reason = "the standard library's own promise for `waker`")]
-pub assume_specification<'a>[ core::task::Context::<'a>::waker ](
-    context: &core::task::Context<'a>,
-) -> &'a core::task::Waker
-;
-
-// VERUS: no description of `core::task::Waker::will_wake` in vstd yet, so it is assumed here with no clause.
-#[allow(unsafe_code, reason = "the standard library's own promise for `will_wake`")]
-pub assume_specification[ core::task::Waker::will_wake ](
-    waker: &core::task::Waker,
-    other: &core::task::Waker,
-) -> bool
-;
-
-// VERUS: no description of `core::task::Waker::wake` in vstd yet, so it is assumed here with no clause.
-#[allow(unsafe_code, reason = "the standard library's own promise for `wake`")]
-pub assume_specification[ core::task::Waker::wake ](waker: core::task::Waker)
-;
-
 // VERUS: no description of `core::alloc::AllocError` in vstd yet, so the type is named to Verus here.
 #[verifier::external_type_specification]
 #[allow(dead_code, reason = "only Verus reads the type, and no code reads its field")]
@@ -259,6 +233,20 @@ pub fn fill_array<T: Copy, const N: usize>(value: T) -> (filled: [T; N])
     no_unwind
 {
     core::array::from_fn(|_| value)
+}
+
+// TODO: remove once vstd describes `<[T]>::copy_from_slice` of equal lengths as never unwinding.
+// It panics only when the lengths differ: https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/slice/mod.rs#L4337-L4343 and
+// https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/slice/mod.rs#L5580-L5605
+#[verifier::external_body]
+pub fn copy_byte_slice(destination: &mut [u8], source: &[u8])
+    requires
+        old(destination)@.len() == source@.len(),
+    ensures
+        final(destination)@ == source@,
+    no_unwind
+{
+    destination.copy_from_slice(source)
 }
 
 // TODO: remove once vstd describes `Vec::try_reserve` as never unwinding.
@@ -382,6 +370,40 @@ pub fn try_new_arc_ghost_atomic_bool<K, G, Pred>(atomic: AtomicBool<K, G, Pred>)
     no_unwind
 {
     Arc::try_new(atomic)
+}
+
+#[allow(
+    reviewable::proof_only_argument,
+    reason = "it wraps `AtomicU64::new` of `vstd::atomic_ghost`, which takes these two arguments"
+)]
+// TODO: remove once vstd describes `AtomicU64::new` of `vstd::atomic_ghost` as never unwinding.
+// It only reinterprets the value: https://github.com/rust-lang/rust/blob/1.100.1/library/core/src/sync/atomic.rs#L2882-L2886
+// and https://github.com/verus-lang/verus/blob/8cf39addb58a5914106526213deaec0853052174/source/vstd/atomic_ghost.rs#L72-L88
+#[verifier::external_body]
+pub fn new_ghost_atomic_u64<K, G, Pred: AtomicInvariantPredicate<K, u64, G>>(
+    Ghost(constant): Ghost<K>,
+    value: u64,
+    Tracked(ghost_value): Tracked<G>,
+) -> (made: AtomicU64<K, G, Pred>)
+    requires
+        Pred::atomic_inv(constant, value, ghost_value),
+    ensures
+        made.well_formed() && made.constant() == constant,
+    no_unwind
+{
+    AtomicU64::new(Ghost(constant), value, Tracked(ghost_value))
+}
+
+// TODO: remove once vstd describes `Arc::try_new`; `Arc::new` is never assumed, because it hides the allocation's failure in a panic.
+// It returns the allocation's failure: https://github.com/rust-lang/rust/blob/1.100.1/library/alloc/src/sync.rs#L612-L622
+// It drops the value it was given when it fails, so a caller gives it only a value whose drop runs no code.
+#[verifier::external_body]
+pub fn try_new_arc<T>(value: T) -> (made: Result<Arc<T>, AllocError>)
+    ensures
+        made matches Ok(common) ==> *common == value,
+    no_unwind
+{
+    Arc::try_new(value)
 }
 
 } // verus!

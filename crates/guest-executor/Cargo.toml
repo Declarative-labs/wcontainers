@@ -11,6 +11,7 @@ wcontainers-interrupter = { path = "../interrupter" }
 wcontainers-memory = { path = "../memory" }
 wcontainers-memory-capability-table = { path = "../memory-capability-table" }
 wcontainers-memory-shard = { path = "../memory-shard" }
+wcontainers-memory-write-logs = { path = "../memory-write-logs" }
 wcontainers-logical-core = { path = "../logical-core" }
 wcontainers-precise-instruction-set = { path = "../precise-instruction-set" }
 wcontainers-processor-architecture = { path = "../processor-architecture" }
