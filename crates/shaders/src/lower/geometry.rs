@@ -1339,8 +1339,10 @@ impl GeometryPass<'_> {
             };
             let v = b.select(is_strip, along, list);
             let r = b.add(instance_first, v);
+            // Unlisted, the list may be a stand-in of its header alone: its first word is read then.
             let header = b.u32(stage::tess::INDEX_HEADER);
             let at = b.add(header, list);
+            let at = b.select(is_listed, at, zero);
             let l = b.global(state.list());
             let p = b.at(l, at);
             let listed_r = b.load(p);
@@ -1359,6 +1361,7 @@ impl GeometryPass<'_> {
                 Some(first),
             ) => {
                 let points = b.global(points);
+                let first = b.select(is_listed, first, zero);
                 let p = b.at(points, first);
                 let point = b.load(p);
                 let patch = b.field(point, super::hull::POINT_PRIMITIVE);
