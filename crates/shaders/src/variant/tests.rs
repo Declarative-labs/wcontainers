@@ -1931,3 +1931,44 @@ fn an_axis_below_zero_is_mirrored_by_its_own_mode() {
         assert_eq!(coordinate.floats(), want, "{mirrored:03b}");
     }
 }
+
+/// A multisampled array split into its layers, its loads clamped, reads the layer and sample each load names, at
+/// whichever slot it has, and nothing below its clamp.
+#[test]
+fn a_clamped_load_of_a_split_texture_is_a_program_at_any_slot() {
+    for slot in [0u32, 3, 40, 100] {
+        let first = SLOT_KINDS[SlotKind::Texture as usize].first_binding;
+        let text = format!(
+            "@group(1) @binding({}) var t: texture_multisampled_2d<f32>;
+             @fragment fn main() -> @location(0) vec4<f32> {{ return textureLoad(t, vec2<i32>(1), 1); }}",
+            first + slot
+        );
+        let mut program = program(ShaderStage::Fragment, &[], &text).arrayed_and_multisampled();
+        // Its layer is the number its sample is.
+        let loads = &mut program.module.entry_points[0].function.expressions;
+        for (_, e) in loads.iter_mut() {
+            if let Expression::ImageLoad {
+                array_index,
+                sample,
+                ..
+            } = e
+            {
+                *array_index = *sample;
+            }
+        }
+        let program = program.rewritten(&VariantKey {
+            texture_layers: alloc::vec![(slot, 2)],
+            min_lod_clamped: 1 << slot,
+            ..Default::default()
+        });
+        crate::validate(&program.module).unwrap_or_else(|e| panic!("slot {slot}: {e}"));
+        let mut globals = program.module.global_variables.iter();
+        let layers = globals.by_ref().filter(|(_, g)| {
+            matches!(
+                program.module.types[g.ty].inner,
+                TypeInner::Image { arrayed: false, .. }
+            )
+        });
+        assert_eq!(layers.count(), 2, "slot {slot}: a variable a layer");
+    }
+}

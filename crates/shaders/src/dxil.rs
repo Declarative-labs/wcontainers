@@ -1946,6 +1946,46 @@ mod tests {
         crate::validate(&module).expect("the module validates");
     }
 
+    /// A packed half keeps its float's sign and size; a finite float past the range is the range's end on its side, an
+    /// infinity stays one, and a not-a-number is one.
+    #[test]
+    fn a_packed_half_keeps_its_sign_and_size() {
+        use crate::evaluator::{End, Machine, f};
+        let mut m = naga::front::wgsl::parse_str(
+            "@fragment fn main(@location(0) a: f32, @location(1) b: f32) -> @location(0) u32 {
+                 return pack2x16float(vec2<f32>(a, b));
+             }",
+        )
+        .expect("parses");
+        direct3d_conversions(&mut m).expect("converted");
+        let packed = |v: f32| {
+            let mut machine = Machine::new(&m);
+            let End::Returned(Some(got)) = machine.enter(alloc::vec![f(v), f(-v)]) else {
+                panic!("a word")
+            };
+            got.bits()
+        };
+        for (v, half) in [
+            (0.0f32, 0x0000),
+            (0.5, 0x3800),
+            (1.0, 0x3c00),
+            (1.5, 0x3e00),
+            (2.0, 0x4000),
+            (1000.0, 0x63d0),
+            (2048.0, 0x6800),
+            (65504.0, 0x7bff),
+            (65519.0, 0x7bff),
+            (70000.0, 0x7bff),
+            (f32::MAX, 0x7bff),
+            (f32::INFINITY, 0x7c00),
+        ] {
+            assert_eq!(packed(v), (half | 0x8000) << 16 | half, "{v}");
+        }
+        for half in [packed(f32::NAN) & 0xffff, packed(f32::NAN) >> 16] {
+            assert!(half & 0x7c00 == 0x7c00 && half & 0x3ff != 0, "{half:#x}");
+        }
+    }
+
     /// Whether a pixel is a helper is its coverage at the start, and true from a discard on, in a function the entry point
     /// calls as in itself.
     #[test]

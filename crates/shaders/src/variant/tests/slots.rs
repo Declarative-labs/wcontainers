@@ -297,3 +297,36 @@ fn the_storage_texture_named_goes_through_a_buffer() {
         assert_eq!(machine.textures, [stored], "{named} beside {other}");
     }
 }
+
+/// A storage texture named to go through a buffer without a format of its own is refused by name, whichever slot it has;
+/// one the key does not name keeps its texture.
+#[test]
+fn a_storage_texture_named_without_its_format_is_refused() {
+    for named in [0, 5, 31, 32, 40, 63] {
+        for slot in [named, named ^ 1, (named + 32) % 64] {
+            let at = binding(SlotKind::Storage, slot);
+            let mut program = program(
+                ShaderStage::Compute,
+                &[],
+                &format!(
+                    "@group(0) @binding({at}) var a: texture_storage_2d<r32uint, write>;
+                     @compute @workgroup_size(1) fn main() {{ textureStore(a, vec2<u32>(2u, 1u), vec4<u32>(7u)); }}"
+                ),
+            );
+            let key = VariantKey {
+                texels_through_buffer: 1 << named,
+                ..Default::default()
+            };
+            let Program {
+                module, reflection, ..
+            } = &mut program;
+            let done =
+                crate::common::storage_textures(module, &key, ShaderStage::Compute, reflection);
+            let want = match slot == named {
+                true => Err(crate::ConvertError::Unsupported("StorageFormat")),
+                false => Ok(()),
+            };
+            assert_eq!(done.map(|_| ()), want, "slot {slot} where {named} is named");
+        }
+    }
+}
