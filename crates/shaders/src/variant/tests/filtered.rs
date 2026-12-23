@@ -8,7 +8,7 @@ use wcontainers_gpu::resource::AddressMode;
 const SIZE: [u32; 3] = [16, 8, 4];
 const LEVELS: u32 = 5;
 
-/// A sampler's state, border colour and bias, the view's components and its clamp: `linear` filters where a
+/// A sampler's state, border colour and bias, the view's components (a bit each from red) and its clamp: `linear` filters where a
 /// sample is minified, `magnified_linear` where it is magnified.
 #[derive(Clone, Copy, Debug)]
 struct State {
@@ -33,7 +33,7 @@ const PLAIN: State = State {
     modes: [AddressMode::Clamp; 3],
     range: [0.0, 100.0],
     border: [0.25, 0.5, 0.75, 0.125],
-    components: 4,
+    components: 0b1111,
     bias: 0.0,
     min_lod: 0.0,
     levels: LEVELS,
@@ -62,9 +62,7 @@ fn helper_value(state: &State, slot: u32, value: HelperValue) -> Value {
             ])
         }
         HelperValue::BorderColor { sampler: S } => vec4(state.border),
-        HelperValue::TextureComponents { texture } if texture == slot => {
-            u((1 << state.components) - 1)
-        }
+        HelperValue::TextureComponents { texture } if texture == slot => u(state.components),
         HelperValue::LodBias { sampler: S } => f(state.bias),
         HelperValue::MinLod { texture } if texture == slot => {
             parts(u, &[state.min_lod.to_bits(), state.levels])
@@ -429,7 +427,7 @@ const MODES: [AddressMode; 5] = [
 #[test]
 fn a_linear_sample_weighs_the_texels_around_it() {
     for (across, down) in MODES.into_iter().zip(MODES.into_iter().cycle().skip(2)) {
-        for components in [1, 2, 4] {
+        for components in [0b0001, 0b0011, 0b0111, 0b1000, 0b1111] {
             let state = State {
                 magnified_linear: true,
                 // A texture of two axes has none for the third mode.
@@ -438,7 +436,7 @@ fn a_linear_sample_weighs_the_texels_around_it() {
                 ..PLAIN
             };
             let border: [f32; 4] = core::array::from_fn(|c| match c {
-                c if (c as u32) < components => state.border[c],
+                c if components >> c & 1 != 0 => state.border[c],
                 3 => 1.0,
                 _ => 0.0,
             });
@@ -449,6 +447,8 @@ fn a_linear_sample_weighs_the_texels_around_it() {
                 [-3.5, 9.25],
                 [16.25, -1.75],
                 [30.5, 17.0],
+                // Past what 256ths of a texel and a 257th's tell apart by one.
+                [300.25, -259.5],
             ] {
                 // The place in texels, from the texture's corner.
                 let (left, top) = (f32::floor(x - 0.5), f32::floor(y - 0.5));
@@ -612,7 +612,12 @@ fn an_anisotropic_sample_spreads_its_taps_along_the_longer_gradient() {
         // As many as the sampler allows, of a footprint of four.
         (along, across, 2, 2, 2),
         (across, along, 2, 2, 2),
-        // Eight allowed taps of nine.
+        // A footprint that is no whole number of times as long as wide takes one tap more
+        // (`EXT_texture_filter_anisotropic`: N = min(ceil(Pmax / Pmin), maxAniso), log2(Pmax / N)).
+        ([6.0, 0.0], [0.0, 4.0], 16, 2, 2),
+        ([12.0, 0.0], [0.0, 5.0], 16, 3, 2),
+        // One narrower than a texel, magnified.
+        ([4.0, 0.0], [0.0, 0.5], 8, 8, 0),
         ([18.0, 0.0], [0.0, 2.0], 9, 9, 1),
         // A sampler without anisotropy, and a footprint with no width: one tap of the longer.
         (along, across, 1, 1, 3),
@@ -774,4 +779,103 @@ fn a_comparison_has_no_border_in_the_program() {
         }),
         None
     );
+}
+
+/// A linear sample of a volume weighs the eight texels around its place, and one of a layered texture the four of its
+/// layer, each axis found by its own address mode, moved by the texel offset.
+#[test]
+fn a_linear_sample_of_a_volume_weighs_eight_texels() {
+    let modes = [
+        AddressMode::Repeat,
+        AddressMode::Mirror,
+        AddressMode::Border,
+    ];
+    let turned = [
+        modes,
+        [modes[1], modes[2], modes[0]],
+        [modes[2], modes[0], modes[1]],
+    ];
+    for modes in turned {
+        let state = State {
+            linear: true,
+            magnified_linear: true,
+            modes,
+            ..PLAIN
+        };
+        for (place, offset) in [
+            ([4.75f32, 3.25, 2.5], [0, 0, 0]),
+            ([0.25, 7.75, 3.75], [1, 2, -3]),
+            ([15.75, -0.25, -0.5], [-2, 1, 3]),
+            ([-3.5, 9.25, 6.25], [0, -4, 0]),
+        ] {
+            for (level, sizes) in [(0, [16, 8, 4]), (1, [8, 4, 2])] {
+                // The place in texels of the level, half a texel in from the first centre.
+                let at: [f32; 3] = core::array::from_fn(|k| place[k] - 0.5);
+                let mut want = [0.0f32; 4];
+                for corner in 0..8 {
+                    let mut weight = 1.0;
+                    let mut texel_at = [Some(0); 3];
+                    for k in 0..3 {
+                        let past = corner >> k & 1;
+                        let part = at[k] - at[k].floor();
+                        weight *= if past == 1 { part } else { 1.0 - part };
+                        let i = at[k].floor() as i32 + past + offset[k];
+                        texel_at[k] = addressed(i, sizes[k], modes[k]);
+                    }
+                    let colour = match texel_at {
+                        [Some(x), Some(y), Some(z)] => texel([x, y, z], level),
+                        _ => state.border,
+                    };
+                    for (sum, c) in want.iter_mut().zip(colour) {
+                        *sum += weight * c;
+                    }
+                }
+                let [x, y, z] = core::array::from_fn(|k| place[k] / sizes[k] as f32);
+                let [i, j, k] = offset;
+                let value = format!(
+                    "textureSampleLevel(volume, s, vec3<f32>({x:?}, {y:?}, {z:?}), {level}.0, vec3<i32>({i}, {j}, {k}))"
+                );
+                let got = taken(&value, VOLUME, false, &state, &VariantKey::default());
+                assert_eq!(got, want, "{place:?} {offset:?} {modes:?} at {level}");
+            }
+        }
+        // A layer is no axis: it is neither halved from level to level nor addressed.
+        let value =
+            "textureSampleLevel(layered, s, vec2<f32>(0.28125, 0.4375), 3, 1.0, vec2<i32>(1, -1))";
+        let got = taken(value, LAYERED, false, &state, &VariantKey::default());
+        // At (2.25, 1.75) of 8 by 4: texels 1 and 2, 1 and 2, moved to 2 and 3, 0 and 1.
+        assert_eq!(got, [2.75, 0.25, 3.0, 1.0], "{modes:?}");
+    }
+}
+
+/// A gather finds each of its four texels by its axes' own address modes, the border's colour outside.
+#[test]
+fn a_gather_is_addressed_as_a_sample_is() {
+    for (across, down) in MODES.into_iter().zip(MODES.into_iter().cycle().skip(2)) {
+        let state = State {
+            modes: [across, down, AddressMode::Border],
+            ..PLAIN
+        };
+        for [x, y] in [[0.25, 7.75], [-3.5, 9.25], [16.25, -1.75], [300.25, 3.0]] {
+            let (left, top) = (f32::floor(x - 0.5) as i32, f32::floor(y - 0.5) as i32);
+            for component in 0..2 {
+                let want = [[0, 1], [1, 1], [1, 0], [0, 0]].map(|[dx, dy]| {
+                    match (
+                        addressed(left + dx, 16, across),
+                        addressed(top + dy, 8, down),
+                    ) {
+                        (Some(x), Some(y)) => [x, y][component] as f32,
+                        _ => state.border[component],
+                    }
+                });
+                let value = format!(
+                    "textureGather({component}, t, s, vec2<f32>({:?}, {:?}))",
+                    x / 16.0,
+                    y / 8.0
+                );
+                let got = taken(&value, T, false, &state, &VariantKey::default());
+                assert_eq!(got, want, "{x} {y} {across:?} {down:?}");
+            }
+        }
+    }
 }

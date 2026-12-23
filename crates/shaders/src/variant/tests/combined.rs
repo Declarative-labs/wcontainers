@@ -31,10 +31,11 @@ const FACTORS: [F; 19] = [
 const OPERATIONS: [O; 5] = [O::Add, O::Subtract, O::ReverseSubtract, O::Min, O::Max];
 
 /// The program's output at target 0, its second output, the target's old value and the blend constant,
-/// every one apart from the others and exact in a few bits, as each product of two is.
+/// every one apart from the others and exact in a few bits, as each product of two is. The source's alpha is more
+/// than the old one leaves of one, which a saturated factor takes.
 const SOURCE: Four = [0.5, 0.25, 0.875, 0.625];
 const SECOND: Four = [0.25, 0.75, 0.125, 0.375];
-const OLD: Four = [0.75, 0.125, 0.5, 0.25];
+const OLD: Four = [0.75, 0.125, 0.5, 0.6875];
 const CONSTANT: Four = [0.375, 0.0625, 0.9375, 0.8125];
 
 /// Component `at` of what a factor multiplies by.

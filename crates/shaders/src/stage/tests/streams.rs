@@ -160,7 +160,9 @@ fn check(
         }
     }
     let table = |n: usize| {
-        ELEMENTS.get(n).map_or(parts(u, &[0; 4]), |e| {
+        // An element past those the draw has would be written over the others'.
+        let past = parts(u, &[2 << 16, 0, 0, 0]);
+        ELEMENTS.get(n).map_or(past, |e| {
             let packed = e.buffer | e.first << 8 | e.count << 16;
             parts(u, &[packed, e.offset, e.slot, 0])
         })

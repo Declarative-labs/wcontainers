@@ -138,25 +138,33 @@ fn check(record: &[[u32; 4]], want: &Option<[Corner; 4]>, k: usize, first: [u32;
             record[0], first,
             "a line not drawn has four equal corners: {what}"
         );
+        assert!(
+            floats(first).iter().all(|v| v.is_finite()),
+            "{first:x?}: {what}"
+        );
         return;
     };
     let corner = &corners[k];
     let [x, y, z, w] = floats(record[0]);
     let place = [x / w * HALF_SIZE[0], y / w * HALF_SIZE[1], z, w];
     close(place, corner.place, what);
-    for (slot, want) in record[1..]
-        .iter()
-        .zip(corner.slots.iter().chain([&corner.coverage]))
-    {
+    for (slot, want) in record[1..].iter().zip(&corner.slots) {
         close(floats(*slot), *want, what);
     }
+    // Pixels, and places on a grid of 1/256 of one.
+    let coverage = floats(record[RECORD_SLOTS]);
+    let near = coverage
+        .iter()
+        .zip(&corner.coverage)
+        .all(|(got, want)| (got - want).abs() < 1e-3);
+    assert!(near, "{coverage:?} of {:?}: {what}", corner.coverage);
 }
 
 /// Lines in every direction, with ends of differing w, crossing the near plane either way, behind it, of no length,
 /// and with an end behind the eye.
 fn vertices() -> Vec<Vertex> {
     let mut numbers = Numbers(7);
-    let positions: [Four; 26] = [
+    let positions: [Four; 36] = [
         [-0.5, -0.25, 0.25, 1.0],
         [0.5, 0.375, 0.5, 1.0],
         [0.25, -1.5, 0.5, 2.0],
@@ -190,6 +198,20 @@ fn vertices() -> Vec<Vertex> {
         // Between places off the grid of window positions.
         [-0.123, 0.456, 0.5, 1.0],
         [0.789, -0.321, 0.75, 1.25],
+        // With the first end in front of a plane at -w alone.
+        [-0.5, 0.25, -1.5, 2.0],
+        [0.75, 0.5, 1.0, 1.0],
+        // On the plane, all of it.
+        [-0.5, 0.25, 0.0, 1.0],
+        [0.75, 0.5, 0.0, 1.0],
+        // Half a pixel long.
+        [0.25, 0.25, 0.5, 1.0],
+        [0.2578125, 0.25, 0.5, 1.0],
+        // An end in the plane of the eye.
+        [0.25, 0.5, 0.5, 0.0],
+        [0.5, 0.25, 0.5, 1.0],
+        [0.5, 0.25, 0.5, 1.0],
+        [0.25, 0.5, 0.5, 0.0],
     ];
     let vertex = |position| Vertex {
         position,
@@ -210,13 +232,13 @@ fn a_dispatch_writes_each_lines_rectangle() {
     let program = line_program().expect("the program").module;
     let all = vertices();
     let words: Vec<u32> = all.iter().flat_map(Vertex::words).flatten().collect();
-    // The records of two instances of a list of thirteen lines or a strip of twenty-five, and of lists and strips of
-    // half as many vertices.
+    // A list of eighteen lines or a strip of thirty-five, and two instances of lists and strips of half as many
+    // vertices.
     for (strip, primitives, count, instances) in [
-        (0, 13, 26, 1),
-        (1, 25, 26, 1),
-        (0, 6, 13, 2),
-        (1, 12, 13, 2),
+        (0, 18, 36, 1),
+        (1, 35, 36, 1),
+        (0, 8, 18, 2),
+        (1, 17, 18, 2),
     ] {
         for ends in [false, true] {
             let units = primitives * instances;

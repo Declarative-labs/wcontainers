@@ -120,6 +120,21 @@ fn lines_cover_the_pixels_whose_diamond_they_leave() {
         "{kept} of the 2401 lines cover the pixel"
     );
     let mut numbers = Numbers(1);
+    // Ends on the diamond's outline, in each quarter of it.
+    for k in [0, 1, 40, 127, 128] {
+        for [x, y] in [[k, 128 - k], [-k, 128 - k], [k, k - 128], [-k, k - 128]] {
+            for _ in 0..40 {
+                let other = [(); 2].map(|()| numbers.below(600) - 300);
+                for (p, q) in [([x, y], other), (other, [x, y])] {
+                    assert_eq!(
+                        keeps(&program, at, p, q, 0.0),
+                        leaves(p, q),
+                        "{p:?} to {q:?}"
+                    );
+                }
+            }
+        }
+    }
     for (step, reach) in [(32, 8), (1, 300), (1, 130)] {
         for _ in 0..1500 {
             let [a, b, c, d] =
@@ -165,6 +180,20 @@ fn long_lines_are_told_apart_exactly() {
         (600..2700).contains(&kept),
         "{kept} of 3000 lines cover the pixel"
     );
+    // Through a corner of the diamond exactly.
+    for corner in [[0, -128], [0, 128], [-128, 0], [128, 0]] {
+        for _ in 0..200 {
+            let along = [(); 2].map(|()| numbers.below(2000) - 1000);
+            let [back, on] = [(); 2].map(|()| 1 + numbers.below(8000));
+            let end = |by: i64| [corner[0] + by * along[0], corner[1] + by * along[1]];
+            let (p, q) = (end(-back), end(on));
+            assert_eq!(
+                keeps(&program, [10.5, 20.5], p, q, 0.0),
+                leaves(p, q),
+                "{p:?} to {q:?}"
+            );
+        }
+    }
 }
 
 /// The ends are taken on Direct3D's grid, the nearest place of it to each, and the pixel is the one a sample lies
@@ -172,13 +201,12 @@ fn long_lines_are_told_apart_exactly() {
 #[test]
 fn a_line_is_ruled_on_the_grid_for_the_whole_pixel() {
     let program = ruled();
-    for (p, q) in [
-        ([-128, 0], [128, 0]),
-        ([0, -128], [0, 128]),
-        ([-300, 128], [300, 128]),
-        ([128, -300], [128, 300]),
-        ([-64, 64], [300, 300]),
-    ] {
+    let ends: Vec<Point> = [-128, 0, 128, 300]
+        .into_iter()
+        .flat_map(|x| [-128, 0, 128, 300].map(|y| [x, y]))
+        .collect();
+    let lines = ends.iter().flat_map(|&p| ends.iter().map(move |&q| (p, q)));
+    for (p, q) in lines {
         let want = leaves(p, q);
         for off in [-0.375, 0.0, 0.375] {
             for at in [[10.5, 20.5], [10.0625, 20.9375], [10.0, 20.0]] {

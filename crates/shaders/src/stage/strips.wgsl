@@ -99,12 +99,11 @@ fn adjacent_place(i: u32, start: u32, k: u32) -> u32 {
         after = i + 5u;
     }
     var a01 = before;
-    var a12 = after;
+    let a12 = after;
     var a20 = i + 3u;
     if odd {
         v = vec3<u32>(0u, 4u, 2u);
         a01 = i + 3u;
-        a12 = after;
         a20 = before;
     }
     switch k {
