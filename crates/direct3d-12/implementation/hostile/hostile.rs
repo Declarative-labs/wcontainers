@@ -821,7 +821,7 @@ pub fn choices_reached() -> Vec<Choice> {
 /// The resource the last GPU address named, by the method's place and the part of its arguments: its identity.
 static ADDRESSED: Mutex<BTreeMap<(&'static str, &'static str), u64>> = Mutex::new(BTreeMap::new());
 
-/// Notes that a GPU address names the resource `identity` where the last one named another, both held (`forget_addressed`).
+/// Notes that a GPU address names the resource `identity`, and whether the last one at the same part named another.
 fn addressed(place: &'static str, part: &'static str, identity: u64) {
     let last = ADDRESSED
         .lock()
@@ -830,14 +830,6 @@ fn addressed(place: &'static str, part: &'static str, identity: u64) {
     if last.is_some_and(|last| last != identity) {
         chose(place, part, "unlike the last");
     }
-}
-
-/// Forgets the resource each last GPU address named: the driver may hold it no longer.
-fn forget_addressed() {
-    ADDRESSED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clear();
 }
 
 /// How a number, written `shown`, is noted: `0` or `other`.
@@ -15952,12 +15944,8 @@ fn drop_some(o: &mut Objects, r: &mut Rng, one_in: usize) {
     if r.below(one_in) == 0 {
         o.d3 = None;
     }
-    if r.below(one_in) == 0 {
-        o.b0 = None;
-    }
-    if r.below(one_in) == 0 {
-        o.b1 = None;
-    }
+    o.b0 = None;
+    o.b1 = None;
 }
 
 /// Every method's fuzzer, picked from at random.
@@ -15980,7 +15968,6 @@ pub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objec
             make_all(o);
             reseed(o);
             make_all(o);
-            forget_addressed();
             fuzzed.remade += 1;
         }
         let objects = &*o;
@@ -15992,7 +15979,7 @@ pub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objec
 }
 
 /// How many fuzzed calls between two drops and remakes of objects.
-const REMAKE_EVERY: u64 = 4096;
+pub const REMAKE_EVERY: u64 = 4096;
 
 /// One object in this many is dropped at a remake.
 const DROP_ONE_IN: usize = 4;

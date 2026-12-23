@@ -7,7 +7,7 @@
 //! FUZZ_SEED and FUZZ_CALLS choose the long run, which the gate runs under AddressSanitizer.
 
 use wcontainers_direct3d_12_hostile::{
-    OBJECT_PATHS, Objects, Rng, choices_listed, choices_reached, fuzz, live, note_choices, make_all, object_paths_reached, objects_reached, objects_reached_at, reached,
+    Choice, OBJECT_PATHS, Objects, REMAKE_EVERY, Rng, choices_listed, choices_reached, fuzz, live, note_choices, make_all, object_paths_reached, objects_reached, objects_reached_at, reached,
 };
 use wcontainers_direct3d_12::names::{ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS, ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW, ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS, ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS, ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE, ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS};
 
@@ -144,8 +144,17 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     for (place, part, choice) in ALLOWED {
         assert!(listed.contains(&(place, part, choice)), "{place}: {part} may be {choice}, which CHOICES leaves out");
     }
-    note_choices();
     let mut rng = Rng::new(1);
+    fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});
+    note_choices();
+    // The device was made again above, and no object is in so few calls: an address names another buffer than the last only
+    // where the fuzz holds two that the device held made.
+    let named = |choices: &[Choice]| choices.iter().filter(|(_, part, _)| part.ends_with(".resource")).count();
+    let looks = (1..=CHOICE_LOOKS).find(|_| {
+        fuzz(&mut objects, &mut rng, REMAKE_EVERY - 1, &|_| {});
+        named(&choices_reached()) == named(&listed)
+    });
+    assert!(looks.is_some(), "of {} arguments naming a buffer, {} named another than the last", named(&listed), named(&choices_reached()));
     let looks = (1..=CHOICE_LOOKS).find(|_| {
         fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});
         choices_reached() == listed

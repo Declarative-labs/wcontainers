@@ -816,7 +816,7 @@ pub fn choices_reached() -> Vec<Choice> {
 /// The resource the last GPU address named, by the method's place and the part of its arguments: its identity.
 static ADDRESSED: Mutex<BTreeMap<(&'static str, &'static str), u64>> = Mutex::new(BTreeMap::new());
 
-/// Notes that a GPU address names the resource `identity` where the last one named another, both held (`forget_addressed`).
+/// Notes that a GPU address names the resource `identity`, and whether the last one at the same part named another.
 fn addressed(place: &'static str, part: &'static str, identity: u64) {
     let last = ADDRESSED
         .lock()
@@ -825,14 +825,6 @@ fn addressed(place: &'static str, part: &'static str, identity: u64) {
     if last.is_some_and(|last| last != identity) {
         chose(place, part, "unlike the last");
     }
-}
-
-/// Forgets the resource each last GPU address named: the driver may hold it no longer.
-fn forget_addressed() {
-    ADDRESSED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clear();
 }
 
 /// How a number, written `shown`, is noted: `0` or `other`.

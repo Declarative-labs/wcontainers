@@ -26,8 +26,8 @@ use wcontainers_direct3d_12::names::{
     ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
 };
 use wcontainers_direct3d_12_hostile::{
-    OBJECT_PATHS, Objects, Rng, choices_listed, choices_reached, fuzz, live, make_all,
-    note_choices, object_paths_reached, objects_reached, objects_reached_at, reached,
+    Choice, OBJECT_PATHS, Objects, REMAKE_EVERY, Rng, choices_listed, choices_reached, fuzz, live,
+    make_all, note_choices, object_paths_reached, objects_reached, objects_reached_at, reached,
 };
 
 /// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
@@ -300,8 +300,27 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
             "{place}: {part} may be {choice}, which CHOICES leaves out"
         );
     }
-    note_choices();
     let mut rng = Rng::new(1);
+    fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});
+    note_choices();
+    // The device was made again above, and no object is in so few calls: an address names another buffer than the last only
+    // where the fuzz holds two that the device held made.
+    let named = |choices: &[Choice]| {
+        choices
+            .iter()
+            .filter(|(_, part, _)| part.ends_with(".resource"))
+            .count()
+    };
+    let looks = (1..=CHOICE_LOOKS).find(|_| {
+        fuzz(&mut objects, &mut rng, REMAKE_EVERY - 1, &|_| {});
+        named(&choices_reached()) == named(&listed)
+    });
+    assert!(
+        looks.is_some(),
+        "of {} arguments naming a buffer, {} named another than the last",
+        named(&listed),
+        named(&choices_reached())
+    );
     let looks = (1..=CHOICE_LOOKS).find(|_| {
         fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});
         choices_reached() == listed
