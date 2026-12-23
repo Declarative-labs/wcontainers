@@ -3,11 +3,12 @@
 extern crate std;
 
 use super::*;
-use crate::evaluator::{Machine, Texture, Value, f, parts, u, workgroup};
+use crate::evaluator::{Machine, Texture, Value, f, parts, u, workgroup, workgroup_of};
 
 mod lines;
 mod lists;
 mod streams;
+mod tessellation;
 
 /// Whole numbers that follow no pattern of the programs'.
 struct Numbers(u64);

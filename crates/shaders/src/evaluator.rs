@@ -19,7 +19,7 @@ use naga::{
 pub(crate) const LANES: usize = 3;
 
 /// The statements a program may run, past which it is taken not to end.
-const STEPS: usize = 200_000;
+const STEPS: usize = 2_000_000;
 
 /// Where a pointer starts: a global variable, or a local one of the call at a depth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -271,15 +271,40 @@ impl Drop for Failing<'_> {
     }
 }
 
-/// What the variables of `module` named by `kept` hold once `count` invocations of its first entry point, which takes
-/// its place in the workgroup, ran together on the variables `given`: each runs to its next barrier before the one
-/// after it starts, from the first on or, `backwards`, from the last.
+/// As [`together`], of an entry point that takes its place in the workgroup.
 pub(crate) fn workgroup(
     module: &Module,
     count: u32,
     backwards: bool,
     given: &[(&str, Value)],
     kept: &[&str],
+) -> Vec<Value> {
+    let place = |place| alloc::vec![u(place)];
+    together(module, (count, backwards), given, kept, place)
+}
+
+/// As [`together`], of the first workgroup of a dispatch along x, whose entry point takes its place in the dispatch
+/// and in the workgroup.
+pub(crate) fn workgroup_of(
+    module: &Module,
+    count: u32,
+    backwards: bool,
+    given: &[(&str, Value)],
+    kept: &[&str],
+) -> Vec<Value> {
+    let places = |place| alloc::vec![parts(u, &[place, 0, 0]), u(place)];
+    together(module, (count, backwards), given, kept, places)
+}
+
+/// What the variables of `module` named by `kept` hold once `count` invocations of its first entry point ran
+/// together on the variables `given`, each taking the arguments `places` gives for its place in the workgroup: each
+/// runs to its next barrier before the one after it starts, from the first on or, `backwards`, from the last.
+fn together(
+    module: &Module,
+    (count, backwards): (u32, bool),
+    given: &[(&str, Value)],
+    kept: &[&str],
+    places: impl Fn(u32) -> Vec<Value> + Sync,
 ) -> Vec<Value> {
     let mut first = Machine::new(module);
     for (name, value) in given {
@@ -295,7 +320,7 @@ pub(crate) fn workgroup(
     turns.pass(count - 1, module, &mut start, false);
     std::thread::scope(|scope| {
         for turn in 0..count {
-            let (turns, start) = (&turns, &start);
+            let (turns, start, places) = (&turns, &start, &places);
             scope.spawn(move || {
                 let _failing = Failing(turns);
                 let mut machine = Machine::new(module);
@@ -303,7 +328,7 @@ pub(crate) fn workgroup(
                 turns.wait(turn, &mut machine.globals);
                 machine.turn = Some((turns, turn));
                 let place = if backwards { count - 1 - turn } else { turn };
-                machine.enter(alloc::vec![u(place)]);
+                machine.enter(places(place));
                 turns.pass(turn, module, &mut machine.globals, true);
             });
         }
