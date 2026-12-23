@@ -80,6 +80,31 @@ fn bare(stage: SourceStage) -> Reflection {
     }
 }
 
+/// What a route reflects before the stage's form is made: another stage, with a value read and one written.
+fn other_stages() -> Reflection {
+    let value = crate::lower::stage_value(
+        Default::default(),
+        0,
+        &crate::lower::Placed {
+            location: Some(1),
+            component: 0,
+            member: crate::ir::Basic {
+                scalar: crate::ir::scalar::F32,
+                size: 1,
+            },
+            modes: 0,
+            system: None,
+            stream: 0,
+        },
+        false,
+    );
+    Reflection {
+        inputs: vec![value.clone()],
+        outputs: vec![value],
+        ..bare(SourceStage::Compute)
+    }
+}
+
 /// A hull program of three control points in and two out: values packed in a register, of rows, of every scalar type and
 /// the position, for the control points and for the patch, and the factors as `outer` and `inner` declare them.
 fn hull_text(outer: &str, inner: &str, given: &str) -> alloc::string::String {
@@ -105,7 +130,7 @@ fn hull_text(outer: &str, inner: &str, given: &str) -> alloc::string::String {
          @compute @workgroup_size(1) fn own() {{}}
          fn control_point() {{
              let p = point;
-             position_out[p] = position_in[p + 1u] * 2.0;
+             position_out[p] = position_in[p + 1u] * 2.0 - position_in[0];
              c_out[p] = rows_in[p][1].xy + vec2<f32>(f32(primitive), f32(count));
              d_out[p] = a_in[p].x - a_in[2].y;
              flag_out[p] = (u_in[p] & 1u) == 1u;
@@ -140,7 +165,7 @@ fn patch(first: u32, primitive: u32) -> Vec<u32> {
     let word = |k: u32, slot, c| record_word(first + k, slot, c);
     let float = |k, slot, c| f32::from_bits(word(k, slot, c));
     let d = |p: u32| word(p, 1, 1).wrapping_sub(word(2, 1, 2));
-    let position = |p: u32, c| (float(p + 1, 0, c) * 2.0).to_bits();
+    let position = |p: u32, c| (float(p + 1, 0, c) * 2.0 - float(0, 0, c)).to_bits();
     let mut out = Vec::new();
     for p in 0..2 {
         out.extend([
@@ -226,7 +251,7 @@ fn hull_made(text: &str) -> Converted {
     hull(
         m,
         &program,
-        bare(SourceStage::Hull),
+        other_stages(),
         &VariantKey::default(),
         &[1; 32],
     )
@@ -533,7 +558,8 @@ fn a_geometry_programs_built_ins_are_read_and_written() {
         values,
     };
     let plain = VariantKey::default();
-    let made = geometry(m, &program, bare(SourceStage::Geometry), &plain, &[1; 32]).expect("made");
+    let made = geometry(m, &program, other_stages(), &plain, &[1; 32]).expect("made");
+    assert_eq!(made.reflection.stage, SourceStage::Geometry);
     let m = &made.modules[0].module;
     assert_eq!(m.entry_points.len(), 1);
     let (primitives, instances, runs) = (3, 2, 2);
@@ -683,27 +709,12 @@ fn a_domain_programs_inputs_are_its_points_and_its_patchs() {
             values,
         };
         let plain = VariantKey::default();
-        let mut kept = bare(SourceStage::Vertex);
-        kept.inputs.push(crate::lower::stage_value(
-            Default::default(),
-            0,
-            &crate::lower::Placed {
-                location: Some(1),
-                component: 0,
-                member: crate::ir::Basic {
-                    scalar: crate::ir::scalar::F32,
-                    size: 1,
-                },
-                modes: 0,
-                system: None,
-                stream: 0,
-            },
-            false,
-        ));
-        let made = domain(m, &program, kept, &plain, &[1; 32]).expect("made");
+        let made = domain(m, &program, other_stages(), &plain, &[1; 32]).expect("made");
         // What it reads is the helper's, not a stage's before it.
         assert_eq!(made.reflection.stage, SourceStage::Domain);
         assert_eq!(made.reflection.inputs, []);
+        // Its outputs are its entry point's, as its route reflected them.
+        assert_eq!(made.reflection.outputs, other_stages().outputs);
         let extras = StageExtras::Domain {
             domain: domain_code(domain_of),
             input_control_points: 2,
@@ -926,5 +937,44 @@ fn a_stream_past_the_fourth_is_malformed() {
         (0, 65),
     ] {
         assert_eq!(of(stream, emits), Some(past.clone()), "{stream} of {emits}");
+    }
+}
+
+/// A patch's header names a slot for 32 locations of its control points and 32 of its own: a hull program writing past
+/// them is refused by name, for either, and one writing the last is made.
+#[test]
+fn a_hull_program_writes_no_location_past_the_headers() {
+    let given = "outer = array<f32, 4>(1.0, 1.0, 1.0, 1.0); inner = array<f32, 2>(1.0, 1.0);";
+    let text = hull_text("array<f32, 4>", "array<f32, 2>", given);
+    let refused = ConvertError::Unsupported(crate::refusal::HULL_OUTPUT_LOCATION);
+    for (name, last) in [
+        ("c_out", 31),
+        ("rows_out", 30),
+        ("pair", 31),
+        ("rows_patch", 30),
+    ] {
+        for (location, want) in [(last, None), (last + 1, Some(refused.clone()))] {
+            let m = naga::front::wgsl::parse_str(&text).expect("parses");
+            let mut values = hull_values(&m);
+            let of = variable(&m, name);
+            let value = values.iter_mut().find(|v| v.variable == of);
+            value.expect("a value").place = Place::Location {
+                location,
+                component: 0,
+            };
+            let program = HullProgram {
+                control_point: function(&m, "control_point"),
+                patch_constant: Some(function(&m, "constants")),
+                domain: TessellationDomain::Quad,
+                partitioning: Partitioning::Integer,
+                output: TessellatorOutput::Lines,
+                input_points: 3,
+                output_points: 2,
+                values,
+            };
+            let plain = VariantKey::default();
+            let made = hull(m, &program, bare(SourceStage::Hull), &plain, &[1; 32]);
+            assert_eq!(made.err(), want, "{name} at {location}");
+        }
     }
 }

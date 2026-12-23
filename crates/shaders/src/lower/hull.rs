@@ -411,12 +411,12 @@ impl HullPass<'_> {
             sorted(point_outputs),
             sorted(constant_outputs),
         );
-        if point_outputs
-            .iter()
-            .filter(|&&l| l != tess::LOCATIONS)
-            .chain(&constant_outputs)
-            .any(|&l| l >= tess::LOCATIONS)
-        {
+        // The position's own slot is numbered as the location past the last.
+        let past = |v: &TessellationValue| {
+            let last = v.location.map(|(first, _)| first + v.rows());
+            v.side == Side::Output && last.is_some_and(|last| last > tess::LOCATIONS)
+        };
+        if self.values.iter().any(past) {
             return Err(unsupported(crate::refusal::HULL_OUTPUT_LOCATION));
         }
         let in_slots = stage::record_words(inputs.len()) / build::VEC4;
