@@ -346,16 +346,19 @@ impl Writer<'_, '_> {
         let mut rows: Vec<String> = Vec::new();
         // (Another API's export is this crate's method too, but its own driver's to call.)
         let exports: Vec<&str> = self.exported(api).iter().map(|function| function.name.as_str()).collect();
+        let mut never_rows = BTreeSet::new();
         for (place, (part, choices)) in self.listed_choices.borrow().iter().filter(|(place, _)| place.contains(PATH_SEPARATOR) || exports.contains(&place.as_str())) {
-            let choices: Vec<&String> = choices.iter().filter(|choice| !self.never_crosses(place, part, choice)).collect();
+            let (never, choices): (Vec<&String>, Vec<&String>) = choices.iter().partition(|choice| self.never_crosses(place, part, choice));
+            never_rows.extend(never.into_iter().map(|choice| format!("    ({}, {part:?}, {choice:?}),\n", self.text_constant(place))));
             let row = format!("    ({}, {part:?}, &{choices:?}),\n", self.text_constant(place));
             if !rows.contains(&row) {
                 rows.push(row);
             }
         }
         format!(
-            "/// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its\n/// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach\n/// the implementation (`choices_reached`).\n///\n{LEFT_OUT}pub const CHOICES: &[(&str, &str, &[&str])] = &[\n{}];\n",
-            rows.concat()
+            "/// Each part of the arguments of a method the calling glue calls through that the fuzz chooses at random, by its\n/// method's place and its path from the argument's name down, with every choice it has: a fuzz shows exactly these reach\n/// the implementation (`choices_reached`).\n///\n{LEFT_OUT}pub const CHOICES: &[(&str, &str, &[&str])] = &[\n{}];\n\n/// Each choice of an argument no call through both glues hands the implementation (src/api.rs `NEVER_CROSSES`, a pin's\n/// refusal): a fuzz shows it never reaches the implementation.\npub const NEVER_CROSSING: &[Choice] = &[\n{}];\n",
+            rows.concat(),
+            never_rows.into_iter().collect::<String>()
         )
     }
 }

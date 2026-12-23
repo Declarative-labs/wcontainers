@@ -1157,11 +1157,10 @@ pub const NEVER_CROSSES: &[(&str, &str, &str)] = &[
     ("ID3D11Device::CreateTexture3D", "desc.depth", "0"),
     ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc.buffer_count", "0"),
     ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc.sample_desc.count", "0"),
-    // A texture and a swap chain's buffers are of a known format (DXGI_FORMAT_UNKNOWN is none).
+    // A texture is of a known format (DXGI_FORMAT_UNKNOWN is none).
     ("ID3D11Device::CreateTexture1D", "desc.format", "0"),
     ("ID3D11Device::CreateTexture2D", "desc.format", "0"),
     ("ID3D11Device::CreateTexture3D", "desc.format", "0"),
-    ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc.buffer_desc.format", "0"),
     // Only D3D11_MAP's declared values pass, of which none is zero; of DXGI_CREATE_FACTORY_FLAGS' the one is refused.
     ("ID3D11DeviceContext::Map", "map_type", "0"),
     ("CreateDXGIFactory2", "flags", "other"),
@@ -1173,18 +1172,15 @@ pub const NEVER_CROSSES: &[(&str, &str, &str)] = &[
     ("ID3DUserDefinedAnnotation::SetMarker", "name[]", "0"),
 ];
 
-/// Arguments the hostile crates' fuzz passes beside the suite's (`SUITE_ARGUMENTS`), so that every choice of a described
-/// resource is made soon.
+/// Arguments the hostile crates' fuzz passes beside the suite's (`SUITE_ARGUMENTS`): of each texture, a description whose
+/// initial data's every choice is made.
 ///
 /// They are the smallest texture of each dimension, of one byte (two for three dimensions), with every level (0) and none
-/// bound, a swap chain of its window's own size and rate and of no window, and an empty box at the origin.
+/// bound.
 pub const FUZZED_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D11Device::CreateTexture1D", "desc", "&direct3d_11::structures::Texture1DDesc { width: 1_u32, mip_levels: 0_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
     ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 1_u32, height: 1_u32, mip_levels: 0_u32, array_size: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
     ("ID3D11Device::CreateTexture3D", "desc", "&direct3d_11::structures::Texture3DDesc { width: 2_u32, height: 1_u32, depth: 1_u32, mip_levels: 0_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
-    ("D3D11CreateDeviceAndSwapChain", "swap_chain_desc", "Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 0_u32, height: 0_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 0_u32, denominator: 0_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(0), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(0) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 1_u32, output_window: component_object_model::structures::Hwnd(0), windowed: false, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(0), flags: 0_u32 })"),
-    ("ID3D11DeviceContext::UpdateSubresource", "dst_box", "Some(&direct3d_11::structures::Box { left: 0_u32, top: 0_u32, front: 0_u32, right: 0_u32, bottom: 0_u32, back: 0_u32 })"),
-    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_box", "Some(&direct3d_11::structures::Box { left: 0_u32, top: 0_u32, front: 0_u32, right: 0_u32, bottom: 0_u32, back: 0_u32 })"),
 ];
 
 /// Arguments the conformance suite passes in place of its known values (method, argument, Rust expression in the

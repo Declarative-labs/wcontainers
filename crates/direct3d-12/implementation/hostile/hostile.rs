@@ -8706,6 +8706,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
+/// Each choice of an argument no call through both glues hands the implementation (src/api.rs `NEVER_CROSSES`, a pin's
+/// refusal): a fuzz shows it never reaches the implementation.
+pub const NEVER_CROSSING: &[Choice] = &[];
+
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).
 pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProtected", "true")];
 
@@ -16435,19 +16439,203 @@ fn drop_some(o: &mut Objects, r: &mut Rng, one_in: usize) {
     }
 }
 
-/// Every method's fuzzer, picked from at random.
-const FUZZERS: [fn(&Objects, &mut Rng) -> bool; 52] = [
-    fuzz_0, fuzz_1, fuzz_2, fuzz_3, fuzz_4, fuzz_5, fuzz_6, fuzz_7, fuzz_8, fuzz_9, fuzz_10,
-    fuzz_11, fuzz_12, fuzz_13, fuzz_14, fuzz_15, fuzz_16, fuzz_17, fuzz_18, fuzz_19, fuzz_20,
-    fuzz_21, fuzz_22, fuzz_23, fuzz_24, fuzz_25, fuzz_26, fuzz_27, fuzz_28, fuzz_29, fuzz_30,
-    fuzz_31, fuzz_32, fuzz_33, fuzz_34, fuzz_35, fuzz_36, fuzz_37, fuzz_38, fuzz_39, fuzz_40,
-    fuzz_41, fuzz_42, fuzz_43, fuzz_44, fuzz_45, fuzz_46, fuzz_47, fuzz_48, fuzz_49, fuzz_50,
-    fuzz_51,
+/// Every method's fuzzer with the method's place, picked from at random.
+const FUZZERS: [(&str, fn(&Objects, &mut Rng) -> bool); 52] = [
+    (direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE, fuzz_0),
+    (
+        direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
+        fuzz_1,
+    ),
+    (direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET, fuzz_2),
+    (
+        direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
+        fuzz_3,
+    ),
+    (direct3d_12::names::ID3D12_COMMAND_QUEUE_SIGNAL, fuzz_4),
+    (direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC, fuzz_5),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+        fuzz_6,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+        fuzz_7,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        fuzz_8,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+        fuzz_9,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        fuzz_10,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+        fuzz_11,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+        fuzz_12,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+        fuzz_13,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+        fuzz_14,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+        fuzz_15,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
+        fuzz_16,
+    ),
+    (
+        direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+        fuzz_17,
+    ),
+    (direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE, fuzz_18),
+    (
+        direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
+        fuzz_19,
+    ),
+    (direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP, fuzz_20),
+    (
+        direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE,
+        fuzz_21,
+    ),
+    (
+        direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
+        fuzz_22,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLOSE,
+        fuzz_23,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
+        fuzz_24,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INSTANCED,
+        fuzz_25,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INDEXED_INSTANCED,
+        fuzz_26,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DISPATCH,
+        fuzz_27,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_BUFFER_REGION,
+        fuzz_28,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
+        fuzz_29,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
+        fuzz_30,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_PIPELINE_STATE,
+        fuzz_31,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
+        fuzz_32,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
+        fuzz_33,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
+        fuzz_34,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
+        fuzz_35,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE,
+        fuzz_36,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW,
+        fuzz_37,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
+        fuzz_38,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
+        fuzz_39,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
+        fuzz_40,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
+        fuzz_41,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
+        fuzz_42,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+        fuzz_43,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
+        fuzz_44,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
+        fuzz_45,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
+        fuzz_46,
+    ),
+    (
+        direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
+        fuzz_47,
+    ),
+    (direct3d_12::names::ID3D12_RESOURCE_MAP, fuzz_48),
+    (direct3d_12::names::ID3D12_RESOURCE_UNMAP, fuzz_49),
+    (direct3d_12::names::ID3D12_RESOURCE_GET_DESC, fuzz_50),
+    (direct3d_12::names::D3D12_CREATE_DEVICE, fuzz_51),
 ];
 
 /// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and
 /// makes them again (`reseed` gives those of valid descriptions the makers cannot make). A call that panics back (the caller's own lie) is counted.
 pub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects)) -> Fuzzed {
+    fuzz_of(o, r, calls, reseed, &|_| true)
+}
+
+/// `fuzz`, of the methods `wanted` names only.
+pub fn fuzz_of(
+    o: &mut Objects,
+    r: &mut Rng,
+    calls: u64,
+    reseed: &dyn Fn(&mut Objects),
+    wanted: &dyn Fn(&str) -> bool,
+) -> Fuzzed {
+    let fuzzers: Vec<_> = FUZZERS.iter().filter(|(place, _)| wanted(place)).collect();
     let mut fuzzed = Fuzzed::default();
     for n in 1..=calls {
         if n % REMAKE_EVERY == 0 {
@@ -16458,7 +16646,7 @@ pub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objec
             fuzzed.remade += 1;
         }
         let objects = &*o;
-        if let Some(fuzzer) = FUZZERS.get(r.below(FUZZERS.len())) {
+        if let Some((_, fuzzer)) = fuzzers.get(r.below(fuzzers.len())) {
             fuzzed.driven.attempt(|| fuzzer(objects, r));
         }
     }

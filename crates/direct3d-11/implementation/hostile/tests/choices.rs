@@ -2,6 +2,8 @@
 //!
 //! A fuzz of Direct3D 11's hostile driver makes every random choice its methods' arguments have, through both glues.
 
+use std::collections::BTreeSet;
+
 use wcontainers_direct3d_11::enumerations::Usage;
 use wcontainers_direct3d_11::names::{
     ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE, ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW,
@@ -18,7 +20,7 @@ use wcontainers_direct3d_11::structures::{
 };
 use wcontainers_direct3d_11::{ClassLinkage as _, Device as _, DeviceContext as _};
 use wcontainers_direct3d_11_hostile::{
-    Objects, Rng, choices_listed, choices_reached, fuzz, make_all, note_choices,
+    NEVER_CROSSING, Objects, Rng, choices_listed, choices_reached, fuzz_of, make_all, note_choices,
 };
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
@@ -28,7 +30,9 @@ use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 ///
 /// The test is its process's only one, so its fuzz makes the same calls on every run.
 const CHOICE_CALLS: u64 = 100_000;
-const CHOICE_LOOKS: usize = 30;
+const CHOICE_LOOKS: usize = 20;
+/// The looks' worth of calls of the methods that refuse a choice (`NEVER_CROSSING`).
+const REFUSED_LOOKS: u64 = 5;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.
@@ -294,6 +298,26 @@ fn known_arguments_are_noted_as_they_are(objects: &Objects) {
     );
 }
 
+/// Checks that a fuzz of the methods wanted calls those alone: too few calls for the objects to be made again.
+fn a_fuzz_of_one_method_calls_no_other(objects: &mut Objects) {
+    let before = choices_reached();
+    fuzz_of(objects, &mut Rng::new(1), 1_000, &|_| {}, &|place| {
+        place == ID3D11_DEVICE_CONTEXT_SET_PREDICATION
+    });
+    let added: Vec<_> = choices_reached()
+        .into_iter()
+        .filter(|choice| !before.contains(choice))
+        .collect();
+    let predication = |part, choice| (ID3D11_DEVICE_CONTEXT_SET_PREDICATION, part, choice);
+    assert_eq!(
+        added,
+        [
+            predication("predicate", "given"),
+            predication("predicate_value", "true")
+        ]
+    );
+}
+
 /// Every choice of every part of an argument that the hostile crate's `CHOICES` list reaches the implementation through
 /// both glues, and no other: an optional value given and none, a list of no, one and more elements, a reference naming
 /// each kind, a union holding each member, each text and each Boolean.
@@ -310,14 +334,37 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     }
     note_choices();
     known_arguments_are_noted_as_they_are(&objects);
+    a_fuzz_of_one_method_calls_no_other(&mut objects);
     let mut rng = Rng::new(1);
     let smallest = std::cell::Cell::new(false);
+    let reseed =
+        |objects: &mut Objects| describe_resources(objects, smallest.replace(!smallest.get()));
     let looks = (1..=CHOICE_LOOKS).find(|_| {
-        fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|objects| {
-            describe_resources(objects, smallest.replace(!smallest.get()))
+        // The methods of a choice not made yet, then every method of their interfaces: one may need another called before it.
+        let reached = choices_reached();
+        let left: BTreeSet<&str> = listed
+            .iter()
+            .filter(|choice| !reached.contains(choice))
+            .map(|(place, ..)| *place)
+            .collect();
+        let interface = |place: &str| place.split("::").next().unwrap_or(place).to_string();
+        let interfaces: BTreeSet<String> = left.iter().map(|place| interface(place)).collect();
+        fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &reseed, &|place| {
+            left.contains(place)
+        });
+        fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &reseed, &|place| {
+            interfaces.contains(&interface(place))
         });
         choices_reached() == listed
     });
+    let refused: BTreeSet<&str> = NEVER_CROSSING.iter().map(|(place, ..)| *place).collect();
+    fuzz_of(
+        &mut objects,
+        &mut rng,
+        CHOICE_CALLS * REFUSED_LOOKS,
+        &reseed,
+        &|place| refused.contains(place),
+    );
     let reached = choices_reached();
     println!(
         "FUZZ CHOICES: listed {}, reached {}, after {looks:?} times {CHOICE_CALLS} calls",
@@ -326,6 +373,12 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     );
     for choice in listed.iter().filter(|choice| !reached.contains(choice)) {
         println!("NEVER CHOSEN: {choice:?}");
+    }
+    for choice in choices_reached()
+        .iter()
+        .filter(|choice| !listed.contains(choice))
+    {
+        println!("NOT LISTED: {choice:?}");
     }
     assert_eq!(
         reached, listed,

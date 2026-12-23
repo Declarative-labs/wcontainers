@@ -2,18 +2,22 @@
 //!
 //! A fuzz of DXGI's hostile driver makes every random choice its methods' arguments have, through both glues.
 
+use std::collections::BTreeSet;
+
 use wcontainers_directx_graphics_infrastructure::names::{
     IDXGI_FACTORY2_CREATE_SWAP_CHAIN_FOR_HWND, IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
     IDXGI_OUTPUT_SET_GAMMA_CONTROL,
 };
 use wcontainers_directx_graphics_infrastructure_hostile::{
-    Objects, Rng, choices_listed, choices_reached, fuzz, make_all, note_choices,
+    NEVER_CROSSING, Objects, Rng, choices_listed, choices_reached, fuzz_of, make_all, note_choices,
 };
 
 /// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
 /// the fuzz makes.
 const CHOICE_CALLS: u64 = 100_000;
 const CHOICE_LOOKS: usize = 20;
+/// The looks' worth of calls of the methods that refuse a choice (`NEVER_CROSSING`).
+const REFUSED_LOOKS: u64 = 5;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.
@@ -63,9 +67,31 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     note_choices();
     let mut rng = Rng::new(1);
     let looks = (1..=CHOICE_LOOKS).find(|_| {
-        fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});
+        // The methods of a choice not made yet, then every method of their interfaces: one may need another called before it.
+        let reached = choices_reached();
+        let left: BTreeSet<&str> = listed
+            .iter()
+            .filter(|choice| !reached.contains(choice))
+            .map(|(place, ..)| *place)
+            .collect();
+        let interface = |place: &str| place.split("::").next().unwrap_or(place).to_string();
+        let interfaces: BTreeSet<String> = left.iter().map(|place| interface(place)).collect();
+        fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &|_| {}, &|place| {
+            left.contains(place)
+        });
+        fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &|_| {}, &|place| {
+            interfaces.contains(&interface(place))
+        });
         choices_reached() == listed
     });
+    let refused: BTreeSet<&str> = NEVER_CROSSING.iter().map(|(place, ..)| *place).collect();
+    fuzz_of(
+        &mut objects,
+        &mut rng,
+        CHOICE_CALLS * REFUSED_LOOKS,
+        &|_| {},
+        &|place| refused.contains(place),
+    );
     println!(
         "FUZZ CHOICES: listed {}, reached {}, after {looks:?} times {CHOICE_CALLS} calls",
         listed.len(),
@@ -76,6 +102,12 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
         .filter(|choice| !choices_reached().contains(choice))
     {
         println!("NEVER CHOSEN: {choice:?}");
+    }
+    for choice in choices_reached()
+        .iter()
+        .filter(|choice| !listed.contains(choice))
+    {
+        println!("NOT LISTED: {choice:?}");
     }
     assert_eq!(
         choices_reached(),

@@ -6,8 +6,10 @@
 //! of their own, their objects held or none; some objects and heaps dropped and made again every 4096 calls.
 //! FUZZ_SEED and FUZZ_CALLS choose the long run, which the gate runs under AddressSanitizer.
 
+use std::collections::BTreeSet;
+
 use wcontainers_direct3d_12_hostile::{
-    OBJECT_PATHS, Objects, Rng, choices_listed, choices_reached, fuzz, live, note_choices, make_all, object_paths_reached, objects_reached, objects_reached_at, reached,
+    NEVER_CROSSING, OBJECT_PATHS, Objects, Rng, choices_listed, choices_reached, fuzz, fuzz_of, live, note_choices, make_all, object_paths_reached, objects_reached, objects_reached_at, reached,
 };
 use wcontainers_direct3d_12::names::{ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS, ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW, ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER, ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS, ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS, ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW, ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE, ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS};
 
@@ -109,7 +111,9 @@ fn a_short_fuzz_calls_methods_and_gives_every_object_back() {
 /// The calls between two looks at what the fuzz chose, and the most looks: a choice never made in all of them is not one
 /// the fuzz makes.
 const CHOICE_CALLS: u64 = 100_000;
-const CHOICE_LOOKS: usize = 80;
+const CHOICE_LOOKS: usize = 20;
+/// The looks' worth of calls of the methods that refuse a choice (`NEVER_CROSSING`).
+const REFUSED_LOOKS: u64 = 5;
 
 /// Choices the headers' annotations and types allow, one of each form an argument takes: `CHOICES` lists each, so that a
 /// form left out of the list is seen.
@@ -144,15 +148,26 @@ fn a_fuzz_makes_every_choice_of_every_argument() {
     for (place, part, choice) in ALLOWED {
         assert!(listed.contains(&(place, part, choice)), "{place}: {part} may be {choice}, which CHOICES leaves out");
     }
-    let mut rng = Rng::new(1);
     note_choices();
+    let mut rng = Rng::new(1);
     let looks = (1..=CHOICE_LOOKS).find(|_| {
-        fuzz(&mut objects, &mut rng, CHOICE_CALLS, &|_| {});
+        // The methods of a choice not made yet, then every method of their interfaces: one may need another called before it.
+        let reached = choices_reached();
+        let left: BTreeSet<&str> = listed.iter().filter(|choice| !reached.contains(choice)).map(|(place, ..)| *place).collect();
+        let interface = |place: &str| place.split("::").next().unwrap_or(place).to_string();
+        let interfaces: BTreeSet<String> = left.iter().map(|place| interface(place)).collect();
+        fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &|_| {}, &|place| left.contains(place));
+        fuzz_of(&mut objects, &mut rng, CHOICE_CALLS, &|_| {}, &|place| interfaces.contains(&interface(place)));
         choices_reached() == listed
     });
+    let refused: BTreeSet<&str> = NEVER_CROSSING.iter().map(|(place, ..)| *place).collect();
+    fuzz_of(&mut objects, &mut rng, CHOICE_CALLS * REFUSED_LOOKS, &|_| {}, &|place| refused.contains(place));
     println!("FUZZ CHOICES: listed {}, reached {}, after {looks:?} times {CHOICE_CALLS} calls", listed.len(), choices_reached().len());
     for choice in listed.iter().filter(|choice| !choices_reached().contains(choice)) {
         println!("NEVER CHOSEN: {choice:?}");
+    }
+    for choice in choices_reached().iter().filter(|choice| !listed.contains(choice)) {
+        println!("NOT LISTED: {choice:?}");
     }
     assert_eq!(choices_reached(), listed, "the choices that reached the implementation are not those CHOICES lists");
 }

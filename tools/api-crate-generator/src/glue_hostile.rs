@@ -1753,12 +1753,12 @@ impl Writer<'_, '_> {
             driving.calls.push((label.clone(), prelude.clone(), made.clone()));
         }
         if let Some((prelude, made)) = self.fuzzed_call(call, receiver_type, false, codecs) {
-            driving.fuzzed.push((label.clone(), prelude, made));
+            driving.fuzzed.push((call.place.to_string(), label.clone(), prelude, made));
         }
         if crate::api::SUITE_ARGUMENTS.iter().any(|(place, ..)| *place == call.place)
             && let Some((prelude, made)) = self.fuzzed_call(call, receiver_type, true, codecs)
         {
-            driving.fuzzed.push((format!("{label}, those the suite passes as it passes them"), prelude, made));
+            driving.fuzzed.push((call.place.to_string(), format!("{label}, those the suite passes as it passes them"), prelude, made));
         }
         driving.makers.extend(self.makers_of(call, driven.as_ref(), result, glued, codecs));
     }
@@ -1878,8 +1878,8 @@ impl Writer<'_, '_> {
         let never_listed: Vec<String> = self.never_reached(&in_reach).iter().map(|place| format!("    {},", self.text_constant(place))).collect();
         let _ = writeln!(text, "/// The methods the rows keep from the system (never called): none reaches an implementation.\npub const NEVER_REACHED: &[&str] = &[\n{}\n];\n", never_listed.join("\n"));
         // The fuzzer: each method a function of random arguments, picked at random; objects dropped and made again.
-        for (index, (place, prelude, call)) in fuzzed.iter().enumerate() {
-            let _ = writeln!(text, "/// {place}, of random arguments.\nfn fuzz_{index}(o: &Objects, r: &mut Rng) -> bool {{\n{prelude}        let _ = {call};\n        true\n}}\n");
+        for (index, (_, label, prelude, call)) in fuzzed.iter().enumerate() {
+            let _ = writeln!(text, "/// {label}, of random arguments.\nfn fuzz_{index}(o: &Objects, r: &mut Rng) -> bool {{\n{prelude}        let _ = {call};\n        true\n}}\n");
         }
         // Kinds a maker of the library's exports makes are kept: zeros make none of them again.
         let kept: BTreeSet<usize> = makers.iter().filter(|maker| !maker.prelude.contains("let this")).flat_map(|maker| maker.stores.iter().map(|(k, _)| *k)).collect();
@@ -1891,9 +1891,9 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "    if r.below(one_in) == 0 {{\n        o.{} = None;\n    }}", heap_field(t, visible));
         }
         let _ = writeln!(text, "}}\n");
-        let listed: Vec<String> = (0..fuzzed.len()).map(|index| format!("fuzz_{index}")).collect();
-        let _ = writeln!(text, "/// Every method's fuzzer, picked from at random.\nconst FUZZERS: [fn(&Objects, &mut Rng) -> bool; {}] = [{}];\n", fuzzed.len(), listed.join(", "));
-        let _ = writeln!(text, "/// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and\n/// makes them again (`reseed` gives those of valid descriptions the makers cannot make). A call that panics back (the caller's own lie) is counted.\npub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects)) -> Fuzzed {{\n    let mut fuzzed = Fuzzed::default();\n    for n in 1..=calls {{\n        if n % REMAKE_EVERY == 0 {{\n            drop_some(o, r, DROP_ONE_IN);\n            make_all(o);\n            reseed(o);\n            make_all(o);\n            fuzzed.remade += 1;\n        }}\n        let objects = &*o;\n        if let Some(fuzzer) = FUZZERS.get(r.below(FUZZERS.len())) {{\n            fuzzed.driven.attempt(|| fuzzer(objects, r));\n        }}\n    }}\n    fuzzed\n}}");
+        let listed: Vec<String> = fuzzed.iter().enumerate().map(|(index, (place, ..))| format!("({}, fuzz_{index})", self.text_constant(place))).collect();
+        let _ = writeln!(text, "/// Every method's fuzzer with the method's place, picked from at random.\nconst FUZZERS: [(&str, fn(&Objects, &mut Rng) -> bool); {}] = [{}];\n", fuzzed.len(), listed.join(", "));
+        let _ = writeln!(text, "/// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and\n/// makes them again (`reseed` gives those of valid descriptions the makers cannot make). A call that panics back (the caller's own lie) is counted.\npub fn fuzz(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects)) -> Fuzzed {{\n    fuzz_of(o, r, calls, reseed, &|_| true)\n}}\n\n/// `fuzz`, of the methods `wanted` names only.\npub fn fuzz_of(o: &mut Objects, r: &mut Rng, calls: u64, reseed: &dyn Fn(&mut Objects), wanted: &dyn Fn(&str) -> bool) -> Fuzzed {{\n    let fuzzers: Vec<_> = FUZZERS.iter().filter(|(place, _)| wanted(place)).collect();\n    let mut fuzzed = Fuzzed::default();\n    for n in 1..=calls {{\n        if n % REMAKE_EVERY == 0 {{\n            drop_some(o, r, DROP_ONE_IN);\n            make_all(o);\n            reseed(o);\n            make_all(o);\n            fuzzed.remade += 1;\n        }}\n        let objects = &*o;\n        if let Some((_, fuzzer)) = fuzzers.get(r.below(fuzzers.len())) {{\n            fuzzed.driven.attempt(|| fuzzer(objects, r));\n        }}\n    }}\n    fuzzed\n}}");
         let _ = writeln!(text, "\n/// How many fuzzed calls between two drops and remakes of objects.\nconst REMAKE_EVERY: u64 = 4096;\n\n/// One object in this many is dropped at a remake.\nconst DROP_ONE_IN: usize = 4;");
         (text, calls.len(), makers.len())
     }
@@ -1905,11 +1905,11 @@ const DRIVER_BUFFERS: [&str; 2] = ["b0", "b1"];
 const SUITE_BUFFERS: [&str; 1] = ["b0"];
 
 /// What the driver calls (src/glue_hostile.rs `drive_one`): each driven call and each fuzzed call (its label, the lines it
-/// needs, the call), and the makers.
+/// needs, the call; a fuzzed one's method first), and the makers.
 #[derive(Default)]
 struct Driving {
     calls: Vec<(String, String, String)>,
-    fuzzed: Vec<(String, String, String)>,
+    fuzzed: Vec<(String, String, String, String)>,
     makers: Vec<Maker>,
 }
 

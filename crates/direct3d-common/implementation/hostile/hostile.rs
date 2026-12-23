@@ -1130,6 +1130,10 @@ pub const CHOICES: &[(&str, &str, &[&str])] = &[
     ),
 ];
 
+/// Each choice of an argument no call through both glues hands the implementation (src/api.rs `NEVER_CROSSES`, a pin's
+/// refusal): a fuzz shows it never reaches the implementation.
+pub const NEVER_CROSSING: &[Choice] = &[];
+
 /// The methods a row answers for the system, and the argument it answers with (src/api.rs).
 pub const ANSWERED: &[(&str, &str)] = &[("ID3D11Multithread::SetMultithreadProtected", "true")];
 
