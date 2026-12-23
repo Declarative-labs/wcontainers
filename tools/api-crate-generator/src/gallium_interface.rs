@@ -32,11 +32,11 @@ const PRELUDE_NAME: &str = "Box";
 const COUNT_PREFIX: &str = "num_";
 const COUNT_NAMES: [&str; 2] = ["count", "nboxes"];
 /// Mesa's older name of `mesa_shader_stage`.
-const GL_SHADER_STAGE: &str = "gl_shader_stage";
+pub(crate) const GL_SHADER_STAGE: &str = "gl_shader_stage";
 /// A color: a union of four-byte values, and the words the trait carries it as.
-const COLOR_UNION: &str = "pipe_color_union";
+pub(crate) const COLOR_UNION: &str = "pipe_color_union";
 const COLOR_HANDLE: &str = "union pipe_color_union";
-const COLOR_WORDS: &str = "[u32; 4]";
+pub(crate) const COLOR_WORDS: &str = "[u32; 4]";
 /// The structures a method names in place of a handle.
 const RESOURCE_STRUCTURE: &str = "pipe_resource";
 const SAMPLER_VIEW_STRUCTURE: &str = "pipe_sampler_view";
