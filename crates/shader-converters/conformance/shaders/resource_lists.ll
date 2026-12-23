@@ -1,7 +1,8 @@
 ; A program whose resource list holds views no compiler writes: a register below zero, one past 32 bits, range sizes
-; of zero, below zero and past 32 bits, a size that is no integer, a node too short, and a range of two billion
-; registers. dxc's library assembles it (`IDxcAssembler`) with the list named `dx.resourcez`, as it refuses such a
-; list; the name's last letter is then put right in the container.
+; of zero, below zero and past 32 bits, a size that is no integer, a node too short, a range of two billion
+; registers, and a view whose element type follows a stride of zero in its properties. dxc's library assembles it
+; (`IDxcAssembler`) with the list named `dx.resourcez`, as it refuses such a list; the name's last letter is then put
+; right in the container.
 target datalayout = "e-m:e-p:32:32-i1:32-i8:32-i16:32-i32:32-i64:64-f16:32-f32:32-f64:64-n8:16:32:64"
 target triple = "dxil-ms-dx"
 
@@ -25,7 +26,7 @@ define void @lists() {
 !6 = !{i32 1, i32 1, i32 1}
 !7 = !{!8, !9, null, null}
 !8 = !{!10, !11, !12, !13, !14, !15, !16, !17, !18}
-!9 = !{!19}
+!9 = !{!19, !21}
 !10 = !{i32 0, %"class.Texture2D<vector<float, 4> >"* undef, !"", i32 0, i32 5, i32 3, i32 2, i32 0, !20}
 !11 = !{i32 1, %"class.Texture2D<vector<float, 4> >"* undef, !"", i32 1, i32 20, i32 0, i32 2, i32 0, !20}
 !12 = !{i32 2, %"class.Texture2D<vector<float, 4> >"* undef, !"", i32 2, i32 -5, i32 1, i32 2, i32 0, !20}
@@ -37,3 +38,5 @@ define void @lists() {
 !18 = !{i32 8, %"class.Texture2D<vector<float, 4> >"* undef, !"", i32 8, i32 80, i32 2000000000, i32 2, i32 0}
 !19 = !{i32 0, %"class.Texture2D<vector<float, 4> >"* undef, !"", i32 0, i32 1, i32 1, i32 2, i1 false, i1 false, i1 false, !20}
 !20 = !{i32 0, i32 9}
+!21 = !{i32 1, %"class.Texture2D<vector<float, 4> >"* undef, !"", i32 1, i32 2, i32 1, i32 2, i1 false, i1 false, i1 false, !22}
+!22 = !{i32 1, i32 0, i32 0, i32 5}

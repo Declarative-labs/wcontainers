@@ -301,7 +301,7 @@ pub fn lists_dxil_declared_registers<T: ShaderConverters>(subject: T) {
     .into_iter()
     .flat_map(|(space, first, count)| (0..count).map(move |r| [VIEW, space, first + r]))
     .collect();
-    stated.push([STORAGE, 0, 1]);
+    stated.extend([[STORAGE, 0, 1], [STORAGE, 1, 2]]);
     stated.sort_unstable();
     assert_eq!(triples(&registers), stated);
 }
@@ -387,7 +387,8 @@ pub fn lists_dxil_views<T: ShaderConverters>(subject: T) {
     }
     // Views no compiler writes: a register or space that is no 32-bit unsigned value, a size that is no
     // integer and a node without one make a view unread, whatever its elements hold; a size below zero or
-    // past 32 bits is no bound.
+    // past 32 bits is no bound. A view's properties are pairs of a tag and its value, in any order: the last
+    // view's stride, of zero, comes before its elements' type.
     let [views, _] = subject
         .call(Function::DxilViews, DXIL_RESOURCE_LISTS, NO_FLAGS)
         .unwrap();
@@ -404,6 +405,7 @@ pub fn lists_dxil_views<T: ShaderConverters>(subject: T) {
             [0, 1, TEXTURE, 5, 50, UNBOUNDED, FLOAT],
             [0, 1, TEXTURE, 8, 80, 2_000_000_000, NO_VALUE],
             [1, 1, TEXTURE, 0, 1, 1, FLOAT],
+            [1, 1, TEXTURE, 1, 2, 1, UINT],
         ]
     );
     let unread = views.iter().filter(|v| v[1] == 0);
