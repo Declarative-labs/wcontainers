@@ -246,7 +246,7 @@ pub(crate) fn lower(
         // dxil-spirv's only specialisation constant here: the targets' sample count.
         return Err(ConvertError::Unsupported(crate::refusal::SAMPLE_COUNT));
     }
-    if let Some(moved) = direct3d_float_to_int(&mut module)? {
+    if let Some(moved) = direct3d_conversions(&mut module)? {
         images::remap(&mut atomics, &moved);
     }
     declared_sizes(dxil, &resources, &mut module)?;
@@ -778,18 +778,31 @@ pub(crate) fn helper_invocations(module: &mut Module) {
     f.body = start;
 }
 
-/// An f32 to integer conversion: the integer's kind and the vector size.
-type FloatToInt = (ScalarKind, Option<naga::VectorSize>);
+/// A conversion from f32: to an integer of a kind, of a vector size, or of a pair to the halves of a word.
+#[derive(Clone, Copy, PartialEq)]
+enum FromFloat {
+    Int(ScalarKind, Option<naga::VectorSize>),
+    Halves,
+}
 
 /// A conversion's expression, its kind and its operand.
-type Conversion = (Handle<Expression>, FloatToInt, Handle<Expression>);
+type Conversion = (Handle<Expression>, FromFloat, Handle<Expression>);
 
-/// Each f32 to i32 or u32 conversion in `f`.
-fn float_to_ints(module: &Module, f: &Function) -> Result<Vec<Conversion>, ConvertError> {
+/// Each f32 to i32 or u32 conversion in `f`, and each to halves.
+fn from_floats(module: &Module, f: &Function) -> Result<Vec<Conversion>, ConvertError> {
     let mut typifier = naga::front::Typifier::new();
     let ctx = naga::proc::ResolveContext::with_locals(module, &f.local_variables, &f.arguments);
     let mut found = Vec::new();
     for (h, e) in f.expressions.iter() {
+        if let Expression::Math {
+            fun: naga::MathFunction::Pack2x16float,
+            arg,
+            ..
+        } = *e
+        {
+            found.push((h, FromFloat::Halves, arg));
+            continue;
+        }
         // The integer is 32-bit: `widths` gave 16-bit integers 32 bits and refused 64-bit ones.
         let Expression::As {
             expr,
@@ -815,7 +828,7 @@ fn float_to_ints(module: &Module, f: &Function) -> Result<Vec<Conversion>, Conve
                 crate::refusal::FLOAT_TO_INT_WIDTH,
             ));
         }
-        found.push((h, (kind, size), expr));
+        found.push((h, FromFloat::Int(kind, size), expr));
     }
     Ok(found)
 }
@@ -825,7 +838,11 @@ fn float_to_ints(module: &Module, f: &Function) -> Result<Vec<Conversion>, Conve
 /// The bytes of the 32-bit floats and integers Direct3D's conversions take.
 const FLOAT_BYTES: u8 = core::mem::size_of::<f32>() as u8;
 
-fn float_to_int_function(module: &mut Module, (kind, size): FloatToInt) -> Function {
+fn float_to_int_function(
+    module: &mut Module,
+    kind: ScalarKind,
+    size: Option<naga::VectorSize>,
+) -> Function {
     let mut ty = |kind| {
         let scalar = Scalar {
             kind,
@@ -943,33 +960,116 @@ fn float_to_int_function(module: &mut Module, (kind, size): FloatToInt) -> Funct
     f
 }
 
+/// A function giving Direct3D's conversion of two floats to the halves of a word: it rounds toward zero, so only an
+/// infinity becomes one and every finite value is kept to the half's range first, as the DXBC route keeps it.
+fn halves_function(module: &mut Module) -> Function {
+    let size = naga::VectorSize::Bi;
+    let mut types = [
+        TypeInner::Vector {
+            size,
+            scalar: Scalar::F32,
+        },
+        TypeInner::Scalar(Scalar::U32),
+    ]
+    .map(|inner| {
+        let ty = Type { name: None, inner };
+        module.types.insert(ty, Span::UNDEFINED)
+    })
+    .into_iter();
+    let (pair, word) = (types.next().expect("a pair"), types.next().expect("a word"));
+    let mut f = Function {
+        name: Some("d3d_halves".into()),
+        arguments: alloc::vec![FunctionArgument {
+            name: Some("x".into()),
+            ty: pair,
+            binding: None,
+        }],
+        result: Some(naga::FunctionResult {
+            ty: word,
+            binding: None,
+        }),
+        ..Default::default()
+    };
+    let e = &mut f.expressions;
+    let x = e.append(Expression::FunctionArgument(0), Span::UNDEFINED);
+    let literals = [
+        Literal::U32(!crate::build::F32_SIGN_MASK),
+        Literal::U32(crate::build::F32_EXPONENT_MASK),
+        Literal::F32(-crate::build::HALF_MAX),
+        Literal::F32(crate::build::HALF_MAX),
+    ]
+    .map(|l| e.append(Expression::Literal(l), Span::UNDEFINED));
+    let start = e.len();
+    let mut add = |expr| e.append(expr, Span::UNDEFINED);
+    let [magnitude, infinity, low, high] =
+        literals.map(|value| add(Expression::Splat { size, value }));
+    let bits = add(Expression::As {
+        expr: x,
+        kind: ScalarKind::Uint,
+        convert: None,
+    });
+    let bits = add(Expression::Binary {
+        op: naga::BinaryOperator::And,
+        left: bits,
+        right: magnitude,
+    });
+    let finite = add(Expression::Binary {
+        op: naga::BinaryOperator::Less,
+        left: bits,
+        right: infinity,
+    });
+    let math = |fun, arg, arg1, arg2| Expression::Math {
+        fun,
+        arg,
+        arg1,
+        arg2,
+        arg3: None,
+    };
+    let kept = add(math(naga::MathFunction::Clamp, x, Some(low), Some(high)));
+    let kept = add(Expression::Select {
+        condition: finite,
+        accept: kept,
+        reject: x,
+    });
+    let value = add(math(naga::MathFunction::Pack2x16float, kept, None, None));
+    let range = Range::from_index_range(start as u32..f.expressions.len() as u32, &f.expressions);
+    f.body.push(Statement::Emit(range), Span::UNDEFINED);
+    f.body
+        .push(Statement::Return { value: Some(value) }, Span::UNDEFINED);
+    f
+}
+
 /// naga's float to integer conversion is not Direct3D's, which gives 0 for NaN and the integer's
 /// limits at and past them (WGSL and naga's HLSL stop at the largest float below the limit, and
 /// differ on NaN). dxbc-spirv builds Direct3D's for DXBC; here every f32 to i32 or u32 conversion of
-/// the DXIL module becomes a call of a function that gives it. Gives where the module's functions
+/// the DXIL module becomes a call of a function that gives it, and every conversion to halves of one that gives
+/// Direct3D's ([`halves_function`]). Gives where the module's functions
 /// went, if they moved.
-fn direct3d_float_to_int(
+fn direct3d_conversions(
     module: &mut Module,
 ) -> Result<Option<Vec<Handle<Function>>>, ConvertError> {
     // (function index, or entry point index + functions, and its conversions)
     let mut found = Vec::new();
     for (i, (_, f)) in module.functions.iter().enumerate() {
-        found.push((i, float_to_ints(module, f)?));
+        found.push((i, from_floats(module, f)?));
     }
     let n = module.functions.len();
     for (i, ep) in module.entry_points.iter().enumerate() {
-        found.push((n + i, float_to_ints(module, &ep.function)?));
+        found.push((n + i, from_floats(module, &ep.function)?));
     }
     found.retain(|(_, c)| !c.is_empty());
     if found.is_empty() {
         return Ok(None);
     }
     let (helpers, moved) = functions_first(module, |module| {
-        let mut helpers: Vec<(FloatToInt, Handle<Function>)> = Vec::new();
+        let mut helpers: Vec<(FromFloat, Handle<Function>)> = Vec::new();
         for (_, conversions) in &found {
             for &(_, key, _) in conversions {
                 if !helpers.iter().any(|(k, _)| *k == key) {
-                    let f = float_to_int_function(module, key);
+                    let f = match key {
+                        FromFloat::Int(kind, size) => float_to_int_function(module, kind, size),
+                        FromFloat::Halves => halves_function(module),
+                    };
                     helpers.push((key, module.functions.append(f, Span::UNDEFINED)));
                 }
             }
@@ -1789,7 +1889,7 @@ mod tests {
              }",
         )
         .expect("parses");
-        direct3d_float_to_int(&mut module).expect("converted");
+        direct3d_conversions(&mut module).expect("converted");
         let mut sizes: Vec<Option<naga::VectorSize>> = module
             .functions
             .iter()
@@ -1825,7 +1925,7 @@ mod tests {
              }",
         )
         .expect("parses");
-        direct3d_float_to_int(&mut module).expect("converted");
+        direct3d_conversions(&mut module).expect("converted");
         let called: Vec<Vec<String>> = module
             .entry_points
             .iter()
