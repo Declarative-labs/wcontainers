@@ -37,7 +37,7 @@ pub open spec fn may_access(
     &&& writer_state.belongs_to(attachment.identifier.address_space)
     &&& attachment.ownership.allocation.policy.access_ordering matches AccessOrdering::Serial {
         turn,
-    } ==> writer_state.owned_turns.contains_key(turn@)
+    } ==> writer_state.owned_turns.contains_key(turn)
 }
 
 /// Whether the memory writer may access the bytes, and the policy allows each of its writes of the values from the offset on.

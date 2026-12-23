@@ -75,7 +75,7 @@ pub(crate) type AttachmentName = Name<AttachmentFacts>;
 /// The turn that a writer needs a fraction of under the policy, none when the policy lets writers access in parallel.
 pub(crate) open spec fn turn_of(policy: WriterPolicy) -> Option<AccessTurnLoc> {
     match policy.access_ordering {
-        AccessOrdering::Serial { turn } => Some(turn@),
+        AccessOrdering::Serial { turn } => Some(turn),
         AccessOrdering::Parallel => None,
     }
 }

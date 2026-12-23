@@ -312,22 +312,23 @@ pub trait TaskRunner<
     ;
 
     /// Allocates `length` bytes on the runner's logical core and places all of them in the address space at the address, or places nothing when it fails.
+    #[allow(reviewable::proof_only_argument, reason = "an access ordering exists only in proofs")]
     fn allocate_and_place(
         &mut self,
         memory_writer: &mut MemoryWriterOf<Memory>,
         address_space: &mut MemoryCapabilities::AddressSpace,
         address: u64,
         length: u64,
-        access_ordering: AccessOrdering,
+        access_ordering: Ghost<AccessOrdering>,
         permissions: wcontainers_memory_shard::MemoryPermissions,
     ) -> (placed: Result<(), wcontainers_address_space::MemoryError>)
         requires
             old(memory_writer).writer_state().belongs_to(
                 old(address_space).capability().identity(),
             ),
-            access_ordering matches AccessOrdering::Serial { turn } ==> old(
+            access_ordering@ matches AccessOrdering::Serial { turn } ==> old(
                 address_space,
-            ).relevant_turns().contains(turn@),
+            ).relevant_turns().contains(turn),
             old(address_space).machine() == old(self).logical_core().machine(),
             old(address_space).account().accounting() == old(
                 self,
@@ -513,7 +514,7 @@ pub open spec fn allocates<
     before: Core,
     after: Core,
     length: u64,
-    access_ordering: AccessOrdering,
+    access_ordering: Ghost<AccessOrdering>,
     allocated: Result<Memory::UnattachedAllocation, Memory::AllocateError>,
 ) -> bool {
     exists|core: &mut Core|
