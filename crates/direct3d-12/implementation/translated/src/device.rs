@@ -204,8 +204,8 @@ struct Resource<B: Gpu> {
     chroma: Option<ResourceId>,
 }
 
-/// A heap of `CreateHeap`. Each placed resource in a default heap has storage of its own (plan
-/// 5.2), so the heap keeps where they lie: offset, end and resource. Upload and readback heaps
+/// A heap of `CreateHeap`. Each placed resource in a default heap has storage of its own,
+/// so the heap keeps where they lie: offset, end and resource. Upload and readback heaps
 /// have guest memory their buffers share.
 struct Memory {
     size: u64,
@@ -5283,7 +5283,7 @@ fn programs_slow_paths(programs: &[&Converted]) -> Vec<SlowPath> {
 
 /// Whether a pipeline's pixel shader `ps` forces early depth and stencil tests in a way that
 /// changes its results while `ds` tests: its storage writes then happen only for fragments that
-/// pass, and a discard does not undo depth and stencil writes (plan 4.12).
+/// pass, and a discard does not undo depth and stencil writes.
 fn early_tests_matter(ps: Option<&Converted>, ds: &DepthStencil) -> bool {
     let writes =
         ds.depth_enable && ds.depth_write_all || ds.stencil_enable && ds.stencil_write_mask != 0;

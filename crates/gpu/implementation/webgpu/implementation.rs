@@ -960,8 +960,8 @@ impl WebGpu {
         self.next_id
     }
 
-    /// Records a rule the back end could not carry out: the device is lost with `Error`, as the
-    /// interface says of recording calls.
+    /// Records a rule the back end could not carry out: the device is lost with `Error`, as for
+    /// every recording call.
     fn fail(&self, why: &str) {
         eprintln!("webgpu: {why}");
         self.lost.lock().unwrap().get_or_insert(LossReason::Error);

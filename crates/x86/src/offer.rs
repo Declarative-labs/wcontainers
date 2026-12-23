@@ -15,7 +15,7 @@ pub struct Offer {
     told: u32,
 }
 
-/// Why a list is not an offer, by the kernel interface's names.
+/// Why a list is not an offer, by the names of `X86_64Features`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// A feature this crate has no meanings for.
@@ -78,7 +78,7 @@ pub const REFERENCE_MODEL: u8 = 0x9e;
 pub const REFERENCE_STEPPING: u8 = 10;
 
 /// What a program is told when nothing narrower is chosen: the reference CPU's identity and every family each
-/// instruction of which maps onto WebAssembly with no software slow path (plan 5.10, the x86-64-v2 level).
+/// instruction of which maps onto WebAssembly with no software slow path (the x86-64-v2 level).
 pub const FULL_SPEED: X86_64Features = X86_64Features {
     signature: ProcessorSignature::new(REFERENCE_FAMILY, REFERENCE_MODEL, REFERENCE_STEPPING)
         .expect("the reference's signature"),
@@ -160,14 +160,6 @@ impl Offer {
         self.told >> at & 1 != 0
     }
 
-    /// Whether the program is told of the feature of this name.
-    pub fn tells_named(self, name: &str) -> bool {
-        TOLD_FEATURES
-            .iter()
-            .position(|&n| n == name)
-            .is_some_and(|at| self.tells(at))
-    }
-
     pub fn avx(self) -> bool {
         self.features.cpuid_01_ecx.contains(Cpuid01Ecx::AVX)
     }
@@ -176,8 +168,8 @@ impl Offer {
         self.features.cpuid_01_ecx.contains(Cpuid01Ecx::XSAVE)
     }
 
-    /// The offer as one number, for the cache key and the description section: the told features' bits, and
-    /// above them family, model and stepping, a byte each but the family's two.
+    /// The offer as one number, for the description section: the told features' bits, and above them
+    /// family, model and stepping, a byte each but the family's two.
     pub fn key(self) -> u64 {
         let s = self.features.signature;
         let signature = u64::from(s.family()) << (2 * u8::BITS)

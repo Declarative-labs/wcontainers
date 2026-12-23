@@ -57,7 +57,7 @@ pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
-// JSPI is in every browser this back end targets; wasm-bindgen still marks it experimental.
+// JSPI is in every browser we target; wasm-bindgen still marks it experimental.
 #[cfg(target_arch = "wasm32")]
 #[allow(deprecated)]
 mod jspi {

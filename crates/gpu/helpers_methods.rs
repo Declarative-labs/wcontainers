@@ -16,8 +16,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 impl Builtin {
-    /// What every built-in module starts with. Binding numbers follow the binding rule of the plan (section
-    /// 6.4): uniform buffers from 0, samplers from 16, textures from 32.
+    /// What every built-in module starts with. Binding numbers follow the binding rule:
+    /// uniform buffers from 0, samplers from 16, textures from 32.
     const PRELUDE: &str = r#"
 struct Params { value: vec4<u32>, extra: vec4<u32> }
 struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> }

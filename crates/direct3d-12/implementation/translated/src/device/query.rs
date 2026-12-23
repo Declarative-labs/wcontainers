@@ -1,4 +1,4 @@
-//! Query heaps, `ResolveQueryData` and `SetPredication` (plan 5.2 and 4.12): binary occlusion as the
+//! Query heaps, `ResolveQueryData` and `SetPredication`: binary occlusion as the
 //! back end's any-sample queries turned into exactly 0 or 1 after the resolve, the values the front
 //! counts itself (exact occlusion, pipeline and stream output statistics) written into a buffer of
 //! the heap's as each query ends, and predicated draws and dispatches recorded as indirect ones whose

@@ -1,4 +1,4 @@
-//! The x87 unit in software (plan 5.8): what the x87 hook does to the block's FXSAVE area. Arithmetic is
+//! The x87 unit in software: what the x87 hook does to the block's FXSAVE area. Arithmetic is
 //! `rustc_apfloat`'s, done wide and rounded to odd, then rounded once to the precision control's width
 //! (Boldo and Melquiond); special operands, stack faults and the status word follow Intel's manual and the
 //! reference CPU.

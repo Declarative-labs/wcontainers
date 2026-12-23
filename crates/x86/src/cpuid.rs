@@ -1,4 +1,4 @@
-//! What `cpuid` answers (plan 5.10): the features and identity of the program's list, and designed answers
+//! What `cpuid` answers: the features and identity of the program's list, and designed answers
 //! that say nothing about the machine the guest runs on.
 
 use crate::{Fxsave, Offer, VIRTUAL_ADDRESS_BITS, X86Block};
@@ -323,10 +323,4 @@ pub const fn echoes_sub_leaf(leaf: u32) -> bool {
 /// The leaves with an answer: every basic and extended one.
 pub fn leaves() -> impl Iterator<Item = u32> {
     (0..=MAX_BASIC).chain(EXTENDED..=MAX_EXTENDED)
-}
-
-/// Whether reading this leaf and sub-leaf is a program asking whether AVX is available (leaf 1, or leaf 7
-/// sub-leaf 0), which the AVX and AVX2 bits answer.
-pub const fn asks_for_avx(leaf: u32, sub_leaf: u32) -> bool {
-    leaf == FEATURES_LEAF || (leaf == EXTENDED_FEATURES_LEAF && sub_leaf == 0)
 }

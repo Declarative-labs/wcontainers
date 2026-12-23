@@ -1,10 +1,10 @@
 //! The interface between graphics fronts and back ends.
 //!
-//! A **front** implements an API a guest program calls (Direct3D 11 and 12 now; OpenGL, Vulkan and
-//! Direct3D 9 later). A **back end** drives a GPU API the host offers (WebGPU and WebGL 2 now). Fronts and
-//! back ends never meet: both depend only on this crate.
+//! A **front** implements an API a guest program calls (Direct3D 11, Direct3D 12 and OpenGL). A **back
+//! end** drives a GPU API the host offers (WebGPU and WebGL 2). Fronts and back ends never meet: both
+//! depend only on this crate.
 //!
-//! The shape, in brief (the plan, `docs/phase-2-graphics.md`, has the reasons):
+//! The shape, in brief:
 //!
 //! - [`Gpu`] holds the **base**: what every back end provides. Create and destroy buffers, textures,
 //!   views and samplers; write bytes into them straight from guest memory; take a shader in the common form
@@ -24,7 +24,7 @@
 //!   only the blocks that changed).
 //! - Everything is generic: a front is written as `Front<B: Gpu>` and each call is one ordinary
 //!   function call, resolved when the front is compiled for a back end.
-//! - One thread owns a back end. Nothing here is `Send`; guest threads reach it through the call channel.
+//! - One thread owns a back end: nothing here is `Send`.
 
 #![no_std]
 
@@ -265,7 +265,7 @@ pub trait Gpu: Sized {
 
     /// Writes bytes into a buffer, at any byte offset and length. `data` is read during the call and not
     /// after; fronts pass slices of blocks they own in guest memory, so nothing is copied before this
-    /// call (plan section 4.6 says which blocks). `mode` says what the caller promises about the bytes
+    /// call. `mode` says what the caller promises about the bytes
     /// already there.
     fn write_buffer(&mut self, buffer: &Self::Buffer, offset: u64, data: &[u8], mode: WriteMode);
     /// Writes texels into one region of a texture, read during the call as for
@@ -364,8 +364,7 @@ pub trait Gpu: Sized {
     /// ([`crate::slow::SlowPath::DepthWrittenByDraw`]): `r32float` for 32-bit float depth, and `r32uint`
     /// for 24-bit depth, whose buffer bytes are 24-bit unorm in the low bits of a 32-bit word, drawn as
     /// `(v & 0xffffff) / 16777215`; see [`CopyBufferTexture::row_pitch`] for pitches. Float depth so
-    /// drawn holds only what a draw can write: values outside 0 to 1, denormals and NaN are lost
-    /// (plan 4.12).
+    /// drawn holds only what a draw can write: values outside 0 to 1, denormals and NaN are lost.
     fn copy_buffer_to_texture(
         &mut self,
         src: &CopyBufferTexture<'_, Self>,
@@ -385,7 +384,7 @@ pub trait Gpu: Sized {
     /// values of `format`: the source's stored format or its sRGB twin, so a texture made with
     /// [`TextureDesc::reinterpret`] resolves in linear light when `format` is sRGB (Direct3D's
     /// ResolveSubresource format). A back end that cannot read samples in the twin averages the stored
-    /// values ([`SlowPath::ResolveInStoredFormat`], a listed loss).
+    /// values instead ([`SlowPath::ResolveInStoredFormat`]).
     fn resolve(
         &mut self,
         src: &TextureRegion<'_, Self>,
@@ -941,7 +940,7 @@ pub const MAX_COLOR_TARGETS: usize = 8;
 /// The most vertex streams a draw can read (Direct3D 11's input slots). Streams beyond the back end's
 /// [`crate::caps::Limits::vertex_streams`] are fetched by the program ([`SlowPath::VertexPulledInShader`]).
 pub const MAX_VERTEX_STREAMS: usize = 32;
-/// The most binding sets a draw names, by the binding rule (plan section 6.4): what the vertex (or
+/// The most binding sets a draw names, by the binding rule: what the vertex (or
 /// compute) stage reads alone, what the fragment stage reads alone, what every stage reads (Direct3D 12
 /// ranges visible to all stages), and the helper constants ([`crate::reflect::HELPER_SET`]).
 pub const MAX_BINDING_SETS: usize = 4;

@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Root = 'C:\wc\graphics-nir'
-# Half the desktop's threads: the machine is shared with other tracks' builds.
+# Half the desktop's threads: the machine is shared with other builds.
 $Jobs = [Math]::Max(1, [Environment]::ProcessorCount / 2)
 
 $PythonVersion = '3.13.1'

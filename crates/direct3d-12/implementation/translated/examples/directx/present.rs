@@ -183,7 +183,7 @@ impl Output {
         })
     }
 
-    /// An SDR output in sRGB, as plan 4.9 says.
+    /// An SDR output in sRGB.
     pub fn GetDesc1(&self) -> Result<DXGI_OUTPUT_DESC1> {
         let [red, green, blue, white] = sdr::PRIMARIES;
         Ok(DXGI_OUTPUT_DESC1 {

@@ -468,7 +468,7 @@ impl<B: Gpu> PassTracker<B> {
 
     /// Copies the area `extent` of multisampled `src` into `dst` by a draw: each sample read and
     /// written where the back end reads samples in programs, otherwise the source resolved and drawn
-    /// into every sample ([`SlowPath::MultisampleCopyResolved`], a listed loss).
+    /// into every sample ([`SlowPath::MultisampleCopyResolved`]), which makes the samples of a pixel equal.
     fn copy_samples(
         &mut self,
         b: &mut B,

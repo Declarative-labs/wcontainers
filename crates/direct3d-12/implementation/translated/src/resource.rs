@@ -13,13 +13,13 @@ use wcontainers_gpu::format::Format;
 use crate::Error;
 
 /// Whether DXGI format `format` is held as a luma texture and a chroma texture of half the width
-/// and height (plan 4.12): `NV12`, and `420_OPAQUE`, which is stored as `NV12`.
+/// and height: `NV12`, and `420_OPAQUE`, which is stored as `NV12`.
 pub fn has_chroma_plane(format: u32) -> bool {
     matches!(format, NV12 | OPAQUE_420)
 }
 
 /// The pixels one stored texel of DXGI format `format` holds: two for `YUY2`, whose pixel pairs
-/// are stored as `rgba8unorm` texels (plan 4.12), one otherwise.
+/// are stored as `rgba8unorm` texels, one otherwise.
 pub fn pixels_per_texel(format: u32) -> u32 {
     if format == YUY2 { 2 } else { 1 }
 }
@@ -275,7 +275,7 @@ pub fn check_creation(
         return Err(Error::Invalid("a target state without the target flag"));
     }
     let (format, _) = desc.texture_format()?;
-    // The video formats are 2D textures of one level and sample, of whole pixel pairs (plan 4.12).
+    // The video formats are 2D textures of one level and sample, of whole pixel pairs.
     if has_chroma_plane(desc.format) || desc.format == YUY2 {
         let pairs =
             desc.width.is_multiple_of(2) && (desc.format == YUY2 || desc.height.is_multiple_of(2));
@@ -474,7 +474,7 @@ impl ResourceDesc {
     /// texture allowing depth-stencil views whose family has a depth format is stored in it (as
     /// `R24G8` and `R32G8X24` are), and views of the family's colour formats read its depth.
     pub fn texture_format(&self) -> Result<(Format, bool), Error> {
-        // The video formats' stored textures (plan 4.12); their views name a plane's format.
+        // The video formats' stored textures; their views name a plane's format.
         match self.format {
             NV12 | OPAQUE_420 => return Ok((Format::R8Unorm, true)),
             YUY2 => return Ok((Format::Rgba8Unorm, true)),

@@ -767,13 +767,6 @@ impl<B: Gpu> Device<B> {
         Ok(())
     }
 
-    /// Whether a view is bound to unordered access slot `slot` of `stage`.
-    pub fn uav_bound(&self, stage: usize, slot: u32) -> bool {
-        self.ctx.uavs[stage]
-            .get(slot as usize)
-            .is_some_and(Option::is_some)
-    }
-
     pub fn ia_set_input_layout(&mut self, layout: Option<Rc<InputLayout>>) {
         self.ctx.layout = layout;
     }
@@ -5178,8 +5171,7 @@ impl<B: Gpu> Device<B> {
         };
         // Alpha-antialiased lines reach here only beside stream output without a geometry stage or
         // from an adjacency topology, which the line route does not take; with multisampling
-        // Direct3D draws lines by the quadrilateral rule, here by the back end's (a listed loss,
-        // plan 4.12).
+        // Direct3D draws lines by the quadrilateral rule, here they are drawn by the back end's.
         if matches!(topology, Topology::LineList | Topology::LineStrip)
             && self.lines_alpha_antialiased()
         {
@@ -5877,8 +5869,8 @@ impl<B: Gpu> Device<B> {
         }
     }
 
-    /// After a copy into `b`: a staging buffer the program can read starts its read back now (plan
-    /// 4.6), so a map frames later finds it ready.
+    /// After a copy into `b`: a staging buffer the program can read starts its read back now,
+    /// so a map frames later finds it ready.
     fn buffer_written(&mut self, b: &Buffer<B>) -> Result<()> {
         if b.desc.usage != usage::STAGING {
             return Ok(());

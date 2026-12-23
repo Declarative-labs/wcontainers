@@ -404,7 +404,7 @@ impl GeometryPass<'_> {
     }
 
     /// The layer and viewport outputs' variables, if declared: each vertex record then ends with a
-    /// slot holding them (`stage::SELECTION_SLOT`).
+    /// slot holding them.
     fn selection(&self) -> Result<Option<[Option<Handle<naga::GlobalVariable>>; 2]>> {
         let found = [builtin::LAYER_INDEX, builtin::VIEWPORT_INDEX].map(|b| self.drawn(b));
         Ok((found != [None, None]).then_some(found))

@@ -551,9 +551,8 @@ fn every_input_slot_and_stage_register_as_direct3d_draws_them() {
 /// (`IDXGIOutput2::SupportsOverlays`).
 const ABSENT_SUPPORT1: i32 = !(D3D11_FORMAT_SUPPORT_DECODER_OUTPUT.0 - 1);
 /// Multisampling bits, claimed where the back end draws some sample count of the format
-/// (`CheckMultisampleQualityLevels` answers which); real Direct3D's further counts are the plan's
-/// listed shortfall (section 9), so ours may lack these bits where real Direct3D has them, never
-/// the other way.
+/// (`CheckMultisampleQualityLevels` answers which); real Direct3D draws further counts, so ours may
+/// lack these bits where real Direct3D has them, never the other way.
 const MULTISAMPLE_SUPPORT1: i32 = D3D11_FORMAT_SUPPORT_MULTISAMPLE_RENDERTARGET.0
     | D3D11_FORMAT_SUPPORT_MULTISAMPLE_LOAD.0
     | D3D11_FORMAT_SUPPORT_MULTISAMPLE_RESOLVE.0;
@@ -582,7 +581,7 @@ const OPTIONAL_FORMATS_ABSENT: &[DXGI_FORMAT] = {
 
 /// Formats whose support differs from the RTX 3080's at feature level `level` (`"11_0"`,
 /// `"10_1"`, `"10_0"` or one of 9_x) outside the absent abilities: each with the bits of both words that
-/// differ and why (the status file's Gap list names each). Below 11_0 no format claims storage
+/// differ and why. Below 11_0 no format claims storage
 /// views, and only formats of a red channel alone claim gathers (at 10_1), so those differences
 /// are 11_0's alone.
 fn support_differences(level: &str) -> Vec<(DXGI_FORMAT, i32, i32, &'static str)> {
@@ -702,7 +701,7 @@ fn format_support_at_level_10_1_as_direct3d_reports_it_but_the_named_shortfalls(
 }
 
 /// The same on devices of feature level 10_0, which also read no multisampled depth. The WebGL 2
-/// build's own 10_0 table is compared in the Gap list's WebGL 2 item, not here.
+/// build's own 10_0 table is not compared here.
 #[cfg(not(feature = "webgl"))]
 #[test]
 fn format_support_at_level_10_0_as_direct3d_reports_it_but_the_named_shortfalls() {
@@ -778,7 +777,7 @@ fn format_support_without_16_bit_norm_as_direct3d_reports_it_but_the_named_short
 
 /// The highest level a back end without `texture-formats-tier1`, 16-bit norm or float32-filterable
 /// meets: 10_1 requires 4-sample loads of normalised targets it holds as integer twins, which are not
-/// multisampled, and 8-sample targets, which WebGPU never draws (Gap list).
+/// multisampled, and 8-sample targets, which WebGPU never draws.
 #[cfg(not(feature = "webgl"))]
 const UNTIERED_LEVEL: &str = "10_0";
 
@@ -860,7 +859,7 @@ fn float32_textures_gathered_sampled_and_their_mips_generated_as_direct3d_does()
 /// The same filtered in the program (a browser without `float32-filterable`).
 #[cfg(not(feature = "webgl"))]
 #[test]
-#[ignore = "no 11_0 device without float32-filterable: the level's format requirements are not met (Gap list)"]
+#[ignore = "no 11_0 device without float32-filterable: the level's format requirements are not met"]
 fn float32_textures_filtered_in_the_program_as_direct3d_reads_them() {
     let off = untiered(&[wgpu::Features::FLOAT32_FILTERABLE]);
     let errors = case_env("float32_reads", "unfiltered", &[(FEATURES_OFF, &off)]);
@@ -881,7 +880,7 @@ fn normalised_targets_drawn_read_and_their_mips_generated_as_direct3d_does() {
 /// their integer twins.
 #[cfg(not(feature = "webgl"))]
 #[test]
-#[ignore = "no 11_0 device without texture-formats-tier1 or 16-bit norm: the level's format requirements are not met (Gap list)"]
+#[ignore = "no 11_0 device without texture-formats-tier1 or 16-bit norm: the level's format requirements are not met"]
 fn normalised_targets_through_integer_twins_as_direct3d_draws_them() {
     let route = wcontainers_gpu::slow::SLOW_PATH_REASONS
         [wcontainers_gpu::slow::SlowPath::NormAsInteger as usize];
@@ -892,8 +891,8 @@ fn normalised_targets_through_integer_twins_as_direct3d_draws_them() {
     }
 }
 
-/// Without a route for a partial sample mask (WebGL 2 without the back end's mask; plan section
-/// 9), no format reports multisampled targets or a sample count at 10_0, and so no multisampled
+/// Without a route for a partial sample mask (WebGL 2 without the back end's mask),
+/// no format reports multisampled targets or a sample count at 10_0, and so no multisampled
 /// texture is made; the multisample loads and resolves the 10_0 table requires apply to no texture
 /// and are reported as Direct3D's drivers report them for formats they do not multisample.
 #[cfg(feature = "webgl")]
@@ -1060,7 +1059,7 @@ fn comparisons_through_colour_views_as_direct3d_does() {
 
 /// The same with 16-bit normalised formats held as their integer twins.
 #[test]
-#[ignore = "no 11_0 device without 16-bit norm: the level's format requirements are not met (Gap list)"]
+#[ignore = "no 11_0 device without 16-bit norm: the level's format requirements are not met"]
 fn comparisons_through_integer_twins_of_colour_views_as_direct3d_does() {
     case_env(
         "compare_colour",
@@ -1074,7 +1073,7 @@ fn comparisons_through_integer_twins_of_colour_views_as_direct3d_does() {
 /// clear program, whole or its rectangles.
 #[cfg(not(feature = "webgl"))]
 #[test]
-#[ignore = "no 11_0 device without texture-formats-tier1: the level's format requirements are not met (Gap list)"]
+#[ignore = "no 11_0 device without texture-formats-tier1: the level's format requirements are not met"]
 fn clear_view_without_texture_formats_tier1_as_direct3d_does() {
     let tier1 = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         .as_str()
@@ -1104,7 +1103,7 @@ fn a_compute_shader_samples_under_minimum_level_clamps_as_direct3d_does() {
 /// WebGPU cannot store into are stored through a buffer of their texels.
 #[cfg(not(feature = "webgl"))]
 #[test]
-#[ignore = "typed storage views absent by the feature level rule: without texture-formats-tier1 the device is truthfully 10_0, which has none (Gap list)"]
+#[ignore = "typed storage views absent by the feature level rule: without texture-formats-tier1 the device is truthfully 10_0, which has none"]
 fn typed_storage_stores_without_texture_formats_tier1_as_direct3d_does() {
     let tier1 = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         .as_str()
@@ -1120,7 +1119,7 @@ fn typed_storage_stores_without_texture_formats_tier1_as_direct3d_does() {
 /// (`NormAsInteger`) and stored through a buffer.
 #[cfg(not(feature = "webgl"))]
 #[test]
-#[ignore = "typed storage views absent by the feature level rule: without texture-formats-tier1 or 16-bit norm the device is truthfully 10_0, which has none (Gap list)"]
+#[ignore = "typed storage views absent by the feature level rule: without texture-formats-tier1 or 16-bit norm the device is truthfully 10_0, which has none"]
 fn typed_storage_stores_without_texture_formats_tier1_or_16_bit_norm_as_direct3d_does() {
     let off = [
         wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES,
@@ -1229,8 +1228,8 @@ fn hex_rows(text: &str, prefix: &str) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// Lines under `MultisampleEnable` are drawn by the back end's rule, a loss plan 4.12 lists as
-/// at most the pixels at a line's ends and along its edges: every pixel real Direct3D covers in
+/// Lines under `MultisampleEnable` are drawn by the back end's rule, which may differ from Direct3D's in
+/// the pixels at a line's ends and along its edges: every pixel real Direct3D covers in
 /// all its samples is covered so, and a pixel may differ only where it touches one real
 /// Direct3D covers.
 #[test]
@@ -1291,7 +1290,7 @@ fn aliased_lines_into_a_multisampled_target_hit_every_sample_as_direct3d_does() 
 
 /// The most a channel of an alpha-antialiased line's pixel may differ from real Direct3D's, in
 /// steps of 8 bits: the functional specification (3.4.4) leaves the coverage's filter to the
-/// implementation, and the RTX 3080 and WARP differ by up to 128 (the shaders track's
+/// implementation, and the RTX 3080 and WARP differ by up to 128 (the shaders crate's
 /// `antialiased_lines_draw_as_direct3d_does`, which holds the stage helper's route to this).
 const ANTIALIASED_LINE_ALLOWANCE: u8 = 64;
 
@@ -1493,7 +1492,8 @@ fn a_swap_chain_presents_and_resizes_as_direct3d_does() {
 /// specification decodes them, `(c - 384) / 510` clamped to what an SDR display shows, beside an
 /// `R10G10B10A2_UNORM` chain of the same codes shown as `c / 1023`, within one 8-bit step. Real
 /// Direct3D composes nothing on the hidden desktop the test runs on, so its colours are not read,
-/// and its presents there answer `DXGI_STATUS_OCCLUDED`, which ours never reports (Gap list).
+/// and its presents there answer `DXGI_STATUS_OCCLUDED`, which ours answers only for a window that is
+/// hidden or minimized.
 #[test]
 fn extended_range_swap_chains_show_as_direct3d_shows_them() {
     /// The extended-range format's codes of 0 and of the step from 0 to 1, the largest 10-bit

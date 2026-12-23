@@ -283,8 +283,8 @@ fn glsl_name(name: wcontainers_mesa_compiler::GlslName) -> Result<GlslName, Conv
     })
 }
 
-/// The cache's key of what a route converts from NIR whose serialised bytes are `bytes` (plan
-/// 15.3): BLAKE3 of the bytes and the converter's version ([`CONVERTER_VERSION`]).
+/// The cache's key of what a route converts from NIR whose serialised bytes are
+/// `bytes`: BLAKE3 of the bytes and the converter's version ([`CONVERTER_VERSION`]).
 fn keyed(bytes: &[u8]) -> [u8; blake3::OUT_LEN] {
     *blake3::Hasher::new()
         .update(bytes)
@@ -507,7 +507,7 @@ pub enum Squares<M: MesaCompiler> {
 impl<M: MesaCompiler + Clone> SpirvProgram<M> {
     #[cfg(feature = "standalone")]
     /// The NIR of one entry point of a Vulkan SPIR-V module, with Vulkan's `alphaToOne` made in a
-    /// fragment program where `alpha_to_one` (plan 15.4, `AlphaToOneInShader`).
+    /// fragment program where `alpha_to_one` (`AlphaToOneInShader`).
     pub fn read(
         words: &[u32],
         stage: Stage,
@@ -529,7 +529,7 @@ impl<M: MesaCompiler + Clone> SpirvProgram<M> {
             .ok_or(ConvertError::Mesa(NIR_SERIALIZE))
     }
 
-    /// The cache's key of what a route converts from this program (plan 15.3).
+    /// The cache's key of what a route converts from this program.
     pub fn key(&self) -> Result<[u8; blake3::OUT_LEN], ConvertError> {
         Ok(keyed(&self.serialized()?))
     }
@@ -933,12 +933,12 @@ pub const CONVERTER_VERSION: &str = concat!(
 
 #[cfg(feature = "standalone")]
 /// Lavapipe, Mesa's Vulkan driver on the processor, built with the Mesa this crate links: the
-/// reference the corpus run holds the routes to (plan 15.3).
+/// reference the corpus run holds the routes to.
 pub const LAVAPIPE: &str = env!("WCONTAINERS_LAVAPIPE");
 
 #[cfg(feature = "standalone")]
 /// Mesa's EGL from the same build, through which llvmpipe, Mesa's OpenGL driver on the processor,
-/// is reached: the reference for GLSL programs (plan 15.3).
+/// is reached: the reference for GLSL programs.
 pub const EGL: &str = env!("WCONTAINERS_EGL");
 
 /// The steps named in `ConvertError::Mesa`.

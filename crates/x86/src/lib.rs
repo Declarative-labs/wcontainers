@@ -197,7 +197,8 @@ pub const fn mxcsr_raised(mxcsr: u32) -> u32 {
 /// fused multiply-add's third operand.
 pub const FLOAT_OPERAND_WORDS: usize = 2 * (XMM_BYTES as usize / size_of::<u64>());
 
-/// x86's words of the thread state after the block, which the kernel never sees.
+/// x86's words of the thread state after the block, which the translated code, the float hook and single
+/// stepping keep.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, FromBytes, IntoBytes, Immutable, KnownLayout,
 )]

@@ -340,7 +340,7 @@ pub fn domain(
     )
 }
 
-/// The rewrites after a stage's form is made: 15.4's, then the variant's.
+/// The rewrites after a stage's form is made: those of [`crate::route_rewrites`], then the variant's.
 fn formed(
     mut module: Module,
     mut reflection: Reflection,

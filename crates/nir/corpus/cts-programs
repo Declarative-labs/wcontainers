@@ -18,7 +18,7 @@ flake=${1:-$repository}
 # The case groups whose programs the corpus takes, each into the folder of its last name:
 # alpha_to_one's fragment programs go through Nir::alpha_to_one before the routes (run.rs, by that
 # folder's name); without_format's read and write storage images without a format; buffer_access's
-# reach past their buffers' ends, which robustBufferAccess (15.4) defines.
+# reach past their buffers' ends, which robustBufferAccess defines.
 groups=(
     dEQP-VK.pipeline.monolithic.multisample.alpha_to_one
     dEQP-VK.image.load_store.without_format

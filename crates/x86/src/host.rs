@@ -8,7 +8,7 @@ use wasm_encoder::{
     TypeSection, ValType,
 };
 
-/// What the host's engine does, in the cache key.
+/// What the host's engine does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Host {
     pub x86_nans: bool,
@@ -24,10 +24,6 @@ impl Host {
             x86_nans: answer & X86_NANS != 0,
             fused_multiply_add: answer & FUSED != 0,
         }
-    }
-
-    pub fn answer(self) -> i32 {
-        (i32::from(self.x86_nans) * X86_NANS) | (i32::from(self.fused_multiply_add) * FUSED)
     }
 }
 

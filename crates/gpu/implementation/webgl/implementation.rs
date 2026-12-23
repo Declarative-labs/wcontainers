@@ -1548,8 +1548,8 @@ fn blit_resolve<O: OpenGlEs>(
 
 /// A whole copy between multisampled textures of one format and sample count: GL ES 3.0 blits
 /// into no multisampled framebuffer and programs cannot read samples here, so the source is
-/// resolved and drawn into every sample of the destination
-/// ([`SlowPath::MultisampleCopyResolved`], a listed loss).
+/// resolved and drawn into every sample of the destination, which makes the samples of a pixel
+/// equal ([`SlowPath::MultisampleCopyResolved`]).
 fn copy_samples<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region) {
     let (s, d) = (&src.texture, &dst.texture);
     if s.desc.samples != d.desc.samples

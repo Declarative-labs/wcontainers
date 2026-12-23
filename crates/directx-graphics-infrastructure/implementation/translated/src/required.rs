@@ -1,6 +1,6 @@
 //! What Microsoft's format support pages require of each format at feature levels 10_0, 10_1 and
 //! 11_0, in the bits of both format support words and the sample counts of multisampled targets:
-//! a device reports no level whose every requirement it does not meet (plan section 9). From the
+//! a device reports no level whose every requirement it does not meet. From the
 //! pages' tables
 //! ([10_0](https://learn.microsoft.com/windows/win32/direct3ddxgi/format-support-for-direct3d-feature-level-10-0-hardware),
 //! [10_1](https://learn.microsoft.com/windows/win32/direct3ddxgi/format-support-for-direct3d-feature-level-10-1-hardware),

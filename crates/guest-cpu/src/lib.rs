@@ -1,41 +1,29 @@
-//! What a guest CPU crate supplies. Each CPU crate (`wcontainers-arm64`, later `wcontainers-x86` and a
-//! RISC-V one) defines one zero-sized type and implements these traits for it; the translator, the tests and
-//! the kernel are written once against them and are monomorphised for one guest, so nothing is chosen at run
-//! time.
+//! What a guest CPU crate supplies. Each CPU crate (`wcontainers-arm64` and `wcontainers-x86`) defines one
+//! zero-sized type and implements these traits for it; the translator and the tests are written once against
+//! them and are monomorphised for one guest, so nothing is chosen at run time.
 //!
-//! The core, [`Personality`] and the plain types beside it, is `no_std` for the kernel. The translation half
+//! The core, [`Personality`] and the plain types beside it, is `no_std`. The translation half
 //! ([`Guest`], [`Emitter`] and what they use) needs the standard library and wasm-encoder and is behind the
 //! `translate` feature, which is on by default.
 
 #![cfg_attr(not(feature = "translate"), no_std)]
 
-extern crate alloc;
-
 #[cfg(feature = "translate")]
 mod effects;
-#[cfg(feature = "translate")]
-mod native;
 #[cfg(feature = "translate")]
 mod translate;
 
 #[cfg(feature = "translate")]
 pub use effects::{Effects, effects};
-#[cfg(feature = "translate")]
-pub use native::{HostCode, Native, NativeClass, Route, Translation, count_placement, counted};
-pub mod position;
 pub mod reason;
-pub use position::{
-    AddressPlace, BranchTable, DirectExit, Fixup, Held, Holds, InsideCall, NativeReason, Relocated,
-    Resume, Side, Span, Stopping,
-};
 #[cfg(feature = "translate")]
 pub use translate::*;
 
 /// What a thread's block size is a multiple of: the bytes of a 128-bit vector.
 pub const BLOCK_ALIGNMENT: usize = size_of::<u128>();
 
-/// What is true of one guest CPU that the kernel and the runners need without translating anything: the
-/// register block they see and where the thread's state words are.
+/// What is true of one guest CPU that a runner needs without translating anything: the register block and
+/// where the thread's state words are.
 pub trait Personality: Sized + Send + Sync + 'static {
     /// The saved register block (`wcontainers_abi::RegisterBlock` on ARM64).
     type Block: zerocopy::FromBytes + zerocopy::IntoBytes + zerocopy::Immutable + Copy;
@@ -45,7 +33,7 @@ pub trait Personality: Sized + Send + Sync + 'static {
     const STOP_FLAG_OFFSET: usize;
     /// Bytes of the block and its stop flag, a multiple of [`BLOCK_ALIGNMENT`].
     const BLOCK_SIZE: usize;
-    /// Bytes after those that only the CPU side uses, zero when a thread is made. A thread's state is
+    /// Bytes after those for the CPU crate's own words, zero when a thread is made. A thread's state is
     /// `BLOCK_SIZE + PRIVATE_BYTES` bytes.
     const PRIVATE_BYTES: usize;
     /// The registers a thread starts with at `pc` with stack pointer `sp` (x86: MXCSR 0x1F80, FCW 0x037F,

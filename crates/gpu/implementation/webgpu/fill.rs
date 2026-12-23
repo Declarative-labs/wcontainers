@@ -22,7 +22,7 @@ const STENCIL_BITS: usize = u8::BITS as usize;
 /// Returns WGSL for the depth a draw writes from the float whose bits `bits` gives: a NaN becomes zero,
 /// whatever a device's depth clamp does with it (lavapipe makes it one). Bits above
 /// infinity's are a NaN of either sign or a negative value; a negative value becomes zero too, as the
-/// draw's clamp makes it (and -0 zero, a listed loss).
+/// draw's clamp makes it (and -0 zero).
 fn depth_of_float_bits(bits: &str) -> String {
     let infinity = f32::INFINITY.to_bits();
     format!("select(bitcast<f32>({bits}), 0.0, {bits} > {infinity}u)")

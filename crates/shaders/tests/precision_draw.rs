@@ -38,8 +38,7 @@ struct Shader {
     known: fn(&Constants, &str, usize) -> Option<&'static str>,
 }
 
-/// Direct3D flushes 32-bit subnormals in programs, WGSL leaves it to the implementation (a
-/// listed loss).
+/// Direct3D flushes 32-bit subnormals in programs, WGSL leaves it to the implementation.
 const SUBNORMAL: &str = "subnormal operand";
 /// fxc's `min16i as def32` conversion: the GPU and WARP keep the 16 bits below and sign-extend
 /// them, the DXBC route keeps 32 (gap A34).

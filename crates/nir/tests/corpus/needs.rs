@@ -1,4 +1,4 @@
-//! What a SPIR-V program needs that our Vulkan 1.1 driver does not report (plan 15.4): a capability
+//! What a SPIR-V program needs that our Vulkan 1.1 driver does not report: a capability
 //! beyond Vulkan 1.1's core, or one of 1.1's whose feature the driver reports absent. Such programs
 //! are counted apart; no route is held to them.
 
@@ -61,7 +61,7 @@ const VULKAN_1_1: &[C] = &[
     C::GroupNonUniformQuad,
 ];
 
-/// Vulkan 1.1's capabilities whose feature our driver reports absent, with the feature (15.4).
+/// Vulkan 1.1's capabilities whose feature our driver reports absent, with the feature.
 const ABSENT: &[(C, &str)] = &[
     (C::Int16, "shaderInt16"),
     (C::StorageImageMultisample, "shaderStorageImageMultisample"),

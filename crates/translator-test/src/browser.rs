@@ -561,7 +561,7 @@ pub fn load_modules<G: GuestTest>(
     })
 }
 
-/// One instruction case: its code, the thread state to start from (the contract's `THREAD_STATE_SIZE` bytes)
+/// One instruction case: its code, the thread state to start from (the contract's `thread_state_size` bytes)
 /// and the bytes to put at each place.
 pub struct StateCase {
     pub code: crate::guest::Encoded,

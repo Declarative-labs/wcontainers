@@ -1,4 +1,4 @@
-//! The binding rule of the common form (plan 6.4) as the NIR route applies it: each stage's resources
+//! The binding rule of the common form as the NIR route applies it: each stage's resources
 //! in its own set, each kind numbered from its range's start in the order of the program's own
 //! (set, binding), recorded in the reflection with the program's set as `space` and its binding as
 //! `register`.

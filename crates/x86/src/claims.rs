@@ -2,8 +2,8 @@
 // both include this file.
 
 /// The features every x86-64 processor has, which no list a program is told switches off: the instructions
-/// iced files by the CPU that brought them, the x87 unit, and the bits of `cpuid` the kernel interface's list
-/// has no field for.
+/// iced files by the CPU that brought them, the x87 unit, and the bits of `cpuid` `X86_64Features` has no
+/// field for.
 pub const BASELINE_FEATURES: &[&str] = &[
     "INTEL8086",
     "INTEL186",
@@ -29,8 +29,8 @@ pub const BASELINE_FEATURES: &[&str] = &[
     "SYSCALL",
 ];
 
-/// The features a program may be told of, each switched per process by its list, in the kernel interface's
-/// names (iced's, but for `LAHF_SAHF_64`, whose two instructions iced files under `INTEL8086`): the instruction
+/// The features a program may be told of, each switched per process by its list, in the names of
+/// `X86_64Features` (iced's, but for `LAHF_SAHF_64`, whose two instructions iced files under `INTEL8086`): the instruction
 /// families with meanings written, and two hints that name no instruction.
 pub const TOLD_FEATURES: &[&str] = &[
     "SSE3",

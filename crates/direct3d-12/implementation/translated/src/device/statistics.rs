@@ -1,4 +1,4 @@
-//! Pipeline and stream output statistics queries (plan 4.12, other queries), made by the front from
+//! Pipeline and stream output statistics queries, made by the front from
 //! the work it issues. Input assembler, vertex shader and clipper counts come from each draw's
 //! arguments, as a GPU without vertex reuse or clipping splits counts them (indexed strips with a
 //! cut value read their indices back; indirect arguments are read back); compute invocations from

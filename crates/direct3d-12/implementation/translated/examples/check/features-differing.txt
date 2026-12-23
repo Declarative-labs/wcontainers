@@ -1,9 +1,9 @@
 # Every CheckFeatureSupport answer of ours that differs from real Direct3D 12's on the RTX 3080
 # (wgpu's native back end), as "key real ours". compare-features with this file fails on an
 # answer below real that is not here and on a line here that no longer holds, so the front can
-# neither drop an answer section 9 gives nor keep a stale one.
+# neither drop an answer it gives today nor keep a stale one.
 #
-# Section 9: feature level 11_0 at most (12_0 and 12_1 need tiled resources and more), resource
+# What the front claims: feature level 11_0 at most (12_0 and 12_1 need tiled resources and more), resource
 # binding tier 1 without big resource tables, shader model 6.0, the abilities it reports absent
 # (logic operations, double precision, minimum precision, rasterizer ordered views, conservative
 # rasterisation, tiled resources, 64-bit integers, depth bounds, programmable sample positions,
@@ -47,10 +47,10 @@ shader_model.asked_62 0x62 0x60
 shader_model.asked_65 0x65 0x60
 shader_model.asked_66 0x65 0x60
 #
-# Formats: section 9's format answers from the back end's format abilities (4.11), each line under
-# the cause of every bit it lacks.
+# Formats: the answers made from the back end's format abilities, each line under the cause of every
+# bit it lacks.
 #
-# Tiled resources (support2 TILED), absent (section 9):
+# Tiled resources (support2 TILED), absent:
 format_0.support2 0x200 0x0
 format_1.support2 0x200 0x0
 format_10.support2 0x2c0 0xc0
@@ -123,8 +123,8 @@ format_97.support2 0x200 0x0
 format_98.support2 0x200 0x0
 format_99.support2 0x200 0x0
 #
-# Logic operations (support2 OUTPUT_MERGER_LOGIC_OP) on the integer formats, absent (section 9),
-# and, but for R32G32B32_UINT (7), tiled resources:
+# Logic operations (support2 OUTPUT_MERGER_LOGIC_OP) on the integer formats, absent, and, but
+# for R32G32B32_UINT (7), tiled resources:
 format_12.support2 0x3c0 0xc0
 format_17.support2 0x3c0 0xc0
 format_25.support2 0x3c0 0xc0
@@ -137,8 +137,8 @@ format_57.support2 0x3c0 0xc0
 format_62.support2 0x3c0 0xc0
 format_7.support2 0x100 0x0
 #
-# Video processor input and output (support1 VIDEO_PROCESSOR_INPUT and _OUTPUT), section 9's named
-# shortfall (no video device):
+# Video processor input and output (support1 VIDEO_PROCESSOR_INPUT and _OUTPUT), absent for want of a
+# video device:
 format_10.support1 0x12fcd3f3 0x2fcd3f3
 format_28.support1 0x33fcd3f3 0x3fcd3f3
 format_29.support1 0x11fcd3f0 0x1fcd3f0
@@ -151,15 +151,15 @@ format_89.support1 0x11180020 0x1180020
 # R32G32B32_FLOAT (6): sampled and gathered beyond real (served, SERVED_BEYOND_REAL).
 format_6.support1 0x5411fb 0xd413fb
 #
-# NV12 (103), 420_OPAQUE (106) and YUY2 (107): stored as ordinary textures (plan 4.12: two planes,
-# or rgba8unorm of half the width), with every ability Direct3D defines for them but the video
-# decoder and processor ones, which section 9 answers absent.
+# NV12 (103), 420_OPAQUE (106) and YUY2 (107): stored as ordinary textures (two planes, or
+# rgba8unorm of half the width), with every ability Direct3D defines for them but the video decoder
+# and processor ones, which are answered absent.
 format_103.support1 0xfa80c320 0x280c320
 format_106.support1 0x38000020 0x20
 format_107.support1 0x32800320 0x2800320
 #
 # The other video formats (AYUV, Y410, Y416, P010, P016, Y210, Y216, NV11, AI44, IA44, P8, A8P8):
-# no browser API has them and the plan gives no route (status, departures); answered absent.
+# no browser API has them and no route is built for them; answered absent.
 format_100.support1 0x2280d320 err_80004005
 format_100.support2 0x80 err_80004005
 format_101.support1 0x22800320 err_80004005
@@ -182,7 +182,7 @@ format_114.support1 0x20000020 err_80004005
 format_114.support2 0x0 err_80004005
 #
 # B5G6R5 (85), B5G5R5A1 (86), B4G4R4A4 (115), A8_UNORM (65) and R10G10B10_XR_BIAS_A2_UNORM (89):
-# tiled resources, absent (section 9).
+# tiled resources, absent.
 format_115.support2 0x200 0x0
 format_85.support2 0x200 0x0
 format_86.support2 0x200 0x0

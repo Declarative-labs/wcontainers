@@ -431,7 +431,7 @@ function run({
       }
       slowPath(reason.translatedAtRunTime, address, performance.now() - start);
       // A frame in progress may have been proved writable over the page just locked, so the thread gives up
-      // its frames and carries on from its registers (plan 5.7, "Frames").
+      // its frames and carries on from its registers.
       if (inFrame) {
         slowPath(reason.codeTranslatedFromALiveStackFrame, address, 0);
         framesGivenUp = true;

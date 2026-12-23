@@ -1,5 +1,5 @@
-//! The kernel uses the cores of the interface and of each CPU crate, which must build without the standard
-//! library: for `wasm32v1-none`, which has none, with the `translate` feature off.
+//! The cores of the guest CPU interface and of each CPU crate build without the standard library: for
+//! `wasm32v1-none`, which has none, with the `translate` feature off.
 
 use std::path::Path;
 use wcontainers_translator_test::reference::{TARGET_FLAG, TARGET_FOLDER_FLAG, cargo};

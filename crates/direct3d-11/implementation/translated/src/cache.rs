@@ -1,5 +1,5 @@
-//! The cache of plan section 8 in this front: shaders converted once across runs, and every state
-//! combination a program draws recorded and built at its next start (plan 4.4, step 3).
+//! The cache file in this front: shaders converted once across runs, and every state
+//! combination a program draws recorded and built at its next start.
 
 use crate::error::WARNING_PREFIX;
 use std::collections::HashMap;

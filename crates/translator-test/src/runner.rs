@@ -2,15 +2,15 @@
 //! answers `write`, `writev`, `exit`, `exit_group` and `brk`.
 
 use crate::guest::GuestTest;
+use crate::state_memory::StateMemory;
 use rustc_hash::FxHashMap;
 use std::collections::HashMap;
-use std::mem::MaybeUninit;
 use std::ops::Range;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use wasmtime::{
-    Caller, Config, Engine, Extern, Global, Instance, Linker, Memory, MemoryType, Module,
-    SharedMemory, Store, Trap, TypedFunc, Val, ValRaw,
+    Caller, Config, Engine, Extern, Global, Instance, Linker, Memory, MemoryType, Module, Store,
+    Trap, TypedFunc, Val,
 };
 use wcontainers_abi::{
     Access, CounterReading, Exit, PAGE_SIZE, Permissions, SystemCallNumber, SystemCallRequest,
@@ -48,7 +48,7 @@ pub enum Stopped {
     NoCode(u64),
     /// The program called `exit` or `exit_group` with this status.
     Finished(i32),
-    /// A fault the abi's exits do not name yet (x86-64's, added to the abi with its kernel side).
+    /// A fault of x86-64's that the abi's exits do not name.
     Fault(Fault),
     /// A pause function ended the run at a stop.
     Ended,
@@ -219,7 +219,7 @@ pub struct Host<G: GuestTest> {
     slots_at: u32,
     /// The lookup table's next free slot.
     next_slot: u32,
-    state: Option<SharedMemory>,
+    state: Option<StateMemory>,
     /// The program break the stand-in reports: the page after the highest blob.
     program_break: u64,
     engine: Engine,
@@ -230,7 +230,7 @@ pub struct Host<G: GuestTest> {
     stop_everywhere: bool,
     /// What each page allows, as the kernel last said; the table leaves out what the locks hold back.
     permissions: Vec<Permissions>,
-    /// The write locks the CPU side holds on each page, a bit for each reason (`LOCK_CODE`).
+    /// The write locks this runner holds on each page, a bit for each reason (`LOCK_CODE`).
     locks: Vec<u8>,
     /// Translate the instruction at this address without locking its page, at the thread's next exact
     /// `load_code` there: the write it faulted on runs once on the unlocked page.
@@ -250,12 +250,12 @@ pub struct Host<G: GuestTest> {
 pub struct Machine<G: GuestTest> {
     store: Store<Host<G>>,
     memory: Memory,
-    state: SharedMemory,
+    state: StateMemory,
     run: TypedFunc<(), ()>,
 }
 
 /// One engine for the whole process, so compiled modules can be shared.
-fn engine() -> Engine {
+pub fn engine() -> Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(new_engine).clone()
 }
@@ -457,8 +457,7 @@ impl<G: GuestTest> Machine<G> {
             (u64::from(PERMISSIONS_AT) + permission_pages + 1).next_multiple_of(SLOT_BYTES as u64);
         let state_pages =
             (slots_at + SLOT_BYTES as u64 * u64::from(slots)).div_ceil(WASM_PAGE_BYTES) as u32;
-        let state = SharedMemory::new(&engine, MemoryType::shared(state_pages, state_pages))
-            .expect("state memory");
+        let state = StateMemory::new(state_pages);
 
         let host = store.data_mut();
         host.state = Some(state.clone());
@@ -483,11 +482,8 @@ impl<G: GuestTest> Machine<G> {
         host.run_time_loads.clear();
         host.next_slot = contract::EXACT_SLOT as u32 + 1;
         let entries = host.slots as usize * SLOT_BYTES;
-        write_shared(
-            host.state.as_ref().unwrap(),
-            host.slots_at as usize,
-            &vec![0; entries],
-        );
+        let state = host.state.as_ref().unwrap();
+        state.write(host.slots_at as usize, &vec![0; entries]);
         let loads = std::mem::take(&mut host.loads);
         let mut pieces: Vec<HashMap<u64, u32>> = Vec::new();
         for load in &loads {
@@ -697,16 +693,12 @@ impl<G: GuestTest> Machine<G> {
         self.store.data_mut().progress = ProgressCount::Kept;
         self.run = thread_instance(&mut self.store);
         let block = BLOCK_AT as usize;
-        write_shared(
-            &self.state,
+        self.state.write(
             block + progress_limit_offset::<G>(),
             &u64::MAX.to_le_bytes(),
         );
-        write_shared(
-            &self.state,
-            block + progress_count_offset::<G>(),
-            &0u64.to_le_bytes(),
-        );
+        self.state
+            .write(block + progress_count_offset::<G>(), &0u64.to_le_bytes());
     }
 
     /// With the progress count, the thread stops at the first stop check where the count is at least `limit`,
@@ -714,17 +706,14 @@ impl<G: GuestTest> Machine<G> {
     pub fn set_progress_limit(&mut self, limit: u64) {
         self.store.data_mut().limit = limit;
         let at = BLOCK_AT as usize + progress_limit_offset::<G>();
-        write_shared(&self.state, at, &limit.to_le_bytes());
+        self.state.write(at, &limit.to_le_bytes());
     }
 
     /// The progress count now.
     pub fn progress_count(&self) -> u64 {
         let mut count = [0u8; size_of::<u64>()];
-        read_shared(
-            &self.state,
-            BLOCK_AT as usize + progress_count_offset::<G>(),
-            &mut count,
-        );
+        self.state
+            .read(BLOCK_AT as usize + progress_count_offset::<G>(), &mut count);
         u64::from_le_bytes(count)
     }
 
@@ -742,31 +731,25 @@ impl<G: GuestTest> Machine<G> {
     /// Something another host thread can call to raise the stop flag while the guest runs.
     pub fn stop_flag_raiser(&self) -> impl Fn() + Send + 'static {
         let state = self.state.clone();
-        move || {
-            let word = &state.data()[BLOCK_AT as usize + G::STOP_FLAG_OFFSET];
-            // The flag is a 4 byte aligned word that both threads reach only through atomics or the guest's
-            // own loads.
-            let flag = unsafe { &*(word.get() as *const std::sync::atomic::AtomicU32) };
-            flag.store(1, std::sync::atomic::Ordering::SeqCst);
-        }
+        move || state.store_word(BLOCK_AT as usize + G::STOP_FLAG_OFFSET, 1)
     }
 
     pub fn set_registers(&mut self, registers: &G::Block) {
-        write_shared(&self.state, BLOCK_AT as usize, registers.as_bytes());
+        self.state.write(BLOCK_AT as usize, registers.as_bytes());
     }
 
     /// Set the whole thread state: the block and the CPU's private bytes.
     pub fn set_thread_state(&mut self, thread: &[u8]) {
         assert_eq!(thread.len(), thread_state_size::<G>());
-        write_shared(&self.state, BLOCK_AT as usize, thread);
+        self.state.write(BLOCK_AT as usize, thread);
     }
 
     /// Keep the float exception flags exact from now on, as if the program had written them.
     pub fn track_float_flags(&mut self) {
         let mut thread = vec![0; thread_state_size::<G>()];
-        read_shared(&self.state, BLOCK_AT as usize, &mut thread);
+        self.state.read(BLOCK_AT as usize, &mut thread);
         G::track(&mut thread);
-        write_shared(&self.state, BLOCK_AT as usize, &thread);
+        self.state.write(BLOCK_AT as usize, &thread);
     }
 
     /// The clock reads `nanos` now and runs on from there.
@@ -897,12 +880,14 @@ fn set_permissions(host: &mut Host<impl GuestTest>, range: Range<u64>, permissio
     }
     let state = host.state.as_ref().unwrap();
     // Each byte also says what the page after it allows, so rewrite the one before the range too.
-    for page in pages.start.saturating_sub(1)..pages.end.min(host.permissions.len() as u64) {
-        write_permission_byte(host, state, page);
-    }
+    let first = pages.start.saturating_sub(1);
+    let bytes: Vec<u8> = (first..pages.end.min(host.permissions.len() as u64))
+        .map(|page| permission_byte(host, page))
+        .collect();
+    state.write((u64::from(PERMISSIONS_AT) + first) as usize, &bytes);
 }
 
-/// A write lock the CPU side holds on a page, a bit for each reason: the page holds code it translated.
+/// A write lock this runner holds on a page, a bit for each reason: the page holds code it translated.
 pub const LOCK_CODE: u8 = 1;
 
 /// What the table says a page allows: what the kernel said, without writing while a lock is held.
@@ -917,10 +902,9 @@ fn allowed(host: &Host<impl GuestTest>, page: u64) -> Permissions {
     }
 }
 
-/// Write the permission table's byte for a page from what it and the next page allow.
-fn write_permission_byte(host: &Host<impl GuestTest>, state: &SharedMemory, page: u64) {
-    let byte = contract::permission_byte(allowed(host, page), allowed(host, page + 1));
-    write_shared(state, (u64::from(PERMISSIONS_AT) + page) as usize, &[byte]);
+/// The permission table's byte for a page, from what it and the next page allow.
+fn permission_byte(host: &Host<impl GuestTest>, page: u64) -> u8 {
+    contract::permission_byte(allowed(host, page), allowed(host, page + 1))
 }
 
 /// Take or give back a write lock on a page, and write the table's bytes that show it.
@@ -933,17 +917,19 @@ fn set_lock(host: &mut Host<impl GuestTest>, page: u64, lock: u8, held: bool) {
         *locks &= !lock;
     }
     if (before == 0) != (*locks == 0) {
-        let state = host.state.clone().unwrap();
-        write_permission_byte(host, &state, page);
-        if let Some(previous) = page.checked_sub(1) {
-            write_permission_byte(host, &state, previous);
-        }
+        // The byte of the page before it also says what this page allows.
+        let first = page.saturating_sub(1);
+        let bytes: Vec<u8> = (first..=page)
+            .map(|page| permission_byte(host, page))
+            .collect();
+        let state = host.state.as_ref().unwrap();
+        state.write((u64::from(PERMISSIONS_AT) + first) as usize, &bytes);
     }
 }
 
 /// Lock for code every page a translation was made from (guest addresses), where code changes are detected
 /// by such writes. Given the stack pointer of a thread in progress, whether a page newly locked may lie in a
-/// frame it proved writable (plan 5.7, "Frames"): at or above the stack pointer less the red zone, with every
+/// frame it proved writable: at or above the stack pointer less the red zone, with every
 /// page from there to it readable and writable.
 fn lock_code<G: GuestTest>(host: &mut Host<G>, read: &[Range<u64>], sp: Option<u64>) -> bool {
     if G::CODE_CHANGES != CodeChanges::Detected {
@@ -1032,26 +1018,11 @@ fn pause(caller: &mut Caller<'_, Host<impl GuestTest>>, at: Pause) {
     }
 }
 
-fn write_shared(memory: &SharedMemory, at: usize, bytes: &[u8]) {
-    let data = &memory.data()[at..at + bytes.len()];
-    // SAFETY: the range is inside the memory, and the guest thread is not running, so nothing else
-    // touches these bytes.
-    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), data.as_ptr() as *mut u8, bytes.len()) };
-}
-
-fn read_shared(memory: &SharedMemory, at: usize, into: &mut [u8]) {
-    let data = &memory.data()[at..at + into.len()];
-    // SAFETY: as for `write_shared`.
-    unsafe {
-        std::ptr::copy_nonoverlapping(data.as_ptr() as *const u8, into.as_mut_ptr(), into.len())
-    };
-}
-
 /// The thread state, where every register is whenever a hook runs or the thread has left.
 fn snapshot<G: GuestTest>(store: &mut impl wasmtime::AsContextMut<Data = Host<G>>) -> Vec<u8> {
     let mut bytes = vec![0u8; thread_state_size::<G>()];
     let state = store.as_context().data().state.clone().unwrap();
-    read_shared(&state, BLOCK_AT as usize, &mut bytes);
+    state.read(BLOCK_AT as usize, &mut bytes);
     bytes
 }
 
@@ -1064,35 +1035,32 @@ fn val_type(ty: wasm_encoder::ValType) -> wasmtime::ValType {
     }
 }
 
-/// The guest's own hook `I`: its work by `Guest::run_hook`, in place on the bytes of the thread's state it
-/// names, counted and warned as the slow path it says it was. `values` holds the arguments and takes the
-/// results. Made for each index at compile time (`CpuHooks::REGISTER`), so the hook's types and state range
-/// are constants here.
-fn cpu_hook<G: GuestTest, const I: usize>(
+/// The guest's own hook `index`: its work by `Guest::run_hook` on the bytes of the thread's state it names,
+/// counted and warned as the slow path it says it was.
+fn cpu_hook<G: GuestTest>(
     caller: &mut Caller<'_, Host<G>>,
-    values: &mut [MaybeUninit<ValRaw>],
+    index: usize,
+    arguments: &[Val],
+    results: &mut [Val],
 ) {
-    let hook = &G::HOOKS[I];
+    let hook = &G::HOOKS[index];
     let mut args = [0i64; HookType::MAX_PARAMS];
-    for (i, ty) in hook.params.iter().enumerate() {
-        // SAFETY: wasmtime has checked the arguments against the hook's type.
-        let value = unsafe { values[i].assume_init() };
-        args[i] = match ty {
-            wasm_encoder::ValType::I32 => i64::from(value.get_i32()),
-            _ => value.get_i64(),
+    for (arg, value) in args.iter_mut().zip(arguments) {
+        *arg = match value {
+            Val::I32(value) => i64::from(*value),
+            value => value.unwrap_i64(),
         };
     }
     let at = BLOCK_AT as usize + usize::from(hook.state.at);
-    let cells = &caller.data().state.as_ref().unwrap().data()[at..][..usize::from(hook.state.len)];
-    // SAFETY: the range is inside the memory, and the guest thread is in this hook, so nothing else touches
-    // these bytes while the hook works on them in place.
-    let bytes = unsafe { std::slice::from_raw_parts_mut(cells.as_ptr() as *mut u8, cells.len()) };
-    let done = G::run_hook(I, &args[..hook.params.len()], bytes);
-    for (i, ty) in hook.results.iter().enumerate() {
-        values[i] = MaybeUninit::new(match ty {
-            wasm_encoder::ValType::I32 => ValRaw::i32(done.results[i] as i32),
-            _ => ValRaw::i64(done.results[i]),
-        });
+    let state = caller.data().state.as_ref().unwrap();
+    let done = state.update(at..at + usize::from(hook.state.len), |bytes| {
+        G::run_hook(index, &args[..hook.params.len()], bytes)
+    });
+    for ((result, ty), value) in results.iter_mut().zip(hook.results).zip(done.results) {
+        *result = match ty {
+            wasm_encoder::ValType::I32 => Val::I32(value as i32),
+            _ => Val::I64(value),
+        };
     }
     if let Some(reason) = done.reason {
         // Registers are not saved here, so the detail is the hook's first argument, not the address.
@@ -1105,41 +1073,11 @@ fn cpu_hook<G: GuestTest, const I: usize>(
     }
 }
 
-/// Registers the guest's own hook `I` with a closure made for that index.
-fn register_cpu_hook<G: GuestTest, const I: usize>(linker: &mut Linker<Host<G>>) {
-    let hook = &G::HOOKS[I];
-    let ty = wasmtime::FuncType::new(
-        linker.engine(),
-        hook.params.iter().map(|&t| val_type(t)),
-        hook.results.iter().map(|&t| val_type(t)),
-    );
-    // SAFETY: `cpu_hook` reads the arguments and writes the results of exactly this type.
-    unsafe {
-        linker.func_new_unchecked(contract::HOOKS, hook.name, ty, |mut caller, values| {
-            cpu_hook::<G, I>(&mut caller, values);
-            Ok(())
-        })
-    }
-    .unwrap();
-}
-
-/// `register_cpu_hook` for each index a guest's own hook may have.
+/// Checks when the runner is built for a guest that `cpu_hook` holds every argument and result of its hooks.
 struct CpuHooks<G>(std::marker::PhantomData<G>);
 
 impl<G: GuestTest> CpuHooks<G> {
-    const REGISTER: [fn(&mut Linker<Host<G>>); 8] = [
-        register_cpu_hook::<G, 0>,
-        register_cpu_hook::<G, 1>,
-        register_cpu_hook::<G, 2>,
-        register_cpu_hook::<G, 3>,
-        register_cpu_hook::<G, 4>,
-        register_cpu_hook::<G, 5>,
-        register_cpu_hook::<G, 6>,
-        register_cpu_hook::<G, 7>,
-    ];
-    /// Every hook of the guest fits the closures made for it, checked when the runner is built for it.
     const FIT: () = {
-        assert!(G::HOOKS.len() <= Self::REGISTER.len());
         let mut i = 0;
         while i < G::HOOKS.len() {
             assert!(
@@ -1149,6 +1087,28 @@ impl<G: GuestTest> CpuHooks<G> {
             i += 1;
         }
     };
+}
+
+/// Registers the guest's own hook `index`.
+fn register_cpu_hook<G: GuestTest>(linker: &mut Linker<Host<G>>, index: usize) {
+    let () = CpuHooks::<G>::FIT;
+    let hook = &G::HOOKS[index];
+    let ty = wasmtime::FuncType::new(
+        linker.engine(),
+        hook.params.iter().map(|&t| val_type(t)),
+        hook.results.iter().map(|&t| val_type(t)),
+    );
+    linker
+        .func_new(
+            contract::HOOKS,
+            hook.name,
+            ty,
+            move |mut caller, arguments, results| {
+                cpu_hook::<G>(&mut caller, index, arguments, results);
+                Ok(())
+            },
+        )
+        .unwrap();
 }
 
 /// The guest's bytes from `pc`, as many as an instruction may take and the memory has.
@@ -1198,12 +1158,11 @@ fn step<G: GuestTest>(caller: &Caller<'_, Host<G>>, at: StepAt) -> Step {
     step_on::<G>(caller.data().state.as_ref().unwrap(), at)
 }
 
-fn step_on<G: GuestTest>(state: &SharedMemory, at: StepAt) -> Step {
-    let cells = &state.data()[BLOCK_AT as usize..][..thread_state_size::<G>()];
-    // SAFETY: the range is inside the memory, and the guest thread is stopped, so nothing else touches
-    // these bytes while the guest works on them in place.
-    let bytes = unsafe { std::slice::from_raw_parts_mut(cells.as_ptr() as *mut u8, cells.len()) };
-    G::step(bytes, at)
+fn step_on<G: GuestTest>(state: &StateMemory, at: StepAt) -> Step {
+    let block = BLOCK_AT as usize;
+    state.update(block..block + thread_state_size::<G>(), |bytes| {
+        G::step(bytes, at)
+    })
 }
 
 fn raise_stop_flag<G: GuestTest>(caller: &Caller<'_, Host<G>>) {
@@ -1213,16 +1172,16 @@ fn raise_stop_flag<G: GuestTest>(caller: &Caller<'_, Host<G>>) {
 
 /// Raise the stop (`limit` none), or clear it: the stop flag, or with the progress count the limit (0 to
 /// raise it).
-fn write_stop<G: GuestTest>(state: &SharedMemory, progress: ProgressCount, limit: Option<u64>) {
+fn write_stop<G: GuestTest>(state: &StateMemory, progress: ProgressCount, limit: Option<u64>) {
     let block = BLOCK_AT as usize;
     match progress {
         ProgressCount::Absent => {
             let flag = u32::from(limit.is_none());
-            write_shared(state, block + G::STOP_FLAG_OFFSET, &flag.to_le_bytes());
+            state.write(block + G::STOP_FLAG_OFFSET, &flag.to_le_bytes());
         }
         ProgressCount::Kept => {
             let at = block + progress_limit_offset::<G>();
-            write_shared(state, at, &limit.unwrap_or(0).to_le_bytes());
+            state.write(at, &limit.unwrap_or(0).to_le_bytes());
         }
     }
 }
@@ -1231,7 +1190,7 @@ fn write_stop<G: GuestTest>(state: &SharedMemory, progress: ProgressCount, limit
 fn read_u64(caller: &Caller<'_, Host<impl GuestTest>>, offset: usize) -> u64 {
     let state = caller.data().state.clone().unwrap();
     let mut value = [0u8; size_of::<u64>()];
-    read_shared(&state, BLOCK_AT as usize + offset, &mut value);
+    state.read(BLOCK_AT as usize + offset, &mut value);
     u64::from_le_bytes(value)
 }
 
@@ -1283,7 +1242,7 @@ fn hooks<G: GuestTest>(linker: &mut Linker<Host<G>>) {
             }
             // Raised from outside: the stand-in clears it and the thread carries on.
             let mut pc = [0u8; size_of::<u64>()];
-            read_shared(&state, BLOCK_AT as usize + G::PC_OFFSET, &mut pc);
+            state.read(BLOCK_AT as usize + G::PC_OFFSET, &mut pc);
             let pc = u64::from_le_bytes(pc);
             match step::<G>(&caller, StepAt::Stop(pc)) {
                 Step::Trap => {
@@ -1455,7 +1414,7 @@ fn hooks<G: GuestTest>(linker: &mut Linker<Host<G>>) {
                     time,
                 );
                 // A frame in progress may have been proved writable over the page just locked, so the
-                // thread gives up its frames and carries on from its registers (plan 5.7, "Frames").
+                // thread gives up its frames and carries on from its registers.
                 if in_frame {
                     slow_path(
                         caller.data_mut(),
@@ -1504,10 +1463,7 @@ fn hooks<G: GuestTest>(linker: &mut Linker<Host<G>>) {
                     )
                     .unwrap();
             }
-            HookBody::Cpu => {
-                let () = CpuHooks::<G>::FIT;
-                CpuHooks::<G>::REGISTER[index](linker)
-            }
+            HookBody::Cpu => register_cpu_hook(linker, index),
         }
     }
     linker
@@ -1604,7 +1560,7 @@ fn slot_entry<G: GuestTest>(host: &Host<G>, address: u64) -> Option<usize> {
 fn slot(host: &Host<impl GuestTest>, address: u64) -> u32 {
     slot_entry(host, address).map_or(0, |at| {
         let mut bytes = [0; SLOT_BYTES];
-        read_shared(host.state.as_ref().unwrap(), at, &mut bytes);
+        host.state.as_ref().unwrap().read(at, &mut bytes);
         u32::from_le_bytes(bytes)
     })
 }
@@ -1612,7 +1568,7 @@ fn slot(host: &Host<impl GuestTest>, address: u64) -> u32 {
 /// Give an address the piece in a lookup table slot, 0 for none.
 fn set_slot(host: &Host<impl GuestTest>, address: u64, slot: u32) {
     if let Some(at) = slot_entry(host, address) {
-        write_shared(host.state.as_ref().unwrap(), at, &slot.to_le_bytes());
+        host.state.as_ref().unwrap().write(at, &slot.to_le_bytes());
     }
 }
 
@@ -1690,7 +1646,7 @@ fn instantiate_code(
     (look_ahead, sp): (LookAhead, u64),
     (exact, unlocked): (bool, bool),
 ) -> bool {
-    // As in the runtime, code reached at run time is translated with no link address.
+    // Code reached at run time is translated with no link address.
     let range = (0..code.0.len() as u64, None);
     let how = (look_ahead, store.as_context().data().optimise);
     let load = translate_load(store, code, range, &[start], how, Omit::default());
@@ -1760,7 +1716,7 @@ fn instantiate<G: GuestTest>(
         .define(&store, contract::ENV, contract::MEMORY, memory)
         .unwrap();
     linker
-        .define(&store, contract::ENV, contract::STATE, state)
+        .define(&store, contract::ENV, contract::STATE, state.shared())
         .unwrap();
     let pages = memory.size(&store);
     for (name, value) in [
@@ -1826,7 +1782,7 @@ fn thread_instance<G: GuestTest>(store: &mut Store<Host<G>>) -> TypedFunc<(), ()
     let mut linker = Linker::new(&engine);
     hooks(&mut linker);
     linker
-        .define(&*store, contract::ENV, contract::STATE, state)
+        .define(&*store, contract::ENV, contract::STATE, state.shared())
         .unwrap();
     let constant = |store: &mut Store<Host<G>>, value: Val| {
         let ty = value.ty(&*store).unwrap();
@@ -1878,14 +1834,11 @@ fn stand_in<G: GuestTest>(caller: &mut Caller<'_, Host<G>>, call: SystemCallRequ
             if last >= memory.data_size(&*caller) as u64 {
                 return None;
             }
-            let state = caller.data().state.clone().unwrap();
-            let table = state.data();
-            let readable = |page: u64| {
-                table
-                    .get(PERMISSIONS_AT as usize + page as usize)
-                    .is_some_and(|byte| unsafe { *byte.get() } & contract::PAGE_READ != 0)
-            };
-            if !(address / PAGE_SIZE..=last / PAGE_SIZE).all(readable) {
+            let first = address / PAGE_SIZE;
+            let mut table = vec![0; (last / PAGE_SIZE - first + 1) as usize];
+            let state = caller.data().state.as_ref().unwrap();
+            state.read((u64::from(PERMISSIONS_AT) + first) as usize, &mut table);
+            if table.iter().any(|byte| byte & contract::PAGE_READ == 0) {
                 return None;
             }
         }
@@ -1964,7 +1917,7 @@ fn stand_in<G: GuestTest>(caller: &mut Caller<'_, Host<G>>, call: SystemCallRequ
                     return error(EPERM);
                 }
                 let state = caller.data().state.clone().unwrap();
-                write_shared(&state, BLOCK_AT as usize + at, &a1.to_le_bytes());
+                state.write(BLOCK_AT as usize + at, &a1.to_le_bytes());
                 return 0;
             }
             let reason = Reason::SystemCallNotImplemented.number();

@@ -1,4 +1,4 @@
-//! The meaning of each x87 instruction (plan 5.8): the check for a pending exception, the memory operand
+//! The meaning of each x87 instruction: the check for a pending exception, the memory operand
 //! read or checked by the meaning, the last instruction pointer kept, and the rest done by the x87 hook
 //! (`crate::x87`) on the block.
 
@@ -324,7 +324,7 @@ pub(crate) fn state_probe(i: &Instruction) -> Option<Option<u32>> {
 }
 
 /// Check the `bytes` at `at` (at most two pages) for the access as the instructions that save and load the
-/// unit's state do on the reference (scratch `x7/probes/faults.c`): the first `first` bytes when given, then
+/// unit's state do on the reference CPU (measured there): the first `first` bytes when given, then
 /// the last byte, then all, so that a fault names the byte where that one met it.
 fn check_ends(
     e: &mut (impl Emitter<X86_64> + ?Sized),
@@ -879,7 +879,7 @@ pub(crate) fn is_xstate(m: Mnemonic) -> bool {
 /// (`xstate`).
 fn image<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
     // A non-canonical first byte faults first, then a misaligned address, then a non-canonical last byte,
-    // then the pages (scratch `x7/probes/fxsave_order.c`).
+    // then the pages (measured on the reference CPU).
     let at = address(e, i);
     let kind = memory_use(i).expect("a memory operand");
     let xstate = is_xstate(m);
@@ -1000,7 +1000,7 @@ fn image<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
         load_at(e, at, offset, pointer_bytes);
         e.set_control(control);
     }
-    // MXCSR as restored decides the path; tracking stays as it was (plan 5.8).
+    // MXCSR as restored decides the path; tracking stays as it was.
     e.sink().local_get(mxcsr).i32_wrap_i64();
     e.set_control(Control::Mxcsr);
     by_stack_position(e, at, IMAGE_SLOT, |e, n, slot| {
@@ -1018,7 +1018,7 @@ fn image<E: Emitter<X86_64> + ?Sized>(e: &mut E, i: &Instruction, m: Mnemonic) {
 /// Into `set`, the x87, SSE and AVX components not in their initial configuration (Intel SDM Vol. 1 13.6), as
 /// XSTATE_BV bits: x87 with its header (control word, status, tags and opcode), pointers and registers as
 /// `fninit` leaves them and every register zero, SSE with every xmm register zero, AVX with every upper half
-/// zero. MXCSR is in neither (plan 5.10).
+/// zero. MXCSR is in neither.
 fn components_in_use(e: &mut (impl Emitter<X86_64> + ?Sized), set: u32) {
     use crate::cpuid::{XSAVE_AVX, XSAVE_SSE, XSAVE_X87};
     e.get_control(Control::X87Header);
@@ -1248,7 +1248,7 @@ fn xstate_image<E: Emitter<X86_64> + ?Sized>(e: &mut E, at: u32, m: Mnemonic, wi
         );
         e.set_control(Control::X87High(n));
     });
-    // MXCSR as restored decides the path; tracking stays as it was (plan 5.8).
+    // MXCSR as restored decides the path; tracking stays as it was.
     e.sink().local_get(mxcsr).i32_wrap_i64();
     e.get_control(Control::Mxcsr);
     names(e, rfbm, XSAVE_SSE | XSAVE_AVX);

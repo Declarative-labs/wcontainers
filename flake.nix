@@ -102,11 +102,8 @@
               WC_PLAYWRIGHT_CORE = "${pkgs.playwright-driver}";
             }
             // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-              # bindgen, for unicorn-engine-sys; on macOS it finds Xcode's
+              # bindgen, for crates/opengl; on macOS it finds Xcode's
               LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
-              # unicorn's 16-byte atomics are calls into libatomic under GCC
-              "CARGO_TARGET_${pkgs.stdenv.hostPlatform.rust.cargoEnvVarTarget}_RUSTFLAGS" =
-                "-C link-arg=-latomic";
             }
           );
 

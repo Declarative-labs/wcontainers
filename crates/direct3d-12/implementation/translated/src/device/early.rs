@@ -1,5 +1,5 @@
 //! Early depth and stencil tests a pixel shader forces (`[earlydepthstencil]`) run in the program
-//! (`EarlyTestsInShader`, plan 4.12): the back ends test after the shader, so its storage writes
+//! (`EarlyTestsInShader`): the back ends test after the shader, so its storage writes
 //! would happen for fragments the tests then fail. The draw runs in a pass whose depth-stencil
 //! attachment is read only, the program reads depth and stencil from that view
 //! (`EARLY_DEPTH_BINDING`, `EARLY_STENCIL_BINDING`) and tests them as `HelperValue::EarlyTests`

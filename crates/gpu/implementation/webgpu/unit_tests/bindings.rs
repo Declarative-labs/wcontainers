@@ -1,4 +1,4 @@
-//! Bind groups are made as seldom as they can be: constants rewritten before every draw make no bind group
+//! Bind groups are made only when they must be: constants rewritten before every draw make no bind group
 //! per draw, sets differing only in a dynamic offset share one, and blending into float targets is
 //! done or refused, never dropped. Every picture is checked.
 //!

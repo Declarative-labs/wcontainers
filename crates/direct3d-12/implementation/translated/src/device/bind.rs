@@ -1,7 +1,7 @@
 //! Root signatures at replay: each binding a program's stages read is found in the bound root
 //! signature (root constants, a root descriptor, a descriptor table's range, or a static sampler),
 //! its descriptor is read as the heap holds it when the list is replayed, and the draw's binding
-//! sets are made from them (plan 4.5 and 5.2).
+//! sets are made from them.
 
 use wcontainers_gpu::{
     MAX_BINDING_SETS, format::FORMAT_FACTS, reflect::ReflectedBinding, reflect::SLOT_KINDS,

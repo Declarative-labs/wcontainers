@@ -190,7 +190,7 @@ function Get-RigKey([string]$Checkout, [string]$Tree) {
 # Whether a job may run beside others: it is one of the rig's own runs (Test-RigRun) and the rig's
 # code in its tree has already run a job without a display driver reset. Any other job runs one at
 # a time: Wine's and vkd3d's tests on the GPU (they reset the driver six times), replacement
-# libraries, other tracks' code, and the rig's runs after any change to the rig (an edited scene
+# libraries, code that is not the rig's, and the rig's runs after any change to the rig (an edited scene
 # reset it once), until they have run once.
 function Test-Cleared([string]$Text, [string]$Key) {
     (Test-RigRun $Text) -and $Key -notmatch '^,|,$|,,' -and (Test-Path $hazardCleared) -and

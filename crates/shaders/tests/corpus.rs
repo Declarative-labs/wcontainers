@@ -731,7 +731,7 @@ fn rig_shaders_give_their_recorded_verdicts() {
 }
 
 #[test]
-#[ignore = "needs WCONTAINERS_SHADER_CORPUS, 191 shaders kept outside the repository"]
+#[ignore = "needs WCONTAINERS_SHADER_CORPUS, 191 shaders from Wine's tests, kept outside the repository"]
 fn corpus_gives_its_recorded_verdicts() {
     let dir = std::env::var_os("WCONTAINERS_SHADER_CORPUS")
         .expect("WCONTAINERS_SHADER_CORPUS must name the corpus directory");
@@ -740,7 +740,7 @@ fn corpus_gives_its_recorded_verdicts() {
 }
 
 /// The shaders real programs carry (DXBC and DXIL found in the rig's real programs by
-/// `examples/containers.rs`), kept outside the repository like that corpus.
+/// `examples/containers.rs`), kept outside the repository like Wine's.
 #[test]
 #[ignore = "needs WCONTAINERS_GAME_SHADERS, the real programs' shaders, kept outside the repository"]
 fn game_shaders_give_their_recorded_verdicts() {

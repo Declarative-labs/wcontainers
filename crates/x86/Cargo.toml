@@ -27,7 +27,7 @@ iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "d
 
 [features]
 default = ["translate"]
-# The translation half: the decoder and the meanings. The kernel depends on the core alone, with this off.
+# The translation half: the decoder and the meanings. The core alone, with this off, needs no standard library.
 translate = [
     "dep:iced-x86",
     "dep:wasm-encoder",

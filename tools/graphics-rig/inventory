@@ -1,6 +1,5 @@
 #!/bin/bash
-# Prints what is installed and set on the GPU desktop (desktop/inventory.ps1), to compare with the
-# status file's list of what the rig installed.
+# Prints what is installed and set on the GPU desktop (desktop/inventory.ps1).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tools/graphics-rig/common.sh

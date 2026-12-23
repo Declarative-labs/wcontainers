@@ -1,4 +1,4 @@
-//! Root signatures and the feature answers of plan section 9, on the recording back end's
+//! Root signatures and the feature answers, on the recording back end's
 //! WebGPU-like capabilities.
 
 // Only the recorder's capabilities are used here.
@@ -278,7 +278,7 @@ fn webgpu_reports_11_0_and_tier_1() {
     for named_nothing in [0, 0x52, 0x89] {
         assert!(shader_model(named_nothing).is_err());
     }
-    // Absent for Direct3D 12 whatever the back end has (plan section 9); the front refuses them.
+    // Absent for Direct3D 12 whatever the back end has; the front refuses them.
     let mut wide = caps.clone();
     wide.features |= Features::SHADER_I64 | Features::DEPTH_BOUNDS;
     assert!(!options1(&wide).int64_shader_ops);
@@ -391,8 +391,8 @@ fn no_device_without_the_raster_and_blend_abilities_of_11_0() {
 
 #[test]
 fn browsers_without_polygon_mode_or_depth_clamping_get_11_0() {
-    // Section 9: WebGPU's 11_0 sizes and depth32float-stencil8 give 11_0; depth clamping is done in
-    // the programs, and wireframe is refused by name until the stage helper draws it.
+    // WebGPU's 11_0 sizes and depth32float-stencil8 give 11_0; depth clamping is done in the
+    // programs, and wireframe is refused by name until the stage helper draws it.
     let mut caps = with_11_0_limits();
     caps.features
         .remove(Features::POLYGON_MODE | Features::DEPTH_CLAMP);
