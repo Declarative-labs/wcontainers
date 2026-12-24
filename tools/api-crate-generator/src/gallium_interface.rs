@@ -1051,6 +1051,8 @@ mod written_crate {
             format!("fn delete_blend_state(&self, arg1: {})", of("Blend")),
             format!("fn bind_blend_state(&self, arg1: Option<&{}>)", of("Blend")),
             format!("fn clear_render_target(&self, dst: &Surface<'_, {resource}>, color: &[u32; 4], dstx: u32, dsty: u32, width: u32, height: u32, render_condition_enabled: bool)"),
+            // Its count, `num_draws`, comes after its list.
+            format!("fn draw_vbo(&self, info: &DrawInfo<'_, {resource}>, drawid_offset: u32, indirect: Option<&DrawIndirectInfo<'_, {resource}, {}>>, draws: &[DrawStartCountBias])", of("StreamOutputTarget")),
             "fn create_vertex_elements_state(&self, arg2: &[VertexElement]) -> Option<<Self::Screen as Gallium>::VertexElements>".to_string(),
             "fn set_scissor_states(&self, start_slot: u32, arg3: &[ScissorState])".to_string(),
             "fn set_blend_color(&self, arg1: &BlendColor)".to_string(),
