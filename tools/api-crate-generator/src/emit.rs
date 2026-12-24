@@ -3264,6 +3264,96 @@ mod place_tests {
     }
 }
 
+/// What the trait layer writes of a few interfaces, stated here from d3d11.h and Microsoft's documentation.
+#[cfg(test)]
+mod written_trait_tests {
+    use super::{Generator, key, place_tests::DIRECT3D_11};
+
+    /// Microsoft's documentation of the header d3d11.h.
+    const DOCUMENTED: &str = "[as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/";
+    const SHARED_ERROR: &str = "#[allow(reviewable::explicit_shared_error::HResult, reason = \"every method of a COM interface reports failure as an HRESULT, one to one with the API (MAPPING.md)\")]";
+
+    /// Returns the interface `name` as its crate's interface.rs holds it, before it is formatted.
+    fn written(name: &str) -> String {
+        let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
+        let index = windows_metadata::reader::TypeIndex::read(winmd.to_str().unwrap_or_default()).expect("the pinned metadata");
+        let apis = crate::api::by_name("direct3d-11").expect("the set");
+        let mut out = String::new();
+        Generator::over(super::read_of(&index, apis), apis).expect("a generator of the set").interface_trait(&key(DIRECT3D_11, name), &mut out);
+        super::rewrite_root_paths(&out)
+    }
+
+    /// Checks a root interface whole: three of its four methods return an HRESULT, so its shared error is allowed.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_root_interface_is_written_whole() {
+        let out = written("ID3D11DeviceChild");
+        let (guid, status) = ("guid: &component_object_model::structures::Guid", "component_object_model::structures::HResult");
+        let bytes = "component_object_model::structures::HeldBytesMut<'_, impl wcontainers_volatile_bytes::VolatileBytesMut>";
+        let lines = [
+            SHARED_ERROR.to_string(),
+            format!("/// The header's `ID3D11DeviceChild`, {DOCUMENTED}nn-d3d11-id3d11devicechild)."),
+            "pub trait DeviceChild: Clone + Eq + core::hash::Hash + Send + Sync + 'static {".to_string(),
+            "    type Api: Direct3D11;".to_string(),
+            String::new(),
+            format!("    /// The header's `GetDevice`, {DOCUMENTED}nf-d3d11-id3d11devicechild-getdevice)."),
+            "    fn get_device(&self) -> Option<<Self::Api as Direct3D11>::Device>;".to_string(),
+            format!("    /// The header's `GetPrivateData`, {DOCUMENTED}nf-d3d11-id3d11devicechild-getprivatedata)."),
+            format!("    fn get_private_data(&self, {guid}, data: Option<{bytes}>) -> Result<u32, {status}>;"),
+            format!("    /// The header's `SetPrivateData`, {DOCUMENTED}nf-d3d11-id3d11devicechild-setprivatedata)."),
+            format!("    fn set_private_data(&self, {guid}, data: Option<&[u8]>) -> Result<(), {status}>;"),
+            format!("    /// The header's `SetPrivateDataInterface`, {DOCUMENTED}nf-d3d11-id3d11devicechild-setprivatedatainterface)."),
+            format!("    fn set_private_data_interface(&self, {guid}, data: Option<UnknownRef<'_, Self::Api>>) -> Result<(), {status}>;"),
+            "}".to_string(),
+            String::new(),
+        ];
+        assert_eq!(out.lines().collect::<Vec<_>>(), lines);
+    }
+
+    /// Checks an interface that derives another: its base stands for the object's bounds, and no HRESULT is returned to share.
+    ///
+    /// ID3D11Asynchronous has one method, which returns a number.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_derived_interface_names_its_base() {
+        let out = written("ID3D11Asynchronous");
+        let expected = format!("/// The header's `ID3D11Asynchronous`, {DOCUMENTED}nn-d3d11-id3d11asynchronous).\npub trait Asynchronous: DeviceChild {{\n    /// The header's `GetDataSize`, {DOCUMENTED}nf-d3d11-id3d11asynchronous-getdatasize).\n    fn get_data_size(&self) -> u32;\n}}\n\n");
+        assert_eq!(out, expected);
+    }
+
+    /// Checks a method that returns nothing, and one whose status of success says whether anything was written.
+    ///
+    /// ID3D11DeviceContext::Begin is void; GetData answers S_OK with the data, or S_FALSE (0x1) with nothing written.
+    #[test]
+    #[ignore = "needs GAC_WINMD"]
+    fn a_methods_answer_is_nothing_or_whether_data_was_written() {
+        let out = written("ID3D11DeviceContext");
+        let after = |mark: &str, count: usize| out.lines().skip_while(|line| !line.contains(mark)).skip(1).take(count).collect::<Vec<_>>();
+        assert_eq!(after("The header's `Begin`,", 1), ["    fn begin(&self, async_: AsynchronousRef<'_, Self::Api>);"]);
+        assert_eq!(
+            after("The header's `GetData`,", 3),
+            [
+                "    ///",
+                "    /// Answers `true` for S_OK, the data written, and `false` for 0x1 (S_FALSE), not yet ready and nothing written.",
+                "    fn get_data(&self, async_: AsynchronousRef<'_, Self::Api>, data: Option<component_object_model::structures::HeldBytesMut<'_, impl wcontainers_volatile_bytes::VolatileBytesMut>>, get_data_flags: u32) -> Result<bool, component_object_model::structures::HResult>;",
+            ]
+        );
+    }
+
+    /// Checks what a file of an API's crate starts with: its header, then each other crate its text names, and no crate it does not.
+    ///
+    /// Made up: a text of Direct3D 11's crate (the last of three) naming COM's, naming its own, and holding a `use` of DXGI.
+    #[test]
+    fn a_file_imports_the_other_crates_it_names() {
+        let apis = [&crate::api::COMPONENT_OBJECT_MODEL, &crate::api::DIRECTX_GRAPHICS_INFRASTRUCTURE, &crate::api::DIRECT3D_11];
+        let first = "//! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.\n";
+        let import = "use wcontainers_component_object_model as component_object_model;\n";
+        assert_eq!(super::with_imports(&apis, 2, "", "type A = component_object_model::B;\n"), format!("{first}\n{import}\ntype A = component_object_model::B;\n"));
+        assert_eq!(super::with_imports(&apis, 2, "What it is.", "type A = direct3d_11::B;\n\n"), format!("{first}//!\n//! What it is.\n\ntype A = direct3d_11::B;\n"));
+        assert_eq!(super::with_imports(&apis, 2, "", "use directx_graphics_infrastructure::B;\n"), format!("{first}\nuse directx_graphics_infrastructure::B;\n"));
+    }
+}
+
 /// The constants of Direct3D 12's descriptor heap types, by d3d12.h's `D3D12_DESCRIPTOR_HEAP_TYPE`.
 #[cfg(test)]
 mod heap_type_tests {
