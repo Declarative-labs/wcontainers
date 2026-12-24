@@ -14114,13 +14114,13 @@ struct Out { @builtin(position) pos: vec4<f32> }
 }
 
 /// One buffer of positions, indices and a uniform colour is whole to each of its uses, whichever way each part got there:
-/// written by the host, or copied from a buffer of indices alone, from a buffer of vertices alone, or from a texture. A
-/// back end that keeps the indices apart brings the parts together before each use.
+/// written by the host, or copied from a buffer of indices alone, from a buffer of vertices alone, or from a texture, of
+/// bytes read as fractions or as integers. A back end that keeps the indices apart brings the parts together before each use.
 ///
 /// Every order of three such writes is drawn from (the draw reads all three parts and covers its target in the colour),
-/// and the buffer is read back whole, itself and copied into a buffer of indices, one of vertices, and a texture. Then a
+/// and the buffer is read back whole, itself and copied into a buffer of indices, one of vertices, and each texture. Then a
 /// colour written each way is the first thing taken from its buffer: as the uniform block of a draw that reads nothing
-/// else of it, or by a copy.
+/// else of it, or by a copy; and so are positions, as the stream of a draw.
 pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
     const COLOURED: &str = "
 @group(0) @binding(0) var<uniform> colour: vec4<f32>;
@@ -14140,17 +14140,27 @@ pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
         Host,
         Indices,
         Vertices,
-        Texture,
+        Fractions,
+        Integers,
     }
     use By::*;
     let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
     let every = copies | BufferUsage::INDEX | BufferUsage::VERTEX | BufferUsage::UNIFORM;
     let of_indices = buffer(&mut b, SIZE, copies | BufferUsage::INDEX);
     let of_vertices = buffer(&mut b, SIZE, copies | BufferUsage::VERTEX);
-    let format = Format::Rgba8Uint;
-    needs(&b, format, FormatUse::COPY_OUT);
+    let formats = [Format::Rgba8Unorm, Format::Rgba8Uint];
+    for format in formats {
+        needs(&b, format, FormatUse::COPY_OUT);
+    }
     let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
-    let texels = texture(&mut b, format, (16, 1), 1, 1, usage);
+    let [fractions, integers] = formats.map(|f| texture(&mut b, f, (16, 1), 1, 1, usage));
+    let texels = |kind| {
+        if kind == Fractions {
+            &fractions
+        } else {
+            &integers
+        }
+    };
     let (target, tv) = rgba8_target(&mut b, 2);
     let p = program(&mut b, COLOURED, "vs", "fs");
     let bl = blend(&mut b, opaque());
@@ -14172,9 +14182,9 @@ pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
             b.write_buffer(from, 0, bytes, WriteMode::Ordered);
             b.copy_buffer(from, 0, to, at, 64);
         }
-        Texture => {
+        Fractions | Integers => {
             let line = extent(16, 1, 1);
-            let whole = region(&texels, 0, 0, 0, 0);
+            let whole = region(texels(by), 0, 0, 0, 0);
             b.write_texture(&whole, line, bytes, 64, 1, WriteMode::Ordered);
             let rows = CopyBufferTexture {
                 buffer: to,
@@ -14185,9 +14195,9 @@ pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
             b.copy_texture_to_buffer(&whole, &rows, line);
         }
     };
-    let ways = [Host, Indices, Vertices, Texture];
-    for case in 0..64usize {
-        let by = [ways[case % 4], ways[case / 4 % 4], ways[case / 16]];
+    let ways = [Host, Indices, Vertices, Fractions, Integers];
+    for case in 0..125usize {
+        let by = [ways[case % 5], ways[case / 5 % 5], ways[case / 25]];
         let what = format!("positions, indices and colour by {by:?}");
         let one = buffer(&mut b, SIZE, every);
         // Before them, positions far off the target, indices of the first vertex alone, and black.
@@ -14252,8 +14262,8 @@ pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
         let got = read_texture(&mut b, region(&target, 0, 0, 1, 1), extent(1, 1, 1), 4);
         assert_eq!(got, [255, 0, 255, 255], "{what}: the draw");
         // One reader a case comes first, so that each finds the parts as the draw left them.
-        for turn in 0..4 {
-            let reader = ways[(turn + case / 4) % 4];
+        for turn in 0..5 {
+            let reader = ways[(turn + case / 5) % 5];
             let got = match reader {
                 Host => read_buffer(&mut b, &one, 0, SIZE),
                 Indices | Vertices => {
@@ -14265,9 +14275,9 @@ pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
                     b.copy_buffer(&one, 0, into, 0, SIZE);
                     read_buffer(&mut b, into, 0, SIZE)
                 }
-                Texture => {
+                Fractions | Integers => {
                     let line = extent(16, 1, 1);
-                    let whole = region(&texels, 0, 0, 0, 0);
+                    let whole = region(texels(reader), 0, 0, 0, 0);
                     let mut got = Vec::new();
                     for part in 0..SIZE / 64 {
                         let rows = CopyBufferTexture {
@@ -14277,7 +14287,12 @@ pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
                             rows_per_layer: 1,
                         };
                         b.copy_buffer_to_texture(&rows, &whole, line);
-                        got.extend(read_texture(&mut b, region(&texels, 0, 0, 0, 0), line, 4));
+                        got.extend(read_texture(
+                            &mut b,
+                            region(texels(reader), 0, 0, 0, 0),
+                            line,
+                            4,
+                        ));
                     }
                     got
                 }
@@ -14335,7 +14350,7 @@ pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
                 let got = read_buffer(&mut b, into, 0, 64);
                 assert_eq!(got, colour, "{what}: copied into {reader:?}");
             }
-            Texture => {
+            Fractions | Integers => {
                 let line = extent(16, 1, 1);
                 let rows = CopyBufferTexture {
                     buffer: &one,
@@ -14343,11 +14358,45 @@ pub fn a_buffer_of_every_use_is_whole_to_each_of_them<B: Gpu>(mut b: B) {
                     row_pitch: 256,
                     rows_per_layer: 1,
                 };
-                b.copy_buffer_to_texture(&rows, &region(&texels, 0, 0, 0, 0), line);
-                let got = read_texture(&mut b, region(&texels, 0, 0, 0, 0), line, 4);
-                assert_eq!(got, colour, "{what}: copied into texels");
+                b.copy_buffer_to_texture(&rows, &region(texels(reader), 0, 0, 0, 0), line);
+                let got = read_texture(&mut b, region(texels(reader), 0, 0, 0, 0), line, 4);
+                assert_eq!(got, colour, "{what}: copied into {reader:?}");
             }
         }
+        ok(&mut b);
+    }
+    let plain = buffer(&mut b, 256, BufferUsage::UNIFORM | BufferUsage::COPY_DST);
+    b.write_buffer(&plain, 0, &colour, WriteMode::Ordered);
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &plain,
+                offset: 0,
+                size: 16,
+            }),
+        }])
+        .expect("create_binding_set");
+    for by in ways {
+        let one = buffer(&mut b, SIZE, every);
+        b.write_buffer(&one, 0, &[0; SIZE as usize], WriteMode::Ordered);
+        put(&mut b, &one, 0, &padded(floats(&QUAD), 0), by);
+        let streams = [Some(VertexBinding {
+            buffer: &one,
+            offset: 0,
+        })];
+        let vp = viewport(2, 2);
+        let strip = Topology::TriangleStrip;
+        let range = vertices(0, 4);
+        let drawn = DrawCall {
+            bindings: [Some(&set), None, None, None],
+            ..call(&p, &bl, &ds, &rs, &vl, &streams, &vp, strip, range)
+        };
+        let pass = color_pass::<B>(&tv, LoadOp::Clear([0; 4]));
+        pass_of(&mut b, &pass, &[drawn]);
+        let got = read_texture(&mut b, region(&target, 0, 0, 0, 0), extent(2, 2, 1), 4);
+        assert_eq!(got, [0, 255, 255, 255].repeat(4), "positions by {by:?}");
         ok(&mut b);
     }
 }
