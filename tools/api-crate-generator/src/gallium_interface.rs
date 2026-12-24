@@ -967,6 +967,10 @@ mod written_crate {
         for line in ["    for (unsigned i0 = 0; i0 < 8; i0++) {", "        out->cbufs[i0].level = in->cbufs[i0].level;", "        out->cbufs[i0].texture = (uintptr_t)in->cbufs[i0].texture;", "    out->zsbuf.texture = (uintptr_t)in->zsbuf.texture;", "    out->viewmask = in->viewmask;"] {
             assert!(copy.lines().any(|copied| copied == line), "{line}\n{copy}");
         }
+        // `pipe_clip_state` (p_state.h) holds `float ucp[PIPE_MAX_CLIP_PLANES][4]`, an array of arrays: a loop inside a loop.
+        let clip = block(direct("flat.c"), "void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_flat_pipe_clip_state *out)", "}");
+        let loops: Vec<&str> = clip.lines().skip(3).collect();
+        assert_eq!(loops, ["    for (unsigned i0 = 0; i0 < 8; i0++) {", "        for (unsigned i1 = 0; i1 < 4; i1++) {", "            out->ucp[i0][i1] = in->ucp[i0][i1];", "        }", "    }", "}"]);
         let flat = block(direct("flat.rs"), "impl FlatFramebufferState {", "}");
         for line in [
             "        for element0 in &self.cbufs {",
