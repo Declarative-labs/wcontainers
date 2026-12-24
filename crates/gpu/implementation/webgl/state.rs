@@ -17,8 +17,10 @@ use wcontainers_opengl_es::constants as gles;
 /// What GL holds now, for the values blocks and draws set.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GlValues {
-    /// Per colour target: blending, its equation and factors, and the write mask.
+    /// Per colour target: blending, its equation and factors, and the write mask. Only the first `drawn` stand for GL's.
     pub(crate) targets: [GlTarget; MAX_COLOR_TARGETS],
+    /// How many colour targets the context draws into: it holds no values of any other, and calls naming one fail.
+    pub(crate) drawn: usize,
     pub(crate) alpha_to_coverage: bool,
     pub(crate) depth_test: bool,
     pub(crate) depth_func: u32,
@@ -53,10 +55,12 @@ pub(crate) struct GlValues {
 }
 
 impl GlValues {
-    /// GL's initial values, with the viewport and scissor unknown so the first draw sets them.
-    pub(crate) fn initial(clip_depth: u32) -> GlValues {
+    /// The initial values of a context drawing into `color_targets` colour targets, with the viewport and scissor
+    /// unknown so the first draw sets them.
+    pub(crate) fn initial(clip_depth: u32, color_targets: u32) -> GlValues {
         GlValues {
             targets: [GlTarget::OFF; MAX_COLOR_TARGETS],
+            drawn: MAX_COLOR_TARGETS.min(color_targets as usize),
             alpha_to_coverage: false,
             depth_test: false,
             depth_func: gles::LESS,
@@ -81,6 +85,11 @@ impl GlValues {
             clip_depth,
             provoking: gles::LAST_VERTEX_CONVENTION,
         }
+    }
+
+    /// The values of each colour target GL holds some of.
+    fn drawn_targets(&mut self) -> &mut [GlTarget] {
+        &mut self.targets[..self.drawn]
     }
 }
 
@@ -145,8 +154,6 @@ impl GlTarget {
 #[derive(Debug)]
 pub struct GlBlend {
     targets: [GlTarget; MAX_COLOR_TARGETS],
-    /// Every target as target 0, set by GL's calls for all targets at once.
-    same: bool,
     alpha_to_coverage: bool,
     /// Whether a factor reads the fragment's second output.
     pub second_source: bool,
@@ -161,7 +168,6 @@ impl GlBlend {
             d.targets.each_ref().map(GlTarget::new)
         };
         GlBlend {
-            same: targets.iter().all(|t| *t == targets[0]),
             targets,
             alpha_to_coverage: d.alpha_to_coverage,
             second_source: d
@@ -180,9 +186,10 @@ fn all_targets<T: PartialEq + Copy>(
     field: fn(&mut GlTarget) -> &mut T,
     set: impl FnOnce(T),
 ) {
-    if v.targets.iter_mut().any(|t| *field(t) != value) {
+    let targets = v.drawn_targets();
+    if targets.iter_mut().any(|t| *field(t) != value) {
         set(value);
-        for t in &mut v.targets {
+        for t in targets {
             *field(t) = value;
         }
     }
@@ -217,8 +224,8 @@ pub(crate) fn uniform(gl: &impl OpenGlEs, v: &mut GlValues, t: &GlTarget) {
 /// from the first, each from red.
 pub(crate) fn blend(gl: &impl OpenGlEs, v: &mut GlValues, b: &GlBlend, unwritten: u32) {
     let masked;
-    let (targets, same) = if unwritten == 0 {
-        (&b.targets, b.same)
+    let targets = if unwritten == 0 {
+        &b.targets
     } else {
         masked = core::array::from_fn::<_, MAX_COLOR_TARGETS, _>(|i| {
             let mut t = b.targets[i];
@@ -229,13 +236,13 @@ pub(crate) fn blend(gl: &impl OpenGlEs, v: &mut GlValues, b: &GlBlend, unwritten
             }
             t
         });
-        (&masked, masked.iter().all(|t| *t == masked[0]))
+        &masked
     };
-    if same {
+    if targets[..v.drawn].iter().all(|t| *t == targets[0]) {
         uniform(gl, v, &targets[0]);
     } else {
         // OES_draw_buffers_indexed, which `create_blend` or `begin_pass` asked for.
-        for (i, (t, x)) in targets.iter().zip(&mut v.targets).enumerate() {
+        for (i, (t, x)) in targets.iter().zip(v.drawn_targets()).enumerate() {
             let i = i as u32;
             set_if!(x.on, t.on, |on| if on {
                 gl.enablei_oes(gles::BLEND, i)

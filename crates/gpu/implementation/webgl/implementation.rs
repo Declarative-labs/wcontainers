@@ -900,6 +900,7 @@ impl<O: OpenGlEs> Gl<O> {
         let empty_fragment = gl.create_shader(gles::FRAGMENT_SHADER);
         gl.shader_source(empty_fragment, &[b"#version 300 es\nvoid main() {}\n"]);
         gl.compile_shader(empty_fragment);
+        let color_targets = caps.limits.color_targets;
         let mut b = Gl {
             gl,
             presents: false,
@@ -916,7 +917,7 @@ impl<O: OpenGlEs> Gl<O> {
                 noperspective,
             },
             clip_control,
-            values: GlValues::initial(clip_depth),
+            values: GlValues::initial(clip_depth, color_targets),
             applied: Applied::new(),
             shaders: HashMap::new(),
             programs: HashMap::new(),
@@ -6773,7 +6774,7 @@ mod tests {
         let (gl, _held) =
             platform::context::<_, wcontainers_opengl_es_direct::OpenGlEsContext>(library)
                 .expect("an OpenGL ES 3.0 context");
-        let v = GlValues::initial(gles::NEGATIVE_ONE_TO_ONE_EXT);
+        let v = GlValues::initial(gles::NEGATIVE_ONE_TO_ONE_EXT, 4);
         assert_eq!(
             held(&gl),
             (v.cull_face, (v.offset.0, v.offset.1)),

@@ -5431,3 +5431,112 @@ fn a_capture_target_is_bound_nowhere_else_and_not_after_it() {
     }
     assert_eq!(c.b.status(), DeviceStatus::Ok);
 }
+
+/// A context that draws into four colour targets, all OpenGL ES 3.0 promises, is told the blending and write masks of
+/// those four alone, whatever a block says of the others: one by one where they differ, and at once where they agree.
+#[test]
+fn a_blend_block_reaches_the_targets_the_context_has_and_no_other() {
+    use crate::kept::{Draw, draw};
+    const TARGETS: usize = 4;
+    let four = (gles::MAX_DRAW_BUFFERS, TARGETS as i32);
+    let mut b = recorded_on(|gl| gl.answers.borrow_mut().extend([four]));
+    assert_eq!(b.caps().limits.color_targets, TARGETS as u32);
+    let text = "struct O {
+            @location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) c: vec4<f32>, @location(3) d: vec4<f32>,
+        }
+        @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.5, 1.0); }
+        @fragment fn fs() -> O { let w = vec4<f32>(1.0); return O(w, w, w, w); }";
+    let vs = shader(&mut b, text, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, text, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let (_, depth_stencil, raster) = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let targets = [(); TARGETS].map(|()| layer_target(&mut b, Format::Rgba8Unorm, 1));
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let channels = [
+        ColorWrites::R,
+        ColorWrites::G,
+        ColorWrites::B,
+        ColorWrites::A,
+    ];
+    // Each target its own channel, every other one blended.
+    let apart = |i: usize| RenderTargetBlend {
+        blend: (i % 2 == 1).then_some((add, add)),
+        writes: channels[i % 4],
+    };
+    // The context's four alike, the others written nowhere.
+    let alike = |i: usize| RenderTargetBlend {
+        blend: None,
+        writes: if i < TARGETS {
+            ColorWrites::all()
+        } else {
+            ColorWrites::empty()
+        },
+    };
+    let mut drawn = |targets_of: &dyn Fn(usize) -> RenderTargetBlend| {
+        let blend = b.create_blend(&BlendDesc {
+            targets: core::array::from_fn(targets_of),
+            same_for_all: false,
+            alpha_to_coverage: false,
+            logic_op: None,
+        });
+        let blocks = (
+            blend.expect("create_blend"),
+            depth_stencil.clone(),
+            raster.clone(),
+        );
+        let mut pass = colour_pass(&targets[0].1, None);
+        for (slot, (_, view)) in pass.colors.iter_mut().zip(&targets) {
+            *slot = Some(ColorAttachment {
+                view,
+                depth_slice: 0,
+                resolve: None,
+                load: LoadOp::Clear([0; 4]),
+                store: StoreOp::Store,
+            });
+        }
+        let calls = calls_of(&mut b, |b| {
+            b.begin_pass(&pass);
+            let d = Draw {
+                program: &p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: None,
+                size: 2,
+            };
+            draw(b, &d);
+            b.end_pass();
+        });
+        let one_by_one: Vec<String> = calls.into_iter().filter(|c| c.contains("i_oes(")).collect();
+        let shown = targets
+            .each_ref()
+            .map(|(t, _)| texel(&mut b, t, 0, false, 4));
+        assert_eq!(b.status(), DeviceStatus::Ok);
+        (one_by_one, shown)
+    };
+    let (calls, shown) = drawn(&apart);
+    let own = |i: usize| (0..4).map(|c| 255 * u8::from(c == i)).collect::<Vec<u8>>();
+    assert_eq!(shown, core::array::from_fn(own));
+    let (blend, one) = (gles::BLEND, gles::ONE);
+    let want: Vec<String> = (0..TARGETS)
+        .flat_map(|i| {
+            let mask = [0, 1, 2, 3].map(|c| (c == i).to_string()).join(", ");
+            let blended = [
+                format!("enablei_oes({blend}, {i})"),
+                format!("blend_func_separatei_oes({i}, {one}, {one}, {one}, {one})"),
+            ];
+            let blended = blended.into_iter().filter(move |_| i % 2 == 1);
+            blended.chain([format!("color_maski_oes({i}, {mask})")])
+        })
+        .collect();
+    assert_eq!(calls, want);
+    let (calls, shown) = drawn(&alike);
+    assert_eq!(shown, [(); TARGETS].map(|()| vec![255; 4]));
+    assert_eq!(calls, Vec::<String>::new());
+}
