@@ -18,6 +18,11 @@ struct Params { color: vec4<f32>, depth: f32 }
     return vec4<f32>(p, params.depth, 1.0);
 }
 @group(1) @binding(0) var<uniform> second: Params;
+@group(2) @binding(0) var<uniform> third: Params;
+@group(3) @binding(0) var<uniform> fourth: Params;
+@vertex fn from_last(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(p.x * fourth.depth, p.y, third.depth, 1.0);
+}
 @vertex fn from_second(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p, second.depth, 1.0);
 }
@@ -453,8 +458,8 @@ fn an_implicit_fronts_clear_becomes_the_passs_load() {
 fn a_larger_depth_buffer_is_fitted() {
     let mut k = Kit::new();
     let mut passes = PassTracker::default();
-    let color = k.target(4, 4, Format::Rgba8Unorm);
-    let depth = k.target(8, 8, Format::Depth32Float);
+    let color = k.target(4, 3, Format::Rgba8Unorm);
+    let depth = k.target(8, 6, Format::Depth32Float);
     let mut targets = colors(color.clone());
     targets.depth = Some(depth.clone());
     passes.set_targets(&mut k.r, targets).unwrap();
@@ -475,23 +480,23 @@ fn a_larger_depth_buffer_is_fitted() {
             x: 0,
             y: 0,
             width: 4,
-            height: 4
+            height: 3
         })
     );
-    // The colour target went to an 8 by 8 temporary; cleared, so nothing copied in.
+    // The colour target went to an 8 by 6 temporary; cleared, so nothing copied in.
     assert_eq!(k.calls("create_texture"), textures + 1);
     assert_eq!(k.calls("copy_texture"), 0);
-    k.draw((8, 8), area, &p, &less, [Some(&set), None, None, None]);
+    k.draw((8, 6), area, &p, &less, [Some(&set), None, None, None]);
     passes.close(&mut k.r).unwrap();
     // Stored, so the common area went back.
     assert_eq!(k.calls("copy_texture"), 1);
-    assert_eq!(k.read(&color, 4), [255; 4].repeat(16));
+    assert_eq!(k.read(&color, 4), [255; 4].repeat(12));
     let d = k.read(&depth, 4);
-    for y in 0..8 {
+    for y in 0..6 {
         for x in 0..8 {
             let at = (y * 8 + x) * 4;
             let z = f32::from_le_bytes(d[at..at + 4].try_into().unwrap());
-            let want = if x < 4 && y < 4 { 0.5 } else { 1.0 };
+            let want = if x < 4 && y < 3 { 0.5 } else { 1.0 };
             assert_eq!(z, want, "depth at ({x}, {y})");
         }
     }
@@ -506,20 +511,22 @@ fn a_larger_depth_buffer_is_fitted() {
     let area = passes.before_draw(&mut k.r, &[]).unwrap();
     assert_eq!(k.calls("copy_texture"), 2);
     assert_eq!(k.calls("create_texture"), textures + 1);
-    k.draw((8, 8), area, &p, &less, [Some(&nearer), None, None, None]);
+    k.draw((8, 6), area, &p, &less, [Some(&nearer), None, None, None]);
     passes.close(&mut k.r).unwrap();
     assert_eq!(k.calls("copy_texture"), 3);
-    assert_eq!(k.read(&color, 4), [255, 0, 0, 255].repeat(16));
+    assert_eq!(k.read(&color, 4), [255, 0, 0, 255].repeat(12));
     k.healthy();
 }
 
+/// Two colour targets, each as wide as the other is high, are drawn in one pass of the first one's size: the draw covers
+/// what both have, and the rest of each keeps what it held.
 #[test]
 fn colour_targets_of_different_sizes_are_fitted() {
     let mut k = Kit::new();
     let mut passes = PassTracker::default();
-    let small = k.target(2, 2, Format::Rgba8Unorm);
-    let large = k.target(3, 3, Format::Rgba8Unorm);
-    let before: Vec<u8> = (0..36).collect();
+    let small = k.target(2, 3, Format::Rgba8Unorm);
+    let large = k.target(3, 2, Format::Rgba8Unorm);
+    let before: Vec<u8> = (0..24).collect();
     k.r.write_texture(
         &TextureRegion {
             texture: &large.texture,
@@ -530,12 +537,12 @@ fn colour_targets_of_different_sizes_are_fitted() {
         },
         Extent {
             width: 3,
-            height: 3,
+            height: 2,
             depth_or_layers: 1,
         },
         &before,
         12,
-        3,
+        2,
         WriteMode::Ordered,
     );
     let mut targets = colors(small.clone());
@@ -548,12 +555,13 @@ fn colour_targets_of_different_sizes_are_fitted() {
     let none = k.depth(None, false);
     let set = k.params(0, [0.0, 0.0, 1.0, 1.0], 0.5);
     let area = passes.before_draw(&mut k.r, &[]).unwrap();
-    // The pass takes colour target 0's size; the larger one is loaded into a temporary.
+    // The pass takes colour target 0's size; the wider one is loaded into a temporary.
     assert_eq!(area.map(|a| (a.width, a.height)), Some((2, 2)));
     assert_eq!(k.calls("copy_texture"), 1);
-    k.draw((2, 2), area, &p, &none, [Some(&set), None, None, None]);
+    k.draw((2, 3), area, &p, &none, [Some(&set), None, None, None]);
     passes.close(&mut k.r).unwrap();
-    assert_eq!(k.read(&small, 4), [0, 0, 255, 255].repeat(4));
+    let row = [0, 0, 255, 255].repeat(2);
+    assert_eq!(k.read(&small, 4), [row.clone(), row, vec![0; 8]].concat());
     let mut want = before.clone();
     for y in 0..2 {
         for x in 0..2 {
@@ -575,8 +583,8 @@ fn multisampled_targets_fitted(direct: bool) {
         Kit::on(with_caps(|c| c.features.remove(Features::MULTISAMPLE_READ)))
     };
     let mut passes = PassTracker::default();
-    let small = k.target_of(2, 2, Format::Rgba8Unorm, 4);
-    let large = k.target_of(3, 3, Format::Rgba8Unorm, 4);
+    let small = k.target_of(2, 4, Format::Rgba8Unorm, 4);
+    let large = k.target_of(4, 3, Format::Rgba8Unorm, 4);
     let none = k.depth(None, false);
     let set = k.params(0, [1.0, 1.0, 1.0, 1.0], 0.5);
     // Sample i of every texel of the larger target holds i / 3 in red.
@@ -584,7 +592,7 @@ fn multisampled_targets_fitted(direct: bool) {
     passes.set_targets(&mut k.r, colors(large.clone())).unwrap();
     let area = passes.before_draw(&mut k.r, &[]).unwrap();
     k.draw(
-        (3, 3),
+        (4, 3),
         area,
         &per_sample,
         &none,
@@ -600,7 +608,7 @@ fn multisampled_targets_fitted(direct: bool) {
     passes.set_targets(&mut k.r, targets).unwrap();
     let two = k.program("two");
     let area = passes.before_draw(&mut k.r, &[]).unwrap();
-    assert_eq!(area.map(|a| (a.width, a.height)), Some((2, 2)));
+    assert_eq!(area.map(|a| (a.width, a.height)), Some((2, 3)));
     k.draw((2, 1), area, &two, &none, [Some(&set), None, None, None]);
     passes.close(&mut k.r).unwrap();
     assert_eq!(k.calls("copy_texture"), 0);
@@ -614,17 +622,17 @@ fn multisampled_targets_fitted(direct: bool) {
     // Every sample of the larger target, as the recording back end holds them: sample i's red in
     // channel i (a back end without MULTISAMPLE_READ cannot load them in a program).
     let held = texture_bytes(&k.r, large.texture).unwrap();
-    let got: Vec<u8> = (0..9)
+    let got: Vec<u8> = (0..12)
         .flat_map(|t| (0..4).map(move |s| (s, t)))
-        .map(|(s, t)| held[s * 36 + t * 4])
+        .map(|(s, t)| held[s * 48 + t * 4])
         .collect();
     for y in 0..3 {
-        for x in 0..3 {
-            let at = (y * 3 + x) * 4;
+        for x in 0..4 {
+            let at = (y * 4 + x) * 4;
             let texel = &got[at..at + 4];
             if x < 2 && y == 0 {
                 assert_eq!(texel, [255; 4], "drawn at ({x}, {y})");
-            } else if x < 2 && y == 1 && !direct {
+            } else if x < 2 && !direct {
                 // Loaded and stored through the resolved value, the same in every sample.
                 assert!(
                     texel.iter().all(|&v| v == texel[0]) && (127..=128).contains(&texel[0]),
@@ -1298,17 +1306,17 @@ fn a_fitted_resolve_in_slot_one_holds_its_own_resolved_clear() {
     );
 }
 
-/// A resolve target alone of another size than the pass is fitted: a 4 by 4 multisampled target
-/// cleared to red, whose resolve target is 2 by 2, so only the resolve target differs from the
+/// A resolve target alone of another size than the pass is fitted: a 2 by 3 multisampled target
+/// cleared to red, whose resolve target is 3 by 2, so only the resolve target differs from the
 /// pass's size. It is resolved through a temporary of the pass's size, of which the common area
-/// (2 by 2) is copied back: all 4 of its texels hold red, the resolved value of the clear (WebGPU
-/// `resolveTarget`), and the fitting is counted once.
+/// (2 by 2) is copied back: those 4 texels hold red, the resolved value of the clear (WebGPU
+/// `resolveTarget`), its last column what it held, and the fitting is counted once.
 #[test]
-fn a_resolve_target_alone_smaller_than_the_pass_holds_the_resolved_clear() {
+fn a_resolve_target_alone_of_another_size_holds_the_resolved_clear() {
     let mut k = Kit::new();
     let mut passes = PassTracker::default();
-    let resolve = k.target(2, 2, Format::Rgba8Unorm);
-    let mut targets = colors(k.target_of(4, 4, Format::Rgba8Unorm, 4));
+    let resolve = k.target(3, 2, Format::Rgba8Unorm);
+    let mut targets = colors(k.target_of(2, 3, Format::Rgba8Unorm, 4));
     targets.colors[0].as_mut().unwrap().resolve = Some(resolve.clone());
     passes.set_targets(&mut k.r, targets).unwrap();
     passes
@@ -1319,7 +1327,7 @@ fn a_resolve_target_alone_smaller_than_the_pass_holds_the_resolved_clear() {
     k.healthy();
     assert_eq!(
         texture_bytes(&k.r, resolve.texture).unwrap(),
-        [255, 0, 0, 255].repeat(4)
+        [[255, 0, 0, 255].repeat(2), vec![0; 4]].concat().repeat(2)
     );
     assert_eq!(
         k.r.slow_paths().counts[SlowPath::AttachmentsFitted as usize],
@@ -2778,14 +2786,15 @@ fn the_occlusion_counter_copies_the_depth_once_a_query() {
 /// A counted draw is counted with the binding set of each of its slots.
 ///
 /// The draw's vertices take their depth from the set in slot 1 (0.5), not the one in slot 0
-/// (0.9): against depth 0.6 with `Less`, its 4 samples pass.
+/// (0.9): against depth 0.6 with `Less`, its 4 samples pass. Another's take their depth from slot 2 (0.5) and their width
+/// from slot 3 (1.0), of four sets that differ.
 #[test]
 fn the_occlusion_counter_counts_a_draw_with_each_slots_own_binding_set() {
     let mut k = Kit::new();
     let mut passes = PassTracker::default();
     let mut counter = OcclusionCounter::default();
-    let program = |k: &mut Kit, fragment| {
-        let v = shader(&mut k.r, "from_second", ShaderStage::Vertex);
+    let program = |k: &mut Kit, vertex, fragment| {
+        let v = shader(&mut k.r, vertex, ShaderStage::Vertex);
         let f = shader(&mut k.r, fragment, ShaderStage::Fragment);
         k.r.create_program(&Program::Render {
             vertex: &v,
@@ -2793,11 +2802,10 @@ fn the_occlusion_counter_counts_a_draw_with_each_slots_own_binding_set() {
         })
         .unwrap()
     };
-    let p = program(&mut k, "color");
-    let counting = program(&mut k, "counting");
     let tests = k.depth(Some(CompareFn::Less), false);
     let far = k.params(0, [1.0; 4], 0.9);
     let near = k.params(1, [1.0; 4], 0.5);
+    let whole = k.params(2, [1.0; 4], 1.0);
     let targets = depth_targets(&mut k, 2, 0.6);
     passes.set_targets(&mut k.r, targets).unwrap();
     let viewport = [Viewport {
@@ -2808,40 +2816,51 @@ fn the_occlusion_counter_counts_a_draw_with_each_slots_own_binding_set() {
         min_depth: 0f32.to_bits(),
         max_depth: 1f32.to_bits(),
     }];
-    let streams = [Some(VertexBinding {
-        buffer: &k.quad,
-        offset: 0,
-    })];
-    let call = DrawCall {
-        program: &p,
-        blend: &k.blend,
-        depth_stencil: &tests,
-        raster: &k.raster,
-        vertex_layout: &k.layout,
-        bindings: [Some(&far), Some(&near), None, None],
-        vertex_buffers: &streams,
-        index: None,
-        topology: Topology::TriangleStrip,
-        restart: false,
-        viewports: &viewport,
-        scissors: &[],
-        blend_constant: [0; 4],
-        stencil_reference: [0; 2],
-        immediates: &[],
-        range: DrawRange::Vertices {
-            first: 0,
-            count: 4,
-            first_instance: 0,
-            instances: 1,
-        },
-    };
-    counter.begin(&mut k.r, &mut passes).unwrap();
-    counter
-        .draw(&mut k.r, &mut passes, &call, &facts(&counting, false))
-        .unwrap();
-    passes.before_draw(&mut k.r, &[]).unwrap();
-    k.r.draw(&call);
-    assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 4);
+    let sets = [
+        ("from_second", [Some(&far), Some(&near), None, None]),
+        (
+            "from_last",
+            [Some(&far), Some(&far), Some(&near), Some(&whole)],
+        ),
+    ];
+    for (vertex, bindings) in sets {
+        let p = program(&mut k, vertex, "color");
+        let counting = program(&mut k, vertex, "counting");
+        let streams = [Some(VertexBinding {
+            buffer: &k.quad,
+            offset: 0,
+        })];
+        let call = DrawCall {
+            program: &p,
+            blend: &k.blend,
+            depth_stencil: &tests,
+            raster: &k.raster,
+            vertex_layout: &k.layout,
+            bindings,
+            vertex_buffers: &streams,
+            index: None,
+            topology: Topology::TriangleStrip,
+            restart: false,
+            viewports: &viewport,
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 4,
+                first_instance: 0,
+                instances: 1,
+            },
+        };
+        counter.begin(&mut k.r, &mut passes).unwrap();
+        counter
+            .draw(&mut k.r, &mut passes, &call, &facts(&counting, false))
+            .unwrap();
+        passes.before_draw(&mut k.r, &[]).unwrap();
+        k.r.draw(&call);
+        assert_eq!(counter.end(&mut k.r, &mut passes).unwrap(), 4);
+    }
     k.healthy();
 }
 
@@ -3067,4 +3086,74 @@ fn the_occlusion_counter_halves_with_or_without_a_depth_target() {
         Err(GpuError::Invalid(why)) => assert!(why.contains("cannot be split"), "{why}"),
         other => panic!("a strip with restart past the bound: {other:?}"),
     }
+}
+
+/// A query counted in a pass without attachments counts on a target of that pass's size and samples: a quad over all of a
+/// pass wider than high, of one sample and of four.
+#[test]
+fn the_occlusion_counter_counts_in_a_pass_without_attachments() {
+    let mut k = Kit::new();
+    let mut counter = OcclusionCounter::default();
+    let p = k.program("color");
+    let counting = k.program("counting");
+    let untested = k.depth(None, false);
+    let set = k.params(0, [1.0; 4], 0.5);
+    for samples in [1, 4] {
+        let mut passes = PassTracker::default();
+        let targets = PassTargets {
+            colors: Default::default(),
+            depth: None,
+            empty: Some(EmptyPass {
+                width: 5,
+                height: 3,
+                samples,
+            }),
+        };
+        passes.set_targets(&mut k.r, targets).unwrap();
+        let viewport = [Viewport {
+            x: 0f32.to_bits(),
+            y: 0f32.to_bits(),
+            width: 5f32.to_bits(),
+            height: 3f32.to_bits(),
+            min_depth: 0f32.to_bits(),
+            max_depth: 1f32.to_bits(),
+        }];
+        let streams = [Some(VertexBinding {
+            buffer: &k.quad,
+            offset: 0,
+        })];
+        let call = DrawCall {
+            program: &p,
+            blend: &k.blend,
+            depth_stencil: &untested,
+            raster: &k.raster,
+            vertex_layout: &k.layout,
+            bindings: [Some(&set), None, None, None],
+            vertex_buffers: &streams,
+            index: None,
+            topology: Topology::TriangleStrip,
+            restart: false,
+            viewports: &viewport,
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 4,
+                first_instance: 0,
+                instances: 1,
+            },
+        };
+        counter.begin(&mut k.r, &mut passes).unwrap();
+        counter
+            .draw(&mut k.r, &mut passes, &call, &facts(&counting, false))
+            .unwrap();
+        passes.before_draw(&mut k.r, &[]).unwrap();
+        k.r.draw(&call);
+        let count = counter.end(&mut k.r, &mut passes).unwrap();
+        assert_eq!(count, 15 * u64::from(samples), "{samples} samples");
+        passes.close(&mut k.r).unwrap();
+    }
+    k.healthy();
 }

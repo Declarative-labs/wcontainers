@@ -590,6 +590,64 @@ fn mipped(r: &mut Recorder, format: Format, values: Format, texels: &[u8], size:
     out
 }
 
+/// Levels wider than high and higher than wide are drawn whole: each half of the longer side of a level of one value has
+/// that value in the level below it.
+#[test]
+fn generate_mips_draws_levels_that_are_not_square_whole() {
+    for (width, height) in [(8, 2), (2, 8)] {
+        let mut r = full();
+        let desc = TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width,
+            height,
+            depth_or_layers: 1,
+            mip_levels: 2,
+            samples: 1,
+            usage: TextureUsage::all().difference(TextureUsage::STORAGE),
+            cube: false,
+            reinterpret: false,
+        };
+        let t = r.create_texture(&desc).unwrap();
+        let at = |mip| TextureRegion {
+            texture: &t,
+            mip,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        };
+        let extent = |width, height| Extent {
+            width,
+            height,
+            depth_or_layers: 1,
+        };
+        // Two texels of the longer side at a time hold 10, 20, 30 and 40.
+        let along = |x, y| if width > height { x } else { y };
+        let texels: Vec<u8> = (0..height)
+            .flat_map(|y| (0..width).flat_map(move |x| [10 * (1 + along(x, y) as u8 / 2); 4]))
+            .collect();
+        r.write_texture(
+            &at(0),
+            extent(width, height),
+            &texels,
+            4 * width,
+            height,
+            WriteMode::Ordered,
+        );
+        r.generate_mips(&t, &desc, Format::Rgba8Unorm, 1..2, 0..1)
+            .unwrap();
+        let mut out = vec![0; 16];
+        let source = ReadSource::Texture {
+            region: at(1),
+            extent: extent(width / 2, height / 2),
+        };
+        r.read_back_now(&source, &mut out).unwrap();
+        let want = [10u8, 20, 30, 40].map(|v| [v; 4]).concat();
+        assert_eq!(out, want, "{width} by {height}");
+        healthy(&mut r);
+    }
+}
+
 /// Each texel of a level is the average of the four below it: through the linear sampler, and on
 /// formats without filtering in the program, from texel centres (floats) or integer loads decoded
 /// as the values the texture holds (an integer twin holding normalised values).
