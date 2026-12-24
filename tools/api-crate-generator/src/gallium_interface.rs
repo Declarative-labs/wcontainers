@@ -1175,6 +1175,24 @@ mod made_up_structures {
         );
     }
 
+    /// Checks the methods a pointer is: one for each kind it takes in place of one C handle, named for each but the first.
+    ///
+    /// The transfer helper's own pointers, named as the context's, are told apart by `helper_`.
+    #[test]
+    fn a_pointer_of_several_kinds_is_a_method_each() {
+        use super::{method_name, split_kinds};
+        let (query, active) = (crate::gallium::QUERY, "ActiveQuery");
+        const TURNS: &[Role] = &[Role::TurnsOrGivesBack(crate::gallium::QUERY, "ActiveQuery", "kept"), Role::Reads(&["EndOnlyQuery"])];
+        const GIVES: &[Role] = &[Role::GivesBack(&[crate::gallium::QUERY, "ActiveQuery"])];
+        const READS: &[Role] = &[Role::Reads(&[crate::gallium::QUERY, "ActiveQuery"])];
+        const ONE: &[Role] = &[Role::Makes(&[crate::gallium::QUERY]), Role::Reads(&[crate::gallium::FENCE])];
+        let kinds = [TURNS, GIVES, READS, ONE].map(|roles| split_kinds(&entry(PIPE_CONTEXT, "ask", roles)));
+        assert_eq!(kinds, [vec![Some(query), Some("EndOnlyQuery")], vec![Some(query), Some(active)], vec![Some(query), Some(active)], vec![None]]);
+        let ask = entry(PIPE_CONTEXT, "ask", READS);
+        assert_eq!([method_name(&ask, Some(query), true), method_name(&ask, Some(active), false), method_name(&ask, None, true)], ["ask", "ask_active_query", "ask"]);
+        assert_eq!(method_name(&entry(crate::gallium::TRANSFER_TABLE, "ask", READS), Some(active), false), "helper_ask_active_query");
+    }
+
     /// Returns a made-up parameter.
     fn param(name: &str, base: &str, pointers: usize) -> CParam {
         CParam { name: name.to_string(), base: base.to_string(), pointers, array: None, bits: None }
@@ -1246,6 +1264,18 @@ mod made_up_structures {
                 "    pub u: HolderU,",
             ]
         );
+    }
+
+    /// Checks that a union declared by itself is said to be one, with what each member is, and a structure is not.
+    #[test]
+    fn a_union_is_said_to_be_one() {
+        let header = crate::cheader::read(&["union pipe_any { unsigned a; float b; };\nstruct pipe_two { unsigned a; };\n".to_string()]);
+        let mut structures = Structures { header: &header, written: BTreeSet::new(), text: String::new(), unmapped: Vec::new() };
+        structures.write("pipe_any");
+        structures.write("pipe_two");
+        let said: Vec<&str> = structures.text.lines().filter(|line| line.starts_with("/// Mesa's `")).collect();
+        assert_eq!((said.len(), said[0].starts_with("/// Mesa's `union pipe_any`, owned."), said[1]), (2, true, "/// Mesa's `struct pipe_two`, owned."));
+        assert_eq!(said[0], format!("/// Mesa's `union pipe_any`, owned.{}", super::UNION_NOTE));
     }
 
     /// Checks that a structure naming objects of two kinds is written over both, in the order met, wherever it is held.

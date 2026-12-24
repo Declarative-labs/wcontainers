@@ -811,6 +811,15 @@ mod made_up_plans {
         assert_eq!(at(plain, "values", "const float", 1, false), None);
     }
 
+    /// Checks that a structure's objects are listed with the path of each, through structures held by value and not by pointer.
+    #[test]
+    fn a_structures_objects_are_listed_by_path() {
+        let text = "struct pipe_inner { struct pipe_resource *held; };\nstruct pipe_outer { struct pipe_resource *own; struct pipe_inner by_value; struct pipe_inner *by_pointer; struct pipe_resource whole; };\n";
+        let mut found = Vec::new();
+        super::collect_handles(&cheader::read(&[text.to_string()]), "pipe_outer", "", &[], &mut found);
+        assert_eq!(found, ["own:struct pipe_resource", "by_value.held:struct pipe_resource"]);
+    }
+
     /// Checks that a structure a call reads is told apart by whether it names an object, and is read only where it is const.
     #[test]
     fn a_structure_read_is_told_apart_by_the_objects_it_names() {

@@ -404,6 +404,19 @@ mod tests {
         assert_eq!(read, Ok(expected));
     }
 
+    /// Checks that a field is of the one enumeration all of whose enumerators have its comment's prefix, and of none otherwise.
+    ///
+    /// `PIPE_A_` names one enumeration, `PIPE_B_` two, `PIPE_C_` one that holds another prefix too; one of no enumerator is no match.
+    #[test]
+    fn a_field_is_of_the_one_enumeration_of_its_prefix() {
+        let enumeration = |rust: &str, names: &[&str]| Enumeration { c: String::new(), rust: rust.to_string(), number: crate::rust_types::U32, values: names.iter().map(|name| (name.to_string(), 0)).collect() };
+        let enumerations = vec![enumeration("A", &["PIPE_A_X", "PIPE_A_Y"]), enumeration("B1", &["PIPE_B_X"]), enumeration("B2", &["PIPE_B_Y"]), enumeration("C", &["PIPE_C_X", "PIPE_D_X"]), enumeration("None", &[])];
+        let values = Values { enumerations, loose: Vec::new(), known: std::collections::BTreeMap::new() };
+        let families = ["a", "b", "c"].map(|field| ("pipe_made".to_string(), field.to_string(), format!("PIPE_{}_", field.to_ascii_uppercase())));
+        let found: Vec<_> = values.field_types(&families).into_iter().collect();
+        assert_eq!(found, [(("pipe_made".to_string(), "a".to_string()), ("values::A".to_string(), crate::rust_types::U32))]);
+    }
+
     /// Checks that a lone `<` or `>` is a token of its own, and only a doubled one a shift.
     #[test]
     fn a_lone_angle_is_its_own_token() {
