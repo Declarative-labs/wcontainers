@@ -305,7 +305,6 @@ pub(crate) fn lower(
     if let Some(r) = &ep.result {
         stage_values(&module, r.ty, r.binding.as_ref(), &mut reflection.outputs);
     }
-    container::place_system_values(&mut reflection.inputs, &inputs);
     // What the evaluations elsewhere in the pixel read is not the program's.
     reflection
         .inputs
