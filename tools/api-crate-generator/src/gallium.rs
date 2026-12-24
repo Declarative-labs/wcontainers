@@ -794,6 +794,10 @@ mod made_up_plans {
         // A void pointer is an object only for a pointer of some kind.
         assert_eq!(at(binds, "state", crate::c_types::VOID, 1, false), Some(super::ROW_OBJECT_BOUND));
         assert_eq!(at(plain, "state", crate::c_types::VOID, 1, false), None);
+        // What a call only reads is const: bytes, and a handle's own structure, a template (else the object itself).
+        assert_eq!(at(plain, "data", "const void", 1, false), Some(super::ROW_BYTES_READ));
+        assert_eq!(at(plain, "templat", "const struct pipe_resource", 1, false), Some(super::ROW_TEMPLATE));
+        assert_eq!(at(plain, "resource", super::RESOURCE_HANDLE, 1, false), Some(super::ROW_OBJECT));
         assert_eq!(at(plain, "values", "const unsigned", 1, false), Some(super::ROW_NUMBERS_READ));
         assert_eq!(at(plain, "values", crate::c_types::UNSIGNED, 1, false), None);
         assert_eq!(at(plain, "state", "const struct pipe_shader_state", 1, false), Some(super::ROW_PROGRAM));

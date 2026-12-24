@@ -922,6 +922,40 @@ mod written_crate {
         );
     }
 
+    /// Checks what flat.c and flat.rs say of a field's place and size, four numbers each, for the test that compares them.
+    ///
+    /// `pipe_blend_color` (p_state.h) holds only `color`, four floats, the first field of all; the next is a bit-field of one bit,
+    /// which C gives no offset; `pipe_blit_info`'s `dst.format` is an enumeration, whose size is the compiler's.
+    #[test]
+    #[ignore = "needs GAC_MESA"]
+    fn a_fields_place_and_size_are_told_in_both_languages() {
+        let files = written();
+        let c = &files["implementation/direct/flat.c"];
+        let first = block(c, "        case 0: return offsetof(struct wc_flat_pipe_blend_color, color);", "        case 6: case 7: return WC_BIT_FIELD;");
+        assert_eq!(
+            first.lines().map(str::trim).collect::<Vec<_>>(),
+            [
+                "case 0: return offsetof(struct wc_flat_pipe_blend_color, color);",
+                "case 1: return sizeof(((struct wc_flat_pipe_blend_color *)0)->color);",
+                "case 2: return offsetof(struct pipe_blend_color, color);",
+                "case 3: return sizeof(((struct pipe_blend_color *)0)->color);",
+                "case 4: return offsetof(struct wc_flat_pipe_blend_state, independent_blend_enable);",
+                "case 5: return sizeof(((struct wc_flat_pipe_blend_state *)0)->independent_blend_enable);",
+                "case 6: case 7: return WC_BIT_FIELD;",
+            ]
+        );
+        let row = |structure: &str, field: &str| {
+            let start = format!("    FieldLayout {{ structure: \"{structure}\", field: \"{field}\", ");
+            let rows: Vec<&str> = files["implementation/direct/flat.rs"].lines().filter_map(|line| line.strip_prefix(&start)).collect();
+            assert_eq!(rows.len(), 1, "{structure}.{field}");
+            rows[0].split("flat_size: ").nth(1).unwrap_or_default().to_string()
+        };
+        assert_eq!(row("pipe_blend_color", "color"), "core::mem::size_of::<[f32; 4]>(), bits: 0, same_size: true, at_least: false },");
+        assert_eq!(row("pipe_blend_state", "independent_blend_enable"), "core::mem::size_of::<u32>(), bits: 1, same_size: false, at_least: false },");
+        assert_eq!(row("pipe_blend_state", "rt"), "core::mem::size_of::<[FlatRtBlendState; 8]>(), bits: 0, same_size: false, at_least: false },");
+        assert_eq!(row("pipe_blit_info.dst", "format"), "core::mem::size_of::<u32>(), bits: 0, same_size: true, at_least: true },");
+    }
+
     /// Checks how a flat copy holds an array of structures, a structure and a value of a declared width.
     ///
     /// `pipe_framebuffer_state` (p_state.h) holds eight `pipe_surface` colors, a depth one, a resource and `_pad`, a bit-field of 6;
@@ -971,6 +1005,9 @@ mod written_crate {
             format!("fn begin_query(&self, q: {query}) -> Result<{active}, {query}>"),
             format!("fn end_query(&self, q: {active}) -> Result<{query}, {active}>"),
             format!("fn buffer_map(&self, resource: &Arc<{}>, level: u32, usage: values::MapFlags, arg4: &PipeBox) -> Option<Mapped<{}>>", of("Resource"), of("Mapping")),
+            // A number whose values Mesa declares apart (p_defines.h `pipe_query_type`, `pipe_flush_flags`) is of their type.
+            format!("fn create_query(&self, query_type: values::QueryType, index: u32) -> Option<{query}>"),
+            format!("fn flush(&self, flags: values::FlushFlags) -> Option<{}>", of("Fence")),
             // The screen's own: a resource is made from a template of its fields, and `nboxes` counts the boxes, one or none.
             "fn resource_create(&self, templat: &ResourceTemplate) -> Option<Self::Resource>".to_string(),
             "fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>)".to_string(),
