@@ -7,14 +7,15 @@
 // chrome-webgpu-viewports-rounded.png, prints first-draw timings with and without prepare, and checks
 // prepared strips, timestamps, the formats held converted, the vertex formats read through shadows
 // and BGRA vertices, query sets past 4096 queries and the query ring, copies between depth16unorm
-// and its group, texture reads into buffers, subgroups and the primitive index where the adapter offers them, and the cost of
+// and its group, texture reads into buffers, frames presented into a canvas, subgroups and the primitive index where the adapter offers them, and the cost of
 // instance data fetched in the program.
-// Fails unless WebGPU's adapter is a GPU (discrete or integrated, not a fallback). Exits with the
+// Fails unless WebGPU's adapter is a GPU (discrete or integrated, not a fallback), or the software one
+// CHROME asks for (chrome.mjs). Exits with the
 // code in the environment's NO_ADAPTER where Chrome gave no adapter at all, so the caller can launch
 // it again.
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { serve, launch, NoAdapter, exitCode, ADAPTER_TRIES, ADAPTER_WAIT_MS } from './chrome.mjs';
+import { serve, launch, NoAdapter, exitCode, ADAPTER_TRIES, ADAPTER_WAIT_MS, SOFTWARE } from './chrome.mjs';
 
 const [pkg, out, ...given] = process.argv.slice(2);
 if (!out) throw new Error('usage: node draw.mjs <pkg-dir> <out-dir> [twist...]');
@@ -37,7 +38,7 @@ try {
   }
   if (!info) throw new NoAdapter('no WebGPU adapter');
   console.log(`webgpu adapter: ${JSON.stringify(info)}`);
-  if (info.fallback || !['discrete GPU', 'integrated GPU'].includes(info.type)) {
+  if (!SOFTWARE && (info.fallback || !['discrete GPU', 'integrated GPU'].includes(info.type))) {
     console.log('chrome: WebGPU did not use a GPU adapter');
     failed = true;
   }
@@ -157,6 +158,13 @@ try {
     for (const line of lines) console.log(`chrome ${line}`);
   } catch (e) {
     console.log(`chrome program features failed: ${e.message}`);
+    failed = true;
+  }
+  // Frames presented into a canvas: each shows what was drawn, in every presentable format.
+  try {
+    console.log(`chrome ${await page.evaluate(() => window.presented())}`);
+  } catch (e) {
+    console.log(`chrome presenting failed: ${e.message}`);
     failed = true;
   }
   // Instance data fetched in the program against vertex buffers (20 frames a route): the routes

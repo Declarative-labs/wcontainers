@@ -1,6 +1,8 @@
 // The rig's pinned Chrome and a local server for this directory's pages and wasm-bindgen's output,
 // shared by draw.mjs and plain.mjs. Uses the rig's page-driver packages (tools/graphics-rig/browser,
-// installed by its install.ps1).
+// installed by its install.ps1); where CHROME names a Chrome or Chromium executable (the Linux build
+// machines, which have no GPU), that one, drawing on SwiftShader, and the playwright-core package whose
+// package.json PLAYWRIGHT_PACKAGE names.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -8,9 +10,8 @@ import { join, dirname, extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const rig = createRequire(join(here, '../../../../../tools/graphics-rig/browser/package.json'));
+const rig = createRequire(process.env.PLAYWRIGHT_PACKAGE ?? join(here, '../../../../../tools/graphics-rig/browser/package.json'));
 const { chromium } = rig('playwright-core');
-const { getInstalledBrowsers } = await import(pathToFileURL(rig.resolve('@puppeteer/browsers')).href);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
 
 // Serves `/<page>.html` from this directory and `/pkg/...` from `pkg`; resolves once listening.
@@ -54,17 +55,28 @@ export async function adapter(page) {
   throw new NoAdapter('no WebGPU adapter');
 }
 
+// Whether Chrome draws on its software adapter, as CHROME asks for.
+export const SOFTWARE = process.env.CHROME !== undefined;
+
+// What Chrome needs to draw WebGPU on SwiftShader and show it in a canvas: without Vulkan for the page's own
+// drawing its GPU process ends at a canvas' first configuration. The build machines have no setuid sandbox helper.
+const ON_SWIFTSHADER = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan',
+  '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'];
+
 // The rig's Chrome, headless. The developer features flag adds the backend, adapter type and full
 // name to GPUAdapterInfo, and turns off the rounding of timestamps that Chrome applies by default;
 // `developer` false launches Chrome as users have it.
 export async function launch(developer = true) {
-  const installed = (await getInstalledBrowsers({ cacheDir: 'C:\\wc\\chrome' })).filter((b) => b.browser === 'chrome');
-  if (installed.length !== 1) throw new Error(`C:\\wc\\chrome holds ${installed.length} Chrome builds, not the one the rig pins`);
-  const browser = await chromium.launch({
-    executablePath: installed[0].executablePath,
-    headless: true,
-    args: developer ? ['--enable-webgpu-developer-features'] : [],
-  });
+  const args = developer ? ['--enable-webgpu-developer-features'] : [];
+  let executablePath = process.env.CHROME;
+  if (SOFTWARE) args.push(...ON_SWIFTSHADER);
+  else {
+    const { getInstalledBrowsers } = await import(pathToFileURL(rig.resolve('@puppeteer/browsers')).href);
+    const installed = (await getInstalledBrowsers({ cacheDir: 'C:\\wc\\chrome' })).filter((b) => b.browser === 'chrome');
+    if (installed.length !== 1) throw new Error(`C:\\wc\\chrome holds ${installed.length} Chrome builds, not the one the rig pins`);
+    executablePath = installed[0].executablePath;
+  }
+  const browser = await chromium.launch({ executablePath, headless: true, args });
   console.log(`chrome ${browser.version()}`);
   return browser;
 }

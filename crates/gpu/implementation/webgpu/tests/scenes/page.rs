@@ -7,7 +7,7 @@
 //! (`prepare_timings`, prepare.rs), checks timestamps (`timestamps`, timestamps.rs) and the formats
 //! held converted (`converted`, converted.rs) and the vertex formats WebGPU lacks
 //! (`vertex_formats`, vertices.rs), checks query sets past 4096 and the query ring (`query_sets`,
-//! queries.rs), checks sRGB views of storage textures (`srgb_views`, views.rs), float clears' bits
+//! queries.rs), checks frames presented into a canvas (`presented`, presents.rs), checks sRGB views of storage textures (`srgb_views`, views.rs), float clears' bits
 //! (`float_clears`, clears.rs), checks subgroups, the primitive index and fine derivatives
 //! (`program_features`, features.rs), and measures instance data fetched in the program
 //! (`pulled_costs`, pulled.rs). The shared suite runs only from conformance_run.rs.
@@ -98,6 +98,9 @@ mod clears;
 mod pulled;
 
 #[cfg(target_arch = "wasm32")]
+mod presents;
+
+#[cfg(target_arch = "wasm32")]
 mod queries;
 
 /// Gives no counts: the page is outside the crate and cannot read what the back end's caches made.
@@ -116,6 +119,18 @@ mod web {
     use wasm_bindgen::prelude::*;
     use wcontainers_gpu::{Gpu, error::DeviceStatus};
     use wcontainers_gpu_webgpu::block_on;
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = console, js_name = error)]
+        fn told(text: &str);
+    }
+
+    /// Tells the page's console what a check panicked with: the browser itself reports only that it ended.
+    #[wasm_bindgen(start)]
+    fn tell_panics() {
+        std::panic::set_hook(Box::new(|panic| told(&panic.to_string())));
+    }
 
     fn js(e: impl std::fmt::Display) -> JsError {
         JsError::new(&e.to_string())
@@ -206,14 +221,23 @@ mod web {
     }
 
     /// The vertex formats WebGPU lacks, `n` seeded vertices each, read through shadow streams on
-    /// the browser's WebGPU; fails at the first value read wrong.
+    /// the browser's WebGPU, a stream of more elements than one dispatch converts, and a draw past a
+    /// stream's last whole element; fails at the first value read wrong.
     #[wasm_bindgen(jspi)]
     pub fn vertex_formats(seed: u64, n: u32) -> Result<String, JsError> {
         let (mut b, _) = block_on(draw::device(wgpu::Backends::BROWSER_WEBGPU)).map_err(js)?;
         super::vertices::lacking_vertex_formats(&mut b, seed, n);
         let bgra = super::vertices::bgra_vertices(&mut b, seed, n).map_err(js)?;
+        let long =
+            super::vertices::a_stream_past_one_row_of_workgroups(&mut b, seed).map_err(js)?;
+        // The refusal ends its device.
+        let (mut b, _) = block_on(draw::device(wgpu::Backends::BROWSER_WEBGPU)).map_err(js)?;
+        let past = super::vertices::a_draw_past_a_converted_streams_last_whole_element_is_refused(
+            &mut b, seed,
+        );
+        let past = past.map_err(js)?;
         Ok(format!(
-            "vertex formats: seed {seed}, {n} vertices per format, all as they mean\n{bgra}"
+            "vertex formats: seed {seed}, {n} vertices per format, all as they mean\n{bgra}\n{long}\n{past}"
         ))
     }
 
@@ -296,6 +320,25 @@ mod web {
         let paged = super::queries::paged_sets(&mut b).map_err(js)?;
         let ring = super::queries::results_ring(&mut b, 20).map_err(js)?;
         Ok(format!("{paged}\n{ring}"))
+    }
+
+    /// Frames presented into `canvas` on the browser's WebGPU, whose pixels `shown` gives after each (RGBA, rows top
+    /// first): one line, or the first frame shown otherwise.
+    #[wasm_bindgen(jspi)]
+    pub fn presented(
+        canvas: web_sys::HtmlCanvasElement,
+        shown: &js_sys::Function,
+    ) -> Result<String, JsError> {
+        let instance = draw::instance(wgpu::Backends::BROWSER_WEBGPU);
+        let (mut b, _) = block_on(draw::device_on(&instance)).map_err(js)?;
+        let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas));
+        b.add_window(super::presents::WINDOW, surface.map_err(js)?);
+        let pixels = || {
+            let shown = shown.call0(&JsValue::UNDEFINED);
+            let bytes = shown.map_err(|e| format!("reading the canvas: {e:?}"))?;
+            Ok(js_sys::Uint8Array::new(&bytes).to_vec())
+        };
+        super::presents::frames(&mut b, pixels).map_err(js)
     }
 
     /// Instance data fetched in the program against vertex buffers on the browser's WebGPU, at 4,

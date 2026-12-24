@@ -140,8 +140,9 @@ pub async fn device_without(
         .context("no adapter")?;
     let info = adapter.get_info();
     // A CPU adapter only where the back end built alone takes it (lavapipe named as the only Vulkan
-    // driver, as on the build machines): it says why not.
-    if info.device_type == wgpu::DeviceType::Cpu {
+    // driver, as on the build machines): it says why not. In the browser the page's script looks at
+    // the adapter's type (web/draw.mjs).
+    if info.device_type == wgpu::DeviceType::Cpu && !cfg!(target_arch = "wasm32") {
         <WebGpu as wcontainers_gpu::StandaloneGpu>::new(wcontainers_gpu_webgpu::WebGpuConfig {
             backends: wgpu::Backends::from(info.backend),
             lavapipe: true,
