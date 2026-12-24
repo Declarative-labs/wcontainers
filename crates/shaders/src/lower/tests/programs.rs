@@ -708,30 +708,31 @@ fn a_switch_takes_the_case_of_its_value() {
             assert_eq!(got, u(want), "{s}, by default {default}");
         }
     }
-    let falls = compute(
-        &declared,
-        &[
-            selection("start", "done"),
-            load("v", ty(I32, 1), "s", ""),
-            op(
-                "",
-                code::SWITCH,
-                VOID,
-                &["v", "done", "1i", "one", "2i", "two"],
-                &[],
-            ),
-            label("one"),
-            branch("two"),
-            label("two"),
-            branch("done"),
-            label("done"),
-            returns(),
-        ],
-    );
-    assert_eq!(
-        falls.refused(&VariantKey::default()),
-        refusal(crate::refusal::SWITCH_FALLTHROUGH)
-    );
+    // Falling into another case, and into the default.
+    for cases in [
+        ["v", "done", "1i", "one", "2i", "two"],
+        ["v", "two", "1i", "one", "2i", "done"],
+    ] {
+        let falls = compute(
+            &declared,
+            &[
+                selection("start", "done"),
+                load("v", ty(I32, 1), "s", ""),
+                op("", code::SWITCH, VOID, &cases, &[]),
+                label("one"),
+                branch("two"),
+                label("two"),
+                branch("done"),
+                label("done"),
+                returns(),
+            ],
+        );
+        assert_eq!(
+            falls.refused(&VariantKey::default()),
+            refusal(crate::refusal::SWITCH_FALLTHROUGH),
+            "{cases:?}"
+        );
+    }
 }
 
 /// Only nesting is bounded, not the count of constructs: a program of more selections one after
@@ -3422,6 +3423,60 @@ fn a_switchs_case_may_leave_the_loop_around_it() {
         let got = p.leaves(&[("s", parts(i, &cases))], "o");
         assert_eq!(got, u(want), "{cases:?}");
     }
+}
+
+/// A loop left from a switch, and entered again by the loop around it, runs its turns anew: the second time each of the
+/// four, ten a turn after the ten of the first time.
+#[test]
+fn a_loop_left_from_a_switch_runs_again_whole() {
+    let phi = |name: &str, refs: [&str; 4]| op(name, code::PHI, ty(U32, 1), &refs, &[]);
+    let two = |name: &str, code: u16, a: &str, b: &str| op(name, code, ty(U32, 1), &[a, b], &[]);
+    let less = |name: &str, a: &str, b: &str| op(name, code::U_LT, ty(BOOL, 1), &[a, b], &[]);
+    let p = compute(
+        &[lds("s", array(I32, 1, &[8])), lds("o", ty(U32, 1))],
+        &[
+            label("start"),
+            branch("outer"),
+            loops("outer", "end", "outer_again"),
+            phi("m", ["start", "0", "outer_again", "m1"]),
+            phi("kept", ["start", "0", "outer_again", "last"]),
+            less("more_outer", "m", "2"),
+            either("more_outer", "enter", "end"),
+            label("enter"),
+            branch("loop"),
+            loops("loop", "after", "again"),
+            phi("n", ["enter", "0", "again", "next"]),
+            phi("sum", ["enter", "kept", "again", "total"]),
+            less("inside", "n", "4"),
+            either("inside", "body", "after"),
+            selection("body", "joined"),
+            two("row", code::I_MUL, "m", "4"),
+            two("at", code::I_ADD, "row", "n"),
+            load("v", ty(I32, 1), "s", "at"),
+            op("", code::SWITCH, VOID, &["v", "other", "1i", "leave"], &[]),
+            label("leave"),
+            branch("after"),
+            label("other"),
+            branch("joined"),
+            label("joined"),
+            two("total", code::I_ADD, "sum", "10"),
+            branch("again"),
+            label("again"),
+            two("next", code::I_ADD, "n", "1"),
+            branch("loop"),
+            label("after"),
+            phi("last", ["loop", "sum", "leave", "sum"]),
+            branch("outer_again"),
+            label("outer_again"),
+            two("m1", code::I_ADD, "m", "1"),
+            branch("outer"),
+            label("end"),
+            store("o", "", "kept"),
+            returns(),
+        ],
+    );
+    let cases = parts(i, &[0, 1, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(p.leaves(&[("s", cases)], "o"), u(50));
 }
 
 /// Each way a declaration says its view may be used is the access the program declares: read alone, written alone or

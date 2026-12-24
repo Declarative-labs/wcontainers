@@ -4834,16 +4834,18 @@ fn a_declaration_of_the_most_elements_writes_each() {
 /// Each API instance of a tessellated draw makes its patches again, numbered from 0 as `SV_PrimitiveID` counts them.
 #[test]
 fn each_instance_tessellates_its_patches_from_number_zero() {
+    // Three patches an instance, and one alone.
     let factors = [[1, 1], [2, 4], [4, 2]];
-    let once: Vec<Vec<Streamed>> = factors
-        .iter()
-        .zip(0..)
-        .flat_map(|(f, p)| isolines(p, *f, true))
-        .collect();
-    for gs in [None, Some("gs_tess_line")] {
+    for (gs, patches) in [(None, 3), (Some("gs_tess_line"), 3), (None, 1)] {
+        let factors = &factors[..patches];
+        let once: Vec<Vec<Streamed>> = factors
+            .iter()
+            .zip(0..)
+            .flat_map(|(f, p)| isolines(p, *f, true))
+            .collect();
         let ran = tessellate(&Tessellate {
             instances: 5,
-            ..Tessellate::of_lines("hs_line_integer_line", "ds_line", gs, &factors)
+            ..Tessellate::of_lines("hs_line_integer_line", "ds_line", gs, factors)
         });
         let (words, filled) = ran.streamed.expect("stream output");
         let made: Vec<Vec<Streamed>> = match gs {

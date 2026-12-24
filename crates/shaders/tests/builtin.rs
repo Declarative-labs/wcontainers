@@ -196,6 +196,8 @@ fn params_and_groups() {
     assert_eq!(words, [1, 2, 3, 4, 5, 6, 7, 0, 8, 9, 10, 0]);
     assert_eq!(clear_groups([0, 0, 0], [17, 8, 3]), [3, 1, 3]);
     assert_eq!(clear_groups([4, 4, 2], [5, 12, 3]), [1, 1, 1]);
+    // Each axis from its own start: 24 texels from 16 on, 8 from 32 on.
+    assert_eq!(clear_groups([16, 32, 1], [40, 40, 9]), [3, 1, 8]);
 }
 
 /// The pixel program of a pipeline without a pixel shader: clamped depth from the linked value and
@@ -203,8 +205,8 @@ fn params_and_groups() {
 #[test]
 fn a_pixel_program_is_made_for_a_variant_alone() {
     use wcontainers_gpu::{
-        reflect::HelperValue, reflect::LinkedValues, reflect::StageExtras, reflect::VariantFlags,
-        reflect::VariantKey,
+        reflect::HelperValue, reflect::LinkedValues, reflect::Reflection, reflect::SourceStage,
+        reflect::StageExtras, reflect::VariantFlags, reflect::VariantKey,
     };
     use wcontainers_shaders::builtin::pixel_program_for_variant;
     let wgsl = |c: &wcontainers_shaders::Converted| {
@@ -241,6 +243,24 @@ fn a_pixel_program_is_made_for_a_variant_alone() {
     assert!(text.contains("@location(0)"), "{text}");
     let plain = pixel_program_for_variant(&VariantKey::default()).unwrap();
     assert!(!wgsl(&plain).contains("@location"));
+    // It reads, writes and binds nothing, and has no effect.
+    let nothing = Reflection {
+        stage: SourceStage::Pixel,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        bindings: Vec::new(),
+        helpers: Vec::new(),
+        helper_size: 0,
+        sampled_pairs: Vec::new(),
+        extras: StageExtras::Pixel {
+            early_tests: false,
+            side_effects: false,
+            discards: false,
+            per_sample: false,
+        },
+        slow_paths: Vec::new(),
+    };
+    assert_eq!(plain.reflection, nothing);
     assert_ne!(plain.modules[0].key, made.modules[0].key);
     // What is not built for any program is refused here too.
     let provoking = VariantKey {

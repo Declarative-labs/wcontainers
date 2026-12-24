@@ -2706,9 +2706,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
         out: &mut Block,
     ) -> Result<()> {
         loop {
-            if Some(label) == stop {
-                return Ok(());
-            }
             let lop = self.l.ir.op(label)?;
             if lop.lits.last() == Some(&construct::STRUCTURED_LOOP) && t.header != Some(label) {
                 let merge = lop.refs[0];
@@ -3066,8 +3063,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             return Ok(());
         };
         let phis = b.phis.clone();
-        let saved = self.cur;
-        self.cur = from;
         let mut stores = Vec::new();
         for p in phis {
             let op = self.l.ir.op(p)?;
@@ -3084,7 +3079,6 @@ impl<'l, 'a> FunctionLowering<'l, 'a> {
             let pointer = self.add(out, Expression::LocalVariable(local));
             self.stmt(out, Statement::Store { pointer, value });
         }
-        self.cur = saved;
         Ok(())
     }
 

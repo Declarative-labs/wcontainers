@@ -1398,6 +1398,10 @@ fn an_input_evaluated_at_its_own_sample_is_taken_there_only_where_alone_and_move
         taken_at(&ok(m), at),
         (Some(I::Perspective), Some(S::Centroid))
     );
+    // Two samples lie at places no table here has.
+    let (m, _) = eval_exact(2, 0, false);
+    let count = ConvertError::Unsupported(crate::refusal::SAMPLE_COUNT);
+    assert_eq!(m.err(), Some(count));
     let (m, _) = eval_exact(4, interp::CENTROID, false);
     assert_eq!(
         m.err(),
