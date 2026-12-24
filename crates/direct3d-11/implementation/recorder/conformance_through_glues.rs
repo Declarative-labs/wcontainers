@@ -4,8 +4,8 @@
 //! argument the implementation received compared with the same call made on the implementation directly.
 
 wcontainers_direct3d_11_conformance::tests!(
-    wcontainers_direct3d_11_direct::served(wcontainers_direct3d_11_recorder::Recorder),
-    wcontainers_direct3d_11_recorder::Recorder,
+    wcontainers_direct3d_11_direct::served(recorder()),
+    recorder(),
     wcontainers_direct3d_11_recorder::arguments_logged,
     wcontainers_direct3d_11_recorder::arguments_since,
     wcontainers_direct3d_11_recorder::calls,
@@ -29,3 +29,9 @@ wcontainers_direct3d_11_conformance::tests!(
     ],
     wcontainers_direct3d_11_recorder::answer_lists_of
 );
+
+/// Returns the recorder, whose getters of a bound object answer one from now on.
+fn recorder() -> wcontainers_direct3d_11_recorder::Recorder {
+    wcontainers_direct3d_11_recorder::answer_bound(true);
+    wcontainers_direct3d_11_recorder::Recorder
+}

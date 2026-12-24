@@ -3613,6 +3613,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-11-hostile",
@@ -3868,6 +3869,7 @@ name = "wcontainers-direct3d-common-recorder"
 version = "0.1.0"
 dependencies = [
  "wcontainers-component-object-model",
+ "wcontainers-component-object-model-conformance",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-12",

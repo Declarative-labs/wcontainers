@@ -271,6 +271,68 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
     assert!(decoder.contains("ppBuffer=lent-until(an address the system writes (a 2-deep pointer)"), "{decoder}");
 }
 
+/// The tests of each recorder's and hostile implementation's own that hold it to the interfaces' own text, by file.
+///
+/// Direct3D's common interfaces have no library: no suite runs on their recorder, and no driver of their own calls them.
+const HELD_TO_THE_INTERFACES: [(&str, &[&str], bool); 7] = [
+    ("recorder/logged.rs", &["every_argument_is_logged"], true),
+    ("recorder/conformance_run.rs", &["every_call_is_whole_or_says_why_not", "every_answer_not_compared_holds_the_recorders_values", "every_answer_holds_known_values"], false),
+    ("hostile/tests/listed.rs", &["every_method_and_argument_is_listed_or_left_out_by_name", "every_argument_a_lie_needs_is_used"], true),
+    ("hostile/tests/driven.rs", &["every_method_that_reaches_the_implementation_is_driven", "every_interface_is_judged_by_its_effects"], false),
+    ("hostile/tests/noted.rs", &["every_kind_and_member_is_noted_by_its_own_name"], false),
+    ("recorder/interface_answers.rs", &["every_kind_answers_the_interfaces_it_lists_and_no_other"], true),
+    ("recorder/refusals_through_glues.rs", &["no_call_reaches_a_refusal_of_the_serving_glue"], false),
+];
+
+/// Returns the letters and digits of `name`, in lower case, as a constant's name and an interface's share them.
+fn letters(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase()
+}
+
+/// Checks that each crate's tests of what it lists, logs, passes and compares are written, and each kind asked for its interfaces.
+///
+/// A kind answers the interfaces of the traits its library's declaration names and of all they extend.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn each_crate_is_held_to_the_interfaces_by_its_own_tests() {
+    let (_, texts) = direct3d_set("held");
+    let apis = [("direct3d_common", "direct3d-common", "ID3D"), ("directx_graphics_infrastructure", "directx-graphics-infrastructure", "IDXGI"), ("direct3d_11", "direct3d-11", "ID3D11"), ("direct3d_12", "direct3d-12", "ID3D12")];
+    let traits: BTreeMap<String, Trait> = apis.iter().flat_map(|(alias, folder, _)| traits_of(alias, &texts[&format!("{folder}/interface.rs")])).collect();
+    for (alias, folder, _) in apis {
+        for (file, tests, every) in HELD_TO_THE_INTERFACES {
+            let text = texts.get(&format!("{folder}/implementation/{file}"));
+            assert_eq!(text.is_some(), every || folder != "direct3d-common", "{folder}: {file}");
+            for test in tests.iter().filter(|_| text.is_some()) {
+                assert!(text.is_some_and(|text| text.contains(&format!("#[test]\nfn {test}() {{"))), "{folder}: {file} holds {test}");
+            }
+        }
+        let answers = &texts[&format!("{folder}/implementation/recorder/interface_answers.rs")];
+        let listed: String = answers.split("fn every_kind_answers_the_interfaces_it_lists_and_no_other() {").nth(1).expect("the test").split_whitespace().collect();
+        let interface = |path: &str| -> String {
+            let (of, name) = path.split_once("::").unwrap_or_default();
+            let prefix = match name {
+                "GraphicsAnalysis" => "IDX",
+                "UserDefinedAnnotation" | "DeviceContextState" => "ID3D",
+                _ => apis.iter().find(|(alias, ..)| *alias == of).map_or("", |(.., prefix)| prefix),
+            };
+            letters(&format!("IID_{prefix}{name}"))
+        };
+        let mut asked = 0;
+        for (kind, bounds) in traits.iter().filter(|(path, _)| path.starts_with(&format!("{alias}::"))).flat_map(|(_, of)| &of.kinds).filter(|(kind, _)| kind != "Api" && (alias, kind.as_str()) != ("directx_graphics_infrastructure", "Buffer")) {
+            let mut answered = BTreeSet::new();
+            bounds.iter().for_each(|bound| extended(&traits, bound, &mut answered));
+            if answered.is_empty() {
+                continue;
+            }
+            let row = listed.split(&format!("answers_as_listed(\"{kind}\",")).nth(1).and_then(|row| row.split("answers_as_listed(").next()).unwrap_or_else(|| panic!("{folder}: {kind} is asked for nothing"));
+            let ids: BTreeSet<String> = row.split("::constants::").skip(1).map(|id| letters(id.split([',', ']']).next().unwrap_or_default())).collect();
+            assert_eq!(ids, answered.iter().map(|path| interface(path)).collect::<BTreeSet<_>>(), "{folder}: {kind}");
+            asked += 1;
+        }
+        assert!(asked > 0, "{folder}: no kind is asked for its interfaces");
+    }
+}
+
 /// Checks what the compiler does not of the Direct3D crates written: that nothing is left empty, dropped from a log or needless.
 #[test]
 #[ignore = "needs GAC_WINMD"]
@@ -315,7 +377,7 @@ fn the_written_direct3d_crates_leave_nothing_out() {
     assert_eq!(["ResourceTransitionBarrier { resource: o.k", "ResourceTransitionBarrier { resource: None"].map(|barrier| suite.contains(barrier)), [true, false]);
     // The suite's runs, each a test of the implementation's own crate, and what the recorder's checks of answers never compared.
     for api in &apis[1..] {
-        for (implementation, runs) in [("hostile", &["conformance_run", "conformance_through_glues"][..]), ("recorder", &["conformance_run", "conformance_through_glues", "interface_answers", "refusals_through_glues"][..])] {
+        for (implementation, runs) in [("hostile", &["conformance_run", "conformance_through_glues"][..]), ("recorder", &["conformance_run", "conformance_through_glues", "interface_answers", "logged", "refusals_through_glues"][..])] {
             let manifest = &texts[&format!("{api}/implementation/{implementation}/Cargo.toml")];
             let written: Vec<&str> = texts.keys().filter_map(|file| file.strip_prefix(&format!("{api}/implementation/{implementation}/"))?.strip_suffix(".rs")).filter(|file| manifest.contains(&format!("\n[[test]]\nname = \"{file}\"\npath = \"{file}.rs\"\n"))).collect();
             assert_eq!(written, runs, "{api}: {implementation}");
@@ -345,9 +407,6 @@ fn the_written_direct3d_crates_leave_nothing_out() {
     assert_eq!(kept, ["swap_chain_record.push(Box::new(Recorded(value)));"]);
     // Only Direct3D 11's hostile objects lie in their equality, the lies its own tests tell.
     assert_eq!(apis.map(|api| of(api, "hostile/hostile.rs").contains("`PartialEq` answers equal always")), [false, false, true, false]);
-    // VideoProcessorBlt's streams hold objects and are no plain data: the recorder logs how many it received.
-    let blt = of("direct3d-11", "recorder/recorder.rs").split_once("\"{}(video_processor={:?}, view={:?}, output_frame={:?}, streams={:?})\"").expect("the call's log").1;
-    assert!(blt.split_once("));").expect("its end").0.contains("streams.len()"), "{}", &blt[..400]);
     // The hostile implementation hands out no bound object, so that its GetBuffer is refused through both glues.
     assert!(!of("directx-graphics-infrastructure", "hostile/hostile.rs").contains("A::made_buffer()"));
     // Each library's test of its exports passes D3D12CreateDevice memory of ours for its interface id, which may not be null (d3d12.h).
@@ -508,6 +567,65 @@ fn galliums_report_counts_what_is_written() {
     assert_eq!(String::from_utf8(run.stdout).expect("text").lines().next(), Some(expected.as_str()));
 }
 
+/// A method a text declares or writes: its name, its parameters by name and type, and its body.
+struct Declared {
+    name: String,
+    parameters: Vec<(String, String)>,
+    body: String,
+}
+
+/// Returns each method `text` declares or writes (`    fn name(&self, a: T, ..)`).
+fn declared(text: &str) -> Vec<Declared> {
+    let method = |rest: &str| -> Option<Declared> {
+        let (name, rest) = rest.split_once('(')?;
+        // The parameters end at the bracket that closes them, and one ends at a comma outside every bracket.
+        let (mut depth, mut parameters, mut last) = (0, Vec::new(), String::new());
+        let mut end = rest.len();
+        for (at, character) in rest.char_indices() {
+            depth += i32::from("(<[".contains(character)) - i32::from(")]".contains(character) || character == '>' && !last.ends_with('-'));
+            if depth < 0 {
+                end = at;
+                break;
+            }
+            if depth == 0 && character == ',' {
+                parameters.push(std::mem::take(&mut last));
+            } else {
+                last.push(character);
+            }
+        }
+        parameters.push(last);
+        let parameters = parameters.iter().filter_map(|parameter| parameter.split_once(": ")).map(|(name, ty)| (name.trim().to_string(), ty.to_string())).collect();
+        Some(Declared { name: name.split('<').next().unwrap_or(name).to_string(), parameters, body: rest[end..].split("\n    }\n").next().unwrap_or_default().to_string() })
+    };
+    text.split("\n    fn ").skip(1).filter_map(method).collect()
+}
+
+/// Checks that Gallium's recording logs each argument of each method of both traits as it was received.
+///
+/// The methods are the written interface.rs's own. Only the Mesa compiler's program is logged by its name alone: its type is the
+/// compiler's, which shows none. It needs `GAC_MESA`.
+#[test]
+#[ignore = "needs GAC_MESA"]
+fn galliums_recording_logs_every_argument() {
+    let mesa = std::env::var_os("GAC_MESA").expect("GAC_MESA (the pinned Mesa inputs) must be set");
+    let in_scope = Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt");
+    let out = std::env::temp_dir().join(format!("gac-gallium-recording-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("gallium").arg(in_scope).args(GALLIUM_HEADERS.map(|header| Path::new(&mesa).join(header))).arg(&out).output().expect("the generator runs");
+    let read = |file: &str| std::fs::read_to_string(out.join("crates").join("gallium").join(file)).unwrap_or_default();
+    let (interface, recording) = (read("interface.rs"), read("implementation/recording/implementation.rs"));
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    let logged = declared(&recording);
+    let methods = declared(&interface);
+    assert!(methods.iter().map(|method| method.parameters.len()).sum::<usize>() > methods.len(), "the parameters are read");
+    for Declared { name, parameters, .. } in methods {
+        let shown: String = parameters.iter().map(|(parameter, ty)| if ty.contains("MesaCompiler") { format!(" {parameter} <program>") } else { format!(" {parameter} {{{parameter}:?}}") }).collect();
+        let line = if parameters.is_empty() { format!("self.log.record(\"{name}\".to_string());") } else { format!("self.log.record(format!(\"{name}{shown}\"));") };
+        assert!(logged.iter().any(|of| of.name == name && of.body.contains(&line)), "{name} does not log {line}");
+    }
+}
+
 /// Checks a few lines of Gallium's plan, each stated from Mesa's own headers (p_state.h, p_defines.h).
 ///
 /// `pipe_color_union` is a union of three arrays and `pipe_query_result` one of eight members; `pipe_blend_color` is a
@@ -553,6 +671,91 @@ fn the_khronos_generation_writes_both_apis_and_counts_egls_commands() {
     assert_eq!(egl.iter().filter(|line| line.starts_with("  NOT OFFERED ")).count(), 4);
     assert!(egl.iter().any(|line| line.starts_with("  FORCED eglCreateContext EGL_CONTEXT_OPENGL_ROBUST_ACCESS=EGL_TRUE: ")));
     assert!(report.lines().any(|line| line.starts_with("CRATE opengl-es: methods 156 (+1 composed), inside 2, marks ")));
+}
+
+/// The OpenGL ES commands the suite calls in its scenarios alone, never with a picked argument: each could wait for ever.
+const CALLED_BY_SCENARIOS: [&str; 2] = ["client_wait_sync", "finish"];
+
+/// The pointers of the stand-in's commands it neither reads nor writes, by command and parameter, each with why.
+const NOT_REACHED: [(&str, &str, &str); 5] = [
+    ("VertexAttribPointer", "pointer", KEPT),
+    ("VertexAttribIPointer", "pointer", KEPT),
+    ("ClientWaitSync", "p0", HANDLE),
+    ("DeleteSync", "p0", HANDLE),
+    ("GetSynciv", "p0", HANDLE),
+];
+const KEPT: &str = "it is kept, and read from where a draw reads it";
+const HANDLE: &str = "it is a fence's handle, which points at nothing a caller holds";
+
+/// Checks that the OpenGL ES suite calls every method of the trait, with an argument for each parameter, and EGL's every one.
+///
+/// The methods are the written interface.rs files' own. Each stand-in command reads or writes through each pointer its C signature
+/// takes, so that a length too short is seen. It needs `GAC_KHRONOS`.
+#[test]
+#[ignore = "needs GAC_KHRONOS"]
+fn the_khronos_suite_and_stand_in_leave_nothing_out() {
+    let registries: Vec<String> = std::env::var("GAC_KHRONOS").expect("GAC_KHRONOS (the pinned registries, one per line) must be set").lines().map(str::to_string).collect();
+    let out = std::env::temp_dir().join(format!("gac-khronos-suite-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("khronos").args(&registries).arg(&out).stderr(Stdio::null()).output().expect("the generator runs");
+    let read = |file: &str| std::fs::read_to_string(out.join(file)).unwrap_or_default();
+    let [egl, opengl_es, suite, fake] = ["crates/egl/interface.rs", "crates/opengl-es/interface.rs", "crates/opengl-es/conformance/suite.rs", "fakes/opengl-es/fake_egl.c"].map(read);
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    let calls = suite.split("fn call_one<").nth(1).expect("the calls");
+    let commas = |arguments: &str| -> usize {
+        let mut depth = 0;
+        arguments.chars().filter(|character| { depth += i32::from("([{".contains(*character)) - i32::from(")]}".contains(*character)); depth == 1 && *character == ',' }).count()
+    };
+    let library = opengl_es.split("\npub trait OpenGlEs").nth(1).and_then(|rest| rest.split("\n}").next()).expect("the trait");
+    let methods: Vec<(String, usize)> = declared(library).into_iter().map(|method| (method.name, method.parameters.len())).collect();
+    assert!(methods.len() > 100, "the trait's methods are read");
+    for (name, parameters) in &methods {
+        let made: Vec<&str> = calls.split(&format!("gl.{name}(")).skip(1).filter_map(|rest| rest.split(";\n").next()).collect();
+        if CALLED_BY_SCENARIOS.contains(&name.as_str()) {
+            assert!(made.is_empty() && suite.contains(&format!(".{name}(")), "{name} is called by a scenario alone");
+            continue;
+        }
+        let [call] = made.as_slice() else { panic!("{name} is called {} times", made.len()) };
+        let passed = if call.starts_with(')') { 0 } else { commas(&format!("({call}")) + 1 };
+        assert_eq!(passed, *parameters, "{name} is passed {call}");
+    }
+    // Each command of an extension answers none where the context names none that has it, as its own summary says.
+    let mut of_extensions = 0;
+    for (summary, method) in library.lines().zip(library.lines().skip(1)) {
+        let Some((_, extensions)) = summary.split_once("; None where the context names none of ") else { continue };
+        let name = method.trim_start().trim_start_matches("fn ").split('(').next().unwrap_or_default();
+        let names: Vec<String> = extensions.trim_end_matches('.').split(", ").map(|extension| format!("\"{extension}\"")).collect();
+        assert!(suite.contains(&format!("assert!(named(&[{}]) || !answered, \"{name} answered with none of its extensions named\");", names.join(", "))), "{name} is called with none of its extensions named");
+        of_extensions += 1;
+    }
+    assert!(of_extensions > 0, "no command of an extension is read");
+    // Every method of EGL's trait is one of the suite's numbered calls.
+    let counted = suite.split("const EGL_METHODS: u64 = ").nth(1).and_then(|rest| rest.split(';').next()).and_then(|count| count.parse::<usize>().ok());
+    assert_eq!(counted, Some(declared(&egl).len() - 1), "EGL's methods but `load`, which opens the library");
+    // Each command is written from the start of a line: its type, `fake_gl`, its name, its parameters and its body.
+    let commands = fake.split('\n').scan(0, |at, line| {
+        let start = *at;
+        *at += line.len() + 1;
+        Some((start, line))
+    });
+    let commands = commands.filter(|(_, line)| !line.starts_with(' ') && !line.starts_with("void *fake_gl_") && line.contains(") {")).filter_map(|(start, line)| {
+        let signature = line.split_once("fake_gl")?.1.split_once('(')?;
+        let rest = &fake[start..];
+        Some((signature, if line.ends_with('{') { rest.split("\n}\n").next()? } else { line }))
+    });
+    let (mut pointers, mut not_reached) = (0, Vec::new());
+    for ((name, rest), body) in commands {
+        for parameter in rest.split(')').next().unwrap_or_default().split(", ").filter(|parameter| parameter.contains('*')) {
+            let parameter = parameter.rsplit([' ', '*']).next().unwrap_or_default();
+            let used = |start: &str| body.split(start).skip(1).any(|call| call.split(';').next().unwrap_or_default().split(|character: char| !character.is_alphanumeric()).any(|word| word == parameter));
+            let reached = used("fake_read(") || used("fake_write(") || used("fake_read_text(");
+            not_reached.extend((!reached).then_some((name, parameter)));
+            pointers += 1;
+        }
+    }
+    assert!(pointers > 50, "the stand-in's pointers are read: {pointers}");
+    assert_eq!(not_reached, NOT_REACHED.map(|(name, parameter, _)| (name, parameter)), "the pointers the stand-in reads and writes nothing through");
 }
 
 /// Checks that every file the generator writes for OpenGL ES and EGL (`khronos`), its manifests too, is the tree's, and

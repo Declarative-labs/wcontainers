@@ -204,6 +204,20 @@ fn called(place: &str) -> String {
     format!("{place}()")
 }
 
+/// The caller's bytes as the log of arguments shows them: how many there are.
+#[allow(
+    dead_code,
+    reason = "a recorder whose methods take no bytes shows none"
+)]
+fn lent(
+    held: &wcontainers_component_object_model::structures::HeldBytesMut<
+        '_,
+        impl wcontainers_volatile_bytes::VolatileBytesMut,
+    >,
+) -> String {
+    format!("{} bytes", held.bytes.len())
+}
+
 /// The mark an object's kind starts with in the log of arguments.
 const IDENTITY_MARK: char = '#';
 
@@ -524,18 +538,28 @@ pub trait Recorded:
         DestructionNotifier = RecordedDestructionNotifier<Self>,
     >
 {
+    /// Logs a call one of this API value's objects received (`calls`).
+    fn record(call: String);
+    /// Logs the arguments of one (`arguments_since`).
+    fn record_arguments(call: String);
+    /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).
+    fn answered_list_length() -> u32;
 }
 
 impl<A: Recorded> direct3d_common::Blob for RecordedBlob<A> {
     fn get_buffer_pointer(&self) -> u8 {
-        record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER));
-        record_arguments(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER));
+        <A as Recorded>::record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER));
+        <A as Recorded>::record_arguments(called(
+            direct3d_common::names::ID3D_BLOB_GET_BUFFER_POINTER,
+        ));
         Default::default()
     }
     fn get_buffer_size(&self) -> usize {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE));
-        record_arguments(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE));
+        <A as Recorded>::record(called(direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_common::names::ID3D_BLOB_GET_BUFFER_SIZE,
+        ));
         drawn.draw::<usize>()
     }
 }
@@ -551,13 +575,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDestructionNo
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -566,12 +591,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDestructionNo
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -589,4 +614,14 @@ impl direct3d_common::Direct3DCommon for Recorder {
     type DestructionNotifier = RecordedDestructionNotifier<Self>;
 }
 
-impl Recorded for Recorder {}
+impl Recorded for Recorder {
+    fn record(call: String) {
+        record(call);
+    }
+    fn record_arguments(call: String) {
+        record_arguments(call);
+    }
+    fn answered_list_length() -> u32 {
+        answered_list_length()
+    }
+}

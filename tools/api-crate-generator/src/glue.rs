@@ -425,10 +425,8 @@ pub(super) struct Writer<'g, 'a> {
     suite_limit: RefCell<Vec<(String, Limited)>>,
     /// While the conformance suite writes a call of its null-element drive: every element of an array of objects that may each be none is none.
     suite_none: std::cell::Cell<bool>,
-    /// While the hostile implementation writes the text of one list: the path of each field holding an object it named.
-    object_paths: RefCell<Vec<String>>,
-    /// Every list place of the hostile crate being written, with each path an object in it is held at (`OBJECT_PATHS`).
-    listed_paths: RefCell<Vec<(String, String)>>,
+    /// While a call that makes the objects the drives hold is written: its arguments are those src/api.rs `MAKER_ARGUMENTS` gives.
+    making: std::cell::Cell<bool>,
     /// Every random choice the arguments of the methods of the hostile crate being written have, by the method's place (`CHOICES`).
     listed_choices: RefCell<Vec<(String, choices::Choice)>>,
     /// While the conformance suite is written.
@@ -472,8 +470,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             pointed_written: RefCell::new(BTreeSet::new()),
             suite_limit: RefCell::new(Vec::new()),
             suite_none: std::cell::Cell::new(false),
-            object_paths: RefCell::new(Vec::new()),
-            listed_paths: RefCell::new(Vec::new()),
+            making: std::cell::Cell::new(false),
             listed_choices: RefCell::new(Vec::new()),
             not_compared: RefCell::new(Vec::new()),
             suite_kind: std::cell::Cell::new(None),

@@ -34,7 +34,7 @@ use wcontainers_component_object_model_conformance as checks;
 use checks::{
     Change, Driven, NO_PLACE, Placement, answers_changed, changed, compare_limits,
     compare_received, equals_its_clone, every_not_called_line, failure_is_negative, limit_label,
-    made, place_of, placement, received_line,
+    limit_line_place, made, needless, place_of, placement, received_line, without_extra,
 };
 
 use wcontainers_memory_write_logs::memory_writer::MemoryWriter as _;
@@ -808,10 +808,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // ID3D11ClassLinkage::CreateClassInstance
@@ -834,10 +834,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k5.is_none()
-                {
-                    o.k5 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k5.is_none() {
+                        o.k5 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device3::CreateRasterizerState2
@@ -853,10 +853,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k26.is_none()
-                {
-                    o.k26 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k26.is_none() {
+                        o.k26 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device3::CreateShaderResourceView1
@@ -884,10 +884,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k31.is_none()
-                {
-                    o.k31 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k31.is_none() {
+                        o.k31 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device3::CreateUnorderedAccessView1
@@ -915,10 +915,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k39.is_none()
-                {
-                    o.k39 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k39.is_none() {
+                        o.k39 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device3::CreateRenderTargetView1
@@ -946,10 +946,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k29.is_none()
-                {
-                    o.k29 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k29.is_none() {
+                        o.k29 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device3::CreateQuery1
@@ -972,10 +972,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k25.is_none()
-                {
-                    o.k25 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k25.is_none() {
+                        o.k25 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device3::CreateDeferredContext3
@@ -994,10 +994,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k15.is_none()
-                {
-                    o.k15 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k15.is_none() {
+                        o.k15 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device2::CreateDeferredContext2
@@ -1016,10 +1016,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k15.is_none()
-                {
-                    o.k15 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k15.is_none() {
+                        o.k15 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::CreateDeferredContext1
@@ -1038,10 +1038,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k15.is_none()
-                {
-                    o.k15 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k15.is_none() {
+                        o.k15 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::CreateBlendState1
@@ -1080,10 +1080,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k3.is_none()
-                {
-                    o.k3 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k3.is_none() {
+                        o.k3 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::CreateRasterizerState1
@@ -1114,10 +1114,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k26.is_none()
-                {
-                    o.k26 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k26.is_none() {
+                        o.k26 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateBuffer
@@ -1147,10 +1147,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k4.is_none()
-                {
-                    o.k4 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k4.is_none() {
+                        o.k4 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateTexture1D
@@ -1165,10 +1165,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k35.is_none()
-                {
-                    o.k35 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k35.is_none() {
+                        o.k35 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateTexture2D
@@ -1183,10 +1183,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k36.is_none()
-                {
-                    o.k36 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k36.is_none() {
+                        o.k36 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateTexture3D
@@ -1201,10 +1201,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k37.is_none()
-                {
-                    o.k37 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k37.is_none() {
+                        o.k37 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateShaderResourceView
@@ -1232,10 +1232,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k31.is_none()
-                {
-                    o.k31 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k31.is_none() {
+                        o.k31 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateUnorderedAccessView
@@ -1263,10 +1263,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k39.is_none()
-                {
-                    o.k39 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k39.is_none() {
+                        o.k39 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateRenderTargetView
@@ -1288,10 +1288,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k29.is_none()
-                {
-                    o.k29 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k29.is_none() {
+                        o.k29 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateDepthStencilView
@@ -1306,10 +1306,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k13.is_none()
-                {
-                    o.k13 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k13.is_none() {
+                        o.k13 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateInputLayout
@@ -1325,10 +1325,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k21.is_none()
-                {
-                    o.k21 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k21.is_none() {
+                        o.k21 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateVertexShader
@@ -1348,10 +1348,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k40.is_none()
-                {
-                    o.k40 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k40.is_none() {
+                        o.k40 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateGeometryShader
@@ -1371,10 +1371,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k18.is_none()
-                {
-                    o.k18 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k18.is_none() {
+                        o.k18 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateGeometryShaderWithStreamOutput
@@ -1404,10 +1404,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k18.is_none()
-                {
-                    o.k18 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k18.is_none() {
+                        o.k18 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreatePixelShader
@@ -1427,10 +1427,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k23.is_none()
-                {
-                    o.k23 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k23.is_none() {
+                        o.k23 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateHullShader
@@ -1450,10 +1450,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k19.is_none()
-                {
-                    o.k19 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k19.is_none() {
+                        o.k19 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateDomainShader
@@ -1473,10 +1473,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k16.is_none()
-                {
-                    o.k16 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k16.is_none() {
+                        o.k16 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateComputeShader
@@ -1496,10 +1496,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k8.is_none()
-                {
-                    o.k8 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k8.is_none() {
+                        o.k8 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateClassLinkage
@@ -1514,10 +1514,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k6.is_none()
-                {
-                    o.k6 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k6.is_none() {
+                        o.k6 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateBlendState
@@ -1554,10 +1554,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k3.is_none()
-                {
-                    o.k3 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k3.is_none() {
+                        o.k3 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateDepthStencilState
@@ -1602,10 +1602,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k12.is_none()
-                {
-                    o.k12 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k12.is_none() {
+                        o.k12 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateRasterizerState
@@ -1635,10 +1635,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k26.is_none()
-                {
-                    o.k26 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k26.is_none() {
+                        o.k26 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateSamplerState
@@ -1669,10 +1669,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k30.is_none()
-                {
-                    o.k30 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k30.is_none() {
+                        o.k30 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreatePredicate
@@ -1694,10 +1694,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k24.is_none()
-                {
-                    o.k24 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k24.is_none() {
+                        o.k24 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateCounter
@@ -1720,10 +1720,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k9.is_none()
-                {
-                    o.k9 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k9.is_none() {
+                        o.k9 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::CreateDeferredContext
@@ -1740,10 +1740,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k15.is_none()
-                {
-                    o.k15 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k15.is_none() {
+                        o.k15 = Some(p0);
+                    }
                 }
             }
             // ID3D11ShaderTraceFactory::CreateShaderTrace
@@ -1908,10 +1908,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k32.is_none()
-                {
-                    o.k32 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k32.is_none() {
+                        o.k32 = Some(p0);
+                    }
                 }
             }
             // IDXGIResource1::CreateSubresourceSurface
@@ -1931,10 +1931,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIResource1::CreateSubresourceSurface
@@ -1954,10 +1954,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIResource1::CreateSubresourceSurface
@@ -1977,10 +1977,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // ID3D11VideoDevice::CreateVideoDecoder
@@ -1996,10 +1996,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k42.is_none()
-                {
-                    o.k42 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k42.is_none() {
+                        o.k42 = Some(p0);
+                    }
                 }
             }
             // ID3D11VideoDevice::CreateVideoProcessor
@@ -2022,10 +2022,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k45.is_none()
-                {
-                    o.k45 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k45.is_none() {
+                        o.k45 = Some(p0);
+                    }
                 }
             }
             // ID3D11VideoDevice::CreateAuthenticatedChannel
@@ -2043,10 +2043,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k2.is_none()
-                {
-                    o.k2 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k2.is_none() {
+                        o.k2 = Some(p0);
+                    }
                 }
             }
             // ID3D11VideoDevice::CreateCryptoSession
@@ -2082,10 +2082,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k10.is_none()
-                {
-                    o.k10 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k10.is_none() {
+                        o.k10 = Some(p0);
+                    }
                 }
             }
             // ID3D11VideoDevice::CreateVideoDecoderOutputView
@@ -2133,10 +2133,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k43.is_none()
-                {
-                    o.k43 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k43.is_none() {
+                        o.k43 = Some(p0);
+                    }
                 }
             }
             // ID3D11VideoDevice::CreateVideoProcessorInputView
@@ -2184,10 +2184,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k47.is_none()
-                {
-                    o.k47 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k47.is_none() {
+                        o.k47 = Some(p0);
+                    }
                 }
             }
             // ID3D11VideoDevice::CreateVideoProcessorOutputView
@@ -2237,10 +2237,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k48.is_none()
-                {
-                    o.k48 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k48.is_none() {
+                        o.k48 = Some(p0);
+                    }
                 }
             }
             // ID3D11VideoDevice::CreateVideoProcessorEnumerator
@@ -2256,10 +2256,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k46.is_none()
-                {
-                    o.k46 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k46.is_none() {
+                        o.k46 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory2::CreateSwapChainForHwnd
@@ -2316,10 +2316,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k74.is_none()
-                {
-                    o.k74 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory2::CreateSwapChainForCoreWindow
@@ -2417,10 +2417,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k74.is_none()
-                {
-                    o.k74 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory2::CreateSwapChainForComposition
@@ -2477,10 +2477,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k74.is_none()
-                {
-                    o.k74 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory::CreateSwapChain
@@ -2537,10 +2537,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k74.is_none()
-                {
-                    o.k74 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory::CreateSoftwareAdapter
@@ -2559,10 +2559,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle
@@ -2619,10 +2619,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k74.is_none()
-                {
-                    o.k74 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactoryMedia::CreateDecodeSwapChainForCompositionSurfaceHandle
@@ -2682,10 +2682,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k63.is_none()
-                {
-                    o.k63 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIResource1::CreateSubresourceSurface
@@ -2705,10 +2705,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // ID3D11ClassLinkage::GetClassInstance
@@ -2728,10 +2728,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k5.is_none()
-                {
-                    o.k5 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k5.is_none() {
+                        o.k5 = Some(p0);
+                    }
                 }
             }
             // IDXGIDevice::GetAdapter
@@ -2746,10 +2746,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // ID3D11DeviceContext::FinishCommandList
@@ -2764,10 +2764,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k7.is_none()
-                {
-                    o.k7 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k7.is_none() {
+                        o.k7 = Some(p0);
+                    }
                 }
             }
             // IDXGIAdapter::EnumOutputs
@@ -2786,10 +2786,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIDevice::GetAdapter
@@ -2804,10 +2804,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory1::EnumAdapters1
@@ -2826,10 +2826,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory::EnumAdapters
@@ -2848,10 +2848,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIOutput5::DuplicateOutput1
@@ -2908,10 +2908,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k71.is_none()
-                {
-                    o.k71 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIOutput1::DuplicateOutput
@@ -2968,10 +2968,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k71.is_none()
-                {
-                    o.k71 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIOutputDuplication::AcquireNextFrame
@@ -2991,10 +2991,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some((p0, p1)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p1);
+                if let Some((p0, p1)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p1);
+                    }
                 }
             }
             // IDXGISwapChain::GetFullscreenState
@@ -3010,10 +3010,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some((p0, p1)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p1);
+                if let Some((p0, p1)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p1);
+                    }
                 }
             }
             // IDXGISwapChain::GetContainingOutput
@@ -3029,10 +3029,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(p0) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(p0) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // D3D11CreateDevice
@@ -3101,10 +3101,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer
-                    && o.k2.is_none()
-                {
-                    o.k2 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer {
+                    if o.k2.is_none() {
+                        o.k2 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for BlendState
@@ -3125,10 +3125,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer
-                    && o.k3.is_none()
-                {
-                    o.k3 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer {
+                    if o.k3.is_none() {
+                        o.k3 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Buffer
@@ -3149,10 +3149,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer
-                    && o.k4.is_none()
-                {
-                    o.k4 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer {
+                    if o.k4.is_none() {
+                        o.k4 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for ClassInstance
@@ -3173,10 +3173,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer
-                    && o.k5.is_none()
-                {
-                    o.k5 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer {
+                    if o.k5.is_none() {
+                        o.k5 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for ClassLinkage
@@ -3197,10 +3197,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer
-                    && o.k6.is_none()
-                {
-                    o.k6 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer {
+                    if o.k6.is_none() {
+                        o.k6 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for CommandList
@@ -3221,10 +3221,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer
-                    && o.k7.is_none()
-                {
-                    o.k7 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer {
+                    if o.k7.is_none() {
+                        o.k7 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for ComputeShader
@@ -3245,10 +3245,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer
-                    && o.k8.is_none()
-                {
-                    o.k8 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer {
+                    if o.k8.is_none() {
+                        o.k8 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Counter
@@ -3269,10 +3269,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer
-                    && o.k9.is_none()
-                {
-                    o.k9 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer {
+                    if o.k9.is_none() {
+                        o.k9 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for CryptoSession
@@ -3293,10 +3293,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer
-                    && o.k10.is_none()
-                {
-                    o.k10 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer {
+                    if o.k10.is_none() {
+                        o.k10 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Debug
@@ -3317,10 +3317,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer
-                    && o.k11.is_none()
-                {
-                    o.k11 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer {
+                    if o.k11.is_none() {
+                        o.k11 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for DepthStencilState
@@ -3341,10 +3341,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer
-                    && o.k12.is_none()
-                {
-                    o.k12 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer {
+                    if o.k12.is_none() {
+                        o.k12 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for DepthStencilView
@@ -3365,10 +3365,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer
-                    && o.k13.is_none()
-                {
-                    o.k13 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer {
+                    if o.k13.is_none() {
+                        o.k13 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Device
@@ -3389,10 +3389,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer
-                    && o.k14.is_none()
-                {
-                    o.k14 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer {
+                    if o.k14.is_none() {
+                        o.k14 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for DeviceContext
@@ -3413,10 +3413,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer
-                    && o.k15.is_none()
-                {
-                    o.k15 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer {
+                    if o.k15.is_none() {
+                        o.k15 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for DomainShader
@@ -3437,10 +3437,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer
-                    && o.k16.is_none()
-                {
-                    o.k16 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer {
+                    if o.k16.is_none() {
+                        o.k16 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Fence
@@ -3461,10 +3461,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer
-                    && o.k17.is_none()
-                {
-                    o.k17 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer {
+                    if o.k17.is_none() {
+                        o.k17 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for GeometryShader
@@ -3485,10 +3485,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer
-                    && o.k18.is_none()
-                {
-                    o.k18 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer {
+                    if o.k18.is_none() {
+                        o.k18 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for HullShader
@@ -3509,10 +3509,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer
-                    && o.k19.is_none()
-                {
-                    o.k19 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer {
+                    if o.k19.is_none() {
+                        o.k19 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for InfoQueue
@@ -3533,10 +3533,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k20.is_none()
-                {
-                    o.k20 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer {
+                    if o.k20.is_none() {
+                        o.k20 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for InputLayout
@@ -3557,10 +3557,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer
-                    && o.k21.is_none()
-                {
-                    o.k21 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer {
+                    if o.k21.is_none() {
+                        o.k21 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Multithread
@@ -3581,10 +3581,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer
-                    && o.k22.is_none()
-                {
-                    o.k22 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer {
+                    if o.k22.is_none() {
+                        o.k22 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for PixelShader
@@ -3605,10 +3605,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer
-                    && o.k23.is_none()
-                {
-                    o.k23 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer {
+                    if o.k23.is_none() {
+                        o.k23 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Predicate
@@ -3629,10 +3629,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer
-                    && o.k24.is_none()
-                {
-                    o.k24 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer {
+                    if o.k24.is_none() {
+                        o.k24 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Query
@@ -3653,10 +3653,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer
-                    && o.k25.is_none()
-                {
-                    o.k25 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer {
+                    if o.k25.is_none() {
+                        o.k25 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for RasterizerState
@@ -3677,10 +3677,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer
-                    && o.k26.is_none()
-                {
-                    o.k26 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer {
+                    if o.k26.is_none() {
+                        o.k26 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for RefDefaultTrackingOptions
@@ -3701,10 +3701,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer
-                    && o.k27.is_none()
-                {
-                    o.k27 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer {
+                    if o.k27.is_none() {
+                        o.k27 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for RefTrackingOptions
@@ -3725,10 +3725,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer
-                    && o.k28.is_none()
-                {
-                    o.k28 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer {
+                    if o.k28.is_none() {
+                        o.k28 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for RenderTargetView
@@ -3749,10 +3749,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer
-                    && o.k29.is_none()
-                {
-                    o.k29 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer {
+                    if o.k29.is_none() {
+                        o.k29 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for SamplerState
@@ -3773,10 +3773,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer
-                    && o.k30.is_none()
-                {
-                    o.k30 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer {
+                    if o.k30.is_none() {
+                        o.k30 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for ShaderResourceView
@@ -3797,10 +3797,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer
-                    && o.k31.is_none()
-                {
-                    o.k31 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer {
+                    if o.k31.is_none() {
+                        o.k31 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for ShaderTrace
@@ -3821,10 +3821,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer
-                    && o.k32.is_none()
-                {
-                    o.k32 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer {
+                    if o.k32.is_none() {
+                        o.k32 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for ShaderTraceFactory
@@ -3845,10 +3845,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer
-                    && o.k33.is_none()
-                {
-                    o.k33 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer {
+                    if o.k33.is_none() {
+                        o.k33 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for SwitchToRef
@@ -3869,10 +3869,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer
-                    && o.k34.is_none()
-                {
-                    o.k34 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer {
+                    if o.k34.is_none() {
+                        o.k34 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Texture1D
@@ -3893,10 +3893,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer
-                    && o.k35.is_none()
-                {
-                    o.k35 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer {
+                    if o.k35.is_none() {
+                        o.k35 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Texture2D
@@ -3917,10 +3917,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer
-                    && o.k36.is_none()
-                {
-                    o.k36 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer {
+                    if o.k36.is_none() {
+                        o.k36 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for Texture3D
@@ -3941,10 +3941,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer
-                    && o.k37.is_none()
-                {
-                    o.k37 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer {
+                    if o.k37.is_none() {
+                        o.k37 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for TracingDevice
@@ -3965,10 +3965,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer
-                    && o.k38.is_none()
-                {
-                    o.k38 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer {
+                    if o.k38.is_none() {
+                        o.k38 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for UnorderedAccessView
@@ -3989,10 +3989,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer
-                    && o.k39.is_none()
-                {
-                    o.k39 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer {
+                    if o.k39.is_none() {
+                        o.k39 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for VertexShader
@@ -4013,10 +4013,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer
-                    && o.k40.is_none()
-                {
-                    o.k40 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer {
+                    if o.k40.is_none() {
+                        o.k40 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for VideoContext
@@ -4037,10 +4037,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer
-                    && o.k41.is_none()
-                {
-                    o.k41 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer {
+                    if o.k41.is_none() {
+                        o.k41 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for VideoDecoder
@@ -4061,10 +4061,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer
-                    && o.k42.is_none()
-                {
-                    o.k42 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer {
+                    if o.k42.is_none() {
+                        o.k42 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for VideoDecoderOutputView
@@ -4085,10 +4085,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer
-                    && o.k43.is_none()
-                {
-                    o.k43 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer {
+                    if o.k43.is_none() {
+                        o.k43 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for VideoDevice
@@ -4109,10 +4109,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer
-                    && o.k44.is_none()
-                {
-                    o.k44 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer {
+                    if o.k44.is_none() {
+                        o.k44 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for VideoProcessor
@@ -4133,10 +4133,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer
-                    && o.k45.is_none()
-                {
-                    o.k45 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer {
+                    if o.k45.is_none() {
+                        o.k45 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for VideoProcessorEnumerator
@@ -4157,10 +4157,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer
-                    && o.k46.is_none()
-                {
-                    o.k46 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer {
+                    if o.k46.is_none() {
+                        o.k46 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for VideoProcessorInputView
@@ -4181,10 +4181,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer
-                    && o.k47.is_none()
-                {
-                    o.k47 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer {
+                    if o.k47.is_none() {
+                        o.k47 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for VideoProcessorOutputView
@@ -4205,10 +4205,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer
-                    && o.k48.is_none()
-                {
-                    o.k48 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer {
+                    if o.k48.is_none() {
+                        o.k48 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for DeviceContextState
@@ -4229,10 +4229,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer
-                    && o.k49.is_none()
-                {
-                    o.k49 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer {
+                    if o.k49.is_none() {
+                        o.k49 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::CreateFence for UserDefinedAnnotation
@@ -4253,10 +4253,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer
-                    && o.k50.is_none()
-                {
-                    o.k50 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer {
+                    if o.k50.is_none() {
+                        o.k50 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -4274,10 +4274,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -4295,10 +4295,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -4315,9 +4315,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -4335,10 +4336,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -4358,9 +4359,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -4378,10 +4380,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -4401,9 +4403,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -4422,9 +4425,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -4443,9 +4447,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -4463,10 +4468,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -4483,9 +4488,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -4503,10 +4509,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -4524,10 +4530,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -4546,9 +4552,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -4568,9 +4575,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -4590,9 +4598,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Adapter
@@ -4610,10 +4619,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Debug
@@ -4631,10 +4640,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DecodeSwapChain
@@ -4651,9 +4660,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Device
@@ -4671,10 +4681,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DisplayControl
@@ -4694,9 +4704,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Factory
@@ -4714,10 +4725,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for FactoryMedia
@@ -4737,9 +4748,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for InfoQueue
@@ -4758,9 +4770,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for KeyedMutex
@@ -4779,9 +4792,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Output
@@ -4799,10 +4813,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for OutputDuplication
@@ -4819,9 +4833,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Resource
@@ -4839,10 +4854,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Surface
@@ -4860,10 +4875,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChain
@@ -4882,9 +4897,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChainMedia
@@ -4904,9 +4920,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for GraphicsAnalysis
@@ -4926,9 +4943,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for AuthenticatedChannel
@@ -4948,10 +4966,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer
-                    && o.k2.is_none()
-                {
-                    o.k2 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer {
+                    if o.k2.is_none() {
+                        o.k2 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for BlendState
@@ -4971,10 +4989,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer
-                    && o.k3.is_none()
-                {
-                    o.k3 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer {
+                    if o.k3.is_none() {
+                        o.k3 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Buffer
@@ -4994,10 +5012,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer
-                    && o.k4.is_none()
-                {
-                    o.k4 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer {
+                    if o.k4.is_none() {
+                        o.k4 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for ClassInstance
@@ -5017,10 +5035,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer
-                    && o.k5.is_none()
-                {
-                    o.k5 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer {
+                    if o.k5.is_none() {
+                        o.k5 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for ClassLinkage
@@ -5040,10 +5058,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer
-                    && o.k6.is_none()
-                {
-                    o.k6 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer {
+                    if o.k6.is_none() {
+                        o.k6 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for CommandList
@@ -5063,10 +5081,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer
-                    && o.k7.is_none()
-                {
-                    o.k7 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer {
+                    if o.k7.is_none() {
+                        o.k7 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for ComputeShader
@@ -5086,10 +5104,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer
-                    && o.k8.is_none()
-                {
-                    o.k8 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer {
+                    if o.k8.is_none() {
+                        o.k8 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Counter
@@ -5109,10 +5127,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer
-                    && o.k9.is_none()
-                {
-                    o.k9 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer {
+                    if o.k9.is_none() {
+                        o.k9 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for CryptoSession
@@ -5132,10 +5150,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer
-                    && o.k10.is_none()
-                {
-                    o.k10 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer {
+                    if o.k10.is_none() {
+                        o.k10 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Debug
@@ -5155,10 +5173,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer
-                    && o.k11.is_none()
-                {
-                    o.k11 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer {
+                    if o.k11.is_none() {
+                        o.k11 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for DepthStencilState
@@ -5178,10 +5196,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer
-                    && o.k12.is_none()
-                {
-                    o.k12 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer {
+                    if o.k12.is_none() {
+                        o.k12 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for DepthStencilView
@@ -5201,10 +5219,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer
-                    && o.k13.is_none()
-                {
-                    o.k13 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer {
+                    if o.k13.is_none() {
+                        o.k13 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Device
@@ -5224,10 +5242,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer
-                    && o.k14.is_none()
-                {
-                    o.k14 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer {
+                    if o.k14.is_none() {
+                        o.k14 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for DeviceContext
@@ -5247,10 +5265,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer
-                    && o.k15.is_none()
-                {
-                    o.k15 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer {
+                    if o.k15.is_none() {
+                        o.k15 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for DomainShader
@@ -5270,10 +5288,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer
-                    && o.k16.is_none()
-                {
-                    o.k16 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer {
+                    if o.k16.is_none() {
+                        o.k16 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Fence
@@ -5293,10 +5311,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer
-                    && o.k17.is_none()
-                {
-                    o.k17 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer {
+                    if o.k17.is_none() {
+                        o.k17 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for GeometryShader
@@ -5316,10 +5334,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer
-                    && o.k18.is_none()
-                {
-                    o.k18 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer {
+                    if o.k18.is_none() {
+                        o.k18 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for HullShader
@@ -5339,10 +5357,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer
-                    && o.k19.is_none()
-                {
-                    o.k19 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer {
+                    if o.k19.is_none() {
+                        o.k19 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for InfoQueue
@@ -5362,10 +5380,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k20.is_none()
-                {
-                    o.k20 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer {
+                    if o.k20.is_none() {
+                        o.k20 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for InputLayout
@@ -5385,10 +5403,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer
-                    && o.k21.is_none()
-                {
-                    o.k21 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer {
+                    if o.k21.is_none() {
+                        o.k21 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Multithread
@@ -5408,10 +5426,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer
-                    && o.k22.is_none()
-                {
-                    o.k22 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer {
+                    if o.k22.is_none() {
+                        o.k22 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for PixelShader
@@ -5431,10 +5449,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer
-                    && o.k23.is_none()
-                {
-                    o.k23 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer {
+                    if o.k23.is_none() {
+                        o.k23 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Predicate
@@ -5454,10 +5472,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer
-                    && o.k24.is_none()
-                {
-                    o.k24 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer {
+                    if o.k24.is_none() {
+                        o.k24 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Query
@@ -5477,10 +5495,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer
-                    && o.k25.is_none()
-                {
-                    o.k25 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer {
+                    if o.k25.is_none() {
+                        o.k25 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for RasterizerState
@@ -5500,10 +5518,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer
-                    && o.k26.is_none()
-                {
-                    o.k26 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer {
+                    if o.k26.is_none() {
+                        o.k26 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for RefDefaultTrackingOptions
@@ -5523,10 +5541,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer
-                    && o.k27.is_none()
-                {
-                    o.k27 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer {
+                    if o.k27.is_none() {
+                        o.k27 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for RefTrackingOptions
@@ -5546,10 +5564,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer
-                    && o.k28.is_none()
-                {
-                    o.k28 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer {
+                    if o.k28.is_none() {
+                        o.k28 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for RenderTargetView
@@ -5569,10 +5587,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer
-                    && o.k29.is_none()
-                {
-                    o.k29 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer {
+                    if o.k29.is_none() {
+                        o.k29 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for SamplerState
@@ -5592,10 +5610,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer
-                    && o.k30.is_none()
-                {
-                    o.k30 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer {
+                    if o.k30.is_none() {
+                        o.k30 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for ShaderResourceView
@@ -5615,10 +5633,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer
-                    && o.k31.is_none()
-                {
-                    o.k31 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer {
+                    if o.k31.is_none() {
+                        o.k31 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for ShaderTrace
@@ -5638,10 +5656,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer
-                    && o.k32.is_none()
-                {
-                    o.k32 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer {
+                    if o.k32.is_none() {
+                        o.k32 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for ShaderTraceFactory
@@ -5661,10 +5679,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer
-                    && o.k33.is_none()
-                {
-                    o.k33 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer {
+                    if o.k33.is_none() {
+                        o.k33 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for SwitchToRef
@@ -5684,10 +5702,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer
-                    && o.k34.is_none()
-                {
-                    o.k34 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer {
+                    if o.k34.is_none() {
+                        o.k34 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Texture1D
@@ -5707,10 +5725,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer
-                    && o.k35.is_none()
-                {
-                    o.k35 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer {
+                    if o.k35.is_none() {
+                        o.k35 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Texture2D
@@ -5730,10 +5748,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer
-                    && o.k36.is_none()
-                {
-                    o.k36 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer {
+                    if o.k36.is_none() {
+                        o.k36 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for Texture3D
@@ -5753,10 +5771,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer
-                    && o.k37.is_none()
-                {
-                    o.k37 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer {
+                    if o.k37.is_none() {
+                        o.k37 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for TracingDevice
@@ -5776,10 +5794,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer
-                    && o.k38.is_none()
-                {
-                    o.k38 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer {
+                    if o.k38.is_none() {
+                        o.k38 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for UnorderedAccessView
@@ -5799,10 +5817,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer
-                    && o.k39.is_none()
-                {
-                    o.k39 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer {
+                    if o.k39.is_none() {
+                        o.k39 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for VertexShader
@@ -5822,10 +5840,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer
-                    && o.k40.is_none()
-                {
-                    o.k40 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer {
+                    if o.k40.is_none() {
+                        o.k40 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for VideoContext
@@ -5845,10 +5863,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer
-                    && o.k41.is_none()
-                {
-                    o.k41 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer {
+                    if o.k41.is_none() {
+                        o.k41 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for VideoDecoder
@@ -5868,10 +5886,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer
-                    && o.k42.is_none()
-                {
-                    o.k42 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer {
+                    if o.k42.is_none() {
+                        o.k42 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for VideoDecoderOutputView
@@ -5891,10 +5909,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer
-                    && o.k43.is_none()
-                {
-                    o.k43 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer {
+                    if o.k43.is_none() {
+                        o.k43 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for VideoDevice
@@ -5914,10 +5932,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer
-                    && o.k44.is_none()
-                {
-                    o.k44 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer {
+                    if o.k44.is_none() {
+                        o.k44 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for VideoProcessor
@@ -5937,10 +5955,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer
-                    && o.k45.is_none()
-                {
-                    o.k45 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer {
+                    if o.k45.is_none() {
+                        o.k45 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for VideoProcessorEnumerator
@@ -5960,10 +5978,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer
-                    && o.k46.is_none()
-                {
-                    o.k46 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer {
+                    if o.k46.is_none() {
+                        o.k46 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for VideoProcessorInputView
@@ -5983,10 +6001,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer
-                    && o.k47.is_none()
-                {
-                    o.k47 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer {
+                    if o.k47.is_none() {
+                        o.k47 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for VideoProcessorOutputView
@@ -6006,10 +6024,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer
-                    && o.k48.is_none()
-                {
-                    o.k48 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer {
+                    if o.k48.is_none() {
+                        o.k48 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for DeviceContextState
@@ -6029,10 +6047,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer
-                    && o.k49.is_none()
-                {
-                    o.k49 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer {
+                    if o.k49.is_none() {
+                        o.k49 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device5::OpenSharedFence for UserDefinedAnnotation
@@ -6052,10 +6070,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer
-                    && o.k50.is_none()
-                {
-                    o.k50 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer {
+                    if o.k50.is_none() {
+                        o.k50 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for AuthenticatedChannel
@@ -6075,10 +6093,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer
-                    && o.k2.is_none()
-                {
-                    o.k2 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer {
+                    if o.k2.is_none() {
+                        o.k2 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for BlendState
@@ -6098,10 +6116,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer
-                    && o.k3.is_none()
-                {
-                    o.k3 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer {
+                    if o.k3.is_none() {
+                        o.k3 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Buffer
@@ -6121,10 +6139,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer
-                    && o.k4.is_none()
-                {
-                    o.k4 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer {
+                    if o.k4.is_none() {
+                        o.k4 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for ClassInstance
@@ -6144,10 +6162,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer
-                    && o.k5.is_none()
-                {
-                    o.k5 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer {
+                    if o.k5.is_none() {
+                        o.k5 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for ClassLinkage
@@ -6167,10 +6185,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer
-                    && o.k6.is_none()
-                {
-                    o.k6 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer {
+                    if o.k6.is_none() {
+                        o.k6 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for CommandList
@@ -6190,10 +6208,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer
-                    && o.k7.is_none()
-                {
-                    o.k7 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer {
+                    if o.k7.is_none() {
+                        o.k7 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for ComputeShader
@@ -6213,10 +6231,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer
-                    && o.k8.is_none()
-                {
-                    o.k8 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer {
+                    if o.k8.is_none() {
+                        o.k8 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Counter
@@ -6236,10 +6254,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer
-                    && o.k9.is_none()
-                {
-                    o.k9 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer {
+                    if o.k9.is_none() {
+                        o.k9 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for CryptoSession
@@ -6259,10 +6277,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer
-                    && o.k10.is_none()
-                {
-                    o.k10 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer {
+                    if o.k10.is_none() {
+                        o.k10 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Debug
@@ -6282,10 +6300,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer
-                    && o.k11.is_none()
-                {
-                    o.k11 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer {
+                    if o.k11.is_none() {
+                        o.k11 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for DepthStencilState
@@ -6305,10 +6323,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer
-                    && o.k12.is_none()
-                {
-                    o.k12 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer {
+                    if o.k12.is_none() {
+                        o.k12 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for DepthStencilView
@@ -6328,10 +6346,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer
-                    && o.k13.is_none()
-                {
-                    o.k13 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer {
+                    if o.k13.is_none() {
+                        o.k13 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Device
@@ -6351,10 +6369,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer
-                    && o.k14.is_none()
-                {
-                    o.k14 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer {
+                    if o.k14.is_none() {
+                        o.k14 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for DeviceContext
@@ -6374,10 +6392,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer
-                    && o.k15.is_none()
-                {
-                    o.k15 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer {
+                    if o.k15.is_none() {
+                        o.k15 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for DomainShader
@@ -6397,10 +6415,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer
-                    && o.k16.is_none()
-                {
-                    o.k16 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer {
+                    if o.k16.is_none() {
+                        o.k16 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Fence
@@ -6420,10 +6438,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer
-                    && o.k17.is_none()
-                {
-                    o.k17 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer {
+                    if o.k17.is_none() {
+                        o.k17 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for GeometryShader
@@ -6443,10 +6461,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer
-                    && o.k18.is_none()
-                {
-                    o.k18 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer {
+                    if o.k18.is_none() {
+                        o.k18 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for HullShader
@@ -6466,10 +6484,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer
-                    && o.k19.is_none()
-                {
-                    o.k19 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer {
+                    if o.k19.is_none() {
+                        o.k19 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for InfoQueue
@@ -6489,10 +6507,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k20.is_none()
-                {
-                    o.k20 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer {
+                    if o.k20.is_none() {
+                        o.k20 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for InputLayout
@@ -6512,10 +6530,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer
-                    && o.k21.is_none()
-                {
-                    o.k21 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer {
+                    if o.k21.is_none() {
+                        o.k21 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Multithread
@@ -6535,10 +6553,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer
-                    && o.k22.is_none()
-                {
-                    o.k22 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer {
+                    if o.k22.is_none() {
+                        o.k22 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for PixelShader
@@ -6558,10 +6576,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer
-                    && o.k23.is_none()
-                {
-                    o.k23 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer {
+                    if o.k23.is_none() {
+                        o.k23 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Predicate
@@ -6581,10 +6599,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer
-                    && o.k24.is_none()
-                {
-                    o.k24 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer {
+                    if o.k24.is_none() {
+                        o.k24 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Query
@@ -6604,10 +6622,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer
-                    && o.k25.is_none()
-                {
-                    o.k25 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer {
+                    if o.k25.is_none() {
+                        o.k25 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for RasterizerState
@@ -6627,10 +6645,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer
-                    && o.k26.is_none()
-                {
-                    o.k26 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer {
+                    if o.k26.is_none() {
+                        o.k26 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for RefDefaultTrackingOptions
@@ -6650,10 +6668,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer
-                    && o.k27.is_none()
-                {
-                    o.k27 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer {
+                    if o.k27.is_none() {
+                        o.k27 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for RefTrackingOptions
@@ -6673,10 +6691,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer
-                    && o.k28.is_none()
-                {
-                    o.k28 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer {
+                    if o.k28.is_none() {
+                        o.k28 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for RenderTargetView
@@ -6696,10 +6714,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer
-                    && o.k29.is_none()
-                {
-                    o.k29 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer {
+                    if o.k29.is_none() {
+                        o.k29 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for SamplerState
@@ -6719,10 +6737,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer
-                    && o.k30.is_none()
-                {
-                    o.k30 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer {
+                    if o.k30.is_none() {
+                        o.k30 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for ShaderResourceView
@@ -6742,10 +6760,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer
-                    && o.k31.is_none()
-                {
-                    o.k31 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer {
+                    if o.k31.is_none() {
+                        o.k31 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for ShaderTrace
@@ -6765,10 +6783,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer
-                    && o.k32.is_none()
-                {
-                    o.k32 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer {
+                    if o.k32.is_none() {
+                        o.k32 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for ShaderTraceFactory
@@ -6788,10 +6806,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer
-                    && o.k33.is_none()
-                {
-                    o.k33 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer {
+                    if o.k33.is_none() {
+                        o.k33 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for SwitchToRef
@@ -6811,10 +6829,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer
-                    && o.k34.is_none()
-                {
-                    o.k34 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer {
+                    if o.k34.is_none() {
+                        o.k34 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Texture1D
@@ -6834,10 +6852,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer
-                    && o.k35.is_none()
-                {
-                    o.k35 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer {
+                    if o.k35.is_none() {
+                        o.k35 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Texture2D
@@ -6857,10 +6875,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer
-                    && o.k36.is_none()
-                {
-                    o.k36 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer {
+                    if o.k36.is_none() {
+                        o.k36 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for Texture3D
@@ -6880,10 +6898,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer
-                    && o.k37.is_none()
-                {
-                    o.k37 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer {
+                    if o.k37.is_none() {
+                        o.k37 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for TracingDevice
@@ -6903,10 +6921,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer
-                    && o.k38.is_none()
-                {
-                    o.k38 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer {
+                    if o.k38.is_none() {
+                        o.k38 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for UnorderedAccessView
@@ -6926,10 +6944,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer
-                    && o.k39.is_none()
-                {
-                    o.k39 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer {
+                    if o.k39.is_none() {
+                        o.k39 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for VertexShader
@@ -6949,10 +6967,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer
-                    && o.k40.is_none()
-                {
-                    o.k40 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer {
+                    if o.k40.is_none() {
+                        o.k40 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for VideoContext
@@ -6972,10 +6990,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer
-                    && o.k41.is_none()
-                {
-                    o.k41 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer {
+                    if o.k41.is_none() {
+                        o.k41 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for VideoDecoder
@@ -6995,10 +7013,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer
-                    && o.k42.is_none()
-                {
-                    o.k42 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer {
+                    if o.k42.is_none() {
+                        o.k42 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for VideoDecoderOutputView
@@ -7018,10 +7036,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer
-                    && o.k43.is_none()
-                {
-                    o.k43 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer {
+                    if o.k43.is_none() {
+                        o.k43 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for VideoDevice
@@ -7041,10 +7059,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer
-                    && o.k44.is_none()
-                {
-                    o.k44 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer {
+                    if o.k44.is_none() {
+                        o.k44 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for VideoProcessor
@@ -7064,10 +7082,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer
-                    && o.k45.is_none()
-                {
-                    o.k45 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer {
+                    if o.k45.is_none() {
+                        o.k45 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for VideoProcessorEnumerator
@@ -7087,10 +7105,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer
-                    && o.k46.is_none()
-                {
-                    o.k46 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer {
+                    if o.k46.is_none() {
+                        o.k46 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for VideoProcessorInputView
@@ -7110,10 +7128,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer
-                    && o.k47.is_none()
-                {
-                    o.k47 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer {
+                    if o.k47.is_none() {
+                        o.k47 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for VideoProcessorOutputView
@@ -7133,10 +7151,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer
-                    && o.k48.is_none()
-                {
-                    o.k48 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer {
+                    if o.k48.is_none() {
+                        o.k48 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for DeviceContextState
@@ -7156,10 +7174,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer
-                    && o.k49.is_none()
-                {
-                    o.k49 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer {
+                    if o.k49.is_none() {
+                        o.k49 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResource1 for UserDefinedAnnotation
@@ -7179,10 +7197,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer
-                    && o.k50.is_none()
-                {
-                    o.k50 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer {
+                    if o.k50.is_none() {
+                        o.k50 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for AuthenticatedChannel
@@ -7203,10 +7221,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer
-                    && o.k2.is_none()
-                {
-                    o.k2 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer {
+                    if o.k2.is_none() {
+                        o.k2 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for BlendState
@@ -7227,10 +7245,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer
-                    && o.k3.is_none()
-                {
-                    o.k3 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer {
+                    if o.k3.is_none() {
+                        o.k3 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Buffer
@@ -7251,10 +7269,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer
-                    && o.k4.is_none()
-                {
-                    o.k4 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer {
+                    if o.k4.is_none() {
+                        o.k4 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for ClassInstance
@@ -7275,10 +7293,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer
-                    && o.k5.is_none()
-                {
-                    o.k5 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer {
+                    if o.k5.is_none() {
+                        o.k5 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for ClassLinkage
@@ -7299,10 +7317,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer
-                    && o.k6.is_none()
-                {
-                    o.k6 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer {
+                    if o.k6.is_none() {
+                        o.k6 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for CommandList
@@ -7323,10 +7341,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer
-                    && o.k7.is_none()
-                {
-                    o.k7 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer {
+                    if o.k7.is_none() {
+                        o.k7 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for ComputeShader
@@ -7347,10 +7365,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer
-                    && o.k8.is_none()
-                {
-                    o.k8 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer {
+                    if o.k8.is_none() {
+                        o.k8 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Counter
@@ -7371,10 +7389,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer
-                    && o.k9.is_none()
-                {
-                    o.k9 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer {
+                    if o.k9.is_none() {
+                        o.k9 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for CryptoSession
@@ -7395,10 +7413,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer
-                    && o.k10.is_none()
-                {
-                    o.k10 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer {
+                    if o.k10.is_none() {
+                        o.k10 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Debug
@@ -7419,10 +7437,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer
-                    && o.k11.is_none()
-                {
-                    o.k11 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer {
+                    if o.k11.is_none() {
+                        o.k11 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for DepthStencilState
@@ -7443,10 +7461,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer
-                    && o.k12.is_none()
-                {
-                    o.k12 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer {
+                    if o.k12.is_none() {
+                        o.k12 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for DepthStencilView
@@ -7467,10 +7485,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer
-                    && o.k13.is_none()
-                {
-                    o.k13 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer {
+                    if o.k13.is_none() {
+                        o.k13 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Device
@@ -7491,10 +7509,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer
-                    && o.k14.is_none()
-                {
-                    o.k14 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer {
+                    if o.k14.is_none() {
+                        o.k14 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for DeviceContext
@@ -7515,10 +7533,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer
-                    && o.k15.is_none()
-                {
-                    o.k15 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer {
+                    if o.k15.is_none() {
+                        o.k15 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for DomainShader
@@ -7539,10 +7557,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer
-                    && o.k16.is_none()
-                {
-                    o.k16 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer {
+                    if o.k16.is_none() {
+                        o.k16 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Fence
@@ -7563,10 +7581,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer
-                    && o.k17.is_none()
-                {
-                    o.k17 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer {
+                    if o.k17.is_none() {
+                        o.k17 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for GeometryShader
@@ -7587,10 +7605,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer
-                    && o.k18.is_none()
-                {
-                    o.k18 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer {
+                    if o.k18.is_none() {
+                        o.k18 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for HullShader
@@ -7611,10 +7629,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer
-                    && o.k19.is_none()
-                {
-                    o.k19 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer {
+                    if o.k19.is_none() {
+                        o.k19 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for InfoQueue
@@ -7635,10 +7653,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k20.is_none()
-                {
-                    o.k20 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer {
+                    if o.k20.is_none() {
+                        o.k20 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for InputLayout
@@ -7659,10 +7677,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer
-                    && o.k21.is_none()
-                {
-                    o.k21 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer {
+                    if o.k21.is_none() {
+                        o.k21 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Multithread
@@ -7683,10 +7701,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer
-                    && o.k22.is_none()
-                {
-                    o.k22 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer {
+                    if o.k22.is_none() {
+                        o.k22 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for PixelShader
@@ -7707,10 +7725,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer
-                    && o.k23.is_none()
-                {
-                    o.k23 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer {
+                    if o.k23.is_none() {
+                        o.k23 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Predicate
@@ -7731,10 +7749,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer
-                    && o.k24.is_none()
-                {
-                    o.k24 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer {
+                    if o.k24.is_none() {
+                        o.k24 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Query
@@ -7755,10 +7773,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer
-                    && o.k25.is_none()
-                {
-                    o.k25 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer {
+                    if o.k25.is_none() {
+                        o.k25 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for RasterizerState
@@ -7779,10 +7797,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer
-                    && o.k26.is_none()
-                {
-                    o.k26 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer {
+                    if o.k26.is_none() {
+                        o.k26 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for RefDefaultTrackingOptions
@@ -7803,10 +7821,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer
-                    && o.k27.is_none()
-                {
-                    o.k27 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer {
+                    if o.k27.is_none() {
+                        o.k27 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for RefTrackingOptions
@@ -7827,10 +7845,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer
-                    && o.k28.is_none()
-                {
-                    o.k28 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer {
+                    if o.k28.is_none() {
+                        o.k28 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for RenderTargetView
@@ -7851,10 +7869,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer
-                    && o.k29.is_none()
-                {
-                    o.k29 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer {
+                    if o.k29.is_none() {
+                        o.k29 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for SamplerState
@@ -7875,10 +7893,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer
-                    && o.k30.is_none()
-                {
-                    o.k30 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer {
+                    if o.k30.is_none() {
+                        o.k30 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for ShaderResourceView
@@ -7899,10 +7917,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer
-                    && o.k31.is_none()
-                {
-                    o.k31 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer {
+                    if o.k31.is_none() {
+                        o.k31 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for ShaderTrace
@@ -7923,10 +7941,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer
-                    && o.k32.is_none()
-                {
-                    o.k32 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer {
+                    if o.k32.is_none() {
+                        o.k32 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for ShaderTraceFactory
@@ -7947,10 +7965,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer
-                    && o.k33.is_none()
-                {
-                    o.k33 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer {
+                    if o.k33.is_none() {
+                        o.k33 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for SwitchToRef
@@ -7971,10 +7989,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer
-                    && o.k34.is_none()
-                {
-                    o.k34 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer {
+                    if o.k34.is_none() {
+                        o.k34 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Texture1D
@@ -7995,10 +8013,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer
-                    && o.k35.is_none()
-                {
-                    o.k35 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer {
+                    if o.k35.is_none() {
+                        o.k35 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Texture2D
@@ -8019,10 +8037,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer
-                    && o.k36.is_none()
-                {
-                    o.k36 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer {
+                    if o.k36.is_none() {
+                        o.k36 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for Texture3D
@@ -8043,10 +8061,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer
-                    && o.k37.is_none()
-                {
-                    o.k37 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer {
+                    if o.k37.is_none() {
+                        o.k37 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for TracingDevice
@@ -8067,10 +8085,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer
-                    && o.k38.is_none()
-                {
-                    o.k38 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer {
+                    if o.k38.is_none() {
+                        o.k38 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for UnorderedAccessView
@@ -8091,10 +8109,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer
-                    && o.k39.is_none()
-                {
-                    o.k39 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer {
+                    if o.k39.is_none() {
+                        o.k39 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for VertexShader
@@ -8115,10 +8133,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer
-                    && o.k40.is_none()
-                {
-                    o.k40 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer {
+                    if o.k40.is_none() {
+                        o.k40 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for VideoContext
@@ -8139,10 +8157,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer
-                    && o.k41.is_none()
-                {
-                    o.k41 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer {
+                    if o.k41.is_none() {
+                        o.k41 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for VideoDecoder
@@ -8163,10 +8181,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer
-                    && o.k42.is_none()
-                {
-                    o.k42 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer {
+                    if o.k42.is_none() {
+                        o.k42 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for VideoDecoderOutputView
@@ -8187,10 +8205,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer
-                    && o.k43.is_none()
-                {
-                    o.k43 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer {
+                    if o.k43.is_none() {
+                        o.k43 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for VideoDevice
@@ -8211,10 +8229,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer
-                    && o.k44.is_none()
-                {
-                    o.k44 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer {
+                    if o.k44.is_none() {
+                        o.k44 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for VideoProcessor
@@ -8235,10 +8253,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer
-                    && o.k45.is_none()
-                {
-                    o.k45 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer {
+                    if o.k45.is_none() {
+                        o.k45 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for VideoProcessorEnumerator
@@ -8259,10 +8277,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer
-                    && o.k46.is_none()
-                {
-                    o.k46 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer {
+                    if o.k46.is_none() {
+                        o.k46 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for VideoProcessorInputView
@@ -8283,10 +8301,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer
-                    && o.k47.is_none()
-                {
-                    o.k47 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer {
+                    if o.k47.is_none() {
+                        o.k47 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for VideoProcessorOutputView
@@ -8307,10 +8325,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer
-                    && o.k48.is_none()
-                {
-                    o.k48 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer {
+                    if o.k48.is_none() {
+                        o.k48 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for DeviceContextState
@@ -8331,10 +8349,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer
-                    && o.k49.is_none()
-                {
-                    o.k49 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer {
+                    if o.k49.is_none() {
+                        o.k49 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device1::OpenSharedResourceByName for UserDefinedAnnotation
@@ -8355,10 +8373,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer
-                    && o.k50.is_none()
-                {
-                    o.k50 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer {
+                    if o.k50.is_none() {
+                        o.k50 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for AuthenticatedChannel
@@ -8378,10 +8396,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer
-                    && o.k2.is_none()
-                {
-                    o.k2 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::AuthenticatedChannel(p0)) = answer {
+                    if o.k2.is_none() {
+                        o.k2 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for BlendState
@@ -8401,10 +8419,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer
-                    && o.k3.is_none()
-                {
-                    o.k3 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::BlendState(p0)) = answer {
+                    if o.k3.is_none() {
+                        o.k3 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Buffer
@@ -8424,10 +8442,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer
-                    && o.k4.is_none()
-                {
-                    o.k4 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Buffer(p0)) = answer {
+                    if o.k4.is_none() {
+                        o.k4 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for ClassInstance
@@ -8447,10 +8465,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer
-                    && o.k5.is_none()
-                {
-                    o.k5 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassInstance(p0)) = answer {
+                    if o.k5.is_none() {
+                        o.k5 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for ClassLinkage
@@ -8470,10 +8488,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer
-                    && o.k6.is_none()
-                {
-                    o.k6 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ClassLinkage(p0)) = answer {
+                    if o.k6.is_none() {
+                        o.k6 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for CommandList
@@ -8493,10 +8511,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer
-                    && o.k7.is_none()
-                {
-                    o.k7 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CommandList(p0)) = answer {
+                    if o.k7.is_none() {
+                        o.k7 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for ComputeShader
@@ -8516,10 +8534,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer
-                    && o.k8.is_none()
-                {
-                    o.k8 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ComputeShader(p0)) = answer {
+                    if o.k8.is_none() {
+                        o.k8 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Counter
@@ -8539,10 +8557,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer
-                    && o.k9.is_none()
-                {
-                    o.k9 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Counter(p0)) = answer {
+                    if o.k9.is_none() {
+                        o.k9 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for CryptoSession
@@ -8562,10 +8580,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer
-                    && o.k10.is_none()
-                {
-                    o.k10 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::CryptoSession(p0)) = answer {
+                    if o.k10.is_none() {
+                        o.k10 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Debug
@@ -8585,10 +8603,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer
-                    && o.k11.is_none()
-                {
-                    o.k11 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Debug(p0)) = answer {
+                    if o.k11.is_none() {
+                        o.k11 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for DepthStencilState
@@ -8608,10 +8626,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer
-                    && o.k12.is_none()
-                {
-                    o.k12 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilState(p0)) = answer {
+                    if o.k12.is_none() {
+                        o.k12 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for DepthStencilView
@@ -8631,10 +8649,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer
-                    && o.k13.is_none()
-                {
-                    o.k13 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DepthStencilView(p0)) = answer {
+                    if o.k13.is_none() {
+                        o.k13 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Device
@@ -8654,10 +8672,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer
-                    && o.k14.is_none()
-                {
-                    o.k14 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Device(p0)) = answer {
+                    if o.k14.is_none() {
+                        o.k14 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for DeviceContext
@@ -8677,10 +8695,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer
-                    && o.k15.is_none()
-                {
-                    o.k15 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContext(p0)) = answer {
+                    if o.k15.is_none() {
+                        o.k15 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for DomainShader
@@ -8700,10 +8718,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer
-                    && o.k16.is_none()
-                {
-                    o.k16 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DomainShader(p0)) = answer {
+                    if o.k16.is_none() {
+                        o.k16 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Fence
@@ -8723,10 +8741,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer
-                    && o.k17.is_none()
-                {
-                    o.k17 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Fence(p0)) = answer {
+                    if o.k17.is_none() {
+                        o.k17 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for GeometryShader
@@ -8746,10 +8764,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer
-                    && o.k18.is_none()
-                {
-                    o.k18 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::GeometryShader(p0)) = answer {
+                    if o.k18.is_none() {
+                        o.k18 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for HullShader
@@ -8769,10 +8787,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer
-                    && o.k19.is_none()
-                {
-                    o.k19 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::HullShader(p0)) = answer {
+                    if o.k19.is_none() {
+                        o.k19 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for InfoQueue
@@ -8792,10 +8810,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k20.is_none()
-                {
-                    o.k20 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InfoQueue(p0)) = answer {
+                    if o.k20.is_none() {
+                        o.k20 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for InputLayout
@@ -8815,10 +8833,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer
-                    && o.k21.is_none()
-                {
-                    o.k21 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::InputLayout(p0)) = answer {
+                    if o.k21.is_none() {
+                        o.k21 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Multithread
@@ -8838,10 +8856,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer
-                    && o.k22.is_none()
-                {
-                    o.k22 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Multithread(p0)) = answer {
+                    if o.k22.is_none() {
+                        o.k22 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for PixelShader
@@ -8861,10 +8879,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer
-                    && o.k23.is_none()
-                {
-                    o.k23 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::PixelShader(p0)) = answer {
+                    if o.k23.is_none() {
+                        o.k23 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Predicate
@@ -8884,10 +8902,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer
-                    && o.k24.is_none()
-                {
-                    o.k24 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Predicate(p0)) = answer {
+                    if o.k24.is_none() {
+                        o.k24 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Query
@@ -8907,10 +8925,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer
-                    && o.k25.is_none()
-                {
-                    o.k25 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Query(p0)) = answer {
+                    if o.k25.is_none() {
+                        o.k25 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for RasterizerState
@@ -8930,10 +8948,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer
-                    && o.k26.is_none()
-                {
-                    o.k26 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RasterizerState(p0)) = answer {
+                    if o.k26.is_none() {
+                        o.k26 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for RefDefaultTrackingOptions
@@ -8953,10 +8971,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer
-                    && o.k27.is_none()
-                {
-                    o.k27 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefDefaultTrackingOptions(p0)) = answer {
+                    if o.k27.is_none() {
+                        o.k27 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for RefTrackingOptions
@@ -8976,10 +8994,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer
-                    && o.k28.is_none()
-                {
-                    o.k28 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RefTrackingOptions(p0)) = answer {
+                    if o.k28.is_none() {
+                        o.k28 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for RenderTargetView
@@ -8999,10 +9017,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer
-                    && o.k29.is_none()
-                {
-                    o.k29 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::RenderTargetView(p0)) = answer {
+                    if o.k29.is_none() {
+                        o.k29 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for SamplerState
@@ -9022,10 +9040,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer
-                    && o.k30.is_none()
-                {
-                    o.k30 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SamplerState(p0)) = answer {
+                    if o.k30.is_none() {
+                        o.k30 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for ShaderResourceView
@@ -9045,10 +9063,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer
-                    && o.k31.is_none()
-                {
-                    o.k31 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderResourceView(p0)) = answer {
+                    if o.k31.is_none() {
+                        o.k31 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for ShaderTrace
@@ -9068,10 +9086,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer
-                    && o.k32.is_none()
-                {
-                    o.k32 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTrace(p0)) = answer {
+                    if o.k32.is_none() {
+                        o.k32 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for ShaderTraceFactory
@@ -9091,10 +9109,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer
-                    && o.k33.is_none()
-                {
-                    o.k33 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::ShaderTraceFactory(p0)) = answer {
+                    if o.k33.is_none() {
+                        o.k33 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for SwitchToRef
@@ -9114,10 +9132,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer
-                    && o.k34.is_none()
-                {
-                    o.k34 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::SwitchToRef(p0)) = answer {
+                    if o.k34.is_none() {
+                        o.k34 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Texture1D
@@ -9137,10 +9155,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer
-                    && o.k35.is_none()
-                {
-                    o.k35 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture1D(p0)) = answer {
+                    if o.k35.is_none() {
+                        o.k35 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Texture2D
@@ -9160,10 +9178,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer
-                    && o.k36.is_none()
-                {
-                    o.k36 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture2D(p0)) = answer {
+                    if o.k36.is_none() {
+                        o.k36 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for Texture3D
@@ -9183,10 +9201,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer
-                    && o.k37.is_none()
-                {
-                    o.k37 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::Texture3D(p0)) = answer {
+                    if o.k37.is_none() {
+                        o.k37 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for TracingDevice
@@ -9206,10 +9224,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer
-                    && o.k38.is_none()
-                {
-                    o.k38 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::TracingDevice(p0)) = answer {
+                    if o.k38.is_none() {
+                        o.k38 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for UnorderedAccessView
@@ -9229,10 +9247,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer
-                    && o.k39.is_none()
-                {
-                    o.k39 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UnorderedAccessView(p0)) = answer {
+                    if o.k39.is_none() {
+                        o.k39 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for VertexShader
@@ -9252,10 +9270,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer
-                    && o.k40.is_none()
-                {
-                    o.k40 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VertexShader(p0)) = answer {
+                    if o.k40.is_none() {
+                        o.k40 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for VideoContext
@@ -9275,10 +9293,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer
-                    && o.k41.is_none()
-                {
-                    o.k41 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoContext(p0)) = answer {
+                    if o.k41.is_none() {
+                        o.k41 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for VideoDecoder
@@ -9298,10 +9316,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer
-                    && o.k42.is_none()
-                {
-                    o.k42 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoder(p0)) = answer {
+                    if o.k42.is_none() {
+                        o.k42 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for VideoDecoderOutputView
@@ -9321,10 +9339,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer
-                    && o.k43.is_none()
-                {
-                    o.k43 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDecoderOutputView(p0)) = answer {
+                    if o.k43.is_none() {
+                        o.k43 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for VideoDevice
@@ -9344,10 +9362,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer
-                    && o.k44.is_none()
-                {
-                    o.k44 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoDevice(p0)) = answer {
+                    if o.k44.is_none() {
+                        o.k44 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for VideoProcessor
@@ -9367,10 +9385,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer
-                    && o.k45.is_none()
-                {
-                    o.k45 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessor(p0)) = answer {
+                    if o.k45.is_none() {
+                        o.k45 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for VideoProcessorEnumerator
@@ -9390,10 +9408,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer
-                    && o.k46.is_none()
-                {
-                    o.k46 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorEnumerator(p0)) = answer {
+                    if o.k46.is_none() {
+                        o.k46 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for VideoProcessorInputView
@@ -9413,10 +9431,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer
-                    && o.k47.is_none()
-                {
-                    o.k47 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorInputView(p0)) = answer {
+                    if o.k47.is_none() {
+                        o.k47 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for VideoProcessorOutputView
@@ -9436,10 +9454,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer
-                    && o.k48.is_none()
-                {
-                    o.k48 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::VideoProcessorOutputView(p0)) = answer {
+                    if o.k48.is_none() {
+                        o.k48 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for DeviceContextState
@@ -9459,10 +9477,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer
-                    && o.k49.is_none()
-                {
-                    o.k49 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::DeviceContextState(p0)) = answer {
+                    if o.k49.is_none() {
+                        o.k49 = Some(p0);
+                    }
                 }
             }
             // ID3D11Device::OpenSharedResource for UserDefinedAnnotation
@@ -9482,10 +9500,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer
-                    && o.k50.is_none()
-                {
-                    o.k50 = Some(p0);
+                if let Some(direct3d_11::UnknownObject::UserDefinedAnnotation(p0)) = answer {
+                    if o.k50.is_none() {
+                        o.k50 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -9503,10 +9521,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -9524,10 +9542,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -9544,9 +9562,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -9564,10 +9583,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -9587,9 +9606,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -9607,10 +9627,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -9630,9 +9650,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -9651,9 +9672,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -9672,9 +9694,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -9692,10 +9715,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -9712,9 +9735,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -9732,10 +9756,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -9753,10 +9777,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -9775,9 +9799,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -9797,9 +9822,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -9819,9 +9845,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -9839,10 +9866,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -9860,10 +9887,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -9880,9 +9907,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -9900,10 +9928,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -9923,9 +9951,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -9943,10 +9972,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -9966,9 +9995,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -9987,9 +10017,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -10008,9 +10039,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -10028,10 +10060,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -10048,9 +10080,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -10068,10 +10101,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -10089,10 +10122,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -10111,9 +10144,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -10133,9 +10167,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -10155,9 +10190,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Adapter
@@ -10175,10 +10211,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Debug
@@ -10196,10 +10232,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DecodeSwapChain
@@ -10216,9 +10252,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Device
@@ -10236,10 +10273,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DisplayControl
@@ -10259,9 +10296,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Factory
@@ -10279,10 +10317,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for FactoryMedia
@@ -10302,9 +10340,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for InfoQueue
@@ -10323,9 +10362,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for KeyedMutex
@@ -10344,9 +10384,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Output
@@ -10364,10 +10405,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for OutputDuplication
@@ -10384,9 +10425,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Resource
@@ -10404,10 +10446,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Surface
@@ -10425,10 +10467,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChain
@@ -10447,9 +10489,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChainMedia
@@ -10469,9 +10512,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for GraphicsAnalysis
@@ -10491,9 +10535,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -10511,10 +10556,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -10532,10 +10577,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -10552,9 +10597,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -10572,10 +10618,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -10595,9 +10641,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -10615,10 +10662,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -10638,9 +10685,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -10659,9 +10707,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -10680,9 +10729,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -10700,10 +10750,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -10720,9 +10770,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -10740,10 +10791,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -10761,10 +10812,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -10783,9 +10834,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -10805,9 +10857,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -10827,9 +10880,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Adapter
@@ -10847,10 +10901,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Debug
@@ -10868,10 +10922,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DecodeSwapChain
@@ -10888,9 +10942,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Device
@@ -10908,10 +10963,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DisplayControl
@@ -10931,9 +10986,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Factory
@@ -10951,10 +11007,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for FactoryMedia
@@ -10974,9 +11030,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for InfoQueue
@@ -10995,9 +11052,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for KeyedMutex
@@ -11016,9 +11074,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Output
@@ -11036,10 +11095,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for OutputDuplication
@@ -11056,9 +11115,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Resource
@@ -11076,10 +11136,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Surface
@@ -11097,10 +11157,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChain
@@ -11119,9 +11179,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChainMedia
@@ -11141,9 +11202,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for GraphicsAnalysis
@@ -11163,9 +11225,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -11183,10 +11246,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -11204,10 +11267,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -11224,9 +11287,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -11244,10 +11308,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -11267,9 +11331,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -11287,10 +11352,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -11310,9 +11375,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -11331,9 +11397,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -11352,9 +11419,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -11372,10 +11440,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -11392,9 +11460,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -11412,10 +11481,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -11433,10 +11502,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -11455,9 +11524,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -11477,9 +11547,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -11499,9 +11570,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Adapter
@@ -11519,10 +11591,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Debug
@@ -11540,10 +11612,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DecodeSwapChain
@@ -11560,9 +11632,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Device
@@ -11580,10 +11653,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DisplayControl
@@ -11603,9 +11676,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Factory
@@ -11623,10 +11697,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for FactoryMedia
@@ -11646,9 +11720,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for InfoQueue
@@ -11667,9 +11742,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for KeyedMutex
@@ -11688,9 +11764,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Output
@@ -11708,10 +11785,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for OutputDuplication
@@ -11728,9 +11805,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Resource
@@ -11748,10 +11826,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Surface
@@ -11769,10 +11847,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChain
@@ -11791,9 +11869,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChainMedia
@@ -11813,9 +11892,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for GraphicsAnalysis
@@ -11835,9 +11915,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -11855,10 +11936,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -11876,10 +11957,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -11896,9 +11977,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -11916,10 +11998,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -11939,9 +12021,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -11959,10 +12042,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -11982,9 +12065,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -12003,9 +12087,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -12024,9 +12109,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -12044,10 +12130,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -12064,9 +12150,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -12084,10 +12171,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -12105,10 +12192,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -12127,9 +12214,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -12149,9 +12237,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -12171,9 +12260,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -12191,10 +12281,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -12212,10 +12302,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -12232,9 +12322,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -12252,10 +12343,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -12275,9 +12366,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -12295,10 +12387,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -12318,9 +12410,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -12339,9 +12432,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -12360,9 +12454,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -12380,10 +12475,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -12400,9 +12495,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -12420,10 +12516,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -12441,10 +12537,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -12463,9 +12559,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -12485,9 +12582,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -12507,9 +12605,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for Adapter
@@ -12525,10 +12624,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for Debug
@@ -12544,10 +12643,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for DecodeSwapChain
@@ -12565,9 +12664,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for Device
@@ -12583,10 +12683,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for DisplayControl
@@ -12604,9 +12704,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for Factory
@@ -12622,10 +12723,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for FactoryMedia
@@ -12643,9 +12744,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for InfoQueue
@@ -12662,9 +12764,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for KeyedMutex
@@ -12681,9 +12784,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for Output
@@ -12699,10 +12803,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for OutputDuplication
@@ -12720,9 +12824,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for Resource
@@ -12738,10 +12843,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for Surface
@@ -12757,10 +12862,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for SwapChain
@@ -12777,9 +12882,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for SwapChainMedia
@@ -12797,9 +12903,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory6::EnumAdapterByGpuPreference for GraphicsAnalysis
@@ -12817,9 +12924,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for Adapter
@@ -12837,10 +12945,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for Debug
@@ -12858,10 +12966,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for DecodeSwapChain
@@ -12878,9 +12986,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for Device
@@ -12898,10 +13007,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for DisplayControl
@@ -12921,9 +13030,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for Factory
@@ -12941,10 +13051,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for FactoryMedia
@@ -12964,9 +13074,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for InfoQueue
@@ -12985,9 +13096,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for KeyedMutex
@@ -13006,9 +13118,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for Output
@@ -13026,10 +13139,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for OutputDuplication
@@ -13046,9 +13159,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for Resource
@@ -13066,10 +13180,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for Surface
@@ -13087,10 +13201,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for SwapChain
@@ -13109,9 +13223,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for SwapChainMedia
@@ -13131,9 +13246,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIFactory4::EnumWarpAdapter for GraphicsAnalysis
@@ -13153,9 +13269,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -13173,10 +13290,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -13194,10 +13311,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -13214,9 +13331,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -13234,10 +13352,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -13257,9 +13375,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -13277,10 +13396,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -13300,9 +13419,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -13321,9 +13441,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -13342,9 +13463,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -13362,10 +13484,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -13382,9 +13504,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -13402,10 +13525,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -13423,10 +13546,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -13445,9 +13568,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -13467,9 +13591,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -13489,9 +13614,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Adapter
@@ -13509,10 +13635,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Debug
@@ -13530,10 +13656,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DecodeSwapChain
@@ -13550,9 +13676,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Device
@@ -13570,10 +13697,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DisplayControl
@@ -13593,9 +13720,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Factory
@@ -13613,10 +13741,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for FactoryMedia
@@ -13636,9 +13764,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for InfoQueue
@@ -13657,9 +13786,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for KeyedMutex
@@ -13678,9 +13808,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Output
@@ -13698,10 +13829,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for OutputDuplication
@@ -13718,9 +13849,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Resource
@@ -13738,10 +13870,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Surface
@@ -13759,10 +13891,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChain
@@ -13781,9 +13913,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChainMedia
@@ -13803,9 +13936,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for GraphicsAnalysis
@@ -13825,9 +13959,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -13845,10 +13980,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -13866,10 +14001,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -13886,9 +14021,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -13906,10 +14042,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -13929,9 +14065,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -13949,10 +14086,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -13972,9 +14109,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -13993,9 +14131,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -14014,9 +14153,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -14034,10 +14174,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -14054,9 +14194,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -14074,10 +14215,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -14095,10 +14236,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -14117,9 +14258,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -14139,9 +14281,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -14161,9 +14304,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -14181,10 +14325,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -14202,10 +14346,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -14222,9 +14366,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -14242,10 +14387,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -14265,9 +14410,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -14285,10 +14431,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -14308,9 +14454,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -14329,9 +14476,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -14350,9 +14498,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -14370,10 +14519,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -14390,9 +14539,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -14410,10 +14560,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -14431,10 +14581,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -14453,9 +14603,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -14475,9 +14626,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -14497,9 +14649,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -14517,10 +14670,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -14538,10 +14691,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -14558,9 +14711,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -14578,10 +14732,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -14601,9 +14755,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -14621,10 +14776,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -14644,9 +14799,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -14665,9 +14821,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -14686,9 +14843,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -14706,10 +14864,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -14726,9 +14884,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -14746,10 +14905,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -14767,10 +14926,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -14789,9 +14948,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -14811,9 +14971,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -14833,9 +14994,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Adapter
@@ -14853,10 +15015,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Debug
@@ -14874,10 +15036,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DecodeSwapChain
@@ -14894,9 +15056,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Device
@@ -14914,10 +15077,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DisplayControl
@@ -14937,9 +15100,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Factory
@@ -14957,10 +15121,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for FactoryMedia
@@ -14980,9 +15144,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for InfoQueue
@@ -15001,9 +15166,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for KeyedMutex
@@ -15022,9 +15188,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Output
@@ -15042,10 +15209,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for OutputDuplication
@@ -15062,9 +15229,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Resource
@@ -15082,10 +15250,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Surface
@@ -15103,10 +15271,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChain
@@ -15125,9 +15293,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChainMedia
@@ -15147,9 +15316,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for GraphicsAnalysis
@@ -15169,9 +15339,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -15189,10 +15360,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -15210,10 +15381,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -15230,9 +15401,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -15250,10 +15422,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -15273,9 +15445,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -15293,10 +15466,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -15316,9 +15489,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -15337,9 +15511,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -15358,9 +15533,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -15378,10 +15554,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -15398,9 +15574,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -15418,10 +15595,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -15439,10 +15616,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -15461,9 +15638,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -15483,9 +15661,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -15505,9 +15684,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Adapter
@@ -15525,10 +15705,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Debug
@@ -15546,10 +15726,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DecodeSwapChain
@@ -15566,9 +15746,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Device
@@ -15586,10 +15767,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DisplayControl
@@ -15609,9 +15790,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Factory
@@ -15629,10 +15811,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for FactoryMedia
@@ -15652,9 +15834,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for InfoQueue
@@ -15673,9 +15856,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for KeyedMutex
@@ -15694,9 +15878,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Output
@@ -15714,10 +15899,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for OutputDuplication
@@ -15734,9 +15919,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Resource
@@ -15754,10 +15940,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Surface
@@ -15775,10 +15961,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChain
@@ -15797,9 +15983,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChainMedia
@@ -15819,9 +16006,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for GraphicsAnalysis
@@ -15841,9 +16029,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -15861,10 +16050,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -15882,10 +16071,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -15902,9 +16091,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -15922,10 +16112,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -15945,9 +16135,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -15965,10 +16156,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -15988,9 +16179,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -16009,9 +16201,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -16030,9 +16223,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -16050,10 +16244,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -16070,9 +16264,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -16090,10 +16285,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -16111,10 +16306,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -16133,9 +16328,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -16155,9 +16351,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -16177,9 +16374,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for Adapter
@@ -16197,10 +16395,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for Debug
@@ -16218,10 +16416,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for DecodeSwapChain
@@ -16238,9 +16436,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for Device
@@ -16258,10 +16457,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for DisplayControl
@@ -16281,9 +16480,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for Factory
@@ -16301,10 +16501,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for FactoryMedia
@@ -16324,9 +16524,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for InfoQueue
@@ -16345,9 +16546,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for KeyedMutex
@@ -16366,9 +16568,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for Output
@@ -16386,10 +16589,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for OutputDuplication
@@ -16406,9 +16609,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for Resource
@@ -16426,10 +16630,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for Surface
@@ -16447,10 +16651,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for SwapChain
@@ -16469,9 +16673,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for SwapChainMedia
@@ -16491,9 +16696,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGISwapChain1::GetCoreWindow for GraphicsAnalysis
@@ -16513,9 +16719,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Adapter
@@ -16533,10 +16740,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Debug
@@ -16554,10 +16761,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DecodeSwapChain
@@ -16574,9 +16781,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Device
@@ -16594,10 +16802,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for DisplayControl
@@ -16617,9 +16825,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Factory
@@ -16637,10 +16846,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for FactoryMedia
@@ -16660,9 +16869,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for InfoQueue
@@ -16681,9 +16891,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for KeyedMutex
@@ -16702,9 +16913,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Output
@@ -16722,10 +16934,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for OutputDuplication
@@ -16742,9 +16954,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Resource
@@ -16762,10 +16975,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for Surface
@@ -16783,10 +16996,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChain
@@ -16805,9 +17018,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for SwapChainMedia
@@ -16827,9 +17041,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIDeviceSubObject::GetDevice for GraphicsAnalysis
@@ -16849,9 +17064,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Adapter
@@ -16869,10 +17085,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer
-                    && o.k61.is_none()
-                {
-                    o.k61 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+                    if o.k61.is_none() {
+                        o.k61 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Debug
@@ -16890,10 +17106,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer
-                    && o.k62.is_none()
-                {
-                    o.k62 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+                    if o.k62.is_none() {
+                        o.k62 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DecodeSwapChain
@@ -16910,9 +17126,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) =
                     answer
-                    && o.k63.is_none()
                 {
-                    o.k63 = Some(p0);
+                    if o.k63.is_none() {
+                        o.k63 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Device
@@ -16930,10 +17147,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer
-                    && o.k64.is_none()
-                {
-                    o.k64 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+                    if o.k64.is_none() {
+                        o.k64 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for DisplayControl
@@ -16953,9 +17170,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) =
                     answer
-                    && o.k65.is_none()
                 {
-                    o.k65 = Some(p0);
+                    if o.k65.is_none() {
+                        o.k65 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Factory
@@ -16973,10 +17191,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer
-                    && o.k66.is_none()
-                {
-                    o.k66 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+                    if o.k66.is_none() {
+                        o.k66 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for FactoryMedia
@@ -16996,9 +17214,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) =
                     answer
-                    && o.k67.is_none()
                 {
-                    o.k67 = Some(p0);
+                    if o.k67.is_none() {
+                        o.k67 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for InfoQueue
@@ -17017,9 +17236,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer
-                    && o.k68.is_none()
                 {
-                    o.k68 = Some(p0);
+                    if o.k68.is_none() {
+                        o.k68 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for KeyedMutex
@@ -17038,9 +17258,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer
-                    && o.k69.is_none()
                 {
-                    o.k69 = Some(p0);
+                    if o.k69.is_none() {
+                        o.k69 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Output
@@ -17058,10 +17279,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer
-                    && o.k70.is_none()
-                {
-                    o.k70 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+                    if o.k70.is_none() {
+                        o.k70 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for OutputDuplication
@@ -17078,9 +17299,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) =
                     answer
-                    && o.k71.is_none()
                 {
-                    o.k71 = Some(p0);
+                    if o.k71.is_none() {
+                        o.k71 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Resource
@@ -17098,10 +17320,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer
-                    && o.k72.is_none()
-                {
-                    o.k72 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+                    if o.k72.is_none() {
+                        o.k72 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for Surface
@@ -17119,10 +17341,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                         answer.ok()
                     })
                 };
-                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer
-                    && o.k73.is_none()
-                {
-                    o.k73 = Some(p0);
+                if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+                    if o.k73.is_none() {
+                        o.k73 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChain
@@ -17141,9 +17363,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     })
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer
-                    && o.k74.is_none()
                 {
-                    o.k74 = Some(p0);
+                    if o.k74.is_none() {
+                        o.k74 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for SwapChainMedia
@@ -17163,9 +17386,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) =
                     answer
-                    && o.k75.is_none()
                 {
-                    o.k75 = Some(p0);
+                    if o.k75.is_none() {
+                        o.k75 = Some(p0);
+                    }
                 }
             }
             // IDXGIObject::GetParent for GraphicsAnalysis
@@ -17185,9 +17409,10 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                 };
                 if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) =
                     answer
-                    && o.k76.is_none()
                 {
-                    o.k76 = Some(p0);
+                    if o.k76.is_none() {
+                        o.k76 = Some(p0);
+                    }
                 }
             }
             if o.kinds_held() == before {
@@ -17195,6 +17420,7 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
             }
         }
     }
+
     // IDXGIResource1::CreateSubresourceSurface, a second time
     if o.s73.is_none() {
         let answer = {
@@ -20684,15 +20910,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k1.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -20767,15 +20993,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k2.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::AuthenticatedChannel::get_certificate(
                         this,
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent1,
+                            memory_writer: &mut lent1_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -20788,7 +21014,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE,
-                    &lying,
+                    &lent1,
                 );
                 answer
             })
@@ -20884,8 +21110,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k2.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -20896,8 +21122,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -21148,15 +21374,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k2.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -21304,8 +21530,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k3.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -21316,8 +21542,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -21568,15 +21794,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k3.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -21769,8 +21995,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k4.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -21781,8 +22007,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -22157,8 +22383,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k4.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -22169,8 +22395,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -22448,15 +22674,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k4.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -22657,8 +22883,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k5.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -22669,8 +22895,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -22921,15 +23147,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k5.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -23108,8 +23334,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k6.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -23120,8 +23346,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -23372,15 +23598,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k6.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -23496,8 +23722,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k7.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -23508,8 +23734,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -23760,15 +23986,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k7.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -23852,8 +24078,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k8.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -23864,8 +24090,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -24116,15 +24342,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k8.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -24262,8 +24488,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k9.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -24274,8 +24500,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -24526,15 +24752,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k9.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -24673,15 +24899,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k10.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::CryptoSession::get_certificate(
                         this,
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent1,
+                            memory_writer: &mut lent1_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -24694,7 +24920,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CERTIFICATE,
-                    &lying,
+                    &lent1,
                 );
                 answer
             })
@@ -24790,8 +25016,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k10.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -24802,8 +25028,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -25054,15 +25280,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k10.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -25422,15 +25648,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k11.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -25546,8 +25772,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k12.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -25558,8 +25784,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -25810,15 +26036,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k12.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -25962,8 +26188,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k13.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -25974,8 +26200,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -26226,15 +26452,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k13.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -26722,8 +26948,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             }) else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             answered({
                 let answer = direct3d_11::Device3::write_to_subresource(
                     this,
@@ -26738,8 +26964,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         back: drawn.draw::<u32>(),
                     }),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent2,
+                        memory_writer: &mut lent2_writer,
                     },
                     drawn.draw::<u32>(),
                     drawn.draw::<u32>(),
@@ -26765,9 +26991,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k14.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
-            let Some(v1) = (if let Some(x) = o.k4.as_ref() {
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
+            let Some(v2) = (if let Some(x) = o.k4.as_ref() {
                 Some(direct3d_11::ResourceRef::Buffer(x))
             } else if let Some(x) = o.k35.as_ref() {
                 Some(direct3d_11::ResourceRef::Texture1D(x))
@@ -26784,12 +27010,12 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 let answer = direct3d_11::Device3::read_from_subresource(
                     this,
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                     drawn.draw::<u32>(),
                     drawn.draw::<u32>(),
-                    v1,
+                    v2,
                     drawn.draw::<u32>(),
                     Some(&direct3d_11::structures::Box {
                         left: drawn.draw::<u32>(),
@@ -27374,7 +27600,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 40_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }]); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }, &[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }]); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -27447,39 +27673,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         answers.start_call(&call_label);
         driven.attempt(|| {
-            let Some(this) = o.k14.as_ref() else {
-                return Default::default();
-            };
-            failure_is_negative({
-                let answer = {
-                    let answer = direct3d_11::Device::create_render_target_view(
-                        this,
-                        match o.k36.as_ref() {
-                            Some(texture) => direct3d_11::ResourceRef::Texture2D(texture),
-                            None => return Default::default(),
-                        },
-                        None,
-                    );
-                    answers.every(format!(
-                        "{call_label} -> {}",
-                        match &answer {
-                            Ok(v0) => ok(AN_OBJECT.to_string()),
-                            Err(v0) => err(v0.0),
-                        }
-                    ));
-                    answer
-                };
-                answers.push(format!(
-                    "{} -> {}",
-                    direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
-                    match &answer {
-                        Ok(v0) => ok(AN_OBJECT.to_string()),
-                        Err(v0) => err(v0.0),
-                    }
-                ));
-                answer
-            })
-        });
+        let Some(this) = o.k14.as_ref() else { return Default::default(); };
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_render_target_view(this, match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, Some(&direct3d_11::structures::RenderTargetViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_RTV_DIMENSION_BUFFER, anonymous: direct3d_11::structures::RenderTargetViewDescAnonymous { buffer: direct3d_11::structures::BufferRtv { anonymous1: direct3d_11::structures::BufferRtvAnonymous1 { first_element: 0x4b4a4948_u32, element_offset: 0x4b4a4948_u32 }, anonymous2: direct3d_11::structures::BufferRtvAnonymous2 { num_elements: 0x4f4e4d4c_u32, element_width: 0x4f4e4d4c_u32 } }, texture_1d: direct3d_11::structures::Tex1DRtv { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_11::structures::Tex2DRtv { mip_slice: 0x4b4a4948_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_11::structures::Tex3DRtv { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } })); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+    });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
     }
@@ -27495,8 +27691,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         answers.start_call(&call_label);
         driven.attempt(|| {
+        let mut drawn = KnownValues::new();
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
-        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
+        failure_is_negative({ let answer = { let answer = direct3d_11::Device::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, Some(&direct3d_11::structures::DepthStencilViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_11::enumerations::D3D11_DSV_DIMENSION_TEXTURE1D, flags: drawn.draw::<u32>(), anonymous: direct3d_11::structures::DepthStencilViewDescAnonymous { texture_1d: direct3d_11::structures::Tex1DDsv { mip_slice: 0x5251504f_u32 }, texture_1d_array: direct3d_11::structures::Tex1DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2d: direct3d_11::structures::Tex2DDsv { mip_slice: 0x5251504f_u32 }, texture_2d_array: direct3d_11::structures::Tex2DArrayDsv { mip_slice: 0x5251504f_u32, first_array_slice: 0x56555453_u32, array_size: 0x5a595857_u32 }, texture_2dms: direct3d_11::structures::Tex2DmsDsv { unused_field_nothing_to_define: 0x5251504f_u32 }, texture_2dms_array: direct3d_11::structures::Tex2DmsArrayDsv { first_array_slice: 0x5251504f_u32, array_size: 0x56555453_u32 } } })); answers.every(format!("{call_label} -> {}", match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -28468,16 +28665,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k14.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::Device::check_feature_support(
                         this,
                         direct3d_11::enumerations::D3D11_FEATURE_DOUBLES,
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent1,
+                            memory_writer: &mut lent1_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -28490,7 +28687,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_DEVICE_CHECK_FEATURE_SUPPORT,
-                    &lying,
+                    &lent1,
                 );
                 answer
             })
@@ -28513,8 +28710,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k14.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::Device::get_private_data(
                     this,
@@ -28525,8 +28722,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -29102,8 +29299,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k14.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -29114,8 +29311,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -29814,15 +30011,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k14.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -30275,8 +30472,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             }) else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             answered({
                 let answer = direct3d_11::DeviceContext2::update_tiles(
                     this,
@@ -30295,8 +30492,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         depth: drawn.draw::<u16>(),
                     },
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent2,
+                        memory_writer: &mut lent2_writer,
                     },
                     drawn.draw::<u32>(),
                 );
@@ -30851,10 +31048,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         1_u32,
                         Some(&direct3d_11::structures::Box {
                             left: 1_u32,
-                            top: 0_u32,
+                            top: 1_u32,
                             front: 0_u32,
                             right: 2_u32,
-                            bottom: 1_u32,
+                            bottom: 2_u32,
                             back: 1_u32,
                         }),
                         &[9_u8, 8_u8, 7_u8, 6_u8],
@@ -33168,16 +33365,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             }) else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::DeviceContext::get_data(
                         this,
                         v1,
                         Some(component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent2,
+                            memory_writer: &mut lent2_writer,
                         }),
                         drawn.draw::<u32>(),
                     );
@@ -33189,7 +33386,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_DATA,
                     format!("{:?}", &answer)
                 ));
-                answers.bytes(direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_DATA, &lying);
+                answers.bytes(direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_DATA, &lent2);
                 answer
             })
         });
@@ -34126,10 +34323,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         1_u32,
                         Some(&direct3d_11::structures::Box {
                             left: 1_u32,
-                            top: 0_u32,
+                            top: 1_u32,
                             front: 0_u32,
                             right: 2_u32,
-                            bottom: 1_u32,
+                            bottom: 2_u32,
                             back: 1_u32,
                         }),
                         &[9_u8, 8_u8, 7_u8, 6_u8],
@@ -37554,8 +37751,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -37566,8 +37763,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -38051,15 +38248,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k15.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -38143,8 +38340,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k16.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -38155,8 +38352,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -38407,15 +38604,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k16.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -38600,8 +38797,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k17.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -38612,8 +38809,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -38864,15 +39061,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k17.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -38956,8 +39153,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k18.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -38968,8 +39165,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -39220,15 +39417,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k18.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -39312,8 +39509,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k19.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -39324,8 +39521,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -39576,15 +39773,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k19.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -39692,15 +39889,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::InfoQueue::get_message(
                     this,
                     drawn.draw::<u64>(),
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -39887,14 +40084,14 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::InfoQueue::get_storage_filter(
                     this,
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -40109,14 +40306,14 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::InfoQueue::get_retrieval_filter(
                     this,
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -40610,15 +40807,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k20.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -40702,8 +40899,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k21.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -40714,8 +40911,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -40966,15 +41163,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k21.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -41115,15 +41312,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k22.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -41207,8 +41404,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k23.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -41219,8 +41416,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -41471,15 +41668,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k23.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -41607,8 +41804,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k24.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -41619,8 +41816,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -41871,15 +42068,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k24.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -42039,8 +42236,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k25.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -42051,8 +42248,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -42303,15 +42500,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k25.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -42491,8 +42688,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k26.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -42503,8 +42700,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -42755,15 +42952,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k26.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -42843,15 +43040,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k27.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -42930,15 +43127,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k28.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -43114,8 +43311,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k29.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -43126,8 +43323,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -43378,15 +43575,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k29.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -43502,8 +43699,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k30.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -43514,8 +43711,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -43766,15 +43963,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k30.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -43950,8 +44147,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k31.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -43962,8 +44159,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -44214,15 +44411,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k31.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -44545,15 +44742,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k32.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -44787,15 +44984,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k33.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -44892,15 +45089,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k34.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -45093,8 +45290,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k35.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -45105,8 +45302,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -45481,8 +45678,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k35.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -45493,8 +45690,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -45772,15 +45969,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k35.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -46005,8 +46202,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k36.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -46017,8 +46214,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -46393,8 +46590,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k36.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -46405,8 +46602,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -46803,7 +47000,6 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         answers.start_call(&call_label);
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
             let Some(this) = o.k36.as_ref() else {
                 return Default::default();
             };
@@ -46811,12 +47007,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 let answer = {
                     let answer = directx_graphics_infrastructure::Surface2::get_resource(
                         this,
-                        &component_object_model::structures::Guid {
-                            data1: drawn.draw::<u32>(),
-                            data2: drawn.draw::<u16>(),
-                            data3: drawn.draw::<u16>(),
-                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
-                        },
+                        &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
                         "{call_label} -> {}",
@@ -46862,15 +47053,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k36.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -47095,8 +47286,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k37.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -47107,8 +47298,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -47483,8 +47674,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k37.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -47495,8 +47686,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -47774,15 +47965,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k37.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -48002,15 +48193,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k38.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -48186,8 +48377,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k39.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -48198,8 +48389,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -48450,15 +48641,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k39.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -48542,8 +48733,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k40.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -48554,8 +48745,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -48806,15 +48997,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k40.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -49005,9 +49196,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k45.as_ref() else { return Default::default(); };
-        let mut lying = bytes();
-        let mut lying_writer = MemoryWriter::new();
-        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_get_output_hdr_meta_data(this, v1, Some(component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer })); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, &lying); answer })
+        let mut lent2 = bytes();
+        let mut lent2_writer = MemoryWriter::new();
+        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_get_output_hdr_meta_data(this, v1, Some(component_object_model::structures::HeldBytesMut { bytes: &mut lent2, memory_writer: &mut lent2_writer })); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA, &lent2); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -49067,9 +49258,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let mut drawn = KnownValues::new();
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k45.as_ref() else { return Default::default(); };
-        let mut lying = bytes();
-        let mut lying_writer = MemoryWriter::new();
-        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_get_stream_hdr_meta_data(this, v1, drawn.draw::<u32>(), Some(component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer })); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, &lying); answer })
+        let mut lent2 = bytes();
+        let mut lent2_writer = MemoryWriter::new();
+        answered({ let answer = { let answer = direct3d_11::VideoContext2::video_processor_get_stream_hdr_meta_data(this, v1, drawn.draw::<u32>(), Some(component_object_model::structures::HeldBytesMut { bytes: &mut lent2, memory_writer: &mut lent2_writer })); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA, &lent2); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -49442,16 +49633,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v1) = o.k42.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::VideoContext::get_decoder_buffer(
                     this,
                     v1,
                     direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_MACROBLOCK_CONTROL,
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent2,
+                        memory_writer: &mut lent2_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -49875,8 +50066,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v1) = o.k45.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             answered({
                 let answer = direct3d_11::VideoContext::video_processor_set_output_extension(
                     this,
@@ -49889,8 +50080,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     },
                     drawn.draw::<u32>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent2,
+                        memory_writer: &mut lent2_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -50083,8 +50274,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v1) = o.k45.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::video_processor_get_output_extension(
@@ -50097,8 +50288,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                             data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent2,
+                            memory_writer: &mut lent2_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -50111,7 +50302,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_EXTENSION,
-                    &lying,
+                    &lent2,
                 );
                 answer
             })
@@ -50557,8 +50748,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v1) = o.k45.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             answered({
                 let answer = direct3d_11::VideoContext::video_processor_set_stream_extension(
                     this,
@@ -50572,8 +50763,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     },
                     drawn.draw::<u32>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent2,
+                        memory_writer: &mut lent2_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -50999,8 +51190,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v1) = o.k45.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::video_processor_get_stream_extension(
@@ -51014,8 +51205,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                             data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                         },
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent2,
+                            memory_writer: &mut lent2_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -51028,7 +51219,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_EXTENSION,
-                    &lying,
+                    &lent2,
                 );
                 answer
             })
@@ -51101,16 +51292,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v1) = o.k10.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::VideoContext::negotiate_crypto_session_key_exchange(
                         this,
                         v1,
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent2,
+                            memory_writer: &mut lent2_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -51123,7 +51314,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE,
-                    &lying,
+                    &lent2,
                 );
                 answer
             })
@@ -51155,8 +51346,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v3) = o.s36.as_ref().or(o.k36.as_ref()) else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent4 = bytes();
+            let mut lent4_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::encryption_blt(
@@ -51165,16 +51356,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         v2,
                         v3,
                         Some(component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent4,
+                            memory_writer: &mut lent4_writer,
                         }),
                     );
                     answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
+                answers.push(format!(
+                    "{} -> nothing",
+                    direct3d_11::names::ID3D11_VIDEO_CONTEXT_ENCRYPTION_BLT
+                ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_ENCRYPTION_BLT,
-                    &lying,
+                    &lent4,
                 );
                 answer
             })
@@ -51207,8 +51402,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v3) = o.s36.as_ref().or(o.k36.as_ref()) else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent4 = bytes();
+            let mut lent4_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::decryption_blt(
@@ -51223,16 +51418,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         }),
                         Some(&[drawn.draw::<u8>()]),
                         Some(component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent4,
+                            memory_writer: &mut lent4_writer,
                         }),
                     );
                     answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
+                answers.push(format!(
+                    "{} -> nothing",
+                    direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT
+                ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
-                    &lying,
+                    &lent4,
                 );
                 answer
             })
@@ -51265,8 +51464,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v3) = o.s36.as_ref().or(o.k36.as_ref()) else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent4 = bytes();
+            let mut lent4_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::decryption_blt(
@@ -51281,16 +51480,20 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         }),
                         None,
                         Some(component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent4,
+                            memory_writer: &mut lent4_writer,
                         }),
                     );
                     answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
+                answers.push(format!(
+                    "{} -> nothing",
+                    direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT
+                ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
-                    &lying,
+                    &lent4,
                 );
                 answer
             })
@@ -51316,24 +51519,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v1) = o.k10.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             answered({
                 let answer = {
                     let answer = direct3d_11::VideoContext::start_session_key_refresh(
                         this,
                         v1,
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent2,
+                            memory_writer: &mut lent2_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> nothing"));
                     answer
                 };
+                answers.push(format!(
+                    "{} -> nothing",
+                    direct3d_11::names::ID3D11_VIDEO_CONTEXT_START_SESSION_KEY_REFRESH
+                ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_START_SESSION_KEY_REFRESH,
-                    &lying,
+                    &lent2,
                 );
                 answer
             })
@@ -51393,16 +51600,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v1) = o.k10.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::VideoContext::get_encryption_blt_key(
                         this,
                         v1,
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent2,
+                            memory_writer: &mut lent2_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -51415,7 +51622,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_GET_ENCRYPTION_BLT_KEY,
-                    &lying,
+                    &lent2,
                 );
                 answer
             })
@@ -51437,9 +51644,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k41.as_ref() else { return Default::default(); };
         let Some(v1) = o.k2.as_ref() else { return Default::default(); };
-        let mut lying = bytes();
-        let mut lying_writer = MemoryWriter::new();
-        failure_is_negative({ let answer = { let answer = direct3d_11::VideoContext::negotiate_authenticated_channel_key_exchange(this, v1, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE, &lying); answer })
+        let mut lent2 = bytes();
+        let mut lent2_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = direct3d_11::VideoContext::negotiate_authenticated_channel_key_exchange(this, v1, component_object_model::structures::HeldBytesMut { bytes: &mut lent2, memory_writer: &mut lent2_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE, &lent2); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -51463,8 +51670,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(v1) = o.k2.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::VideoContext::query_authenticated_channel(
@@ -51472,8 +51679,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         v1,
                         &[drawn.draw::<u8>()],
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent2,
+                            memory_writer: &mut lent2_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -51486,7 +51693,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_QUERY_AUTHENTICATED_CHANNEL,
-                    &lying,
+                    &lent2,
                 );
                 answer
             })
@@ -51671,8 +51878,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k41.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -51683,8 +51890,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -51935,15 +52142,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k41.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -52091,8 +52298,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k42.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -52103,8 +52310,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -52355,15 +52562,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k42.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -52507,8 +52714,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k43.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -52519,8 +52726,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -52771,15 +52978,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k43.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -52822,16 +53029,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k44.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = direct3d_11::VideoDevice2::check_feature_support(
                         this,
-                        direct3d_11::enumerations::D3D11_FEATURE_VIDEO_DECODER_HISTOGRAM,
+                        direct3d_11::enumerations::FeatureVideo(1),
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent1,
+                            memory_writer: &mut lent1_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -52844,7 +53051,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_DEVICE2_CHECK_FEATURE_SUPPORT,
-                    &lying,
+                    &lent1,
                 );
                 answer
             })
@@ -52866,9 +53073,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         driven.attempt(|| {
         let Some(this) = o.k44.as_ref() else { return Default::default(); };
         let Some(v1) = o.k10.as_ref() else { return Default::default(); };
-        let mut lying = bytes();
-        let mut lying_writer = MemoryWriter::new();
-        failure_is_negative({ let answer = { let answer = direct3d_11::VideoDevice2::negotiate_crypto_session_key_exchange_mt(this, v1, direct3d_11::enumerations::D3D11_CRYPTO_SESSION_KEY_EXCHANGE_FLAG_NONE, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT, &lying); answer })
+        let mut lent2 = bytes();
+        let mut lent2_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = direct3d_11::VideoDevice2::negotiate_crypto_session_key_exchange_mt(this, v1, direct3d_11::enumerations::CryptoSessionKeyExchangeFlags(1), component_object_model::structures::HeldBytesMut { bytes: &mut lent2, memory_writer: &mut lent2_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT, format!("{:?}", &answer))); answers.bytes(direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT, &lent2); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -53897,15 +54104,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k44.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -54053,8 +54260,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k45.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -54065,8 +54272,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -54317,15 +54524,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k45.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -54544,8 +54751,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k46.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -54556,8 +54763,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -54808,15 +55015,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k46.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -54960,8 +55167,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k47.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -54972,8 +55179,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -55224,15 +55431,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k47.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -55376,8 +55583,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k48.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -55388,8 +55595,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -55640,15 +55847,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k48.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -55732,8 +55939,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k49.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_11::DeviceChild::get_private_data(
                     this,
@@ -55744,8 +55951,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -55996,15 +56203,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k49.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -56182,15 +56389,15 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k50.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = direct3d_common::DestructionNotifier::register_destruction_callback(
                     this,
                     drawn.draw::<usize>(),
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     },
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -56669,8 +56876,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k61.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -56681,8 +56888,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -57806,8 +58013,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k64.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -57818,8 +58025,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -57991,16 +58198,16 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k66.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = {
                     let answer = directx_graphics_infrastructure::Factory5::check_feature_support(
                         this,
                         directx_graphics_infrastructure::enumerations::Feature(1),
                         component_object_model::structures::HeldBytesMut {
-                            bytes: &mut lying,
-                            memory_writer: &mut lying_writer,
+                            bytes: &mut lent1,
+                            memory_writer: &mut lent1_writer,
                         },
                     );
                     answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -58013,7 +58220,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 ));
                 answers.bytes(
                     directx_graphics_infrastructure::names::IDXGI_FACTORY5_CHECK_FEATURE_SUPPORT,
-                    &lying,
+                    &lent1,
                 );
                 answer
             })
@@ -58742,8 +58949,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k66.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -58754,8 +58961,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -58915,8 +59122,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k68.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::InfoQueue::get_message(
                     this,
@@ -58928,8 +59135,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     },
                     drawn.draw::<u64>(),
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -59068,8 +59275,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k68.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::InfoQueue::get_storage_filter(
                     this,
@@ -59080,8 +59287,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -59295,8 +59502,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k68.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::InfoQueue::get_retrieval_filter(
                     this,
@@ -59307,8 +59514,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -60022,8 +60229,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k69.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -60034,8 +60241,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -60938,8 +61145,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k70.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -60950,8 +61157,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -61068,9 +61275,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return Default::default(); };
-        let mut lying = bytes();
-        let mut lying_writer = MemoryWriter::new();
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, &lying); answer })
+        let mut lent1 = bytes();
+        let mut lent1_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut lent1, memory_writer: &mut lent1_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_DIRTY_RECTS, &lent1); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -61088,9 +61295,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return Default::default(); };
-        let mut lying = bytes();
-        let mut lying_writer = MemoryWriter::new();
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, &lying); answer })
+        let mut lent1 = bytes();
+        let mut lent1_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(this, component_object_model::structures::HeldBytesMut { bytes: &mut lent1, memory_writer: &mut lent1_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_MOVE_RECTS, &lent1); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -61104,9 +61311,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         answers.start_call(&call_label);
         driven.attempt(|| {
         let Some(this) = o.k71.as_ref() else { return Default::default(); };
-        let mut lying = bytes();
-        let mut lying_writer = MemoryWriter::new();
-        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(this, component_object_model::structures::HeldBytesMut { bytes: &mut lying, memory_writer: &mut lying_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, &lying); answer })
+        let mut lent1 = bytes();
+        let mut lent1_writer = MemoryWriter::new();
+        failure_is_negative({ let answer = { let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(this, component_object_model::structures::HeldBytesMut { bytes: &mut lent1, memory_writer: &mut lent1_writer }); answers.every(format!("{call_label} -> {}", format!("{:?}", &answer))); answer }; answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, format!("{:?}", &answer))); answers.bytes(directx_graphics_infrastructure::names::IDXGI_OUTPUT_DUPLICATION_GET_FRAME_POINTER_SHAPE, &lent1); answer })
     });
         answers.not_called_since(noted, &call_label);
         answers.every_not_called_since(every, &call_label, driven.panicked > panics);
@@ -61331,8 +61538,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k71.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -61343,8 +61550,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -61746,8 +61953,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k72.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -61758,8 +61965,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -61824,7 +62031,6 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let panics = driven.panicked;
         answers.start_call(&call_label);
         driven.attempt(|| {
-            let mut drawn = KnownValues::new();
             let Some(this) = o.k73.as_ref() else {
                 return Default::default();
             };
@@ -61832,12 +62038,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 let answer = {
                     let answer = directx_graphics_infrastructure::Surface2::get_resource(
                         this,
-                        &component_object_model::structures::Guid {
-                            data1: drawn.draw::<u32>(),
-                            data2: drawn.draw::<u16>(),
-                            data3: drawn.draw::<u16>(),
-                            data4: core::array::from_fn(|_| drawn.draw::<u8>()),
-                        },
+                        &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
                     );
                     answers.every(format!(
                         "{call_label} -> {}",
@@ -62173,8 +62374,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k73.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -62185,8 +62386,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -62998,7 +63199,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             failure_is_negative({
                 let answer = {
                     let answer =
-                        directx_graphics_infrastructure::SwapChain::get_buffer(this, 0_u32);
+                        directx_graphics_infrastructure::SwapChain::get_buffer(this, 1_u32);
                     answers.every(format!(
                         "{call_label} -> {}",
                         match &answer {
@@ -63457,8 +63658,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             let Some(this) = o.k74.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent1 = bytes();
+            let mut lent1_writer = MemoryWriter::new();
             failure_is_negative({
                 let answer = directx_graphics_infrastructure::Object::get_private_data(
                     this,
@@ -63469,8 +63670,8 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                         data4: core::array::from_fn(|_| drawn.draw::<u8>()),
                     },
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent1,
+                        memory_writer: &mut lent1_writer,
                     }),
                 );
                 answers.every(format!("{call_label} -> {}", format!("{:?}", &answer)));
@@ -68603,8 +68804,8 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
             let Some(v3) = o.s36.as_ref().or(o.k36.as_ref()) else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent4 = bytes();
+            let mut lent4_writer = MemoryWriter::new();
             let _ = {
                 let answer = direct3d_11::VideoContext::decryption_blt(
                     this,
@@ -68618,13 +68819,17 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                     }),
                     Some(&(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..]),
                     Some(component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent4,
+                        memory_writer: &mut lent4_writer,
                     }),
                 );
+                answers.push(format!(
+                    "{} -> nothing",
+                    direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT
+                ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
-                    &lying,
+                    &lent4,
                 );
                 answer
             };
@@ -68652,16 +68857,16 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
             let Some(v1) = o.k2.as_ref() else {
                 return Default::default();
             };
-            let mut lying = bytes();
-            let mut lying_writer = MemoryWriter::new();
+            let mut lent2 = bytes();
+            let mut lent2_writer = MemoryWriter::new();
             let _ = {
                 let answer = direct3d_11::VideoContext::query_authenticated_channel(
                     this,
                     v1,
                     &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
                     component_object_model::structures::HeldBytesMut {
-                        bytes: &mut lying,
-                        memory_writer: &mut lying_writer,
+                        bytes: &mut lent2,
+                        memory_writer: &mut lent2_writer,
                     },
                 );
                 answers.push(format!(
@@ -68671,7 +68876,7 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
                 ));
                 answers.bytes(
                     direct3d_11::names::ID3D11_VIDEO_CONTEXT_QUERY_AUTHENTICATED_CHANNEL,
-                    &lying,
+                    &lent2,
                 );
                 answer
             };
@@ -69073,13 +69278,546 @@ fn drive_limits<A: direct3d_11::Direct3D11>(
             ),
         );
     }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k61.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
+                    },
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
+    }
+    // IDXGIDevice::CreateSurface count NumSurfaces
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k64.as_ref() else { return Default::default(); };
+        let _ = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: drawn.draw::<u32>(), height: drawn.draw::<u32>(), format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: drawn.draw::<u32>(), quality: drawn.draw::<u32>() } }, at_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(drawn.draw()) })); answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, match &answer { Ok(v0) => ok(list(v0.iter().map(|v00| match v00 { Some(v000) => some(AN_OBJECT.to_string()), None => NONE.to_string() }).collect())), Err(v0) => err(v0.0) })); answer };
+        true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
+                "count NumSurfaces",
+            ),
+        );
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k64.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
+                    },
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k66.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
+                    },
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k69.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
+                    },
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
+    }
+    // IDXGIOutput5::DuplicateOutput1 count SupportedFormatsCount
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return Default::default(); };
+        let _ = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, drawn.draw::<u32>(), &(0..at).map(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS).collect::<Vec<_>>()[..]); answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, match &answer { Ok(v0) => ok(AN_OBJECT.to_string()), Err(v0) => err(v0.0) })); answer };
+        true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
+                "count SupportedFormatsCount",
+            ),
+        );
+    }
+    // IDXGIOutput1::GetDisplayModeList1 count pNumModes
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        lists(Some(at_u32));
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
+        let _ = { let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1, format!("{:?}", &answer))); answer };
+        true
+        });
+        lists(None);
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
+                "count pNumModes",
+            ),
+        );
+    }
+    // IDXGIOutput::GetDisplayModeList count pNumModes
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        lists(Some(at_u32));
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k70.as_ref() else { return Default::default(); };
+        let _ = { let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.push(format!("{} -> {}", directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST, format!("{:?}", &answer))); answer };
+        true
+        });
+        lists(None);
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
+                "count pNumModes",
+            ),
+        );
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k70.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
+                    },
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k71.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
+                    },
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k72.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
+                    },
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k73.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
+                    },
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
+    }
+    // IDXGISwapChain4::SetHDRMetaData count Size
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k74.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(
+                    this,
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
+                    Some(&(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
+                "count Size",
+            ),
+        );
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let mut drawn = KnownValues::new();
+            let Some(this) = o.k74.as_ref() else {
+                return Default::default();
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: drawn.draw::<u32>(),
+                        data2: drawn.draw::<u16>(),
+                        data3: drawn.draw::<u16>(),
+                        data4: core::array::from_fn(|_| drawn.draw::<u8>()),
+                    },
+                    &(0..at).map(|_| drawn.draw::<u8>()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
+                "count DataSize",
+            ),
+        );
+    }
+    // D3D11CreateDevice range FeatureLevels
+    {
+        let at: usize = (1 << 4) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let _ = {
+                let answer = direct3d_11::Direct3D11::create_device(
+                    &o.api,
+                    None,
+                    direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE,
+                    component_object_model::structures::Hmodule::default(),
+                    direct3d_11::enumerations::D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    &(0..at)
+                        .map(|_| direct3d_common::enumerations::D3D_FEATURE_LEVEL_11_0)
+                        .collect::<Vec<_>>()[..],
+                    direct3d_11::constants::D3D11_SDK_VERSION,
+                );
+                answers.push(format!(
+                    "{} -> {}",
+                    direct3d_11::names::D3D11_CREATE_DEVICE,
+                    match &answer {
+                        Ok(v0) => ok({
+                            let (v0t0, v0t1, v0t2) = v0;
+                            tuple(vec![
+                                AN_OBJECT.to_string(),
+                                format!("{:?}", v0t1),
+                                AN_OBJECT.to_string(),
+                            ])
+                        }),
+                        Err(v0) => err(v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                direct3d_11::names::D3D11_CREATE_DEVICE,
+                "range FeatureLevels",
+            ),
+        );
+    }
+    // D3D11CreateDeviceAndSwapChain range FeatureLevels
+    {
+        let at: usize = (1 << 4) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let mut drawn = KnownValues::new();
+        let _ = { let answer = direct3d_11::Direct3D11::create_device_and_swap_chain(&o.api, o.k61.as_ref(), direct3d_common::enumerations::D3D_DRIVER_TYPE_HARDWARE, component_object_model::structures::Hmodule(0), direct3d_11::enumerations::D3D11_CREATE_DEVICE_SWITCH_TO_REF, &(0..at).map(|_| direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC).collect::<Vec<_>>()[..], drawn.draw::<u32>(), Some(&directx_graphics_infrastructure::structures::SwapChainDesc { buffer_desc: directx_graphics_infrastructure::structures::ModeDesc { width: 64_u32, height: 32_u32, refresh_rate: directx_graphics_infrastructure::structures::Rational { numerator: 60_u32, denominator: 1_u32 }, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, scanline_ordering: directx_graphics_infrastructure::enumerations::ModeScanlineOrder(1), scaling: directx_graphics_infrastructure::enumerations::ModeScaling(1) }, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 2_u32 }, buffer_usage: directx_graphics_infrastructure::enumerations::Usage(32), buffer_count: 2_u32, output_window: component_object_model::structures::Hwnd(29), windowed: true, swap_effect: directx_graphics_infrastructure::enumerations::SwapEffect(3), flags: 2_u32 })); answers.push(format!("{} -> {}", direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN, match &answer { Ok(v0) => ok({ let (v0t0, v0t1, v0t2, v0t3) = v0; tuple(vec![AN_OBJECT.to_string(), AN_OBJECT.to_string(), format!("{:?}", v0t2), AN_OBJECT.to_string()]) }), Err(v0) => err(v0.0) })); answer };
+        true
+        });
+        answers.not_called_since(
+            noted,
+            &limit_label(
+                direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
+                "range FeatureLevels",
+            ),
+        );
+    }
     driven
 }
 
 /// The limit drive's calls, in its order: the method and what is limited (its label is the two, `limit_label`), and
 /// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation
 /// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).
-const LIMITS: [checks::Limit<'static>; 142] = [
+const LIMITS: [checks::Limit<'static>; 158] = [
     (
         direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         "count DataSize",
@@ -69863,7 +70601,7 @@ const LIMITS: [checks::Limit<'static>; 142] = [
     (
         direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
         "count ContentKeySize",
-        None,
+        Some("nothing"),
         false,
     ),
     (
@@ -69932,102 +70670,101 @@ const LIMITS: [checks::Limit<'static>; 142] = [
         Some("Err(HResult(-2147024809))"),
         false,
     ),
-];
-
-/// The counts a glue limits that the limit drive does not reach: each by its method, then what is limited and why (the C
-/// caller's limit sweep reaches the serving glue's).
-pub const LIMITS_NOT_DRIVEN: [(&str, &str); 23] = [
-    (
-        directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
-        "count NumResources: answered by a glue, not compared",
-    ),
-    (
-        directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
-        "count NumResources: no argument of the trait carries it",
-    ),
-    (
-        directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
-        "count NumResources: answered by a glue, not compared",
-    ),
-    (
-        directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
-        "count NumResources: no argument of the trait carries it",
-    ),
-    (
-        direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_VIEW1,
-        "count NumRects: answered by a glue, not compared",
-    ),
     (
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        "count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
-    ),
-    (
-        directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
-        "count NumResources: an object of directx-graphics-infrastructure's, whose suite drives it",
-    ),
-    (
-        directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
-        "count NumResources: an object of directx-graphics-infrastructure's, whose suite drives it",
-    ),
-    (
-        directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
-        "count NumResources: an object of directx-graphics-infrastructure's, whose suite drives it",
-    ),
-    (
-        directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
-        "count NumResources: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count DataSize",
+        Some("Err(HResult(-2147024809))"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
-        "count NumSurfaces: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count NumSurfaces",
+        Some("Err(0x80070057)"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        "count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count DataSize",
+        Some("Err(HResult(-2147024809))"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        "count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count DataSize",
+        Some("Err(HResult(-2147024809))"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        "count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count DataSize",
+        Some("Err(HResult(-2147024809))"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1,
-        "count SupportedFormatsCount: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count SupportedFormatsCount",
+        Some("Err(0x80070057)"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1,
-        "count pNumModes: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count pNumModes",
+        Some("Err(HResult(-2147024809))"),
+        true,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OUTPUT_GET_DISPLAY_MODE_LIST,
-        "count pNumModes: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count pNumModes",
+        Some("Err(HResult(-2147024809))"),
+        true,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        "count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count DataSize",
+        Some("Err(HResult(-2147024809))"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        "count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count DataSize",
+        Some("Err(HResult(-2147024809))"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        "count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count DataSize",
+        Some("Err(HResult(-2147024809))"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        "count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count DataSize",
+        Some("Err(HResult(-2147024809))"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA,
-        "count Size: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count Size",
+        Some("Err(HResult(-2147024809))"),
+        false,
     ),
     (
         directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
-        "count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+        "count DataSize",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        direct3d_11::names::D3D11_CREATE_DEVICE,
+        "range FeatureLevels",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN,
+        "range FeatureLevels",
+        Some("Err(0x80070057)"),
+        false,
     ),
 ];
 
@@ -70061,14 +70798,16 @@ pub fn every_limit_holds_through_both_glues<
     logged: fn() -> usize,
     since: fn(usize) -> Vec<String>,
     lists: fn(Option<u32>),
+    extra: &[(&str, &str)],
 ) {
-    let (wanted, got, past) = limit_lines(&api, reference(), logged, since, lists);
+    let wanted = limits_received_of(reference(), false, logged, since, lists);
+    let [got, past] =
+        [false, true].map(|past| limits_through(api(), past, (logged, since), lists, extra));
     let report = compare_limits(&wanted, &got, &past, &LIMITS);
     println!(
-        "LIMITS direct3d-11: {} counts a glue limits driven through both glues ({} lines), {} not driven; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
+        "LIMITS direct3d-11: {} counts a glue limits driven through both glues ({} lines); differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
         LIMITS.len(),
         report.lengths.0,
-        LIMITS_NOT_DRIVEN.len(),
         report.differing.len(),
         report.unreached.len(),
         report.wrong_past.len()
@@ -70082,7 +70821,14 @@ pub fn every_limit_holds_through_both_glues<
     assert_limits_hold(&report);
     // (An API whose suite drives no limit has no comparison to check.)
     if !LIMITS.is_empty() {
-        a_changed_argument_at_the_limit_is_reported(&api, &reference, logged, since, lists);
+        a_changed_argument_at_the_limit_is_reported(
+            &api,
+            [&wanted, &got, &past],
+            logged,
+            since,
+            lists,
+            extra,
+        );
         a_changed_line_of_the_limit_drive_is_reported(&wanted, &got, &past);
     }
 }
@@ -70124,19 +70870,19 @@ fn limit_labels() -> Vec<String> {
         .collect()
 }
 
-/// Runs the limit drive on `reference` directly, then through both glues (`api`) at each limit and one past it: the
-/// lines of each, in that order, for `compare_limits`.
-fn limit_lines<A: direct3d_11::Direct3D11, R: direct3d_11::Direct3D11>(
-    api: impl Fn() -> A,
-    reference: R,
-    logged: fn() -> usize,
-    since: fn(usize) -> Vec<String>,
+/// Returns the lines of the limit drive through both glues (`api`), at each limit or one past it (`past`), less the calls the
+/// calling glue makes of its own (`extra`).
+fn limits_through<A: direct3d_11::Direct3D11>(
+    api: A,
+    past: bool,
+    (logged, since): (fn() -> usize, fn(usize) -> Vec<String>),
     lists: fn(Option<u32>),
-) -> (Vec<String>, Vec<String>, Vec<String>) {
-    let wanted = limits_received_of(reference, false, logged, since, lists);
-    let got = limits_received_of(api(), false, logged, since, lists);
-    let past = limits_received_of(api(), true, logged, since, lists);
-    (wanted, got, past)
+    extra: &[(&str, &str)],
+) -> Vec<String> {
+    limits_received_of(api, past, logged, since, lists)
+        .iter()
+        .map(|line| without_extra(line, limit_line_place(line), extra))
+        .collect()
 }
 
 /// How `changed_since` changes the lines it reads now.
@@ -70168,18 +70914,17 @@ fn changed_since(from: usize) -> Vec<String> {
 
 /// Checks that the limit comparison reports each change of what the implementation received through both glues.
 ///
+/// `wanted`, `got` and `past` are the lines the glues held: made directly, through both glues at each limit and one past it.
 /// Every line changed at the limit (a digit, then a character added) makes every call differ and nothing else; every
 /// line under no method's place, or under a longer method's name, also leaves every call unreached; a line added one
 /// past the limit makes every call not asked how many first reach the implementation. Each change fails the assertion.
-fn a_changed_argument_at_the_limit_is_reported<
-    A: direct3d_11::Direct3D11,
-    R: direct3d_11::Direct3D11,
->(
+fn a_changed_argument_at_the_limit_is_reported<A: direct3d_11::Direct3D11>(
     api: impl Fn() -> A,
-    reference: impl Fn() -> R,
+    [wanted, got, past]: [&[String]; 3],
     logged: fn() -> usize,
     since: fn(usize) -> Vec<String>,
     lists: fn(Option<u32>),
+    extra: &[(&str, &str)],
 ) {
     *UNCHANGED_SINCE
         .lock()
@@ -70196,77 +70941,46 @@ fn a_changed_argument_at_the_limit_is_reported<
         })
         .collect();
     let none = Vec::<String>::new();
-    // Each case: the change at the limit, the change one past it, and the labels differing, unreached and wrong past it.
+    assert!(!every.is_empty(), "the limit drive makes no call");
+    // Each case: the change, whether it is made one past the limit, and the labels differing, unreached and wrong past it.
     let cases = [
-        (
-            Change::DigitChanged,
-            Change::Unchanged,
-            &every,
-            &none,
-            &none,
-        ),
-        (
-            Change::CharacterAdded,
-            Change::Unchanged,
-            &every,
-            &none,
-            &none,
-        ),
-        (
-            Change::PlaceRenamed,
-            Change::Unchanged,
-            &every,
-            &every,
-            &none,
-        ),
-        (
-            Change::PlaceLengthened,
-            Change::Unchanged,
-            &every,
-            &every,
-            &none,
-        ),
-        (Change::Unchanged, Change::LineAdded, &none, &none, &unasked),
+        (Change::DigitChanged, false, &every, &none, &none),
+        (Change::CharacterAdded, false, &every, &none, &none),
+        (Change::PlaceRenamed, false, &every, &every, &none),
+        (Change::PlaceLengthened, false, &every, &every, &none),
+        (Change::LineAdded, true, &none, &none, &unasked),
     ];
-    for (at_limit, one_past, differing, unreached, wrong_past) in cases {
+    for (change, one_past, differing, unreached, wrong_past) in cases {
+        change_to(change);
+        let lines = limits_through(api(), one_past, (logged, changed_since), lists, extra);
         change_to(Change::Unchanged);
-        let runs = std::sync::atomic::AtomicBool::new(false);
-        let (wanted, got, past) = limit_lines(
-            || {
-                let past = runs.swap(true, std::sync::atomic::Ordering::SeqCst);
-                change_to(if past { one_past } else { at_limit });
-                api()
-            },
-            reference(),
-            logged,
-            changed_since,
-            lists,
-        );
-        change_to(Change::Unchanged);
-        let report = compare_limits(&wanted, &got, &past, &LIMITS);
+        let report = if one_past {
+            compare_limits(wanted, got, &lines, &LIMITS)
+        } else {
+            compare_limits(wanted, &lines, past, &LIMITS)
+        };
         println!(
-            "LIMIT CHANGE {at_limit:?} then {one_past:?}: {} calls, {} differing, {} unreached, {} wrong past the limit",
+            "LIMIT CHANGE {change:?}, one past the limit {one_past}: {} calls, {} differing, {} unreached, {} wrong past the limit",
             every.len(),
             report.differing_labels.len(),
             report.unreached.len(),
             report.wrong_past.len()
         );
-        assert!(!every.is_empty(), "the limit drive makes no call");
         assert_eq!(
             &report.differing_labels, differing,
-            "changed {at_limit:?} at the limit, the calls reported differing"
+            "changed {change:?}, the calls reported differing"
         );
         assert_eq!(
             &report.unreached, unreached,
-            "changed {at_limit:?} at the limit, the calls reported unreached"
+            "changed {change:?}, the calls reported unreached"
         );
         assert_eq!(
             &report.wrong_past, wrong_past,
-            "changed {one_past:?} past the limit, the calls reported wrong"
+            "changed {change:?}, the calls reported wrong past the limit"
         );
         assert_limits_fail(
             &report,
-            &format!("{at_limit:?} at the limit and {one_past:?} past it"),
+            &format!("{change:?}, one past the limit {one_past}"),
         );
     }
     *UNCHANGED_SINCE
@@ -70498,7 +71212,7 @@ fn a_misplaced_call_is_reported<R: direct3d_11::Direct3D11>(
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 /// The number of counts a glue limits, of methods the suite calls, that its limit drive drives.
-pub const LIMITS_DRIVEN: usize = 142;
+pub const LIMITS_DRIVEN: usize = 158;
 
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
 const CALLS: usize = 1100;
@@ -70540,6 +71254,283 @@ pub fn every_answer_of<A: direct3d_11::Direct3D11>(api: A) -> Vec<String> {
     let answers = Answers::default();
     drive(&o, &answers);
     answers.every_lines()
+}
+
+/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name: a second is passed where a call
+/// names two of one kind.
+pub fn objects_made_of<A: direct3d_11::Direct3D11>(api: A) -> Vec<(&'static str, usize)> {
+    let mut o = Objects::new(api);
+    make_all(&mut o);
+    vec![
+        (
+            direct3d_common::names::BLOB_KIND,
+            usize::from(o.k0.is_some()) + usize::from(o.s0.is_some()),
+        ),
+        (
+            direct3d_common::names::DESTRUCTION_NOTIFIER_KIND,
+            usize::from(o.k1.is_some()) + usize::from(o.s1.is_some()),
+        ),
+        (
+            direct3d_11::names::AUTHENTICATED_CHANNEL_KIND,
+            usize::from(o.k2.is_some()) + usize::from(o.s2.is_some()),
+        ),
+        (
+            direct3d_11::names::BLEND_STATE_KIND,
+            usize::from(o.k3.is_some()) + usize::from(o.s3.is_some()),
+        ),
+        (
+            direct3d_11::names::BUFFER_KIND,
+            usize::from(o.k4.is_some()) + usize::from(o.s4.is_some()),
+        ),
+        (
+            direct3d_11::names::CLASS_INSTANCE_KIND,
+            usize::from(o.k5.is_some()) + usize::from(o.s5.is_some()),
+        ),
+        (
+            direct3d_11::names::CLASS_LINKAGE_KIND,
+            usize::from(o.k6.is_some()) + usize::from(o.s6.is_some()),
+        ),
+        (
+            direct3d_11::names::COMMAND_LIST_KIND,
+            usize::from(o.k7.is_some()) + usize::from(o.s7.is_some()),
+        ),
+        (
+            direct3d_11::names::COMPUTE_SHADER_KIND,
+            usize::from(o.k8.is_some()) + usize::from(o.s8.is_some()),
+        ),
+        (
+            direct3d_11::names::COUNTER_KIND,
+            usize::from(o.k9.is_some()) + usize::from(o.s9.is_some()),
+        ),
+        (
+            direct3d_11::names::CRYPTO_SESSION_KIND,
+            usize::from(o.k10.is_some()) + usize::from(o.s10.is_some()),
+        ),
+        (
+            direct3d_11::names::DEBUG_KIND,
+            usize::from(o.k11.is_some()) + usize::from(o.s11.is_some()),
+        ),
+        (
+            direct3d_11::names::DEPTH_STENCIL_STATE_KIND,
+            usize::from(o.k12.is_some()) + usize::from(o.s12.is_some()),
+        ),
+        (
+            direct3d_11::names::DEPTH_STENCIL_VIEW_KIND,
+            usize::from(o.k13.is_some()) + usize::from(o.s13.is_some()),
+        ),
+        (
+            direct3d_11::names::DEVICE_KIND,
+            usize::from(o.k14.is_some()) + usize::from(o.s14.is_some()),
+        ),
+        (
+            direct3d_11::names::DEVICE_CONTEXT_KIND,
+            usize::from(o.k15.is_some()) + usize::from(o.s15.is_some()),
+        ),
+        (
+            direct3d_11::names::DOMAIN_SHADER_KIND,
+            usize::from(o.k16.is_some()) + usize::from(o.s16.is_some()),
+        ),
+        (
+            direct3d_11::names::FENCE_KIND,
+            usize::from(o.k17.is_some()) + usize::from(o.s17.is_some()),
+        ),
+        (
+            direct3d_11::names::GEOMETRY_SHADER_KIND,
+            usize::from(o.k18.is_some()) + usize::from(o.s18.is_some()),
+        ),
+        (
+            direct3d_11::names::HULL_SHADER_KIND,
+            usize::from(o.k19.is_some()) + usize::from(o.s19.is_some()),
+        ),
+        (
+            direct3d_11::names::INFO_QUEUE_KIND,
+            usize::from(o.k20.is_some()) + usize::from(o.s20.is_some()),
+        ),
+        (
+            direct3d_11::names::INPUT_LAYOUT_KIND,
+            usize::from(o.k21.is_some()) + usize::from(o.s21.is_some()),
+        ),
+        (
+            direct3d_11::names::MULTITHREAD_KIND,
+            usize::from(o.k22.is_some()) + usize::from(o.s22.is_some()),
+        ),
+        (
+            direct3d_11::names::PIXEL_SHADER_KIND,
+            usize::from(o.k23.is_some()) + usize::from(o.s23.is_some()),
+        ),
+        (
+            direct3d_11::names::PREDICATE_KIND,
+            usize::from(o.k24.is_some()) + usize::from(o.s24.is_some()),
+        ),
+        (
+            direct3d_11::names::QUERY_KIND,
+            usize::from(o.k25.is_some()) + usize::from(o.s25.is_some()),
+        ),
+        (
+            direct3d_11::names::RASTERIZER_STATE_KIND,
+            usize::from(o.k26.is_some()) + usize::from(o.s26.is_some()),
+        ),
+        (
+            direct3d_11::names::REF_DEFAULT_TRACKING_OPTIONS_KIND,
+            usize::from(o.k27.is_some()) + usize::from(o.s27.is_some()),
+        ),
+        (
+            direct3d_11::names::REF_TRACKING_OPTIONS_KIND,
+            usize::from(o.k28.is_some()) + usize::from(o.s28.is_some()),
+        ),
+        (
+            direct3d_11::names::RENDER_TARGET_VIEW_KIND,
+            usize::from(o.k29.is_some()) + usize::from(o.s29.is_some()),
+        ),
+        (
+            direct3d_11::names::SAMPLER_STATE_KIND,
+            usize::from(o.k30.is_some()) + usize::from(o.s30.is_some()),
+        ),
+        (
+            direct3d_11::names::SHADER_RESOURCE_VIEW_KIND,
+            usize::from(o.k31.is_some()) + usize::from(o.s31.is_some()),
+        ),
+        (
+            direct3d_11::names::SHADER_TRACE_KIND,
+            usize::from(o.k32.is_some()) + usize::from(o.s32.is_some()),
+        ),
+        (
+            direct3d_11::names::SHADER_TRACE_FACTORY_KIND,
+            usize::from(o.k33.is_some()) + usize::from(o.s33.is_some()),
+        ),
+        (
+            direct3d_11::names::SWITCH_TO_REF_KIND,
+            usize::from(o.k34.is_some()) + usize::from(o.s34.is_some()),
+        ),
+        (
+            direct3d_11::names::TEXTURE_1D_KIND,
+            usize::from(o.k35.is_some()) + usize::from(o.s35.is_some()),
+        ),
+        (
+            direct3d_11::names::TEXTURE_2D_KIND,
+            usize::from(o.k36.is_some()) + usize::from(o.s36.is_some()),
+        ),
+        (
+            direct3d_11::names::TEXTURE_3D_KIND,
+            usize::from(o.k37.is_some()) + usize::from(o.s37.is_some()),
+        ),
+        (
+            direct3d_11::names::TRACING_DEVICE_KIND,
+            usize::from(o.k38.is_some()) + usize::from(o.s38.is_some()),
+        ),
+        (
+            direct3d_11::names::UNORDERED_ACCESS_VIEW_KIND,
+            usize::from(o.k39.is_some()) + usize::from(o.s39.is_some()),
+        ),
+        (
+            direct3d_11::names::VERTEX_SHADER_KIND,
+            usize::from(o.k40.is_some()) + usize::from(o.s40.is_some()),
+        ),
+        (
+            direct3d_11::names::VIDEO_CONTEXT_KIND,
+            usize::from(o.k41.is_some()) + usize::from(o.s41.is_some()),
+        ),
+        (
+            direct3d_11::names::VIDEO_DECODER_KIND,
+            usize::from(o.k42.is_some()) + usize::from(o.s42.is_some()),
+        ),
+        (
+            direct3d_11::names::VIDEO_DECODER_OUTPUT_VIEW_KIND,
+            usize::from(o.k43.is_some()) + usize::from(o.s43.is_some()),
+        ),
+        (
+            direct3d_11::names::VIDEO_DEVICE_KIND,
+            usize::from(o.k44.is_some()) + usize::from(o.s44.is_some()),
+        ),
+        (
+            direct3d_11::names::VIDEO_PROCESSOR_KIND,
+            usize::from(o.k45.is_some()) + usize::from(o.s45.is_some()),
+        ),
+        (
+            direct3d_11::names::VIDEO_PROCESSOR_ENUMERATOR_KIND,
+            usize::from(o.k46.is_some()) + usize::from(o.s46.is_some()),
+        ),
+        (
+            direct3d_11::names::VIDEO_PROCESSOR_INPUT_VIEW_KIND,
+            usize::from(o.k47.is_some()) + usize::from(o.s47.is_some()),
+        ),
+        (
+            direct3d_11::names::VIDEO_PROCESSOR_OUTPUT_VIEW_KIND,
+            usize::from(o.k48.is_some()) + usize::from(o.s48.is_some()),
+        ),
+        (
+            direct3d_11::names::DEVICE_CONTEXT_STATE_KIND,
+            usize::from(o.k49.is_some()) + usize::from(o.s49.is_some()),
+        ),
+        (
+            direct3d_11::names::USER_DEFINED_ANNOTATION_KIND,
+            usize::from(o.k50.is_some()) + usize::from(o.s50.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::ADAPTER_KIND,
+            usize::from(o.k61.is_some()) + usize::from(o.s61.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::DEBUG_KIND,
+            usize::from(o.k62.is_some()) + usize::from(o.s62.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::DECODE_SWAP_CHAIN_KIND,
+            usize::from(o.k63.is_some()) + usize::from(o.s63.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::DEVICE_KIND,
+            usize::from(o.k64.is_some()) + usize::from(o.s64.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::DISPLAY_CONTROL_KIND,
+            usize::from(o.k65.is_some()) + usize::from(o.s65.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::FACTORY_KIND,
+            usize::from(o.k66.is_some()) + usize::from(o.s66.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::FACTORY_MEDIA_KIND,
+            usize::from(o.k67.is_some()) + usize::from(o.s67.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::INFO_QUEUE_KIND,
+            usize::from(o.k68.is_some()) + usize::from(o.s68.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::KEYED_MUTEX_KIND,
+            usize::from(o.k69.is_some()) + usize::from(o.s69.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::OUTPUT_KIND,
+            usize::from(o.k70.is_some()) + usize::from(o.s70.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::OUTPUT_DUPLICATION_KIND,
+            usize::from(o.k71.is_some()) + usize::from(o.s71.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::RESOURCE_KIND,
+            usize::from(o.k72.is_some()) + usize::from(o.s72.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::SURFACE_KIND,
+            usize::from(o.k73.is_some()) + usize::from(o.s73.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::SWAP_CHAIN_KIND,
+            usize::from(o.k74.is_some()) + usize::from(o.s74.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::SWAP_CHAIN_MEDIA_KIND,
+            usize::from(o.k75.is_some()) + usize::from(o.s75.is_some()),
+        ),
+        (
+            directx_graphics_infrastructure::names::GRAPHICS_ANALYSIS_KIND,
+            usize::from(o.k76.is_some()) + usize::from(o.s76.is_some()),
+        ),
+    ]
 }
 
 /// As `every_answer_of`, with each call checked against the implementation's own logs (`Answers::misplaced_since`).
@@ -70625,6 +71616,11 @@ pub fn every_answer_and_argument_equals_the_reference<
         println!("MISPLACED {label}: {logged}");
     }
     assert_answers_hold(&differing, got.len(), wanted.len());
+    assert_eq!(
+        needless(&got, &wanted, &accepted, refused, extra),
+        Vec::<String>::new(),
+        "src/api.rs names a difference there is not"
+    );
     an_answer_changed_through_both_glues_is_reported(&got, &wanted, refused, extra);
     assert_placed(&misplaced);
     a_misplaced_call_is_reported(reference, logged, since, calls);
@@ -70660,6 +71656,7 @@ macro_rules! tests {
                 $logged,
                 $since,
                 $lists,
+                $extra,
             );
         }
     };

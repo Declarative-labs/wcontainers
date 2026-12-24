@@ -5,6 +5,12 @@
 //! it (checks_tests.rs). One source for every suite.
 
 pub mod arguments;
+mod interfaces;
+pub mod logged;
+pub mod swept;
+pub mod whole;
+
+pub use interfaces::key_of as method_key;
 
 /// What the text of a line of what the implementation received holds after its label.
 pub const RECEIVED: &str = ": the implementation received ";
@@ -37,6 +43,11 @@ pub fn limit_label(place: &str, what: &str) -> String {
 /// Returns the label a line of what the implementation received notes a call under: the text before what it received.
 pub fn limit_line_label(line: &str) -> &str {
     line.split_once(RECEIVED).map_or(line, |(label, _)| label)
+}
+
+/// Returns the method's place of a line the limit drive notes: the first word, whichever kind of line it is.
+pub fn limit_line_place(line: &str) -> &str {
+    line.split(' ').next().unwrap_or(line)
 }
 
 /// The method of a call's label (`Interface::Method on Kind`), or the export a label names alone.
@@ -242,6 +253,39 @@ pub fn compare_received(
     }
     accepted.dedup();
     (differing, accepted)
+}
+
+/// Returns each entry of `refused` and `extra` whose method the drive calls (`wanted`, the lines made directly) and which
+/// explains nothing: a call named as differing by design that does not differ (`accepted`: those that do), or a call named
+/// as the calling glue's own that the implementation did not receive through both glues (`got`).
+pub fn needless(
+    got: &[String],
+    wanted: &[String],
+    accepted: &[String],
+    refused: &[&str],
+    extra: &[(&str, &str)],
+) -> Vec<String> {
+    let called = |place: &str| {
+        wanted
+            .iter()
+            .any(|line| line.contains(RECEIVED) && answer_place(line) == place)
+    };
+    let received = |place: &str, call: &str| {
+        got.iter()
+            .any(|line| answer_place(line) == place && line.contains(call))
+    };
+    let refused = refused
+        .iter()
+        .filter(|place| called(place) && !accepted.iter().any(|accepted| accepted == *place))
+        .map(|place| format!("{place} does not differ"));
+    refused
+        .chain(
+            extra
+                .iter()
+                .filter(|(place, call)| called(place) && !received(place, call))
+                .map(|(place, call)| format!("{place} is received without {call}")),
+        )
+        .collect()
 }
 
 /// The line with each object the implementation logged (`#`, its kind, `@`, its identity) as its kind and the order in

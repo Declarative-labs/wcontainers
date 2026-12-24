@@ -8,6 +8,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use wcontainers_component_object_model::structures::Hmodule;
+use wcontainers_component_object_model_conformance::arguments::{NEVER_CROSSING, NOT_OF_NOTHING};
+use wcontainers_component_object_model_conformance::method_key;
+use wcontainers_component_object_model_conformance::swept::{compared_differing, ids_differing, limits_differing};
 use wcontainers_direct3d_11::Direct3D11 as _;
 use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
 use wcontainers_direct3d_11_direct_c_caller::{CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, LIMIT_TRIES, LIMITS, LIMITS_NOT_SWEPT, NULL_ANSWERED, NULL_RIID_BIT, OPTIONAL_OUTS, OUT_KINDS, RIIDS, UNREACHABLE, compare, hostile_exports, limits, recorder_exports, run, self_test};
@@ -114,6 +117,32 @@ fn unanswered(answered: &[u64]) -> Vec<String> {
 /// code with the generator: `_Out_opt_` 87, `_Out_writes_opt_` of a fixed length 1, `_Out_writes_opt_` or
 /// `_Out_writes_bytes_opt_` of a length another parameter holds 75, `_Inout_opt_` 13).
 const OPTIONAL_OUTS_BY_KIND: [(&str, usize); 4] = [("single", 87), ("array", 1), ("counted", 75), ("in-out", 13)];
+
+/// The entries at which `takes` says so, by name, of those the caller calls.
+fn entries(takes: impl Fn(usize) -> bool) -> Vec<&'static str> {
+    CASES.iter().chain(EXPORT_NAMES.iter()).enumerate().filter(|(at, _)| takes(*at)).map(|(_, name)| *name).collect()
+}
+
+/// The C caller draws every limit, passes every interface's id and compares every out the interfaces' own text says it must.
+#[test]
+fn the_sweeps_reach_what_each_method_takes_and_answers() {
+    let limits: Vec<(&str, &str)> = LIMITS.iter().map(|(_, name, _, _, what)| (*name, *what)).collect();
+    let optional: Vec<&str> = OPTIONAL_OUTS.iter().map(|(name, ..)| *name).collect();
+    let differing = [
+        ("the limits drawn are not those the methods' types have", limits_differing(&limits)),
+        ("the entries passed an interface's id are not those that answer any interface", ids_differing(&entries(|at| RIIDS[at]))),
+        ("the entries whose outs are compared are not those that write several", compared_differing(&optional, &entries(|at| COMPARED[at] != 0))),
+    ];
+    // (The other tests' quiet panic hook prints no assertion: what fails is printed first.)
+    for (what, differing) in &differing {
+        println!("C CALLER SWEEPS: {what}: {differing:?}");
+    }
+    assert!(differing.iter().all(|(_, differing)| differing.is_empty()));
+    // (Each entry a description of nothing is refused by, and no other: `NEVER_CROSSING` names the choice.)
+    let keys = |names: Vec<&str>| -> std::collections::BTreeSet<String> { names.into_iter().map(method_key).collect() };
+    let judged = NEVER_CROSSING.iter().filter(|(_, why)| *why == NOT_OF_NOTHING).map(|((place, ..), _)| *place).collect();
+    assert_eq!(keys(entries(|at| CHECKED[at])), keys(judged), "the entries whose description is judged");
+}
 
 #[test]
 fn every_optional_out_of_the_header_is_swept_whatever_its_kind() {
@@ -334,4 +363,6 @@ fn every_limit_of_the_serving_glue_holds_exactly_at_its_value() {
         println!("LIMIT WRONG {line}");
     }
     assert_eq!(wrong, Vec::<String>::new(), "a limit of the serving glue does not hold exactly at its value");
+    let reached: Vec<&str> = LIMITS.iter().zip(&results).filter(|(_, [_, at, _])| *at > 0).map(|((_, name, ..), _)| *name).collect();
+    assert_eq!(LIMITS_NOT_SWEPT.iter().map(|(name, _)| *name).filter(|name| reached.contains(name)).collect::<Vec<_>>(), Vec::<&str>::new(), "a limit named as never swept was");
 }

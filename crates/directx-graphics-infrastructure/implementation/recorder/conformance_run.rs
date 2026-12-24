@@ -53,6 +53,37 @@ fn every_answer_holds_known_values() {
     );
 }
 
+/// Checks that each call of the suite's drives is compared, passed and logged whole, but for what is named with its reason.
+#[test]
+fn every_call_is_whole_or_says_why_not() {
+    use wcontainers_directx_graphics_infrastructure_recorder::{
+        answer_lists_of, arguments_logged, arguments_since,
+    };
+    let lines = wcontainers_directx_graphics_infrastructure_conformance::answers_received_of(
+        wcontainers_directx_graphics_infrastructure_recorder::Recorder,
+        arguments_logged,
+        arguments_since,
+    );
+    let limits = wcontainers_directx_graphics_infrastructure_conformance::limits_received_of(
+        wcontainers_directx_graphics_infrastructure_recorder::Recorder,
+        false,
+        arguments_logged,
+        arguments_since,
+        answer_lists_of,
+    );
+    assert_eq!(
+        wcontainers_component_object_model_conformance::whole::differences(
+            "directx_graphics_infrastructure",
+            &lines,
+            &limits,
+            &wcontainers_directx_graphics_infrastructure_conformance::objects_made_of(
+                wcontainers_directx_graphics_infrastructure_recorder::Recorder
+            )
+        ),
+        Vec::<String>::new()
+    );
+}
+
 /// Checks the recorder's answers to the methods the suite compares no answer of.
 ///
 /// Every answer is the text of the recorder's answer (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in
@@ -67,6 +98,8 @@ fn every_answer_not_compared_holds_the_recorders_values() {
     let every = wcontainers_directx_graphics_infrastructure_conformance::every_answer_of(
         wcontainers_directx_graphics_infrastructure_recorder::Recorder,
     );
+    let logged: &[&str] = &[];
+    let none_makes: &[&str] = &[];
     let places: &[(&str, &str)] = &[
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES, "Ok(())"),
         (wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES, "Ok([true, true])"),
@@ -111,5 +144,22 @@ fn every_answer_not_compared_holds_the_recorders_values() {
         report.other,
         Vec::<String>::new(),
         "an answer not compared is not the recorder's answer"
+    );
+    let held: Vec<&str> = places
+        .iter()
+        .map(|(place, _)| *place)
+        .chain(logged.iter().copied())
+        .chain(none_makes.iter().copied())
+        .collect();
+    let held: std::collections::BTreeSet<String> = held
+        .into_iter()
+        .map(wcontainers_component_object_model_conformance::method_key)
+        .collect();
+    assert_eq!(
+        held,
+        wcontainers_component_object_model_conformance::whole::not_compared(
+            "directx_graphics_infrastructure"
+        ),
+        "the methods held here are not those no answer is compared of"
     );
 }

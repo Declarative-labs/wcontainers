@@ -2,7 +2,13 @@
 //!
 //! The conformance suite of direct3d-11, run on this implementation.
 
-wcontainers_direct3d_11_conformance::tests!(wcontainers_direct3d_11_recorder::Recorder);
+wcontainers_direct3d_11_conformance::tests!(recorder());
+
+/// Returns the recorder, whose getters of a bound object answer one from now on.
+fn recorder() -> wcontainers_direct3d_11_recorder::Recorder {
+    wcontainers_direct3d_11_recorder::answer_bound(true);
+    wcontainers_direct3d_11_recorder::Recorder
+}
 
 /// Checks that every answer of the recorder's that both glues carry holds known values: no number in it is zero
 /// (`holds_a_zero`), an answer of one number is the method's first known value (`not_first_known_values`), and the
@@ -13,8 +19,7 @@ wcontainers_direct3d_11_conformance::tests!(wcontainers_direct3d_11_recorder::Re
 /// suite compares no answer of is held by `every_answer_not_compared_holds_the_recorders_values`.
 #[test]
 fn every_answer_holds_known_values() {
-    let answers =
-        wcontainers_direct3d_11_conformance::answers_of(wcontainers_direct3d_11_recorder::Recorder);
+    let answers = wcontainers_direct3d_11_conformance::answers_of(recorder());
     let zeros: Vec<&String> = answers
         .iter()
         .filter(|line| wcontainers_component_object_model_conformance::holds_a_zero(line))
@@ -50,6 +55,33 @@ fn every_answer_holds_known_values() {
     );
 }
 
+/// Checks that each call of the suite's drives is compared, passed and logged whole, but for what is named with its reason.
+#[test]
+fn every_call_is_whole_or_says_why_not() {
+    use wcontainers_direct3d_11_recorder::{answer_lists_of, arguments_logged, arguments_since};
+    let lines = wcontainers_direct3d_11_conformance::answers_received_of(
+        recorder(),
+        arguments_logged,
+        arguments_since,
+    );
+    let limits = wcontainers_direct3d_11_conformance::limits_received_of(
+        recorder(),
+        false,
+        arguments_logged,
+        arguments_since,
+        answer_lists_of,
+    );
+    assert_eq!(
+        wcontainers_component_object_model_conformance::whole::differences(
+            "direct3d_11",
+            &lines,
+            &limits,
+            &wcontainers_direct3d_11_conformance::objects_made_of(recorder())
+        ),
+        Vec::<String>::new()
+    );
+}
+
 /// Checks the recorder's answers to the methods the suite compares no answer of.
 ///
 /// Every answer is the text of the recorder's answer (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in
@@ -61,9 +93,7 @@ fn every_answer_holds_known_values() {
 /// not taking a call, is seen only here.
 #[test]
 fn every_answer_not_compared_holds_the_recorders_values() {
-    let every = wcontainers_direct3d_11_conformance::every_answer_of(
-        wcontainers_direct3d_11_recorder::Recorder,
-    );
+    let every = wcontainers_direct3d_11_conformance::every_answer_of(recorder());
     let places: &[(&str, &str)] = &[
         (wcontainers_direct3d_11::names::ID3D11_ASYNCHRONOUS_GET_DATA_SIZE, "1"),
         (wcontainers_direct3d_11::names::ID3D11_BUFFER_GET_DESC, "BufferDesc { byte_width: 1, usage: Usage(2), bind_flags: 3, cpu_access_flags: 4, misc_flags: 5, structure_byte_stride: 6 }"),
@@ -182,7 +212,7 @@ fn every_answer_not_compared_holds_the_recorders_values() {
     for drive in ["first", "second"] {
         let (lines, held, misplaced) =
             wcontainers_direct3d_11_conformance::every_answer_and_call_of(
-                wcontainers_direct3d_11_recorder::Recorder,
+                recorder(),
                 wcontainers_direct3d_11_recorder::arguments_logged,
                 wcontainers_direct3d_11_recorder::arguments_since,
                 wcontainers_direct3d_11_recorder::calls,
@@ -215,7 +245,7 @@ fn every_answer_not_compared_holds_the_recorders_values() {
     for (gained, calls) in [("none", never), ("two", twice)] {
         let (lines, held, misplaced) =
             wcontainers_direct3d_11_conformance::every_answer_and_call_of(
-                wcontainers_direct3d_11_recorder::Recorder,
+                recorder(),
                 wcontainers_direct3d_11_recorder::arguments_logged,
                 wcontainers_direct3d_11_recorder::arguments_since,
                 calls,
@@ -251,5 +281,20 @@ fn every_answer_not_compared_holds_the_recorders_values() {
             .map(|place| place.to_string())
             .collect::<Vec<String>>(),
         "a method of a kind the suite makes none of is reached"
+    );
+    let held: Vec<&str> = places
+        .iter()
+        .map(|(place, _)| *place)
+        .chain(logged.iter().copied())
+        .chain(none_makes.iter().copied())
+        .collect();
+    let held: std::collections::BTreeSet<String> = held
+        .into_iter()
+        .map(wcontainers_component_object_model_conformance::method_key)
+        .collect();
+    assert_eq!(
+        held,
+        wcontainers_component_object_model_conformance::whole::not_compared("direct3d_11"),
+        "the methods held here are not those no answer is compared of"
     );
 }

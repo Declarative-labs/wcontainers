@@ -12,9 +12,8 @@ use std::collections::BTreeSet;
 
 use wcontainers_component_object_model_conformance::arguments::{CALLED_BY_THE_GLUE, LEFT_OUT};
 use wcontainers_direct3d_12::names::{
-    ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS, ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
-    ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE, ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
-    ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
+    ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE, ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+    ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW, ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
     ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
     ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
     ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
@@ -23,15 +22,13 @@ use wcontainers_direct3d_12::names::{
     ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
     ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW,
     ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
-    ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
     ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
     ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE,
     ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
 };
 use wcontainers_direct3d_12_hostile::{
-    NEVER_CROSSING, OBJECT_PATHS, Objects, Rng, choices_listed, choices_reached, fuzz, fuzz_of,
-    live, make_all, note_choices, object_paths_reached, objects_reached, objects_reached_at,
-    reached,
+    NEVER_CROSSING, Objects, Rng, choices_listed, choices_reached, fuzz, fuzz_of, live, make_all,
+    note_choices, reached,
 };
 
 /// The one test running: held by each test for its whole run (the generator opens every test with it, src/glue_write.rs
@@ -72,15 +69,6 @@ const TAKING_DESCRIPTIONS: [&str; 3] = [
     ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
     ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
     ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
-];
-
-/// The methods that take a list of objects, or of descriptions holding objects (src/api.rs `Selected`), which the fuzz must
-/// reach with objects in them both glues pass: the calling glue's path for each object, not only for an empty list or a
-/// list whose every object is left out.
-const TAKING_OBJECT_LISTS: [&str; 3] = [
-    ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
-    ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
-    ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
 ];
 
 fn number(name: &str, default: u64) -> u64 {
@@ -136,39 +124,6 @@ fn run(seed: u64, calls: u64) {
         assert!(
             passed.iter().all(|(_, count)| *count > 0),
             "a method taking a description pointing at memory was never reached: {passed:?}"
-        );
-        let passed: Vec<(&str, u64)> = TAKING_OBJECT_LISTS
-            .iter()
-            .map(|place| (*place, objects_reached(place)))
-            .collect();
-        println!(
-            "FUZZ direct3d-12 seed {seed}: objects (none left out) in lists of objects or of descriptions holding them that reached the implementation {passed:?}"
-        );
-        assert!(
-            passed.iter().all(|(_, count)| *count > 0),
-            "a method taking a list of objects never received an object in it: {passed:?}"
-        );
-        let held: Vec<(&str, &str, u64)> = OBJECT_PATHS
-            .iter()
-            .map(|(place, path)| (*place, *path, objects_reached_at(place, path)))
-            .collect();
-        println!(
-            "FUZZ direct3d-12 seed {seed}: objects that reached the implementation in lists, by place and by the field or union member holding each {held:?}"
-        );
-        assert!(!held.is_empty(), "no list of objects was listed");
-        assert!(
-            held.iter().all(|(_, _, count)| *count > 0),
-            "a field or union member of a list never held an object that reached the implementation: {held:?}"
-        );
-        let mut listed: Vec<(String, String)> = OBJECT_PATHS
-            .iter()
-            .map(|(place, path)| (place.to_string(), path.to_string()))
-            .collect();
-        listed.sort();
-        assert_eq!(
-            object_paths_reached(),
-            listed,
-            "the places and paths objects in lists reached are not those OBJECT_PATHS lists"
         );
         assert_eq!(
             wcontainers_direct3d_12_direct::refusals_reached(),

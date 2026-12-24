@@ -1196,7 +1196,7 @@ fn the_serving_glue_passes_dxgis_calls_the_calling_glue_never_makes() {
     #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
     // SAFETY: `factory` is the serving glue's factory; the module is a number it passes on, never loads; the out is ours.
     let status = unsafe { exact_software_adapter(factory.addr(), 0x2000, &mut adapter) };
-    let calls = wcontainers_directx_graphics_infrastructure_recorder::calls(IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER);
+    let calls = wcontainers_direct3d_11_recorder::calls(IDXGI_FACTORY_CREATE_SOFTWARE_ADAPTER);
     assert!(calls.last().is_some_and(|call| call.contains("module=Hmodule(8192)")), "{status:#x} {calls:?}");
 }
 
@@ -1248,7 +1248,7 @@ fn the_serving_glue_passes_dxgis_breaks_turned_on() {
         // SAFETY: `queue` is the serving glue's info queue; the slot is that method's in dxgidebug.h's table.
         let status = unsafe { exact_dxgi_break(queue.addr(), slot, 3, 1) };
         assert!(status >= 0, "{place}: {status:#x}");
-        let calls = wcontainers_directx_graphics_infrastructure_recorder::calls(place);
+        let calls = wcontainers_direct3d_11_recorder::calls(place);
         assert!(calls.last().is_some_and(|call| call.ends_with(&format!("{shown})"))), "{place}: {calls:?}");
     }
 }

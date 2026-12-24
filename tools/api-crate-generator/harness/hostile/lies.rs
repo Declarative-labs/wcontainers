@@ -671,25 +671,6 @@ fn fuzz_every_method() {
         total.remade,
         objects.kinds_held()
     );
-    // Objects in lists reached the implementation at exactly the places and paths each API's OBJECT_PATHS lists: every
-    // field and union member of every list, and none the list leaves out.
-    let listed = |rows: &[(&str, &str)]| {
-        let mut rows: Vec<(String, String)> = rows.iter().map(|(place, path)| (place.to_string(), path.to_string())).collect();
-        rows.sort();
-        rows
-    };
-    println!("FUZZ seed {seed}: places and paths objects in lists reached, Direct3D 11 {:?}, DXGI {:?}", hostile::object_paths_reached(), wcontainers_directx_graphics_infrastructure_hostile::object_paths_reached());
-    assert_eq!(hostile::object_paths_reached(), listed(&hostile::OBJECT_PATHS), "Direct3D 11: the places and paths objects in lists reached are not those OBJECT_PATHS lists");
-    assert_eq!(
-        wcontainers_directx_graphics_infrastructure_hostile::object_paths_reached(),
-        listed(&wcontainers_directx_graphics_infrastructure_hostile::OBJECT_PATHS),
-        "DXGI: the places and paths objects in lists reached are not those OBJECT_PATHS lists"
-    );
-    assert_eq!(
-        wcontainers_direct3d_common_hostile::object_paths_reached(),
-        listed(&wcontainers_direct3d_common_hostile::OBJECT_PATHS),
-        "d3dcommon: the places and paths objects in lists reached are not those OBJECT_PATHS lists"
-    );
     drop(objects);
     // A Map the fuzzer never unmapped keeps its context and resource alive for the memory lent, as the system would.
     println!("FUZZ seed {seed}: mappings of the system never unmapped {}", wcontainers_direct3d_11_direct::foreign_lent_outstanding());

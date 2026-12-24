@@ -1515,10 +1515,14 @@ pub fn compare(seed: u64, calls: u64, exports: &[usize]) -> Option<Compared> {
 }
 /// The limits the limit sweep cannot reach at their value, each with why (src/api.rs `LIMITS_NOT_SWEPT`): each is still
 /// refused one past it.
-pub const LIMITS_NOT_SWEPT: [(&str, &str); 2] = [
+pub const LIMITS_NOT_SWEPT: [(&str, &str); 3] = [
     (
         wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
         "each view needs a buffer's GPU address of the list's device, and the polite caller's random resource descriptions seldom describe a buffer; the suite's drive passes its own buffer's address",
+    ),
+    (
+        wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
+        "each descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptors",
     ),
     (
         wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
@@ -1529,7 +1533,7 @@ pub const LIMITS_NOT_SWEPT: [(&str, &str); 2] = [
 /// Every limit of the serving glue on a count or a text the C caller passes, an argument's or a field's of a description
 /// (src/glue.rs `count_limit`, `most_of`; component-object-model's `MOST_TEXT_UNITS`): the case (exports numbered after the
 /// cases), its name, the pick's number among the counts and texts its call draws, the most it takes, and what it is.
-pub const LIMITS: [(usize, &str, u32, u64, &str); 138] = [
+pub const LIMITS: [(usize, &str, u32, u64, &str); 144] = [
     (15, wcontainers_direct3d_11::names::ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE, 0, 65535, "text pClassInstanceName"),
     (16, wcontainers_direct3d_11::names::ID3D11_CLASS_LINKAGE_CREATE_CLASS_INSTANCE, 0, 65535, "text pClassTypeName"),
     (43, wcontainers_direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT, 0, 65536, "count NumElements"),
@@ -1553,6 +1557,7 @@ pub const LIMITS: [(usize, &str, u32, u64, &str); 138] = [
     (108, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SAMPLERS, 0, 65536, "count NumSamplers"),
     (109, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SHADER, 0, 65536, "count NumClassInstances"),
     (114, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_CONSTANT_BUFFERS, 0, 65536, "count NumBuffers"),
+    (116, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS, 0, 32, "count NumBuffers"),
     (120, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_CONSTANT_BUFFERS, 0, 65536, "count NumBuffers"),
     (121, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SHADER, 0, 65536, "count NumClassInstances"),
     (123, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SHADER_RESOURCES, 0, 65536, "count NumViews"),
@@ -1560,6 +1565,8 @@ pub const LIMITS: [(usize, &str, u32, u64, &str); 138] = [
     (129, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SHADER_RESOURCES, 0, 65536, "count NumViews"),
     (130, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SAMPLERS, 0, 65536, "count NumSamplers"),
     (131, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS, 0, 65536, "count NumViews"),
+    (132, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, 0, 8, "count NumRTVs"),
+    (132, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, 1, 64, "count NumUAVs"),
     (135, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_SO_SET_TARGETS, 0, 65536, "count NumBuffers"),
     (142, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS, 0, 65536, "count NumViewports"),
     (143, wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_SCISSOR_RECTS, 0, 65536, "count NumRects"),
@@ -1655,6 +1662,7 @@ pub const LIMITS: [(usize, &str, u32, u64, &str); 138] = [
     (520, wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS, 0, 65536, "count NumDescriptorHeaps"),
     (536, wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS, 0, 65536, "count NumViews"),
     (537, wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS, 0, 65536, "count NumViews"),
+    (538, wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS, 0, 8, "count NumRenderTargetDescriptors"),
     (540, wcontainers_direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW, 0, 65536, "count NumRects"),
     (590, wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE, 0, 65536, "count NumSurfaces"),
     (596, wcontainers_directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES, 0, 65536, "count NumResources"),
@@ -1668,6 +1676,8 @@ pub const LIMITS: [(usize, &str, u32, u64, &str); 138] = [
     (687, wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT1_GET_DISPLAY_MODE_LIST1, 0, 65536, "count pNumModes"),
     (694, wcontainers_directx_graphics_infrastructure::names::IDXGI_OUTPUT5_DUPLICATE_OUTPUT1, 0, 65536, "count SupportedFormatsCount"),
     (749, wcontainers_directx_graphics_infrastructure::names::IDXGI_SWAP_CHAIN4_SET_HDR_META_DATA, 0, 16777216, "count Size"),
+    (761, wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE, 0, 16, "count FeatureLevels"),
+    (762, wcontainers_direct3d_11::names::D3D11_CREATE_DEVICE_AND_SWAP_CHAIN, 0, 16, "count FeatureLevels"),
 ];
 
 /// Each limit of `LIMITS` judged by the limit sweep from `seed` over `exports` (C's order), after `calls` calls at random:

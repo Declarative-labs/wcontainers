@@ -637,7 +637,7 @@ UNMAPPED 123 (each needs an exception line in src/api.rs):
   Windows.Win32.Graphics.Dxgi.DXGI_PRESENT_PARAMETERS.pScrollOffset: pointer field with no count
   Windows.Win32.Security.SECURITY_ATTRIBUTES.lpSecurityDescriptor: void pointer field, length from an exception line
 VISIBILITY: 4265 items and fields of the direct crates narrowed to the crate, 535 kept public (named by another crate or by a public item's declaration)
-COMPLETE: 54 files of the direct and recorder crates; null entries 0, panicking bodies 0
+COMPLETE: 58 files of the direct and recorder crates; null entries 0, panicking bodies 0
 KINDS (default deny: every parameter and return of every method the calling glue carries, by its metadata type):
   RULE number: passed as the value: the system reads a number
   RULE flags: its enumeration's judgment: every value plain, or only the declared ones; a special value cleared or refused

@@ -2,68 +2,8 @@
 //!
 //! Tests of the reference the hostile crates' lists are held to, on declarations made up here and on known methods.
 
+use super::super::interfaces::interfaces_tests::{made_up, read_more, typed};
 use super::*;
-
-/// The declarations of a made-up API, of each form a declaration takes.
-const MADE_UP: &str = r#"
-//! A file; its text is no `struct Comment { x: u32 }`.
-use other::structures::HResult;
-pub mod structures;
-#[allow(lint::name, reason = "a } brace and // a mark")]
-pub trait Library: Sized + direct3d_common::Direct3DCommon {
-    type Device: Device1<Api = Self> + direct3d_common::Blob;
-    type Mapped: core::fmt::Debug + 'static;
-    /// Makes one.
-    #[allow(clippy::too_many_arguments, reason = "one to one")]
-    fn create_device(&self, adapter: Option<&<Self as direct3d_common::Direct3DCommon>::Blob>, level: enumerations::Level) -> Result<[u32; 2], HResult>;
-}
-pub trait Device {
-    type Api: Library;
-    fn draw(&self, count: u32);
-    fn reset(&self);
-}
-pub trait Device1: Device {
-    fn draw_1(&self, names: &[Option<std::ffi::CString>], held: component_object_model::structures::HeldBytesMut<
-        '_,
-        impl wcontainers_volatile_bytes::VolatileBytesMut,
-    >,
-    ) -> Result<(), HResult>;
-}
-pub trait Unanswered { fn wait(&self, scale: f32); }
-impl<'a> Device for &'a Pair { fn draw(&self, count: u32) { let _ = Pair { x: 1 << count, y: count < 1 }; } }
-#[derive(Clone, Copy)]
-pub struct Level(pub i32);
-pub const LEVEL_ONE: Level = Level(1);
-pub struct Pair { #[cfg(all())] pub x: u32, pub y: bool, }
-fn hides() { if true { return; } struct Hidden { x: u32 } }
-pub struct View<Address> { pub at: Address, pub pair: crate::structures::Pair }
-pub struct Odd<Address> { pub at: Absent, pub address: Address }
-pub enum AnyRef<'a, A: Library> { Device(&'a <A as Library>::Device), Unknown(&'a component_object_model::structures::Foreign) }
-pub enum Picked<'a, A: Library> {
-    /// `Type` 0.
-    Whole(crate::structures::Pair),
-    Text(std::ffi::CString),
-}
-"#;
-
-fn made_up() -> Interfaces {
-    Interfaces::read([
-        ("direct3d_12", MADE_UP),
-        (
-            "component_object_model",
-            "pub struct Foreign { identity: usize, object: std::sync::Arc<dyn core::any::Any + Send> }",
-        ),
-    ])
-}
-
-fn named(name: &str) -> Type {
-    Type::Named(name.to_string(), Vec::new())
-}
-
-/// Reads `text` as a type of the made-up API.
-fn typed(text: &str) -> Type {
-    Reader::new("direct3d_12", text).read_type()
-}
 
 /// Returns what an argument `a` of type `text` allows, each part from the argument's name down with its choices.
 fn allowed(text: &str) -> (Vec<(String, String)>, Vec<String>) {
@@ -83,106 +23,6 @@ fn rows(rows: &[(&str, &[&str])]) -> Vec<(String, String)> {
         })
         .collect();
     set.into_iter().collect()
-}
-
-#[test]
-fn text_is_words_and_marks_without_comments_texts_and_lifetimes() {
-    assert_eq!(
-        words("a::b<'_, &'a [u8; 4]> -> \"text // no\" /// c\n// d\n'static e_1"),
-        [
-            "a", "::", "b", "<", ",", "&", "[", "u8", ";", "4", "]", ">", "->", "e_1"
-        ]
-    );
-}
-
-#[test]
-fn a_type_is_read_without_its_references() {
-    let list = |element: Type| Type::List(Box::new(element));
-    assert_eq!(
-        typed("&'a mut structures::Pair"),
-        named("direct3d_12::Pair")
-    );
-    assert_eq!(typed("crate::structures::Pair"), named("direct3d_12::Pair"));
-    assert_eq!(
-        typed("direct3d_11::structures::Pair"),
-        named("direct3d_11::Pair")
-    );
-    assert_eq!(
-        typed("&[Option<&core::ffi::CStr>]"),
-        list(Type::Named("Option".to_string(), vec![named("CStr")]))
-    );
-    assert_eq!(
-        typed("&[f32; crate::constants::FOUR]"),
-        Type::Array(Box::new(named("f32")))
-    );
-    assert_eq!(
-        typed("&<<Self as Object>::Api as Direct3D12>::Buffer"),
-        Type::Object("direct3d_12::Buffer".to_string())
-    );
-    assert_eq!(
-        typed("&'a <A as direct3d_11::Direct3D11>::Buffer"),
-        Type::Object("direct3d_11::Buffer".to_string())
-    );
-}
-
-#[test]
-fn each_declaration_is_read_as_what_it_is() {
-    let read = made_up();
-    let shape = |name: &str| read.shapes.get(name).cloned();
-    assert_eq!(
-        read.shapes.keys().collect::<Vec<_>>(),
-        [
-            "component_object_model::Foreign",
-            "direct3d_12::AnyRef",
-            "direct3d_12::Level",
-            "direct3d_12::Odd",
-            "direct3d_12::Pair",
-            "direct3d_12::Picked",
-            "direct3d_12::View"
-        ]
-    );
-    assert_eq!(shape("direct3d_12::Level"), Some(Shape::Number));
-    assert_eq!(
-        shape("direct3d_12::Pair"),
-        Some(Shape::Fields(vec![
-            ("x".to_string(), named("u32")),
-            ("y".to_string(), named("bool"))
-        ]))
-    );
-    assert_eq!(
-        shape("direct3d_12::Picked"),
-        Some(Shape::Members(vec![
-            ("Whole".to_string(), named("direct3d_12::Pair")),
-            ("Text".to_string(), named("CString"))
-        ]))
-    );
-    let library = &read.traits["direct3d_12::Library"];
-    assert_eq!(
-        library.answered,
-        ["direct3d_12::Device1", "direct3d_common::Blob", "Debug"]
-    );
-    assert_eq!(
-        library
-            .methods
-            .iter()
-            .map(|(name, parameters)| (name.as_str(), parameters.len()))
-            .collect::<Vec<_>>(),
-        [("create_device", 2)]
-    );
-    let device = &read.traits["direct3d_12::Device"];
-    assert_eq!(
-        (
-            device.bases.len(),
-            device.answered.len(),
-            device.methods.len()
-        ),
-        (0, 0, 2),
-        "its own Api is no kind of object"
-    );
-    assert_eq!(
-        read.traits["direct3d_12::Device1"].bases,
-        ["direct3d_12::Device"]
-    );
 }
 
 #[test]
@@ -292,7 +132,11 @@ fn a_type_of_no_form_is_named() {
 #[test]
 fn an_api_answers_its_own_traits_and_what_its_kinds_extend() {
     let mut read = made_up();
-    Reader::new("direct3d_common", "pub trait Blob: Base { fn size(&self); } pub trait Base { fn base(&self); } pub trait Other { fn other(&self); } pub trait Direct3DCommon { type Blob: Blob; fn common(&self); }").read_into(&mut read);
+    read_more(
+        &mut read,
+        "direct3d_common",
+        "pub trait Blob: Base { fn size(&self); } pub trait Base { fn base(&self); } pub trait Other { fn other(&self); } pub trait Direct3DCommon { type Blob: Blob; fn common(&self); }",
+    );
     let methods = read.allowed("direct3d_12");
     assert_eq!(
         methods.keys().collect::<Vec<_>>(),
@@ -326,39 +170,6 @@ fn an_api_answers_its_own_traits_and_what_its_kinds_extend() {
             ("level", &["0", "other"])
         ])
     );
-}
-
-#[test]
-fn a_place_and_a_trait_s_method_share_their_key() {
-    assert_eq!(
-        key_of("ID3D11DeviceContext::IASetVertexBuffers"),
-        key(
-            &interface_of("direct3d_11::DeviceContext"),
-            "ia_set_vertex_buffers"
-        )
-    );
-    assert_eq!(
-        key_of("IDXGraphicsAnalysis::BeginCapture"),
-        key(
-            &interface_of("directx_graphics_infrastructure::GraphicsAnalysis"),
-            "begin_capture"
-        )
-    );
-    assert_eq!(
-        key_of("ID3DUserDefinedAnnotation::GetStatus"),
-        key(
-            &interface_of("direct3d_11::UserDefinedAnnotation"),
-            "get_status"
-        )
-    );
-    assert_eq!(
-        [
-            export_key("direct3d_11", "create_device"),
-            export_key("direct3d_12", "create_device")
-        ],
-        ["D3D11CreateDevice", "D3D12CreateDevice"].map(key_of)
-    );
-    assert_eq!(export_key("direct3d_11", "made_up"), "direct3d_11::made_up");
 }
 
 /// Each way a list differs from the interfaces is told, and a list that does not differ is told nothing.
@@ -416,19 +227,25 @@ fn each_difference_is_told() {
 #[test]
 fn an_argument_of_no_form_is_told() {
     let mut read = Interfaces::default();
-    Reader::new(
+    read_more(
+        &mut read,
         "direct3d_12",
-        "pub trait Device { fn draw(&self, count: Missing); }",
-    )
-    .read_into(&mut read);
+        "pub trait Device { fn draw(&self, count: Missing); fn both(&self, pair: (u32, u32)); }",
+    );
     assert_eq!(
         differences_from(
             &read.allowed("direct3d_12"),
             &[],
-            &[("ID3D12Device::Draw", "", "called")],
+            &[
+                ("ID3D12Device::Draw", "", "called"),
+                ("ID3D12Device::Both", "", "called")
+            ],
             &[]
         ),
-        ["id3d12device::draw count: direct3d_12::Missing is of no form known here"]
+        [
+            "id3d12device::both pair: 2 values at once is of no form known here",
+            "id3d12device::draw count: direct3d_12::Missing is of no form known here"
+        ]
     );
 }
 
@@ -436,11 +253,11 @@ fn an_argument_of_no_form_is_told() {
 #[test]
 fn a_choice_that_never_crosses_is_held_to_its_own_api() {
     let mut read = Interfaces::default();
-    Reader::new(
+    read_more(
+        &mut read,
         "direct3d_11",
         "pub trait DeviceContext { fn map(&self, map_type: i32); }",
-    )
-    .read_into(&mut read);
+    );
     let methods = read.allowed("direct3d_11");
     let map = "ID3D11DeviceContext::Map";
     let listed = [(map, "", "called"), (map, "map_type", "other")];
@@ -464,13 +281,14 @@ fn a_choice_that_never_crosses_is_held_to_its_own_api() {
 /// Every method named here is one of an API's own interface, once, and every choice one its argument may be.
 #[test]
 fn every_method_and_choice_named_here_is_one_of_the_interfaces() {
-    let interfaces = Interfaces::read(
-        SOURCES
-            .iter()
-            .flat_map(|(alias, texts)| texts.iter().map(move |text| (*alias, *text))),
-    );
+    let interfaces = Interfaces::of_every_api();
     let mut methods = BTreeMap::new();
-    for (alias, _) in INTERFACE_PREFIXES {
+    for alias in [
+        "direct3d_common",
+        "directx_graphics_infrastructure",
+        "direct3d_11",
+        "direct3d_12",
+    ] {
         methods.append(&mut interfaces.allowed(alias));
     }
     let named: BTreeSet<String> = LEFT_OUT.iter().map(|(place, _)| key_of(place)).collect();
@@ -513,26 +331,27 @@ fn an_empty_list_differs_at_every_method() {
 
 #[test]
 fn an_arm_is_what_it_matches_and_what_it_notes() {
-    let notes = "match &a { b::AnyRef::Texture1D(_) => b::names::TEXTURE_1D_KIND, b::AnyRef::Buffer(_) => {\n    b::names::DEVICE_KIND\n} b::AnyRef::Unknown(_) => FOREIGN, c::Err(_) => { self.calls += 1; } c::Err(_) => None, }\nmatch &p { b::P::Whole(member) => { chose(PLACE, \"p\", \"Text\"); } b::P::Whole(member) => format!(\"Whole({})\", 1), b::P::Text(member) => {\n chose(\n PLACE,\n \"p\",\n \"Text\",\n ); } }";
+    let notes = "match &a { b::AnyRef::Texture1D(_) => b::names::TEXTURE_1D_KIND, b::AnyRef::Buffer(_) => {\n    b::names::DEVICE_KIND\n} b::AnyRef::Unknown(_) => FOREIGN, b::AnyRef::Unknown(_) => EMPTY, c::Err(_) => { self.calls += 1; } c::Err(_) => None, }\nmatch &p { b::P::Whole(member) => { chose(PLACE, \"p\", \"Text\"); } b::P::Whole(member) => format!(\"Whole({})\", 1), b::P::Text(member) => {\n chose(\n PLACE,\n \"p\",\n \"Text\",\n ); } }";
     assert_eq!(
         arms_noted(notes),
         [
             ("Texture1D", "TEXTURE_1D"),
             ("Buffer", "DEVICE"),
             ("Unknown", "FOREIGN"),
+            ("Unknown", "EMPTY"),
             ("Whole", "Text"),
             ("Text", "Text")
         ]
     );
     assert_eq!(
         arms_misnamed(notes),
-        (5, vec![("Buffer", "DEVICE"), ("Whole", "Text")])
+        (
+            6,
+            vec![
+                ("Buffer", "DEVICE"),
+                ("Unknown", "EMPTY"),
+                ("Whole", "Text")
+            ]
+        )
     );
-}
-
-#[test]
-#[should_panic(expected = "a declaration of direct3d_12 never ends")]
-fn a_declaration_that_never_ends_fails() {
-    Reader::new("direct3d_12", "pub struct Pair { pub x: u32,")
-        .read_into(&mut Interfaces::default());
 }

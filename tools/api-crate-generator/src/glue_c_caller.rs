@@ -41,8 +41,7 @@ const MOST_TEXT_UNITS: u64 = 1 << 16;
 
 /// A count or a text a call of the C caller draws, in the order it draws them.
 ///
-/// The serving glue's limit on it (the most elements, bytes or units it takes; none when it keeps none), and what it
-/// is, for the report.
+/// The most elements, bytes or units of it the serving glue takes (none where it keeps no limit), and what it is.
 struct Pick {
     most: Option<u64>,
     what: String,
@@ -211,7 +210,15 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "        uint64_t n{position} = pick_count_most(s, {c_most});");
                 counts.insert(position, format!("n{position}"));
                 most_of_count.insert(position, c_most);
-                picks.push(Pick { most: most.map(limit_number), what: format!("count {}", method.params[position].name) });
+                // Where the glue keeps none of its own, the header's: a range's end, or a constant's number of descriptors.
+                let ranged = glued.ranges.iter().find(|(count, ..)| *count == position).map(|(_, most, ..)| u64::from(*most));
+                let of_descriptors = || {
+                    glued.parts.iter().find_map(|(_, part)| match part {
+                        Part::Descriptors { count, most, .. } if *count == position => self.constant_number(most),
+                        _ => None,
+                    })
+                };
+                picks.push(Pick { most: most.map(limit_number).or(ranged).or_else(of_descriptors), what: format!("count {}", method.params[position].name) });
             }
             // A list of descriptors' range flag, which the list's allocation reads (the descriptor line).
             if matches!(part, Part::RangeFlag) {
@@ -626,11 +633,9 @@ impl Writer<'_, '_> {
                 export_outs.push(out_bits(&glued));
                 let at = exports.len();
                 let _ = writeln!(export_cases, "    case {at}: {{ /* {} */", function.name);
-                // (No export of the set draws a count past the header's range: D3D11CreateDevice's feature levels are at most
-                // 16, an exception line. Their picks are not limits of the sweep's; the plant list's grep of serve.rs counts
-                // every limit, so one an export came to draw would be seen untested.)
-                let (call, _) = self.c_call(plan, &glued, function, &function.name, &format!("exports[{at}]"), None)?;
+                let (call, picks) = self.c_call(plan, &glued, function, &function.name, &format!("exports[{at}]"), None)?;
                 export_cases.push_str(&call);
+                limits.extend(limits_of(case + at, &function.name, picks));
                 let _ = writeln!(export_cases, "        break;\n    }}");
                 exports.push((api, snake(&function.name)));
                 called += 1;
@@ -687,6 +692,16 @@ impl Writer<'_, '_> {
             compared: case_compared.into_iter().chain(export_compared).collect(),
             limits,
         })
+    }
+
+    /// Returns the number of the constant at `path`, as the header names it.
+    fn constant_number(&self, path: &str) -> Option<u64> {
+        let name = path.rsplit(PATH_SEPARATOR).next()?;
+        let (_, field) = self.g.read.constants.iter().find(|((_, constant), _)| constant == name)?;
+        match field.constant {
+            Some(crate::metadata::Literal::Integer(number)) => u64::try_from(number).ok(),
+            _ => None,
+        }
     }
 
     /// Returns whether `param` of the method at `place` is a description an exception line has the glues judge.
@@ -1225,6 +1240,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     for spec in g.apis.iter().filter(|spec| spec.top_trait.is_some()) {
         dev.push(format!("{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(spec), spec.folder));
     }
+    dev.push("wcontainers-component-object-model-conformance = { path = \"../../../component-object-model/conformance\" }".to_string());
     let tests = "\n[[test]]\nname = \"c_caller\"\npath = \"tests/c_caller/main.rs\"\nrequired-features = [\"c-caller\"]\n\n[[test]]\nname = \"exact\"\npath = \"tests/exact/main.rs\"\nrequired-features = [\"c-caller\"]\n";
     let section = format!(
         "\n[features]\n# The C tests (tests/c_caller, tests/exact): build.rs compiles their C only with this feature, which the suite's job\n# turns on; COM's shadow memory is then exactly the length lent.\nc-caller = [\"dep:cc\", \"wcontainers-component-object-model-direct/exact-shadow\"]\n\n[build-dependencies]\ncc = {{ version = \"1\", optional = true }}\n{tests}"

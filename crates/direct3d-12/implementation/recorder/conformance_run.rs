@@ -50,6 +50,35 @@ fn every_answer_holds_known_values() {
     );
 }
 
+/// Checks that each call of the suite's drives is compared, passed and logged whole, but for what is named with its reason.
+#[test]
+fn every_call_is_whole_or_says_why_not() {
+    use wcontainers_direct3d_12_recorder::{answer_lists_of, arguments_logged, arguments_since};
+    let lines = wcontainers_direct3d_12_conformance::answers_received_of(
+        wcontainers_direct3d_12_recorder::Recorder,
+        arguments_logged,
+        arguments_since,
+    );
+    let limits = wcontainers_direct3d_12_conformance::limits_received_of(
+        wcontainers_direct3d_12_recorder::Recorder,
+        false,
+        arguments_logged,
+        arguments_since,
+        answer_lists_of,
+    );
+    assert_eq!(
+        wcontainers_component_object_model_conformance::whole::differences(
+            "direct3d_12",
+            &lines,
+            &limits,
+            &wcontainers_direct3d_12_conformance::objects_made_of(
+                wcontainers_direct3d_12_recorder::Recorder
+            )
+        ),
+        Vec::<String>::new()
+    );
+}
+
 /// Checks the recorder's answers to the methods the suite compares no answer of.
 ///
 /// Every answer is the text of the recorder's answer (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in
@@ -176,5 +205,20 @@ fn every_answer_not_compared_holds_the_recorders_values() {
             .map(|place| place.to_string())
             .collect::<Vec<String>>(),
         "a method of a kind the suite makes none of is reached"
+    );
+    let held: Vec<&str> = places
+        .iter()
+        .map(|(place, _)| *place)
+        .chain(logged.iter().copied())
+        .chain(none_makes.iter().copied())
+        .collect();
+    let held: std::collections::BTreeSet<String> = held
+        .into_iter()
+        .map(wcontainers_component_object_model_conformance::method_key)
+        .collect();
+    assert_eq!(
+        held,
+        wcontainers_component_object_model_conformance::whole::not_compared("direct3d_12"),
+        "the methods held here are not those no answer is compared of"
     );
 }

@@ -2877,8 +2877,8 @@ mod failing_generation_tests {
     /// Checks that generation itself fails on a writer's failure, here the Direct3D set with no selected-union line.
     ///
     /// Without its one such line (`D3D12_RESOURCE_BARRIER`) the barrier is a C union, and the suite's known list of
-    /// barriers (ResourceBarrier) and its structure of objects cannot be made without a salt: the writers push both
-    /// failures (src/glue_hostile.rs), and generation fails with them (src/complete.rs `check`).
+    /// barriers (ResourceBarrier) cannot be made without a salt: the writer pushes the failure (src/glue_hostile.rs), and
+    /// generation fails with it (src/complete.rs `check`).
     #[test]
     #[ignore = "needs GAC_WINMD"]
     fn a_writers_failure_fails_generation() {
@@ -2894,11 +2894,10 @@ mod failing_generation_tests {
         let lines: Vec<&str> = failure.lines().collect();
         let union = "direct3d_12::structures::ResourceBarrierAnonymous is a C union, whose known bytes are folded from a salt";
         assert_eq!(
-            lines[lines.len().saturating_sub(3)..],
+            lines[lines.len().saturating_sub(2)..],
             [
-                "COMPLETE FAILED: 2 findings".to_string(),
+                "COMPLETE FAILED: 1 findings".to_string(),
                 format!("SUITE ARGUMENT ID3D12GraphicsCommandList::ResourceBarrier(barriers): {union}, and this form of argument takes no salt"),
-                format!("HELD VALUE direct3d_12::structures::ResourceBarrier<'_, Self::Api>: {union}, and a structure of objects takes no salt"),
             ]
         );
     }

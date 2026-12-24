@@ -1,0 +1,574 @@
+//! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
+//!
+//! The APIs' interfaces as their own text declares them: every trait, and every type its methods take and answer.
+//!
+//! It shares no code with the generator, so that what the generator lists, passes, logs and compares is held to it.
+
+use std::collections::BTreeMap;
+
+/// The text of each API's interface and data files, by the name its code gives the crate.
+const SOURCES: [(&str, [&str; 3]); 5] = [
+    (
+        "component_object_model",
+        ["", include_str!("../structures.rs"), ""],
+    ),
+    (
+        "direct3d_common",
+        [
+            include_str!("../../direct3d-common/interface.rs"),
+            include_str!("../../direct3d-common/structures.rs"),
+            include_str!("../../direct3d-common/enumerations.rs"),
+        ],
+    ),
+    (
+        "directx_graphics_infrastructure",
+        [
+            include_str!("../../directx-graphics-infrastructure/interface.rs"),
+            include_str!("../../directx-graphics-infrastructure/structures.rs"),
+            include_str!("../../directx-graphics-infrastructure/enumerations.rs"),
+        ],
+    ),
+    (
+        "direct3d_11",
+        [
+            include_str!("../../direct3d-11/interface.rs"),
+            include_str!("../../direct3d-11/structures.rs"),
+            include_str!("../../direct3d-11/enumerations.rs"),
+        ],
+    ),
+    (
+        "direct3d_12",
+        [
+            include_str!("../../direct3d-12/interface.rs"),
+            include_str!("../../direct3d-12/structures.rs"),
+            include_str!("../../direct3d-12/enumerations.rs"),
+        ],
+    ),
+];
+
+/// The start of the names an API's headers give its interfaces, before the trait's name.
+const INTERFACE_PREFIXES: [(&str, &str); 4] = [
+    ("direct3d_common", "ID3D"),
+    ("directx_graphics_infrastructure", "IDXGI"),
+    ("direct3d_11", "ID3D11"),
+    ("direct3d_12", "ID3D12"),
+];
+
+/// The interfaces whose names start otherwise, as Microsoft documents them.
+const INTERFACES_NAMED_OTHERWISE: [(&str, &str); 3] = [
+    (
+        "directx_graphics_infrastructure::GraphicsAnalysis",
+        "IDXGraphicsAnalysis",
+    ),
+    (
+        "direct3d_11::UserDefinedAnnotation",
+        "ID3DUserDefinedAnnotation",
+    ),
+    ("direct3d_11::DeviceContextState", "ID3DDeviceContextState"),
+];
+
+/// The functions each library exports, as Microsoft documents them, by the method of its API's trait.
+const EXPORTS: [(&str, &str); 9] = [
+    (
+        "directx_graphics_infrastructure::create_dxgi_factory",
+        "CreateDXGIFactory",
+    ),
+    (
+        "directx_graphics_infrastructure::create_dxgi_factory1",
+        "CreateDXGIFactory1",
+    ),
+    (
+        "directx_graphics_infrastructure::create_dxgi_factory2",
+        "CreateDXGIFactory2",
+    ),
+    (
+        "directx_graphics_infrastructure::dxgi_declare_adapter_removal_support",
+        "DXGIDeclareAdapterRemovalSupport",
+    ),
+    (
+        "directx_graphics_infrastructure::dxgi_disable_v_blank_virtualization",
+        "DXGIDisableVBlankVirtualization",
+    ),
+    (
+        "directx_graphics_infrastructure::dxgi_get_debug_interface1",
+        "DXGIGetDebugInterface1",
+    ),
+    ("direct3d_11::create_device", "D3D11CreateDevice"),
+    (
+        "direct3d_11::create_device_and_swap_chain",
+        "D3D11CreateDeviceAndSwapChain",
+    ),
+    ("direct3d_12::create_device", "D3D12CreateDevice"),
+];
+
+/// The marks of Rust the reader looks for.
+pub const PATH: &str = "::";
+const ARROW: &str = "->";
+const COMMENT: &str = "//";
+const LIFETIME: &str = "'";
+const QUOTE: &str = "\"";
+const COMMA: &str = ",";
+const COLON: &str = ":";
+const SEMICOLON: &str = ";";
+const PLUS: &str = "+";
+const REFERENCE: &str = "&";
+const ATTRIBUTE: &str = "#";
+const ROUND_CLOSE: &str = ")";
+const CURLY_CLOSE: &str = "}";
+
+/// The marks that open a group, each with the one that closes it.
+const ROUND: [&str; 2] = ["(", ROUND_CLOSE];
+const SQUARE: [&str; 2] = ["[", "]"];
+const CURLY: [&str; 2] = ["{", CURLY_CLOSE];
+const ANGLE: [&str; 2] = ["<", ">"];
+const GROUPS: [[&str; 2]; 3] = [ROUND, SQUARE, CURLY];
+
+/// The words of Rust the reader looks for.
+const STRUCT: &str = "struct";
+const ENUM: &str = "enum";
+const TRAIT: &str = "trait";
+const TYPE: &str = "type";
+const FUNCTION: &str = "fn";
+const PUBLIC: &str = "pub";
+const RECEIVER: &str = "self";
+const AS: &str = "as";
+/// The words before a type that say nothing of what it holds.
+const BEFORE_A_TYPE: [&str; 3] = ["mut", "dyn", "impl"];
+
+/// An interface's own associated type, the API its objects are of.
+const OWN_API: &str = "Api";
+
+/// The numbers of Rust an argument may be.
+pub const NUMBERS: [&str; 12] = [
+    "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64",
+];
+pub const BOOL: &str = "bool";
+pub const OPTION: &str = "Option";
+pub const RESULT: &str = "Result";
+pub const LIST: &str = "Vec";
+/// The texts of C an argument may be, borrowed and owned.
+pub const TEXTS: [&str; 2] = ["CStr", "CString"];
+/// The starts of the paths no API declares.
+const STANDARD: [&str; 7] = [
+    OPTION,
+    RESULT,
+    LIST,
+    BOOL,
+    "std",
+    "core",
+    "wcontainers_volatile_bytes",
+];
+
+/// The caller's bytes, a GPU address and a descriptor, by the names their crates give them.
+pub const HELD_BYTES: &str = "component_object_model::HeldBytesMut";
+pub const GPU_ADDRESS: &str = "direct3d_12::GpuAddress";
+pub const DESCRIPTOR: &str = "direct3d_12::Descriptor";
+/// The end of the name of a structure's type parameter that stands for a GPU address.
+pub const ADDRESS_PARAMETER: &str = "::Address";
+/// The object of no kind of these APIs a reference of several kinds may hold.
+pub const FOREIGN: &str = "component_object_model::Foreign";
+
+/// A type as an interface writes it, references and lifetimes aside.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Type {
+    /// A type by its path, `alias::Name` where an API declares it, with its generic arguments.
+    Named(String, Vec<Type>),
+    /// A list, by its elements' type.
+    List(Box<Type>),
+    /// An array of a fixed length, by its elements' type.
+    Array(Box<Type>),
+    /// Several values at once, and none where a method answers nothing.
+    Tuple(Vec<Type>),
+    /// An object of one kind (`<A as Api>::Kind`), as `alias::Kind`.
+    Object(String),
+}
+
+/// What a type an API declares holds.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shape {
+    /// One number: an enumeration or a handle.
+    Number,
+    /// Every named value, all there at once.
+    Fields(Vec<(String, Type)>),
+    /// One of several members, by name.
+    Members(Vec<(String, Type)>),
+}
+
+/// One method of a trait.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Method {
+    pub name: String,
+    pub parameters: Vec<(String, Type)>,
+    pub answer: Type,
+}
+
+/// One trait of an API.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trait {
+    /// The traits it extends.
+    pub bases: Vec<String>,
+    /// Each kind of object it declares, by name, with the traits it answers; none for a trait that is no whole API's.
+    pub kinds: Vec<(String, Vec<String>)>,
+    pub methods: Vec<Method>,
+}
+
+/// Every trait and type the APIs declare, by `alias::Name`.
+#[derive(Debug, Default)]
+pub struct Interfaces {
+    pub traits: BTreeMap<String, Trait>,
+    pub shapes: BTreeMap<String, Shape>,
+}
+
+/// Returns the words and marks of Rust text, its comments, texts and lifetimes left out.
+fn words(text: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let mut rest = line.trim_start();
+        while let Some(first) = rest.chars().next().filter(|_| !rest.starts_with(COMMENT)) {
+            let mark = [PATH, ARROW]
+                .iter()
+                .find(|mark| rest.starts_with(**mark))
+                .map_or(first.len_utf8(), |mark| mark.len());
+            let (word, after) = rest.split_at(word_length(rest).max(mark));
+            rest = match word {
+                LIFETIME => &after[word_length(after)..],
+                QUOTE => after.split_once(QUOTE).map_or("", |(_, after)| after),
+                _ => {
+                    words.push(word.to_string());
+                    after
+                }
+            }
+            .trim_start();
+        }
+    }
+    words
+}
+
+/// Returns the length of the word `text` starts with: none where it starts with a mark.
+fn word_length(text: &str) -> usize {
+    text.find(|character: char| !character.is_alphanumeric() && character != '_')
+        .unwrap_or(text.len())
+}
+
+/// A reader of one file's declarations, which passes at least one word at each step.
+///
+/// The files are the generator's own, so one that ends within a declaration is a defect: the reader panics.
+struct Reader<'a> {
+    /// The name the file's crate is given.
+    alias: &'a str,
+    words: std::iter::Peekable<std::vec::IntoIter<String>>,
+}
+
+impl Reader<'_> {
+    fn new<'a>(alias: &'a str, text: &str) -> Reader<'a> {
+        Reader {
+            alias,
+            words: words(text).into_iter().peekable(),
+        }
+    }
+
+    fn next(&mut self) -> String {
+        self.words
+            .next()
+            .unwrap_or_else(|| panic!("a declaration of {} never ends", self.alias))
+    }
+
+    /// Passes `word` where it comes next, and returns whether it did.
+    fn passed(&mut self, word: &str) -> bool {
+        self.words.next_if(|next| next == word).is_some()
+    }
+
+    /// Passes the rest of a group whose opening mark, the first of `marks`, was passed, to the second that closes it.
+    fn pass_group(&mut self, marks: [&str; 2]) {
+        let [opening, closing] = marks;
+        let mut open = 1;
+        while open > 0 {
+            let word = self.next();
+            open += usize::from(word == opening);
+            open -= usize::from(word == closing);
+        }
+    }
+
+    /// Returns the name a path has here: `alias::Name` where an API declares it, else its last name.
+    fn resolved(&self, path: &[String]) -> String {
+        let name = path.last().cloned().unwrap_or_default();
+        let first = path.first().map(String::as_str).unwrap_or_default();
+        if SOURCES.iter().any(|(alias, _)| *alias == first) {
+            return [first, &name].join(PATH);
+        }
+        let standard = NUMBERS.contains(&first) || STANDARD.contains(&first);
+        if standard {
+            name
+        } else {
+            [self.alias, &name].join(PATH)
+        }
+    }
+
+    /// Reads a path that starts with the word `first`, and returns the name it has here.
+    fn read_path(&mut self, first: String) -> String {
+        let mut path = vec![first];
+        while self.passed(PATH) {
+            path.push(self.next());
+        }
+        self.resolved(&path)
+    }
+
+    /// Reads types with a comma after each, the last one's too where there is one, to `end`.
+    fn read_types(&mut self, end: &str) -> Vec<Type> {
+        let mut types = Vec::new();
+        // (The mark after a lifetime left out.)
+        self.passed(COMMA);
+        while !self.passed(end) {
+            types.push(self.read_type());
+            self.passed(COMMA);
+        }
+        types
+    }
+
+    /// Reads a type.
+    fn read_type(&mut self) -> Type {
+        let first = self.next();
+        if first == REFERENCE || BEFORE_A_TYPE.contains(&first.as_str()) {
+            return self.read_type();
+        }
+        if first == ROUND[0] {
+            return Type::Tuple(self.read_types(ROUND_CLOSE));
+        }
+        if first == SQUARE[0] {
+            let element = Box::new(self.read_type());
+            // The closing mark, or `;` and the length.
+            if self.next() == SQUARE[1] {
+                return Type::List(element);
+            }
+            self.pass_group(SQUARE);
+            return Type::Array(element);
+        }
+        if first == ANGLE[0] {
+            // `<A as Api>::Kind`.
+            self.read_type();
+            self.passed(AS);
+            let api = self.read_type();
+            self.passed(ANGLE[1]);
+            self.passed(PATH);
+            let kind = self.next();
+            let Type::Named(api, _) = api else {
+                return Type::Object(kind);
+            };
+            return Type::Object(
+                [api.split(PATH).next().unwrap_or_default(), kind.as_str()].join(PATH),
+            );
+        }
+        let name = self.read_path(first);
+        let arguments = if self.passed(ANGLE[0]) {
+            self.read_types(ANGLE[1])
+        } else {
+            Vec::new()
+        };
+        Type::Named(name, arguments)
+    }
+
+    /// Reads the names of traits joined by `+`, their bindings (`<Api = Self>`) passed, to `end`.
+    fn read_bounds(&mut self, end: &str) -> Vec<String> {
+        let mut bounds = Vec::new();
+        loop {
+            let word = self.next();
+            if word == end {
+                return bounds;
+            }
+            if word != PLUS {
+                bounds.push(self.read_path(word));
+                if self.passed(ANGLE[0]) {
+                    self.pass_group(ANGLE);
+                }
+            }
+        }
+    }
+
+    /// Reads names with their types (`name: Type`, or `Name(Type)`), to `end`.
+    ///
+    /// They are a structure's fields, a method's parameters or an enumeration's members, their attributes passed.
+    fn read_named_types(&mut self, end: &str) -> Vec<(String, Type)> {
+        let mut named = Vec::new();
+        loop {
+            let word = self.next();
+            match word.as_str() {
+                word if word == end => return named,
+                word if word == SQUARE[0] => self.pass_group(SQUARE),
+                ATTRIBUTE | PUBLIC | COMMA | REFERENCE | RECEIVER | ROUND_CLOSE => {}
+                _ => {
+                    // `:` or `(`.
+                    self.next();
+                    named.push((word, self.read_type()));
+                }
+            }
+        }
+    }
+
+    /// Reads a trait from after its name.
+    fn read_trait(&mut self) -> Trait {
+        self.passed(COLON);
+        let mut read = Trait {
+            bases: self.read_bounds(CURLY[0]),
+            ..Trait::default()
+        };
+        loop {
+            match self.next().as_str() {
+                CURLY_CLOSE => return read,
+                TYPE => {
+                    let name = self.next();
+                    self.passed(COLON);
+                    let bounds = self.read_bounds(SEMICOLON);
+                    // An interface's own `Api` is the API its objects are of, no kind of object.
+                    if name != OWN_API {
+                        read.kinds.push((name, bounds));
+                    }
+                }
+                FUNCTION => {
+                    let name = self.next();
+                    self.passed(ROUND[0]);
+                    let parameters = self.read_named_types(ROUND_CLOSE);
+                    let answer = if self.passed(ARROW) {
+                        self.read_type()
+                    } else {
+                        Type::Tuple(Vec::new())
+                    };
+                    read.methods.push(Method {
+                        name,
+                        parameters,
+                        answer,
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Reads every trait and type the file declares into `interfaces`.
+    fn read_into(mut self, interfaces: &mut Interfaces) {
+        while let Some(what) = self.words.next() {
+            if let Some(marks) = GROUPS.into_iter().find(|[opening, _]| *opening == what) {
+                self.pass_group(marks);
+                continue;
+            }
+            if ![STRUCT, ENUM, TRAIT].contains(&what.as_str()) {
+                continue;
+            }
+            let name = [self.alias.to_string(), self.next()].join(PATH);
+            if self.passed(ANGLE[0]) {
+                self.pass_group(ANGLE);
+            }
+            if what == TRAIT {
+                let read = self.read_trait();
+                interfaces.traits.insert(name, read);
+                continue;
+            }
+            let shape = if !self.passed(CURLY[0]) {
+                Shape::Number
+            } else if what == STRUCT {
+                Shape::Fields(self.read_named_types(CURLY_CLOSE))
+            } else {
+                Shape::Members(self.read_named_types(CURLY_CLOSE))
+            };
+            interfaces.shapes.insert(name, shape);
+        }
+    }
+}
+
+impl Interfaces {
+    /// Reads the declarations of each source, by its crate's name.
+    pub fn read<'a>(sources: impl IntoIterator<Item = (&'a str, &'a str)>) -> Interfaces {
+        let mut interfaces = Interfaces::default();
+        for (alias, text) in sources {
+            Reader::new(alias, text).read_into(&mut interfaces);
+        }
+        interfaces
+    }
+
+    /// Reads the interfaces of every API.
+    pub fn of_every_api() -> Interfaces {
+        Interfaces::read(
+            SOURCES
+                .iter()
+                .flat_map(|(alias, texts)| texts.iter().map(move |text| (*alias, *text))),
+        )
+    }
+
+    /// Returns `traits` with every trait each extends, in order, each once; a name of no trait here is left out.
+    pub fn extended<'a>(
+        &'a self,
+        traits: impl IntoIterator<Item = &'a str>,
+    ) -> Vec<(&'a str, &'a Trait)> {
+        let mut found: BTreeMap<&str, &Trait> = BTreeMap::new();
+        let mut pending: Vec<&str> = traits.into_iter().collect();
+        while let Some(name) = pending.pop() {
+            if let Some((name, read)) = self.traits.get_key_value(name)
+                && found.insert(name, read).is_none()
+            {
+                pending.extend(read.bases.iter().map(String::as_str));
+            }
+        }
+        found.into_iter().collect()
+    }
+
+    /// Returns the trait of the library of the API `alias`, which declares its kinds of object.
+    pub fn library(&self, alias: &str) -> Option<(&str, &Trait)> {
+        self.traits
+            .iter()
+            .map(|(name, read)| (name.as_str(), read))
+            .find(|(name, read)| alias_of(name) == alias && !read.kinds.is_empty())
+    }
+}
+
+/// Returns the name of the crate that declares `name` (`alias::Name`).
+pub fn alias_of(name: &str) -> &str {
+    name.split(PATH).next().unwrap_or(name)
+}
+
+/// Returns the name the headers give the interface of the trait `name` (`alias::Trait`).
+pub fn interface_of(name: &str) -> String {
+    if let Some((_, interface)) = INTERFACES_NAMED_OTHERWISE
+        .iter()
+        .find(|(named, _)| *named == name)
+    {
+        return (*interface).to_string();
+    }
+    let (alias, short) = name.split_once(PATH).unwrap_or_default();
+    let prefix = INTERFACE_PREFIXES
+        .iter()
+        .find(|(named, _)| *named == alias)
+        .map_or("", |(_, prefix)| prefix);
+    format!("{prefix}{short}")
+}
+
+/// Returns the name of a library's export, by the method of the trait of the API `alias`; none for one not known.
+pub fn export_of(alias: &str, method: &str) -> Option<String> {
+    let path = [alias, method].join(PATH);
+    EXPORTS
+        .iter()
+        .find(|(known, _)| *known == path)
+        .map(|(_, export)| (*export).to_string())
+}
+
+/// Returns the key of a library's export (`export_of`); the method's own path for one not known.
+pub fn export_key(alias: &str, method: &str) -> String {
+    export_of(alias, method).map_or_else(|| [alias, method].join(PATH), |export| key_of(&export))
+}
+
+/// Returns `name` with its letters and digits alone, in lower case, as a Rust name and a header's share them.
+pub fn letters(name: &str) -> String {
+    name.replace('_', "").to_lowercase()
+}
+
+/// Returns the key of a method, which its Rust name and the headers' share (`letters`).
+pub fn key(interface: &str, method: &str) -> String {
+    letters(&[interface, method].join(PATH))
+}
+
+/// Returns the key of the method at `place` (`Interface::Method`, or an export's name).
+pub fn key_of(place: &str) -> String {
+    letters(place)
+}
+
+#[cfg(test)]
+#[path = "interfaces_tests.rs"]
+pub mod interfaces_tests;

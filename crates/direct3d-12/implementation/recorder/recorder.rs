@@ -207,6 +207,20 @@ fn called(place: &str) -> String {
     format!("{place}()")
 }
 
+/// The caller's bytes as the log of arguments shows them: how many there are.
+#[allow(
+    dead_code,
+    reason = "a recorder whose methods take no bytes shows none"
+)]
+fn lent(
+    held: &wcontainers_component_object_model::structures::HeldBytesMut<
+        '_,
+        impl wcontainers_volatile_bytes::VolatileBytesMut,
+    >,
+) -> String {
+    format!("{} bytes", held.bytes.len())
+}
+
 /// The mark an object's kind starts with in the log of arguments.
 const IDENTITY_MARK: char = '#';
 
@@ -1155,12 +1169,20 @@ pub trait Recorded:
         Mapped = RecordedBytes,
     > + direct3d_common_recorder::Recorded
 {
+    /// Logs a call one of this API value's objects received (`calls`).
+    fn record(call: String);
+    /// Logs the arguments of one (`arguments_since`).
+    fn record_arguments(call: String);
+    /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).
+    fn answered_list_length() -> u32;
 }
 
 impl<A: Recorded> direct3d_12::CommandAllocator for RecordedCommandAllocator<A> {
     fn reset(&self) -> Result<(), component_object_model::structures::HResult> {
-        record(called(direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET));
-        record_arguments(called(direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET));
+        <A as Recorded>::record(called(direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET));
+        <A as Recorded>::record_arguments(called(
+            direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET,
+        ));
         Ok(())
     }
 }
@@ -1179,10 +1201,10 @@ impl<A: Recorded> direct3d_12::CommandQueue for RecordedCommandQueue<A> {
         command_lists: &[Option<direct3d_12::CommandListRef<'_, Self::Api>>],
     ) {
         let _ = &command_lists;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(command_lists={:?})",
             direct3d_12::names::ID3D12_COMMAND_QUEUE_EXECUTE_COMMAND_LISTS,
             command_lists
@@ -1204,12 +1226,12 @@ impl<A: Recorded> direct3d_12::CommandQueue for RecordedCommandQueue<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &fence;
         let _ = &value;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(value={:?})",
             direct3d_12::names::ID3D12_COMMAND_QUEUE_SIGNAL,
             value
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(fence={:?}, value={:?})",
             direct3d_12::names::ID3D12_COMMAND_QUEUE_SIGNAL,
             named(direct3d_12::names::FENCE_KIND, fence.identity()),
@@ -1230,8 +1252,10 @@ impl<A: Recorded> direct3d_12::Object for RecordedCommandQueue<A> {
 impl<A: Recorded> direct3d_12::DescriptorHeap for RecordedDescriptorHeap<A> {
     fn get_desc(&self) -> direct3d_12::structures::DescriptorHeapDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC));
-        record_arguments(called(direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC));
+        <A as Recorded>::record(called(direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC));
+        <A as Recorded>::record_arguments(called(
+            direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC,
+        ));
         direct3d_12::structures::DescriptorHeapDesc {
             type_: direct3d_12::enumerations::DescriptorHeapType(drawn.draw()),
             num_descriptors: drawn.draw::<u32>(),
@@ -1258,10 +1282,10 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
     {
         let _ = &desc;
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, riid={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
             desc,
@@ -1368,12 +1392,12 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
     {
         let _ = &type_;
         let _ = &riid;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(type_={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
             type_
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(type_={:?}, riid={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
             type_,
@@ -1480,10 +1504,10 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
     {
         let _ = &desc;
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, riid={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
             format!(
@@ -1616,10 +1640,10 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
     {
         let _ = &desc;
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, riid={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
             format!(
@@ -1742,13 +1766,13 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         let _ = &command_allocator;
         let _ = &initial_state;
         let _ = &riid;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(node_mask={:?}, type_={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
             node_mask,
             type_
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(node_mask={:?}, type_={:?}, command_allocator={:?}, initial_state={:?}, riid={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
             node_mask,
@@ -1864,10 +1888,10 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
     {
         let _ = &descriptor_heap_desc;
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(descriptor_heap_desc={:?}, riid={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
             descriptor_heap_desc,
@@ -1976,12 +2000,12 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         let _ = &node_mask;
         let _ = &blob_with_root_signature;
         let _ = &riid;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(node_mask={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
             node_mask
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(node_mask={:?}, blob_with_root_signature={:?}, riid={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
             node_mask,
@@ -2090,10 +2114,10 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         let _ = &resource;
         let _ = &desc;
         let _ = &dest_descriptor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc={:?}, dest_descriptor={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
             resource.as_ref().map_or_else(
@@ -2120,10 +2144,10 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         let _ = &resource;
         let _ = &desc;
         let _ = &dest_descriptor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc={:?}, dest_descriptor={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_RENDER_TARGET_VIEW,
             resource.as_ref().map_or_else(
@@ -2157,13 +2181,13 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         let _ = &initial_resource_state;
         let _ = &optimized_clear_value;
         let _ = &riid_resource;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(heap_flags={:?}, initial_resource_state={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
             heap_flags,
             initial_resource_state
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(heap_properties={:?}, heap_flags={:?}, desc={:?}, initial_resource_state={:?}, optimized_clear_value={:?}, riid_resource={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
             heap_properties,
@@ -2276,13 +2300,13 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         let _ = &initial_value;
         let _ = &flags;
         let _ = &riid;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(initial_value={:?}, flags={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
             initial_value,
             flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(initial_value={:?}, flags={:?}, riid={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE,
             initial_value,
@@ -2399,14 +2423,14 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         let _ = &first_subresource;
         let _ = &num_subresources;
         let _ = &base_offset;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(first_subresource={:?}, num_subresources={:?}, base_offset={:?})",
             direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
             first_subresource,
             num_subresources,
             base_offset
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource_desc={:?}, first_subresource={:?}, num_subresources={:?}, base_offset={:?})",
             direct3d_12::names::ID3D12_DEVICE_GET_COPYABLE_FOOTPRINTS,
             resource_desc,
@@ -2440,8 +2464,8 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
     {
         let _ = &desc;
         let _ = &riid;
-        record(called(direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP));
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, riid={:?})",
             direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
             desc,
@@ -2549,8 +2573,10 @@ impl<A: Recorded> direct3d_12::Object for RecordedDevice<A> {
 impl<A: Recorded> direct3d_12::Fence for RecordedFence<A> {
     fn get_completed_value(&self) -> u64 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE));
-        record_arguments(called(direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE));
+        <A as Recorded>::record(called(direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE,
+        ));
         drawn.draw::<u64>()
     }
     fn set_event_on_completion(
@@ -2560,13 +2586,13 @@ impl<A: Recorded> direct3d_12::Fence for RecordedFence<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &value;
         let _ = &h_event;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(value={:?}, h_event={:?})",
             direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
             value,
             h_event
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(value={:?}, h_event={:?})",
             direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
             value,
@@ -2586,10 +2612,10 @@ impl<A: Recorded> direct3d_12::Object for RecordedFence<A> {
 
 impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandList<A> {
     fn close(&self) -> Result<(), component_object_model::structures::HResult> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLOSE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLOSE,
         ));
         Ok(())
@@ -2601,10 +2627,10 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &allocator;
         let _ = &initial_state;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(allocator={:?}, initial_state={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
             named(
@@ -2629,7 +2655,7 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &instance_count;
         let _ = &start_vertex_location;
         let _ = &start_instance_location;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(vertex_count_per_instance={:?}, instance_count={:?}, start_vertex_location={:?}, start_instance_location={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INSTANCED,
             vertex_count_per_instance,
@@ -2637,7 +2663,7 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
             start_vertex_location,
             start_instance_location
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(vertex_count_per_instance={:?}, instance_count={:?}, start_vertex_location={:?}, start_instance_location={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INSTANCED,
             vertex_count_per_instance,
@@ -2659,7 +2685,7 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &start_index_location;
         let _ = &base_vertex_location;
         let _ = &start_instance_location;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index_count_per_instance={:?}, instance_count={:?}, start_index_location={:?}, base_vertex_location={:?}, start_instance_location={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INDEXED_INSTANCED,
             index_count_per_instance,
@@ -2668,7 +2694,7 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
             base_vertex_location,
             start_instance_location
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(index_count_per_instance={:?}, instance_count={:?}, start_index_location={:?}, base_vertex_location={:?}, start_instance_location={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DRAW_INDEXED_INSTANCED,
             index_count_per_instance,
@@ -2687,14 +2713,14 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &thread_group_count_x;
         let _ = &thread_group_count_y;
         let _ = &thread_group_count_z;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(thread_group_count_x={:?}, thread_group_count_y={:?}, thread_group_count_z={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DISPATCH,
             thread_group_count_x,
             thread_group_count_y,
             thread_group_count_z
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(thread_group_count_x={:?}, thread_group_count_y={:?}, thread_group_count_z={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_DISPATCH,
             thread_group_count_x,
@@ -2715,14 +2741,14 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &src_buffer;
         let _ = &src_offset;
         let _ = &num_bytes;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dst_offset={:?}, src_offset={:?}, num_bytes={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_BUFFER_REGION,
             dst_offset,
             src_offset,
             num_bytes
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dst_buffer={:?}, dst_offset={:?}, src_buffer={:?}, src_offset={:?}, num_bytes={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_BUFFER_REGION,
             named(direct3d_12::names::RESOURCE_KIND, dst_buffer.identity()),
@@ -2747,14 +2773,14 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &dst_z;
         let _ = &src;
         let _ = &src_box;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dst_x={:?}, dst_y={:?}, dst_z={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
             dst_x,
             dst_y,
             dst_z
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dst={:?}, dst_x={:?}, dst_y={:?}, dst_z={:?}, src={:?}, src_box={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_COPY_TEXTURE_REGION,
             format!(
@@ -2786,12 +2812,12 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         primitive_topology: direct3d_common::enumerations::PrimitiveTopology,
     ) {
         let _ = &primitive_topology;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(primitive_topology={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
             primitive_topology
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(primitive_topology={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_PRIMITIVE_TOPOLOGY,
             primitive_topology
@@ -2802,10 +2828,10 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         pipeline_state: &<Self::Api as direct3d_12::Direct3D12>::PipelineState,
     ) {
         let _ = &pipeline_state;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_PIPELINE_STATE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(pipeline_state={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_PIPELINE_STATE,
             named(
@@ -2819,20 +2845,20 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         barriers: &[direct3d_12::structures::ResourceBarrier<'_, Self::Api>],
     ) {
         let _ = &barriers;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER,
         ));
-        record_arguments(format!("{}(barriers={:?})", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, barriers.iter().map(|object| format!("ResourceBarrier {{ flags: {:?}, anonymous: {} }}", object.flags, match &object.anonymous { direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => format!("Transition(ResourceTransitionBarrier {{ resource: {}, subresource: {:?}, state_before: {:?}, state_after: {:?} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_12::names::RESOURCE_KIND, object.identity())), member.subresource, member.state_before, member.state_after), direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => format!("Aliasing(ResourceAliasingBarrier {{ resource_before: {}, resource_after: {} }})", member.resource_before.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_12::names::RESOURCE_KIND, object.identity())), member.resource_after.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_12::names::RESOURCE_KIND, object.identity()))), direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => format!("Uav(ResourceUavBarrier {{ resource: {} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_12::names::RESOURCE_KIND, object.identity()))) })).collect::<Vec<_>>()));
+        <A as Recorded>::record_arguments(format!("{}(barriers={:?})", direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOURCE_BARRIER, barriers.iter().map(|object| format!("ResourceBarrier {{ flags: {:?}, anonymous: {} }}", object.flags, match &object.anonymous { direct3d_12::structures::ResourceBarrierAnonymous::Transition(member) => format!("Transition(ResourceTransitionBarrier {{ resource: {}, subresource: {:?}, state_before: {:?}, state_after: {:?} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_12::names::RESOURCE_KIND, object.identity())), member.subresource, member.state_before, member.state_after), direct3d_12::structures::ResourceBarrierAnonymous::Aliasing(member) => format!("Aliasing(ResourceAliasingBarrier {{ resource_before: {}, resource_after: {} }})", member.resource_before.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_12::names::RESOURCE_KIND, object.identity())), member.resource_after.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_12::names::RESOURCE_KIND, object.identity()))), direct3d_12::structures::ResourceBarrierAnonymous::Uav(member) => format!("Uav(ResourceUavBarrier {{ resource: {} }})", member.resource.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_12::names::RESOURCE_KIND, object.identity()))) })).collect::<Vec<_>>()));
     }
     fn set_descriptor_heaps(
         &self,
         descriptor_heaps: &[Option<&<Self::Api as direct3d_12::Direct3D12>::DescriptorHeap>],
     ) {
         let _ = &descriptor_heaps;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(descriptor_heaps={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_DESCRIPTOR_HEAPS,
             descriptor_heaps
@@ -2849,10 +2875,10 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         root_signature: Option<&<Self::Api as direct3d_12::Direct3D12>::RootSignature>,
     ) {
         let _ = &root_signature;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(root_signature={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_SIGNATURE,
             root_signature.as_ref().map_or_else(
@@ -2866,10 +2892,10 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         root_signature: Option<&<Self::Api as direct3d_12::Direct3D12>::RootSignature>,
     ) {
         let _ = &root_signature;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(root_signature={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_SIGNATURE,
             root_signature.as_ref().map_or_else(
@@ -2885,12 +2911,12 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     ) {
         let _ = &root_parameter_index;
         let _ = &base_descriptor;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(root_parameter_index={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE,
             root_parameter_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(root_parameter_index={:?}, base_descriptor={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_DESCRIPTOR_TABLE,
             root_parameter_index,
@@ -2911,12 +2937,12 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     ) {
         let _ = &root_parameter_index;
         let _ = &buffer_location;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(root_parameter_index={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW,
             root_parameter_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(root_parameter_index={:?}, buffer_location={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_CONSTANT_BUFFER_VIEW,
             root_parameter_index,
@@ -2937,12 +2963,12 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     ) {
         let _ = &root_parameter_index;
         let _ = &buffer_location;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(root_parameter_index={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
             root_parameter_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(root_parameter_index={:?}, buffer_location={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_GRAPHICS_ROOT_CONSTANT_BUFFER_VIEW,
             root_parameter_index,
@@ -2963,12 +2989,12 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     ) {
         let _ = &root_parameter_index;
         let _ = &buffer_location;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(root_parameter_index={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
             root_parameter_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(root_parameter_index={:?}, buffer_location={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SET_COMPUTE_ROOT_UNORDERED_ACCESS_VIEW,
             root_parameter_index,
@@ -2989,10 +3015,10 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         >,
     ) {
         let _ = &view;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(view={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_INDEX_BUFFER,
             view.map(|value| format!(
@@ -3021,12 +3047,12 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     ) {
         let _ = &start_slot;
         let _ = &views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, views={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_IA_SET_VERTEX_BUFFERS,
             start_slot,
@@ -3059,12 +3085,12 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     ) {
         let _ = &start_slot;
         let _ = &views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, views={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_SO_SET_TARGETS,
             start_slot,
@@ -3105,10 +3131,10 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     ) {
         let _ = &render_target_descriptors;
         let _ = &depth_stencil_descriptor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(render_target_descriptors={:?}, depth_stencil_descriptor={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_OM_SET_RENDER_TARGETS,
             render_target_descriptors
@@ -3144,10 +3170,10 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &render_target_view;
         let _ = &color_rgba;
         let _ = &rects;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(render_target_view={:?}, color_rgba={:?}, rects={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW,
             format!(
@@ -3171,13 +3197,13 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &query_heap;
         let _ = &type_;
         let _ = &index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(type_={:?}, index={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
             type_,
             index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(query_heap={:?}, type_={:?}, index={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_BEGIN_QUERY,
             named(direct3d_12::names::QUERY_HEAP_KIND, query_heap.identity()),
@@ -3194,13 +3220,13 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &query_heap;
         let _ = &type_;
         let _ = &index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(type_={:?}, index={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
             type_,
             index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(query_heap={:?}, type_={:?}, index={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_END_QUERY,
             named(direct3d_12::names::QUERY_HEAP_KIND, query_heap.identity()),
@@ -3223,7 +3249,7 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &num_queries;
         let _ = &destination_buffer;
         let _ = &aligned_destination_buffer_offset;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(type_={:?}, start_index={:?}, num_queries={:?}, aligned_destination_buffer_offset={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
             type_,
@@ -3231,7 +3257,7 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
             num_queries,
             aligned_destination_buffer_offset
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(query_heap={:?}, type_={:?}, start_index={:?}, num_queries={:?}, destination_buffer={:?}, aligned_destination_buffer_offset={:?})",
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESOLVE_QUERY_DATA,
             named(direct3d_12::names::QUERY_HEAP_KIND, query_heap.identity()),
@@ -3286,12 +3312,12 @@ impl<A: Recorded> direct3d_12::Resource for RecordedResource<A> {
     > {
         let _ = &subresource;
         let _ = &read_range;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(subresource={:?})",
             direct3d_12::names::ID3D12_RESOURCE_MAP,
             subresource
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(subresource={:?}, read_range={:?})",
             direct3d_12::names::ID3D12_RESOURCE_MAP,
             subresource,
@@ -3303,12 +3329,12 @@ impl<A: Recorded> direct3d_12::Resource for RecordedResource<A> {
         let _ = &subresource;
         let _ = &written_range;
         RecordedBytes::unmapped();
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(subresource={:?})",
             direct3d_12::names::ID3D12_RESOURCE_UNMAP,
             subresource
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(subresource={:?}, written_range={:?})",
             direct3d_12::names::ID3D12_RESOURCE_UNMAP,
             subresource,
@@ -3317,8 +3343,8 @@ impl<A: Recorded> direct3d_12::Resource for RecordedResource<A> {
     }
     fn get_desc(&self) -> direct3d_12::structures::ResourceDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_12::names::ID3D12_RESOURCE_GET_DESC));
-        record_arguments(called(direct3d_12::names::ID3D12_RESOURCE_GET_DESC));
+        <A as Recorded>::record(called(direct3d_12::names::ID3D12_RESOURCE_GET_DESC));
+        <A as Recorded>::record_arguments(called(direct3d_12::names::ID3D12_RESOURCE_GET_DESC));
         direct3d_12::structures::ResourceDesc {
             dimension: direct3d_12::enumerations::ResourceDimension(drawn.draw()),
             alignment: drawn.draw::<u64>(),
@@ -3511,14 +3537,34 @@ impl direct3d_12::Direct3D12 for Recorder {
     }
 }
 
-impl Recorded for Recorder {}
+impl Recorded for Recorder {
+    fn record(call: String) {
+        record(call);
+    }
+    fn record_arguments(call: String) {
+        record_arguments(call);
+    }
+    fn answered_list_length() -> u32 {
+        answered_list_length()
+    }
+}
 
 impl direct3d_common::Direct3DCommon for Recorder {
     type Blob = direct3d_common_recorder::RecordedBlob<Self>;
     type DestructionNotifier = direct3d_common_recorder::RecordedDestructionNotifier<Self>;
 }
 
-impl direct3d_common_recorder::Recorded for Recorder {}
+impl direct3d_common_recorder::Recorded for Recorder {
+    fn record(call: String) {
+        record(call);
+    }
+    fn record_arguments(call: String) {
+        record_arguments(call);
+    }
+    fn answered_list_length() -> u32 {
+        answered_list_length()
+    }
+}
 
 #[cfg(test)]
 #[path = "bytes_tests.rs"]

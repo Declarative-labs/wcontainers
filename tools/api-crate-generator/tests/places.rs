@@ -8,7 +8,7 @@
 //! the same letters, case and underscores aside. It needs `GAC_WINMD` (the pinned metadata) and `GAC_TREE` (the
 //! repository's root), and fails when asked for without them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use windows_metadata::Type;
@@ -32,7 +32,11 @@ type MetadataMethod = (String, Vec<String>);
 /// The metadata's interfaces, each by name with its base and its own methods in table order, and its exports.
 struct Metadata {
     interfaces: BTreeMap<String, (Option<String>, Vec<MetadataMethod>)>,
-    exports: BTreeSet<String>,
+    exports: Vec<MetadataMethod>,
+    /// The names each parameter's type holds, by the method's place and the parameter's place in it.
+    held: BTreeMap<(String, usize), Vec<String>>,
+    /// The names the fields of each structure hold.
+    structures: BTreeMap<String, Vec<String>>,
     /// The interface each API's interface.rs documents a trait for, by the API's alias and the trait's name.
     documented: BTreeMap<(String, String), String>,
 }
@@ -41,30 +45,38 @@ impl Metadata {
     fn read(winmd: &str) -> Metadata {
         let index = TypeIndex::read(winmd).expect("the pinned metadata reads");
         let mut interfaces = BTreeMap::new();
-        let mut exports = BTreeSet::new();
+        let mut exports = Vec::new();
+        let (mut held, mut structures) = (BTreeMap::new(), BTreeMap::new());
         for def in index.types() {
             let namespace = def.namespace();
             if !NAMESPACES.iter().any(|wanted| namespace.starts_with(wanted)) {
                 continue;
             }
-            if def.name() == "Apis" {
-                exports.extend(def.methods().map(|method| method.name().to_string()));
+            let methods = def
+                .methods()
+                .map(|method| (method.name().to_string(), method.params().filter(|param| param.sequence() > 0).map(|param| param.name().to_string()).collect()))
+                .collect();
+            let library = def.name() == "Apis";
+            for method in def.methods() {
+                let place = if library { method.name().to_string() } else { format!("{}::{}", def.name(), method.name()) };
+                let types = method.signature(&[]).types;
+                held.extend(types.iter().enumerate().map(|(at, ty)| ((place.clone(), at), names_in(ty))));
+            }
+            if library {
+                exports.extend::<Vec<MetadataMethod>>(methods);
                 continue;
             }
             if def.category() != TypeCategory::Interface {
+                structures.insert(def.name().to_string(), def.fields().flat_map(|field| names_in(&field.ty())).collect());
                 continue;
             }
             let base = def.interface_impls().next().and_then(|base| match base.interface(&[]) {
                 Type::Name(name) => Some(name.name.to_string()),
                 _ => None,
             });
-            let methods = def
-                .methods()
-                .map(|method| (method.name().to_string(), method.params().filter(|param| param.sequence() > 0).map(|param| param.name().to_string()).collect()))
-                .collect();
             interfaces.entry(def.name().to_string()).or_insert((base, methods));
         }
-        Metadata { interfaces, exports, documented: BTreeMap::new() }
+        Metadata { interfaces, exports, held, structures, documented: BTreeMap::new() }
     }
 
     /// Reads the interface each API's interface.rs documents each trait for (`/// The header's `Interface`` on it).
@@ -114,6 +126,22 @@ impl Metadata {
     /// Returns the method `method` of the interface `interface` itself, not of a base.
     fn method(&self, interface: &str, method: &str) -> Option<&MetadataMethod> {
         self.interfaces.get(interface)?.1.iter().find(|(name, _)| name == method)
+    }
+
+    /// Returns the export `name`.
+    fn export(&self, name: &str) -> Option<&MetadataMethod> {
+        self.exports.iter().find(|(export, _)| export == name)
+    }
+
+    /// Returns whether an object of `interface` is one the parameter `at` of the method at `place` points at.
+    ///
+    /// It is of the interface the parameter's type names, itself or through a structure's field, or of one built on it.
+    fn takes(&self, place: &str, at: usize, interface: &str) -> bool {
+        let named = self.held.get(&(place.to_string(), at)).cloned().unwrap_or_default();
+        let fields = named.iter().filter_map(|name| self.structures.get(name)).flatten();
+        let wanted: Vec<&String> = named.iter().chain(fields).collect();
+        let base = |name: &String| self.interfaces.get(name).and_then(|(base, _)| base.clone());
+        std::iter::successors(Some(interface.to_string()), base).any(|name| wanted.contains(&&name))
     }
 
     /// Returns how many entries of a COM table the bases of `interface` take before its own methods.
@@ -248,7 +276,7 @@ fn hold_names(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, Str
                 Some((interface_name, method)) => {
                     found.hold("names: a method", metadata.method(interface_name, method).is_some(), || format!("{alias}::names::{name} = {text}: no such method in the metadata"));
                 }
-                None => found.hold("names: an export", metadata.exports.contains(text), || format!("{alias}::names::{name} = {text}: no such export in the metadata")),
+                None => found.hold("names: an export", metadata.export(text).is_some(), || format!("{alias}::names::{name} = {text}: no such export in the metadata")),
             }
         }
     }
@@ -366,7 +394,7 @@ fn hold_hostile_drive(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<Str
 /// Holds each call of a conformance suite's drives to its label, and each count it limits to the method's parameters.
 ///
 /// A label names the method a call calls (`Interface::Method`, by the trait it calls it through) and the kind of the object
-/// it calls it on; each count the limit drive limits, and each in its tables of limits, is a parameter of that method.
+/// it calls it on; each count the limit drive limits, and each in its table of limits, is a parameter of that method.
 fn hold_suite(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, String>>, file: &Path, found: &mut Found) {
     let Ok(text) = std::fs::read_to_string(file) else { return };
     let shown = file.display().to_string();
@@ -389,7 +417,8 @@ fn hold_suite(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, Str
     // A count or a range by the parameter's name in the metadata (`count NumBuffers`, `range NumRTVs`), a field by its path
     // from the parameter's Rust name (`field desc.vs.shader_bytecode`: `desc` is `pDesc`, its Hungarian prefix aside).
     let hold_count = |found: &mut Found, place: &str, what: &str| {
-        let parameters = place.split_once("::").and_then(|(interface, method)| metadata.method(interface, method)).map(|(_, parameters)| parameters.clone()).unwrap_or_default();
+        let method = place.split_once("::").map_or_else(|| metadata.export(place), |(interface, method)| metadata.method(interface, method));
+        let parameters = method.map(|(_, parameters)| parameters.clone()).unwrap_or_default();
         let right = match what.split_once(' ') {
             Some(("count" | "range", rest)) => {
                 let parameter = rest.split([':', ' ']).next().unwrap_or_default();
@@ -439,7 +468,7 @@ fn hold_suite(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, Str
                 continue;
             };
             let what = block[limited..].split('"').nth(1).unwrap_or_default();
-            let right = place.split_once("::").is_some_and(|(interface, method)| calls_method(interface, method));
+            let right = place.split_once("::").map_or_else(|| calls_export(&place), |(interface, method)| calls_method(interface, method));
             found.hold("suites: a limit call's method", right, || format!("{shown}: the limit call labeled {place} calls {calls:?}"));
             hold_count(found, &place, what);
             continue;
@@ -460,14 +489,47 @@ fn hold_suite(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, Str
             found.hold("suites: an export call", calls_export(&export), || format!("{shown}: the call labeled {export} calls {calls:?}"));
         }
     }
-    // The tables of limits: `(alias::names::PLACE, "what", ...)`, each row's count a parameter of its method.
-    for table in ["const LIMITS: ", "pub const LIMITS_NOT_DRIVEN: "] {
-        let Some(start) = text.find(table) else { continue };
+    // The table of limits: `(alias::names::PLACE, "what", ...)`, each row's count a parameter of its method.
+    if let Some(start) = text.find("const LIMITS: ") {
         let rows = &text[start..start + text[start..].find("\n];").unwrap_or(0)];
         for row in rows.split("    (").skip(1) {
             let Some(place) = named_in(row).first().and_then(resolve) else { continue };
             let what = row.split('"').nth(1).unwrap_or_default();
             hold_count(found, &place, what);
+        }
+    }
+}
+
+/// Returns the names a type holds, behind its pointers and arrays.
+fn names_in(ty: &Type) -> Vec<String> {
+    match ty {
+        Type::Name(name) => vec![name.name.to_string()],
+        Type::PtrMut(inner, _) | Type::PtrConst(inner, _) => names_in(inner),
+        Type::Array(inner) | Type::ArrayFixed(inner, _) => names_in(inner),
+        _ => Vec::new(),
+    }
+}
+
+/// Holds each object caller.c passes, or takes back, to an interface the parameter it stands at is of.
+///
+/// `held_kind(s, N)`, `held_kind_polite(s, N, ..)` and `adopt(s, .., N)` name an interface by its number: its place in caller.c's
+/// table of interface ids, whose rows note each interface's name. Each stands in a line of the argument `aP`, parameter P.
+fn hold_objects(metadata: &Metadata, c: &str, shown: &str, found: &mut Found) {
+    let ids = c.split("static const uint8_t IIDS[INTERFACES][16] = {").nth(1).and_then(|rest| rest.split("};").next()).unwrap_or_default();
+    let interfaces: Vec<&str> = ids.lines().filter_map(|line| line.split("/* ").nth(1)?.strip_suffix(" */")).collect();
+    let digits = |text: &str| -> Option<usize> { text[..text.find(|character: char| !character.is_ascii_digit()).unwrap_or(text.len())].parse().ok() };
+    let mut place = "";
+    for line in c.lines().map(str::trim) {
+        if let Some((_, note)) = line.strip_prefix("case ").and_then(|rest| rest.split_once(": { /* ")) {
+            place = note.trim_end_matches(" */");
+        }
+        let numbers = ["held_kind(s, ", "held_kind_polite(s, "].iter().flat_map(|call| line.split(call).skip(1)).filter_map(digits);
+        let adopted = line.split("adopt(s, ok ? ").nth(1).and_then(|rest| digits(rest.rsplit(", ").next().unwrap_or_default()));
+        let parameter = line.match_indices('a').find_map(|(at, _)| digits(&line[at + 1..]));
+        let (Some(parameter), true) = (parameter, !place.is_empty()) else { continue };
+        for number in numbers.chain(adopted) {
+            let interface = interfaces.get(number).copied().unwrap_or_default();
+            found.hold("caller: an object's interface", metadata.takes(place, parameter, interface), || format!("{shown}: {place} passes at parameter {parameter} an object of {interface}"));
         }
     }
 }
@@ -505,6 +567,7 @@ fn hold_caller(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, St
             entries.insert(number, (note, entry));
         }
     }
+    hold_objects(metadata, &c, &shown, found);
     for (number, (note, entry)) in &entries {
         let named = cases.get(*number).cloned().flatten().unwrap_or_default();
         found.hold("caller: a case's name", &named == note, || format!("{shown}: case {number} is named {named}, caller.c notes {note}"));
@@ -547,7 +610,7 @@ fn every_place_is_named_as_the_metadata_names_it() {
     for wrong in &found.wrong {
         println!("WRONG {wrong}");
     }
-    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry"] {
+    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface"] {
         assert!(found.held.get(what).is_some_and(|count| *count > 0), "nothing held for {what}");
     }
     assert_eq!(found.wrong, Vec::<String>::new(), "a place is named otherwise than the metadata names it");

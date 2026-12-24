@@ -13,6 +13,10 @@ name = "interface_answers"
 path = "interface_answers.rs"
 
 [[test]]
+name = "logged"
+path = "logged.rs"
+
+[[test]]
 name = "conformance_run"
 path = "conformance_run.rs"
 

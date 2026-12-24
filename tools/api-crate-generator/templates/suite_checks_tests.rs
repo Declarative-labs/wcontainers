@@ -641,3 +641,23 @@ fn a_place_no_line_answers_is_unreached() {
     assert_eq!(report, HeldReport { answered: 1, unreached: vec!["I::M".to_string()], other: Vec::new() });
     assert_eq!(unreached(&lines, &["I::M", "J::N", "K::O", "I::MN"]), vec!["I::M".to_string(), "K::O".to_string()]);
 }
+
+/// Checks that a call named as differing by design, or as the glue's own, is told where the drive calls it and it explains nothing.
+#[test]
+fn a_difference_named_and_not_there_is_told() {
+    let received = |place: &str, calls: &str| format!("{place} on api::Kind: the implementation received [{calls}]");
+    let wanted = [received(PLACE, "\"I::M()\"")];
+    let extra = [(PLACE, "K::P(a=true)")];
+    let got = |calls: &str| [received(PLACE, calls)];
+    assert_eq!(needless(&got("\"K::P(a=true)\", \"I::M()\""), &wanted, &[PLACE.to_string()], &[PLACE], &extra), Vec::<String>::new());
+    assert_eq!(needless(&got("\"I::M()\""), &wanted, &[PLACE.to_string()], &[PLACE], &extra), ["I::M is received without K::P(a=true)"]);
+    assert_eq!(needless(&got("\"K::P(a=true)\""), &wanted, &[], &[PLACE], &extra), ["I::M does not differ"]);
+    // (Another API's suite calls it, not this one's.)
+    assert_eq!(needless(&got(""), &wanted, &[], &[OTHER], &[(OTHER, "K::P()")]), Vec::<String>::new());
+}
+
+/// Checks that a line of the limit drive is of the method its first word names, whichever kind of line it is.
+#[test]
+fn a_line_of_the_limit_drive_is_of_its_first_word() {
+    assert_eq!(["I::M -> nothing", "I::M count C: the implementation received []", "I::M wrote [1]", "I::M"].map(limit_line_place), ["I::M"; 4]);
+}

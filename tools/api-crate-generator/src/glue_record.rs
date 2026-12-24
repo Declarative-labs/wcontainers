@@ -132,8 +132,6 @@ const KNOWN_LIST_MARK: &str = "@KNOWN LIST@";
 ///
 /// The room C gave, or the count the trait drops as an array in's length, is the glue's to respect, not the recorder's.
 const LIST_LENGTH: usize = 2;
-/// The path the hostile implementation counts an object at that is a list's element itself (its `ELEMENT`).
-const ELEMENT_PATH: &str = "element";
 
 /// Returns a method's salt: its place's bytes folded (FNV-1a), so that different methods answer different known values.
 pub(super) fn salt_of(place: &str) -> usize {
@@ -143,17 +141,10 @@ pub(super) fn salt_of(place: &str) -> usize {
     usize::try_from(folded % 1_000_003).unwrap_or(0)
 }
 
-/// Returns an expression of how many objects an array of objects (`&[&T]`, none of them left out) holds.
-///
-/// None for any other form (an object, an optional one, a reference of several kinds or a list of optional objects is
-/// named by its identities, `identity_of`; bytes and plain data hold no object).
-fn presence_of(name: &str, ty: &str) -> Option<String> {
-    let ty = ty.trim();
-    if !ty.contains(API_ITSELF) {
-        return None;
-    }
-    let element = ty.strip_prefix(SLICE_START).and_then(|rest| rest.strip_suffix(LIST_CLOSE))?;
-    (!element.trim().starts_with(OPTION_START)).then(|| format!("{name}.len()"))
+/// Returns the expression the log shows of the caller's bytes, the argument `name` of type `ty`; none for any other type.
+fn lent_shown(name: &str, ty: &str) -> Option<String> {
+    let optional = ty.trim_start().starts_with(OPTION_START);
+    ty.contains(VOLATILE_BYTES).then(|| if optional { format!("{name}.as_ref().map(|held| lent(held))") } else { format!("lent(&{name})") })
 }
 
 /// The recorder's log, objects, bytes and helpers, the same in every recorder crate.
@@ -313,6 +304,12 @@ fn record_arguments(call: String) {
 #[allow(dead_code, reason = "a recorder whose every method passes a value by value writes none")]
 fn called(place: &str) -> String {
     format!("{place}()")
+}
+
+/// The caller's bytes as the log of arguments shows them: how many there are.
+#[allow(dead_code, reason = "a recorder whose methods take no bytes shows none")]
+fn lent(held: &wcontainers_component_object_model::structures::HeldBytesMut<'_, impl wcontainers_volatile_bytes::VolatileBytesMut>) -> String {
+    format!("{} bytes", held.bytes.len())
 }
 
 /// The mark an object's kind starts with in the log of arguments.
@@ -607,6 +604,12 @@ fn live_for() -> Arc<Live> {
 }
 "#;
 
+/// The logs and the list length of an API value of the recorder's, as its trait `Recorded` declares them and `Recorder` writes them.
+///
+/// The objects of the APIs one extends are types of those APIs' own recorder crates, each with a log of its own.
+const LOGS_DECLARED: &str = "    /// Logs a call one of this API value's objects received (`calls`).\n    fn record(call: String);\n    /// Logs the arguments of one (`arguments_since`).\n    fn record_arguments(call: String);\n    /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).\n    fn answered_list_length() -> u32;\n";
+const LOGS_WRITTEN: &str = "    fn record(call: String) {\n        record(call);\n    }\n    fn record_arguments(call: String) {\n        record_arguments(call);\n    }\n    fn answered_list_length() -> u32 {\n        answered_list_length()\n    }\n";
+
 impl Writer<'_, '_> {
     /// Returns a value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default.
     ///
@@ -781,16 +784,12 @@ impl Writer<'_, '_> {
     ///
     /// Every field by `Debug`, each object field by its object's identity (`none` for none); none for any other type.
     fn held_identity(&self, name: &str, ty: &str) -> Option<String> {
-        let (pattern, values) = self.held_shown(name, ty, "")?;
+        let (pattern, values) = self.held_shown(name, ty)?;
         Some(format!("format!(\"{pattern}\", {})", values.join(NAME_LIST_SEPARATOR)))
     }
 
     /// Returns `held_identity`'s format text and its values, so that a member shown inside another is one format.
-    ///
-    /// `at` is the path of the structure's fields from the list's element (`field.Variant.` for a union's member): the
-    /// hostile implementation names each object with the path of its field (`named_at`), and notes that path in
-    /// `object_paths`.
-    fn held_shown(&self, name: &str, ty: &str, at: &str) -> Option<(String, Vec<String>)> {
+    fn held_shown(&self, name: &str, ty: &str) -> Option<(String, Vec<String>)> {
         let bare = ty.strip_prefix(REFERENCE)?.trim();
         let (path, generics) = bare.split_once(GENERIC_OPEN)?;
         // (Only a structure is passed by reference over the API: a reference enum, a descriptor or an address by value.)
@@ -812,13 +811,7 @@ impl Writer<'_, '_> {
                 Some((top, kind)) => {
                     let api = top.split(PATH_SEPARATOR).next().unwrap_or(top);
                     let kind_constant = Self::kind_constant(api, kind);
-                    let one = if self.hostile.get() {
-                        self.object_paths.borrow_mut().push(format!("{at}{field}"));
-                        format!("named_at(\"{at}{field}\", {kind_constant}, object.identity())")
-                    } else {
-                        format!("named({kind_constant}, object.identity())")
-                    };
-                    values.push(format!("{name}.{field}.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})"));
+                    values.push(format!("{name}.{field}.as_ref().map_or_else(|| \"none\".to_string(), |object| named({kind_constant}, object.identity()))"));
                 }
                 // A union whose member a field picks (an enum): the variant, and its member as a structure passed by
                 // reference is shown.
@@ -828,7 +821,7 @@ impl Writer<'_, '_> {
                     let mut arms = Vec::new();
                     for (variant, member) in &variants {
                         let member = member.split_once(GENERIC_OPEN).map_or(member.as_str(), |(bare, _)| bare);
-                        let (pattern, member_values) = self.held_shown("member", &format!("&{member}<'_, Self::Api>"), &format!("{at}{field}.{variant}."))?;
+                        let (pattern, member_values) = self.held_shown("member", &format!("&{member}<'_, Self::Api>"))?;
                         arms.push(format!("{enum_path}::{variant}(member) => format!(\"{variant}({pattern})\", {})", member_values.join(NAME_LIST_SEPARATOR)));
                     }
                     values.push(format!("match &{name}.{field} {{ {} }}", arms.join(NAME_LIST_SEPARATOR)));
@@ -908,21 +901,19 @@ impl Writer<'_, '_> {
         if !self.hostile.get() && self.g.exceptions().any(|exception| matches!(exception, Exception::Lent { until, .. } | Exception::Mapped { until, .. } if *until == place)) {
             let _ = writeln!(text, "        RecordedBytes::unmapped();");
         }
+        // A recorder's object logs in the recorder of the API value it is of, whichever crate its type is in, so that a drive
+        // of that API reads all its objects received; an export is its own crate's.
+        let logs = if self.hostile.get() || !place.contains(PATH_SEPARATOR) { "" } else { "<A as Recorded>::" };
         // The place by its constant in its API's `names` module (src/emit.rs `text_path`).
         let named_place = self.text_constant(place);
         if value_names.is_empty() {
-            let _ = writeln!(text, "        record(called({named_place}));");
+            let _ = writeln!(text, "        {logs}record(called({named_place}));");
         } else {
-            let _ = writeln!(text, "        record(format!(\"{{}}({})\", {named_place}, {}));", values.join(NAME_LIST_SEPARATOR), value_names.join(NAME_LIST_SEPARATOR));
+            let _ = writeln!(text, "        {logs}record(format!(\"{{}}({})\", {named_place}, {}));", values.join(NAME_LIST_SEPARATOR), value_names.join(NAME_LIST_SEPARATOR));
         }
-        // The hostile implementation counts the objects present in each list it receives (an element left out, or an object
-        // field left out, counts none), so that a fuzz can show objects in lists reach it.
-        // Each path an object of a list is held at (the element itself, or a field of it by its path) is noted for
-        // `OBJECT_PATHS`, so that a fuzz can show objects reach it at every field and union member, not only somewhere in
-        // the list.
-        // A list is listed only where the calling glue calls the method through to the implementation: a method refused
+        // A choice is listed only where the calling glue calls the method through to the implementation: a method refused
         // by its form (NOT GLUED) or kept from the system by a pin (src/api.rs: never called, or answered by the glue)
-        // never hands its list to an implementation, so no fuzz can reach it.
+        // never hands its arguments to an implementation, so no fuzz can reach it.
         // Nor does the serving glue call the Mapped line's two methods, lending C no copy of its own, or a Kept line's getter
         // of an object it holds from the start.
         // Nor does it call a method it refuses for a part the system trusts (src/kinds.rs `Treatment::Refused`).
@@ -931,23 +922,7 @@ impl Writer<'_, '_> {
             && !self.g.holds_of(place).iter().any(|hold| matches!(hold, crate::api::Hold::NotCalled { .. } | crate::api::Hold::Answers { .. }))
             && !self.g.exceptions().any(|exception| matches!(exception, Exception::Mapped { method, until, .. } if [*method, *until].contains(&place)) || matches!(exception, Exception::Kept { getter, held_from_the_start: true } if *getter == place));
         if self.hostile.get() {
-            for (name, ty) in inputs {
-                self.object_paths.borrow_mut().clear();
-                if ty.trim().starts_with(SLICE_START)
-                    && let Some(shown) = self.identity_of(name, ty)
-                {
-                    let _ = writeln!(text, "        record_objects({named_place}, &format!(\"{{:?}}\", {shown}));");
-                    let mut paths = std::mem::take(&mut *self.object_paths.borrow_mut());
-                    if paths.is_empty() {
-                        paths.push(ELEMENT_PATH.to_string());
-                    }
-                    paths.dedup();
-                    if called_through {
-                        self.listed_paths.borrow_mut().extend(paths.into_iter().map(|path| (place.to_string(), path)));
-                    }
-                }
-            }
-            // Each random choice the call carries, listed as the lists are (src/glue_choices.rs).
+            // Each random choice the call carries (src/glue_choices.rs).
             if called_through {
                 let mut choices = Vec::new();
                 let noted = self.noted_choices(&named_place, inputs, &mut choices);
@@ -959,29 +934,26 @@ impl Writer<'_, '_> {
         // with what the same call made directly passes.
         if !self.hostile.get() {
             let mut shown: Vec<String> = Vec::new();
-            let mut shown_values: Vec<String> = Vec::new();
+            let mut shown_values = String::new();
             for (name, ty) in inputs {
-                if let Some(identity) = self.identity_of(name, ty) {
-                    // An object by its identity (the suite numbers identities in the order they first come), so that
-                    // a glue passing another object of the same kind is seen.
-                    shown.push(format!("{name}={{:?}}"));
-                    shown_values.push(identity);
-                } else if let Some(presence) = presence_of(name, ty) {
-                    // Objects are not compared by value: which are there is, so that a glue dropping one is seen.
-                    shown.push(format!("{name}={{:?}}"));
-                    shown_values.push(presence);
-                } else if ty.contains(API_ITSELF) || ty.contains(VOLATILE_BYTES) {
-                    shown.push(format!("{name}=an object or the caller's bytes"));
-                } else {
-                    shown.push(format!("{name}={{:?}}"));
-                    shown_values.push(name.clone());
+                // An object by its identity (the suite numbers identities in the order they first come), so that a glue
+                // passing another object of the same kind is seen; the caller's bytes by their length; plain data whole.
+                let plain = || (!ty.contains(API_ITSELF)).then(|| name.clone());
+                match self.identity_of(name, ty).or_else(|| lent_shown(name, ty)).or_else(plain) {
+                    Some(value) => {
+                        shown.push(format!("{name}={{:?}}"));
+                        let _ = write!(shown_values, ", {value}");
+                    }
+                    // (An argument whose objects no form here names is logged by none, and never by a call that reaches the
+                    // implementation.)
+                    None if called_through => self.failures.borrow_mut().push(format!("NOT LOGGED {place}({name}): {ty} is of no form the recorder names the objects of")),
+                    None => {}
                 }
             }
-            let values = shown_values.iter().map(|value| format!(", {value}")).collect::<String>();
-            if values.is_empty() && shown.is_empty() {
-                let _ = writeln!(text, "        record_arguments(called({named_place}));");
+            if shown.is_empty() {
+                let _ = writeln!(text, "        {logs}record_arguments(called({named_place}));");
             } else {
-                let _ = writeln!(text, "        record_arguments(format!(\"{{}}({})\", {named_place}{values}));", shown.join(NAME_LIST_SEPARATOR));
+                let _ = writeln!(text, "        {logs}record_arguments(format!(\"{{}}({})\", {named_place}{shown_values}));", shown.join(NAME_LIST_SEPARATOR));
             }
         }
         // The hostile implementation uses every byte lent to it, as the system writes and reads all it is told of.
@@ -1128,7 +1100,7 @@ impl Writer<'_, '_> {
                     let set_by_test = *by_pointer && known;
                     let fixed = !set_by_test && !matches!(glued.parts[*count].1, Part::Value { .. });
                     let number = if set_by_test {
-                        "answered_list_length()".to_string()
+                        format!("{logs}answered_list_length()")
                     } else if fixed {
                         format!("{LIST_LENGTH}_u32")
                     } else if !known {
@@ -1281,7 +1253,6 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "//! passed by value; an object asked for is made; a structure, a bound object or a list asked for is not (E_NOTIMPL).\n");
         text.push_str("#![allow(unused_variables, unused_imports, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, reason = \"generated: every method has the same shape\")]\n\n");
         let hostile = self.hostile.get();
-        self.listed_paths.borrow_mut().clear();
         self.listed_choices.borrow_mut().clear();
         text.push_str(if hostile { super::hostile::HOSTILE_BASE } else { RECORDER_BASE });
         text.push_str(super::hostile::KNOWN_VALUES);
@@ -1338,8 +1309,9 @@ impl Writer<'_, '_> {
         for s in &supers {
             bound.push_str(&format!(" + {s}"));
         }
-        // Each bound object of this API (src/api.rs `Exception::BoundObject`) is made by the API value that binds it.
-        let mut makers = String::new();
+        // The API value's own logs, which every object of it writes to, and each bound object of this API (src/api.rs
+        // `Exception::BoundObject`), made by the API value that binds it.
+        let mut makers = if hostile { String::new() } else { LOGS_DECLARED.to_string() };
         for exception in spec.exceptions {
             if let Exception::BoundObject { name, .. } = exception {
                 let _ = write!(makers, "    /// The `{name}` a getter of one answers when a test asked for one (`answer_bound`), else none.\n    fn made_{}() -> Option<<Self as {top}>::{name}>;\n", super::snake(name));
@@ -1413,7 +1385,8 @@ impl Writer<'_, '_> {
                 let glued = self.glue_of(function, &function.name).ok();
                 text.push_str(&self.recorded_method(function, glued.as_ref(), &rust_name, &inputs, &result, &function.name, api));
             }
-            let mut makers = String::new();
+            let own_logs = if hostile { "" } else { LOGS_WRITTEN };
+            let mut makers = own_logs.to_string();
             for exception in spec.exceptions {
                 if let Exception::BoundObject { name, kind, .. } = exception
                     && let Some(&kind_index) = g.interface_api.keys().find(|k| k.1 == *kind).and_then(|k| g.kind_of.get(k))
@@ -1446,7 +1419,7 @@ impl Writer<'_, '_> {
                 }
                 self.current.set(saved);
                 let _ = writeln!(text, "impl {other_top} for Recorder {{\n{}\n{functions}}}\n", lines.join(LINE_BREAK));
-                let mut makers = String::new();
+                let mut makers = own_logs.to_string();
                 for exception in other_spec.exceptions {
                     let Exception::BoundObject { name, .. } = exception else { continue };
                     for binding in spec.exceptions {
@@ -1463,18 +1436,6 @@ impl Writer<'_, '_> {
             }
         }
         if hostile {
-            let mut listed: Vec<(String, String)> = Vec::new();
-            for pair in self.listed_paths.borrow().iter() {
-                if !listed.contains(pair) {
-                    listed.push(pair.clone());
-                }
-            }
-            let rows: String = listed.iter().map(|(place, path)| format!("    ({}, \"{path}\"),\n", self.text_constant(place))).collect();
-            let _ = writeln!(
-                text,
-                "/// Each list that can hold objects, taken by a method of this API the calling glue calls through to the implementation\n/// (not refused by its form, not pinned), by its place, with each path an object in it is held at (`ELEMENT`, or a field\n/// of the element from it down, a union's member as `field.Member.`): a fuzz shows objects reach the implementation at\n/// exactly these (`object_paths_reached`).\npub const OBJECT_PATHS: [(&str, &str); {}] = [\n{rows}];\n",
-                listed.len()
-            );
             text.push_str(&self.choices_table(api));
         }
         text

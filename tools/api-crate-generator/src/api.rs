@@ -1091,6 +1091,7 @@ pub const UNREACHABLE_IN_WHOLE: &[(&str, &str)] = &[(
 /// to be refused one past the limit, and the conformance suite's limit drive through both glues reaches each at it.
 pub const LIMITS_NOT_SWEPT: &[(&str, &str)] = &[
     ("ID3D12GraphicsCommandList::IASetVertexBuffers", "each view needs a buffer's GPU address of the list's device, and the polite caller's random resource descriptions seldom describe a buffer; the suite's drive passes its own buffer's address"),
+    ("ID3D12GraphicsCommandList::OMSetRenderTargets", "each descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptors"),
     ("ID3D12GraphicsCommandList::ClearRenderTargetView", "the descriptor needs a render target heap of the list's device, which the polite caller's random heap descriptions seldom describe; the suite's drive passes its own heap's descriptor"),
 ];
 
@@ -1237,6 +1238,18 @@ pub const FUZZED_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D11Device::CreateTexture3D", "desc", "&direct3d_11::structures::Texture3DDesc { width: 2_u32, height: 1_u32, depth: 1_u32, mip_levels: 0_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_STAGING, bind_flags: 0_u32, cpu_access_flags: 131072_u32, misc_flags: 0_u32 }"),
 ];
 
+/// Arguments the calls that make the drives' objects pass in place of the suite's (`SUITE_ARGUMENTS`).
+///
+/// A library makes no view of a description of known values, nor a render target view of a dynamic texture.
+pub const MAKER_ARGUMENTS: &[(&str, &str, &str)] = &[
+    // The texture `SUITE_ARGUMENTS` describes, of default usage, bound for shader resources and render targets (0x8 | 0x20).
+    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 40_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"),
+    // A view of the whole of its first level (CreateRenderTargetView's and CreateDepthStencilView's pages: no description views
+    // the resource's whole first level).
+    ("ID3D11Device::CreateRenderTargetView", "desc", crate::rust_types::NONE_TEXT),
+    ("ID3D11Device::CreateDepthStencilView", "desc", crate::rust_types::NONE_TEXT),
+];
+
 /// Arguments the conformance suite passes in place of its known values (method, argument, Rust expression in the suite's names).
 ///
 /// Each valid by the method's documented rules and the length rules of lengths.rs, every field or value not the type's
@@ -1265,33 +1278,26 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D11Device::CreateTexture1D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=24_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 25_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (25_u8..=48_u8).collect(), sys_mem_pitch: 24_u32, sys_mem_slice_pitch: 26_u32 }]"),
     // Every number of a description here is its own, so that one field read for another is seen.
     // 4 x 3 texels of R8G8B8A8_UNORM, one level, two slices (subresources 0 and 1), each at a row pitch of 16: three rows,
-    // 48 bytes. One sample, of quality 0: a single sample has that quality alone (DXGI_SAMPLE_DESC's page). Of default
-    // usage, bound for shader resources and render targets (0x8 | 0x20), so that a render target view is made of it.
-    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 40_u32, cpu_access_flags: 0_u32, misc_flags: 128_u32 }"),
+    // 48 bytes. One sample, of quality 0: a single sample has that quality alone (DXGI_SAMPLE_DESC's page).
+    ("ID3D11Device::CreateTexture2D", "desc", "&direct3d_11::structures::Texture2DDesc { width: 4_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }"),
     ("ID3D11Device::CreateTexture2D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=48_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 49_u32 }, direct3d_11::structures::SubresourceData { sys_mem: (49_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 50_u32 }]"),
     // 4 x 3 x 2 texels of R8G8B8A8_UNORM, one level, at a row pitch of 16 and a slice pitch of 48: 96 bytes.
     ("ID3D11Device::CreateTexture3D", "desc", "&direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }"),
     ("ID3D11Device::CreateTexture3D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }]"),
-    // A render target view of the whole of the 2D texture's first level, both slices (CreateRenderTargetView's page: no
-    // description views the resource's whole first level), made and driven alike: with no texture yet, no call (each
-    // closure's own nothing).
+    // The views' resources: the 2D texture held, and one of D24_UNORM_S8_UINT the device makes in the same call (5 x 3 texels,
+    // one level, two slices, of default usage, bound for depth stencil (0x40) alone; each number its own). With no texture, no
+    // call (each closure's own nothing).
     ("ID3D11Device::CreateRenderTargetView", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
-    ("ID3D11Device::CreateRenderTargetView", "desc", crate::rust_types::NONE_TEXT),
-    // A depth stencil view of the whole first level of a texture of its own the device makes in the same call: 5 x 3
-    // texels of D24_UNORM_S8_UINT, one level, two slices, of default usage, bound for depth stencil (0x40) alone
-    // (CreateDepthStencilView's page: no description views the resource's whole first level; each number its own).
-    // With no texture made, no call (each closure's own nothing).
     ("ID3D11Device::CreateDepthStencilView", "resource", "match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
-    ("ID3D11Device::CreateDepthStencilView", "desc", crate::rust_types::NONE_TEXT),
     // The 2D texture's second subresource (its second slice), so that a subresource passed as 0 is seen, and the box of
-    // its texel (1, 0) (one row, one slice): one texel of R8G8B8A8_UNORM, 4 bytes, uploaded.
+    // its texel (1, 1) (one row, one slice): one texel of R8G8B8A8_UNORM, 4 bytes, uploaded.
     ("ID3D11DeviceContext::UpdateSubresource", "dst_resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
     ("ID3D11DeviceContext::UpdateSubresource", "dst_subresource", "1_u32"),
-    ("ID3D11DeviceContext::UpdateSubresource", "dst_box", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 0_u32, front: 0_u32, right: 2_u32, bottom: 1_u32, back: 1_u32 })"),
+    ("ID3D11DeviceContext::UpdateSubresource", "dst_box", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 1_u32, front: 0_u32, right: 2_u32, bottom: 2_u32, back: 1_u32 })"),
     ("ID3D11DeviceContext::UpdateSubresource", "src_data", "&[9_u8, 8_u8, 7_u8, 6_u8]"),
     ("ID3D11DeviceContext1::UpdateSubresource1", "dst_resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
     ("ID3D11DeviceContext1::UpdateSubresource1", "dst_subresource", "1_u32"),
-    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_box", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 0_u32, front: 0_u32, right: 2_u32, bottom: 1_u32, back: 1_u32 })"),
+    ("ID3D11DeviceContext1::UpdateSubresource1", "dst_box", "Some(&direct3d_11::structures::Box { left: 1_u32, top: 1_u32, front: 0_u32, right: 2_u32, bottom: 2_u32, back: 1_u32 })"),
     ("ID3D11DeviceContext1::UpdateSubresource1", "src_data", "&[9_u8, 8_u8, 7_u8, 6_u8]"),
     // D3D11_COPY_DISCARD (0x2).
     ("ID3D11DeviceContext1::UpdateSubresource1", "copy_flags", "2_u32"),
@@ -1302,8 +1308,12 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     // A feature value past DXGI_FEATURE_PRESENT_ALLOW_TEARING (0, the only one declared), which the glue passes on (no
     // row judges it): what reaches the implementation is then the value given.
     ("IDXGIFactory5::CheckFeatureSupport", "feature", "directx_graphics_infrastructure::enumerations::Feature(1)"),
-    // The swap chain's first buffer: within the two its description made.
-    ("IDXGISwapChain::GetBuffer", "buffer", "0_u32"),
+    // The same of the video device's: D3D11_FEATURE_VIDEO_DECODER_HISTOGRAM and D3D11_CRYPTO_SESSION_KEY_EXCHANGE_FLAG_NONE are 0,
+    // the only ones declared.
+    ("ID3D11VideoDevice2::CheckFeatureSupport", "feature", "direct3d_11::enumerations::FeatureVideo(1)"),
+    ("ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT", "flags", "direct3d_11::enumerations::CryptoSessionKeyExchangeFlags(1)"),
+    // The swap chain's second buffer: within the two its description made.
+    ("IDXGISwapChain::GetBuffer", "buffer", "1_u32"),
     // A break is never turned on (its row refuses TRUE), an exception never raised (its row refuses any flag): the one
     // value each row passes.
     ("IDXGIInfoQueue::SetBreakOnCategory", "b_enable", "false"),
@@ -1327,11 +1337,6 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D11DeviceContext::Map", "map_flags", "1048576_u32"),
     ("ID3D11DeviceContext::Unmap", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
     ("ID3D11DeviceContext::Unmap", "subresource", "1_u32"),
-    // A pipeline state's description of known values (every list one element, every text "known"), its root signature the
-    // suite's (made by the suite's one device, so that it passes both glues' owner comparison: src/api.rs has no other
-    // device in the suite).
-    ("ID3D12Device::CreateGraphicsPipelineState", "desc", "&{ let mut desc = @KNOWN@; desc.root_signature = o.k60.as_ref(); desc }"),
-    ("ID3D12Device::CreateComputePipelineState", "desc", "&{ let mut desc = @KNOWN@; desc.root_signature = o.k60.as_ref(); desc }"),
 ];
 
 /// The description of the heap the conformance suite and the hostile driver make of each descriptor heap type.

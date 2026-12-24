@@ -208,6 +208,20 @@ fn called(place: &str) -> String {
     format!("{place}()")
 }
 
+/// The caller's bytes as the log of arguments shows them: how many there are.
+#[allow(
+    dead_code,
+    reason = "a recorder whose methods take no bytes shows none"
+)]
+fn lent(
+    held: &wcontainers_component_object_model::structures::HeldBytesMut<
+        '_,
+        impl wcontainers_volatile_bytes::VolatileBytesMut,
+    >,
+) -> String {
+    format!("{} bytes", held.bytes.len())
+}
+
 /// The mark an object's kind starts with in the log of arguments.
 const IDENTITY_MARK: char = '#';
 
@@ -3291,15 +3305,21 @@ pub trait Recorded:
     > + direct3d_common_recorder::Recorded
     + directx_graphics_infrastructure_recorder::Recorded
 {
+    /// Logs a call one of this API value's objects received (`calls`).
+    fn record(call: String);
+    /// Logs the arguments of one (`arguments_since`).
+    fn record_arguments(call: String);
+    /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).
+    fn answered_list_length() -> u32;
 }
 
 impl<A: Recorded> direct3d_11::AuthenticatedChannel for RecordedAuthenticatedChannel<A> {
     fn get_certificate_size(&self) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE_SIZE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE_SIZE,
         ));
         Ok(drawn.draw::<u32>())
@@ -3312,12 +3332,13 @@ impl<A: Recorded> direct3d_11::AuthenticatedChannel for RecordedAuthenticatedCha
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &certificate;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE,
         ));
-        record_arguments(format!(
-            "{}(certificate=an object or the caller's bytes)",
-            direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE
+        <A as Recorded>::record_arguments(format!(
+            "{}(certificate={:?})",
+            direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CERTIFICATE,
+            lent(&certificate)
         ));
         let mut filled = KnownValues::new();
         known_fill(certificate, filled.draw::<usize>());
@@ -3325,10 +3346,10 @@ impl<A: Recorded> direct3d_11::AuthenticatedChannel for RecordedAuthenticatedCha
     }
     fn get_channel_handle(&self) -> component_object_model::structures::Handle {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CHANNEL_HANDLE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_AUTHENTICATED_CHANNEL_GET_CHANNEL_HANDLE,
         ));
         component_object_model::structures::Handle(drawn.draw())
@@ -3339,8 +3360,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedAuthenticatedChannel<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -3359,13 +3382,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedAuthenticatedChannel<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -3376,10 +3400,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedAuthenticatedChannel<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -3394,10 +3418,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedAuthenticatedChannel<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -3533,13 +3557,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedAuthenticated
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -3548,12 +3573,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedAuthenticated
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -3565,8 +3590,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedAuthenticated
 impl<A: Recorded> direct3d_11::BlendState1 for RecordedBlendState<A> {
     fn get_desc1(&self) -> direct3d_11::structures::BlendDesc1 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_BLEND_STATE1_GET_DESC1));
-        record_arguments(called(direct3d_11::names::ID3D11_BLEND_STATE1_GET_DESC1));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_BLEND_STATE1_GET_DESC1));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_BLEND_STATE1_GET_DESC1,
+        ));
         direct3d_11::structures::BlendDesc1 {
             alpha_to_coverage_enable: true,
             independent_blend_enable: true,
@@ -3591,8 +3618,8 @@ impl<A: Recorded> direct3d_11::BlendState1 for RecordedBlendState<A> {
 impl<A: Recorded> direct3d_11::BlendState for RecordedBlendState<A> {
     fn get_desc(&self) -> direct3d_11::structures::BlendDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_BLEND_STATE_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_BLEND_STATE_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_BLEND_STATE_GET_DESC));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_BLEND_STATE_GET_DESC));
         direct3d_11::structures::BlendDesc {
             alpha_to_coverage_enable: true,
             independent_blend_enable: true,
@@ -3616,8 +3643,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBlendState<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -3636,13 +3665,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBlendState<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -3653,10 +3683,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBlendState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -3671,10 +3701,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBlendState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -3810,13 +3840,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBlendState<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -3825,12 +3856,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBlendState<A>
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -3842,8 +3873,8 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBlendState<A>
 impl<A: Recorded> direct3d_11::Buffer for RecordedBuffer<A> {
     fn get_desc(&self) -> direct3d_11::structures::BufferDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_BUFFER_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_BUFFER_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_BUFFER_GET_DESC));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_BUFFER_GET_DESC));
         direct3d_11::structures::BufferDesc {
             byte_width: drawn.draw::<u32>(),
             usage: direct3d_11::enumerations::Usage(drawn.draw()),
@@ -3858,18 +3889,18 @@ impl<A: Recorded> direct3d_11::Buffer for RecordedBuffer<A> {
 impl<A: Recorded> direct3d_11::Resource for RecordedBuffer<A> {
     fn get_type(&self) -> direct3d_11::enumerations::ResourceDimension {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
-        record_arguments(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
         direct3d_11::enumerations::ResourceDimension(drawn.draw())
     }
     fn set_eviction_priority(&self, eviction_priority: u32) {
         let _ = &eviction_priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(eviction_priority={:?})",
             direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(eviction_priority={:?})",
             direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
@@ -3877,10 +3908,10 @@ impl<A: Recorded> direct3d_11::Resource for RecordedBuffer<A> {
     }
     fn get_eviction_priority(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_RESOURCE_GET_EVICTION_PRIORITY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_RESOURCE_GET_EVICTION_PRIORITY,
         ));
         drawn.draw::<u32>()
@@ -3891,8 +3922,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBuffer<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -3911,13 +3944,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBuffer<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -3928,10 +3962,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBuffer<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -3946,10 +3980,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedBuffer<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -4084,10 +4118,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedBuffer<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
             name,
@@ -4102,10 +4136,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedBuffer<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, unknown={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
@@ -4195,13 +4229,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedBuffer<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(name={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name
+            name,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -4213,10 +4248,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedBuffer<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
             riid
@@ -4396,10 +4431,10 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedB
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
             riid
@@ -4578,10 +4613,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedBuffer<A
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
         ));
         Ok(component_object_model::structures::Handle(drawn.draw()))
@@ -4593,10 +4628,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedBuffer<A
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
         ));
         Ok(directx_graphics_infrastructure::enumerations::Usage(
@@ -4608,12 +4643,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedBuffer<A
         eviction_priority: directx_graphics_infrastructure::enumerations::ResourcePriority,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &eviction_priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(eviction_priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(eviction_priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
@@ -4627,10 +4662,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedBuffer<A
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
         ));
         Ok(directx_graphics_infrastructure::enumerations::ResourcePriority(drawn.draw()))
@@ -4646,12 +4681,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedBuffer<
         component_object_model::structures::HResult,
     > {
         let _ = &index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(index={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
@@ -4670,10 +4705,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedBuffer<
         let _ = &attributes;
         let _ = &dw_access;
         let _ = &lp_name;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(attributes={:?}, dw_access={:?}, lp_name={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
             attributes,
@@ -4695,13 +4730,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBuffer<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -4710,12 +4746,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBuffer<A> {
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -4726,10 +4762,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedBuffer<A> {
 
 impl<A: Recorded> direct3d_11::ClassInstance for RecordedClassInstance<A> {
     fn get_class_linkage(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::ClassLinkage> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
         ));
         if answering_none() {
@@ -4740,8 +4776,10 @@ impl<A: Recorded> direct3d_11::ClassInstance for RecordedClassInstance<A> {
     }
     fn get_desc(&self) -> direct3d_11::structures::ClassInstanceDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_DESC));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_DESC,
+        ));
         direct3d_11::structures::ClassInstanceDesc {
             instance_id: drawn.draw::<u32>(),
             instance_index: drawn.draw::<u32>(),
@@ -4755,10 +4793,10 @@ impl<A: Recorded> direct3d_11::ClassInstance for RecordedClassInstance<A> {
     }
     fn get_instance_name(&self, instance_name: Option<&std::ffi::CStr>) {
         let _ = &instance_name;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_INSTANCE_NAME,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(instance_name={:?})",
             direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_INSTANCE_NAME,
             instance_name
@@ -4766,10 +4804,10 @@ impl<A: Recorded> direct3d_11::ClassInstance for RecordedClassInstance<A> {
     }
     fn get_type_name(&self, type_name: Option<&std::ffi::CStr>) {
         let _ = &type_name;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_TYPE_NAME,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(type_name={:?})",
             direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_TYPE_NAME,
             type_name
@@ -4781,8 +4819,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassInstance<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -4801,13 +4841,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassInstance<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -4818,10 +4859,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassInstance<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -4836,10 +4877,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassInstance<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -4975,13 +5016,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedClassInstance
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -4990,12 +5032,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedClassInstance
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -5015,12 +5057,12 @@ impl<A: Recorded> direct3d_11::ClassLinkage for RecordedClassLinkage<A> {
     > {
         let _ = &class_instance_name;
         let _ = &instance_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(instance_index={:?})",
             direct3d_11::names::ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE,
             instance_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(class_instance_name={:?}, instance_index={:?})",
             direct3d_11::names::ID3D11_CLASS_LINKAGE_GET_CLASS_INSTANCE,
             class_instance_name,
@@ -5044,7 +5086,7 @@ impl<A: Recorded> direct3d_11::ClassLinkage for RecordedClassLinkage<A> {
         let _ = &constant_vector_offset;
         let _ = &texture_offset;
         let _ = &sampler_offset;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(constant_buffer_offset={:?}, constant_vector_offset={:?}, texture_offset={:?}, sampler_offset={:?})",
             direct3d_11::names::ID3D11_CLASS_LINKAGE_CREATE_CLASS_INSTANCE,
             constant_buffer_offset,
@@ -5052,7 +5094,7 @@ impl<A: Recorded> direct3d_11::ClassLinkage for RecordedClassLinkage<A> {
             texture_offset,
             sampler_offset
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(class_type_name={:?}, constant_buffer_offset={:?}, constant_vector_offset={:?}, texture_offset={:?}, sampler_offset={:?})",
             direct3d_11::names::ID3D11_CLASS_LINKAGE_CREATE_CLASS_INSTANCE,
             class_type_name,
@@ -5069,8 +5111,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassLinkage<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -5089,13 +5133,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassLinkage<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -5106,10 +5151,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassLinkage<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -5124,10 +5169,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedClassLinkage<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -5263,13 +5308,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedClassLinkage<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -5278,12 +5324,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedClassLinkage<
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -5295,10 +5341,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedClassLinkage<
 impl<A: Recorded> direct3d_11::CommandList for RecordedCommandList<A> {
     fn get_context_flags(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_COMMAND_LIST_GET_CONTEXT_FLAGS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_COMMAND_LIST_GET_CONTEXT_FLAGS,
         ));
         drawn.draw::<u32>()
@@ -5309,8 +5355,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCommandList<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -5329,13 +5377,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCommandList<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -5346,10 +5395,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCommandList<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -5364,10 +5413,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCommandList<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -5503,13 +5552,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCommandList<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -5518,12 +5568,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCommandList<A
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -5538,8 +5588,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedComputeShader<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -5558,13 +5610,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedComputeShader<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -5575,10 +5628,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedComputeShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -5593,10 +5646,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedComputeShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -5732,13 +5785,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedComputeShader
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -5747,12 +5801,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedComputeShader
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -5764,8 +5818,8 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedComputeShader
 impl<A: Recorded> direct3d_11::Counter for RecordedCounter<A> {
     fn get_desc(&self) -> direct3d_11::structures::CounterDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_COUNTER_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_COUNTER_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_COUNTER_GET_DESC));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_COUNTER_GET_DESC));
         direct3d_11::structures::CounterDesc {
             counter: direct3d_11::enumerations::CounterKind(drawn.draw()),
             misc_flags: drawn.draw::<u32>(),
@@ -5776,10 +5830,10 @@ impl<A: Recorded> direct3d_11::Counter for RecordedCounter<A> {
 impl<A: Recorded> direct3d_11::Asynchronous for RecordedCounter<A> {
     fn get_data_size(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_ASYNCHRONOUS_GET_DATA_SIZE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_ASYNCHRONOUS_GET_DATA_SIZE,
         ));
         drawn.draw::<u32>()
@@ -5790,8 +5844,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCounter<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -5810,13 +5866,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCounter<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -5827,10 +5884,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCounter<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -5845,10 +5902,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCounter<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -5984,13 +6041,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCounter<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -5999,12 +6057,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCounter<A> {
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -6016,10 +6074,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCounter<A> {
 impl<A: Recorded> direct3d_11::CryptoSession for RecordedCryptoSession<A> {
     fn get_crypto_type(&self) -> component_object_model::structures::Guid {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CRYPTO_TYPE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CRYPTO_TYPE,
         ));
         component_object_model::structures::Guid {
@@ -6031,10 +6089,10 @@ impl<A: Recorded> direct3d_11::CryptoSession for RecordedCryptoSession<A> {
     }
     fn get_decoder_profile(&self) -> component_object_model::structures::Guid {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_DECODER_PROFILE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_DECODER_PROFILE,
         ));
         component_object_model::structures::Guid {
@@ -6046,10 +6104,10 @@ impl<A: Recorded> direct3d_11::CryptoSession for RecordedCryptoSession<A> {
     }
     fn get_certificate_size(&self) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CERTIFICATE_SIZE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CERTIFICATE_SIZE,
         ));
         Ok(drawn.draw::<u32>())
@@ -6062,12 +6120,13 @@ impl<A: Recorded> direct3d_11::CryptoSession for RecordedCryptoSession<A> {
         >,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &certificate;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CERTIFICATE,
         ));
-        record_arguments(format!(
-            "{}(certificate=an object or the caller's bytes)",
-            direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CERTIFICATE
+        <A as Recorded>::record_arguments(format!(
+            "{}(certificate={:?})",
+            direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CERTIFICATE,
+            lent(&certificate)
         ));
         let mut filled = KnownValues::new();
         known_fill(certificate, filled.draw::<usize>());
@@ -6075,10 +6134,10 @@ impl<A: Recorded> direct3d_11::CryptoSession for RecordedCryptoSession<A> {
     }
     fn get_crypto_session_handle(&self) -> component_object_model::structures::Handle {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CRYPTO_SESSION_HANDLE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_CRYPTO_SESSION_GET_CRYPTO_SESSION_HANDLE,
         ));
         component_object_model::structures::Handle(drawn.draw())
@@ -6089,8 +6148,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCryptoSession<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -6109,13 +6170,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCryptoSession<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -6126,10 +6188,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCryptoSession<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -6144,10 +6206,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedCryptoSession<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -6283,13 +6345,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCryptoSession
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -6298,12 +6361,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedCryptoSession
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -6320,12 +6383,12 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
         mask: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &mask;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(mask={:?})",
             direct3d_11::names::ID3D11_DEBUG_SET_FEATURE_MASK,
             mask
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(mask={:?})",
             direct3d_11::names::ID3D11_DEBUG_SET_FEATURE_MASK,
             mask
@@ -6334,8 +6397,10 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
     }
     fn get_feature_mask(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_DEBUG_GET_FEATURE_MASK));
-        record_arguments(called(direct3d_11::names::ID3D11_DEBUG_GET_FEATURE_MASK));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEBUG_GET_FEATURE_MASK));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEBUG_GET_FEATURE_MASK,
+        ));
         drawn.draw::<u32>()
     }
     fn set_present_per_render_op_delay(
@@ -6343,12 +6408,12 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
         milliseconds: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &milliseconds;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(milliseconds={:?})",
             direct3d_11::names::ID3D11_DEBUG_SET_PRESENT_PER_RENDER_OP_DELAY,
             milliseconds
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(milliseconds={:?})",
             direct3d_11::names::ID3D11_DEBUG_SET_PRESENT_PER_RENDER_OP_DELAY,
             milliseconds
@@ -6357,10 +6422,10 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
     }
     fn get_present_per_render_op_delay(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEBUG_GET_PRESENT_PER_RENDER_OP_DELAY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEBUG_GET_PRESENT_PER_RENDER_OP_DELAY,
         ));
         drawn.draw::<u32>()
@@ -6370,8 +6435,8 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
         swap_chain: Option<&<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &swap_chain;
-        record(called(direct3d_11::names::ID3D11_DEBUG_SET_SWAP_CHAIN));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEBUG_SET_SWAP_CHAIN));
+        <A as Recorded>::record_arguments(format!(
             "{}(swap_chain={:?})",
             direct3d_11::names::ID3D11_DEBUG_SET_SWAP_CHAIN,
             swap_chain.as_ref().map_or_else(
@@ -6385,8 +6450,8 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
         Ok(())
     }
     fn get_swap_chain(&self) -> Result<Option<<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>, component_object_model::structures::HResult>{
-        record(called(direct3d_11::names::ID3D11_DEBUG_GET_SWAP_CHAIN));
-        record_arguments(called(direct3d_11::names::ID3D11_DEBUG_GET_SWAP_CHAIN));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEBUG_GET_SWAP_CHAIN));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_DEBUG_GET_SWAP_CHAIN));
         Ok(if answering_none() {
             None
         } else {
@@ -6398,8 +6463,8 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
         context: &<Self::Api as direct3d_11::Direct3D11>::DeviceContext,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &context;
-        record(called(direct3d_11::names::ID3D11_DEBUG_VALIDATE_CONTEXT));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEBUG_VALIDATE_CONTEXT));
+        <A as Recorded>::record_arguments(format!(
             "{}(context={:?})",
             direct3d_11::names::ID3D11_DEBUG_VALIDATE_CONTEXT,
             named(direct3d_11::names::DEVICE_CONTEXT_KIND, context.identity())
@@ -6411,12 +6476,12 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
         flags: direct3d_11::enumerations::RldoFlags,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(flags={:?})",
             direct3d_11::names::ID3D11_DEBUG_REPORT_LIVE_DEVICE_OBJECTS,
             flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(flags={:?})",
             direct3d_11::names::ID3D11_DEBUG_REPORT_LIVE_DEVICE_OBJECTS,
             flags
@@ -6428,10 +6493,10 @@ impl<A: Recorded> direct3d_11::Debug for RecordedDebug<A> {
         context: &<Self::Api as direct3d_11::Direct3D11>::DeviceContext,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &context;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEBUG_VALIDATE_CONTEXT_FOR_DISPATCH,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(context={:?})",
             direct3d_11::names::ID3D11_DEBUG_VALIDATE_CONTEXT_FOR_DISPATCH,
             named(direct3d_11::names::DEVICE_CONTEXT_KIND, context.identity())
@@ -6451,13 +6516,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDebug<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -6466,12 +6532,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDebug<A> {
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -6483,10 +6549,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDebug<A> {
 impl<A: Recorded> direct3d_11::DepthStencilState for RecordedDepthStencilState<A> {
     fn get_desc(&self) -> direct3d_11::structures::DepthStencilDesc {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEPTH_STENCIL_STATE_GET_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEPTH_STENCIL_STATE_GET_DESC,
         ));
         direct3d_11::structures::DepthStencilDesc {
@@ -6516,8 +6582,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilState<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -6536,13 +6604,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilState<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -6553,10 +6622,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -6571,10 +6640,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -6710,13 +6779,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDepthStencilS
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -6725,12 +6795,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDepthStencilS
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -6742,10 +6812,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDepthStencilS
 impl<A: Recorded> direct3d_11::DepthStencilView for RecordedDepthStencilView<A> {
     fn get_desc(&self) -> direct3d_11::structures::DepthStencilViewDesc {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEPTH_STENCIL_VIEW_GET_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEPTH_STENCIL_VIEW_GET_DESC,
         ));
         direct3d_11::structures::DepthStencilViewDesc {
@@ -6783,8 +6853,8 @@ impl<A: Recorded> direct3d_11::DepthStencilView for RecordedDepthStencilView<A> 
 
 impl<A: Recorded> direct3d_11::View for RecordedDepthStencilView<A> {
     fn get_resource(&self) -> Option<direct3d_11::ResourceObject<Self::Api>> {
-        record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
-        record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
         None
     }
 }
@@ -6793,8 +6863,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilView<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -6813,13 +6885,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilView<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -6830,10 +6903,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilView<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -6848,10 +6921,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDepthStencilView<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -6987,13 +7060,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDepthStencilV
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -7002,12 +7076,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDepthStencilV
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -7025,12 +7099,12 @@ impl<A: Recorded> direct3d_11::Device5 for RecordedDevice<A> {
     {
         let _ = &h_fence;
         let _ = &returned_interface;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(h_fence={:?})",
             direct3d_11::names::ID3D11_DEVICE5_OPEN_SHARED_FENCE,
             h_fence
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(h_fence={:?}, returned_interface={:?})",
             direct3d_11::names::ID3D11_DEVICE5_OPEN_SHARED_FENCE,
             h_fence,
@@ -7408,13 +7482,13 @@ impl<A: Recorded> direct3d_11::Device5 for RecordedDevice<A> {
         let _ = &initial_value;
         let _ = &flags;
         let _ = &returned_interface;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(initial_value={:?}, flags={:?})",
             direct3d_11::names::ID3D11_DEVICE5_CREATE_FENCE,
             initial_value,
             flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(initial_value={:?}, flags={:?}, returned_interface={:?})",
             direct3d_11::names::ID3D11_DEVICE5_CREATE_FENCE,
             initial_value,
@@ -7792,12 +7866,12 @@ impl<A: Recorded> direct3d_11::Device4 for RecordedDevice<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
         let _ = &h_event;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(h_event={:?})",
             direct3d_11::names::ID3D11_DEVICE4_REGISTER_DEVICE_REMOVED_EVENT,
             h_event
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(h_event={:?})",
             direct3d_11::names::ID3D11_DEVICE4_REGISTER_DEVICE_REMOVED_EVENT,
             h_event
@@ -7806,12 +7880,12 @@ impl<A: Recorded> direct3d_11::Device4 for RecordedDevice<A> {
     }
     fn unregister_device_removed(&self, dw_cookie: u32) {
         let _ = &dw_cookie;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dw_cookie={:?})",
             direct3d_11::names::ID3D11_DEVICE4_UNREGISTER_DEVICE_REMOVED,
             dw_cookie
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dw_cookie={:?})",
             direct3d_11::names::ID3D11_DEVICE4_UNREGISTER_DEVICE_REMOVED,
             dw_cookie
@@ -7830,10 +7904,10 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
     > {
         let _ = &desc1;
         let _ = &initial_data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE3_CREATE_TEXTURE_2D1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(desc1={:?}, initial_data={:?})",
             direct3d_11::names::ID3D11_DEVICE3_CREATE_TEXTURE_2D1,
             desc1,
@@ -7851,10 +7925,10 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
     > {
         let _ = &desc1;
         let _ = &initial_data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE3_CREATE_TEXTURE_3D1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(desc1={:?}, initial_data={:?})",
             direct3d_11::names::ID3D11_DEVICE3_CREATE_TEXTURE_3D1,
             desc1,
@@ -7870,10 +7944,10 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &rasterizer_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE3_CREATE_RASTERIZER_STATE2,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(rasterizer_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE3_CREATE_RASTERIZER_STATE2,
             rasterizer_desc
@@ -7890,10 +7964,10 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
     > {
         let _ = &resource;
         let _ = &desc1;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc1={:?})",
             direct3d_11::names::ID3D11_DEVICE3_CREATE_SHADER_RESOURCE_VIEW1,
             match &resource {
@@ -7920,10 +7994,10 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
     > {
         let _ = &resource;
         let _ = &desc1;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc1={:?})",
             direct3d_11::names::ID3D11_DEVICE3_CREATE_UNORDERED_ACCESS_VIEW1,
             match &resource {
@@ -7950,10 +8024,10 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
     > {
         let _ = &resource;
         let _ = &desc1;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc1={:?})",
             direct3d_11::names::ID3D11_DEVICE3_CREATE_RENDER_TARGET_VIEW1,
             match &resource {
@@ -7978,8 +8052,8 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &query_desc1;
-        record(called(direct3d_11::names::ID3D11_DEVICE3_CREATE_QUERY1));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE3_CREATE_QUERY1));
+        <A as Recorded>::record_arguments(format!(
             "{}(query_desc1={:?})",
             direct3d_11::names::ID3D11_DEVICE3_CREATE_QUERY1,
             query_desc1
@@ -7989,10 +8063,10 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
     fn get_immediate_context3(
         &self,
     ) -> Option<<Self::Api as direct3d_11::Direct3D11>::DeviceContext> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
         ));
         if answering_none() {
@@ -8009,12 +8083,12 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &context_flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(context_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE3_CREATE_DEFERRED_CONTEXT3,
             context_flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(context_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE3_CREATE_DEFERRED_CONTEXT3,
             context_flags
@@ -8039,11 +8113,11 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
         let _ = &src_data;
         let _ = &src_row_pitch;
         let _ = &src_depth_pitch;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE3_WRITE_TO_SUBRESOURCE,
         ));
-        record_arguments(format!(
-            "{}(dst_resource={:?}, dst_subresource={:?}, dst_box={:?}, src_data=an object or the caller's bytes, src_row_pitch={:?}, src_depth_pitch={:?})",
+        <A as Recorded>::record_arguments(format!(
+            "{}(dst_resource={:?}, dst_subresource={:?}, dst_box={:?}, src_data={:?}, src_row_pitch={:?}, src_depth_pitch={:?})",
             direct3d_11::names::ID3D11_DEVICE3_WRITE_TO_SUBRESOURCE,
             match &dst_resource {
                 direct3d_11::ResourceRef::Buffer(x) =>
@@ -8057,6 +8131,7 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
             },
             dst_subresource,
             dst_box,
+            lent(&src_data),
             src_row_pitch,
             src_depth_pitch
         ));
@@ -8079,12 +8154,13 @@ impl<A: Recorded> direct3d_11::Device3 for RecordedDevice<A> {
         let _ = &src_resource;
         let _ = &src_subresource;
         let _ = &src_box;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE3_READ_FROM_SUBRESOURCE,
         ));
-        record_arguments(format!(
-            "{}(dst_data=an object or the caller's bytes, dst_row_pitch={:?}, dst_depth_pitch={:?}, src_resource={:?}, src_subresource={:?}, src_box={:?})",
+        <A as Recorded>::record_arguments(format!(
+            "{}(dst_data={:?}, dst_row_pitch={:?}, dst_depth_pitch={:?}, src_resource={:?}, src_subresource={:?}, src_box={:?})",
             direct3d_11::names::ID3D11_DEVICE3_READ_FROM_SUBRESOURCE,
+            lent(&dst_data),
             dst_row_pitch,
             dst_depth_pitch,
             match &src_resource {
@@ -8107,10 +8183,10 @@ impl<A: Recorded> direct3d_11::Device2 for RecordedDevice<A> {
     fn get_immediate_context2(
         &self,
     ) -> Option<<Self::Api as direct3d_11::Direct3D11>::DeviceContext> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
         ));
         if answering_none() {
@@ -8127,12 +8203,12 @@ impl<A: Recorded> direct3d_11::Device2 for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &context_flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(context_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE2_CREATE_DEFERRED_CONTEXT2,
             context_flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(context_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE2_CREATE_DEFERRED_CONTEXT2,
             context_flags
@@ -8151,10 +8227,10 @@ impl<A: Recorded> direct3d_11::Device2 for RecordedDevice<A> {
     ) {
         let _ = &tiled_resource;
         let _ = &first_subresource_tiling_to_get;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE2_GET_RESOURCE_TILING,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(tiled_resource={:?}, first_subresource_tiling_to_get={:?})",
             direct3d_11::names::ID3D11_DEVICE2_GET_RESOURCE_TILING,
             match &tiled_resource {
@@ -8195,14 +8271,14 @@ impl<A: Recorded> direct3d_11::Device2 for RecordedDevice<A> {
         let _ = &format;
         let _ = &sample_count;
         let _ = &flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(format={:?}, sample_count={:?}, flags={:?})",
             direct3d_11::names::ID3D11_DEVICE2_CHECK_MULTISAMPLE_QUALITY_LEVELS1,
             format,
             sample_count,
             flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(format={:?}, sample_count={:?}, flags={:?})",
             direct3d_11::names::ID3D11_DEVICE2_CHECK_MULTISAMPLE_QUALITY_LEVELS1,
             format,
@@ -8217,10 +8293,10 @@ impl<A: Recorded> direct3d_11::Device1 for RecordedDevice<A> {
     fn get_immediate_context1(
         &self,
     ) -> Option<<Self::Api as direct3d_11::Direct3D11>::DeviceContext> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
         ));
         if answering_none() {
@@ -8237,12 +8313,12 @@ impl<A: Recorded> direct3d_11::Device1 for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &context_flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(context_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE1_CREATE_DEFERRED_CONTEXT1,
             context_flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(context_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE1_CREATE_DEFERRED_CONTEXT1,
             context_flags
@@ -8257,10 +8333,10 @@ impl<A: Recorded> direct3d_11::Device1 for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &blend_state_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(blend_state_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE1_CREATE_BLEND_STATE1,
             blend_state_desc
@@ -8275,10 +8351,10 @@ impl<A: Recorded> direct3d_11::Device1 for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &rasterizer_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE1_CREATE_RASTERIZER_STATE1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(rasterizer_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE1_CREATE_RASTERIZER_STATE1,
             rasterizer_desc
@@ -8303,13 +8379,13 @@ impl<A: Recorded> direct3d_11::Device1 for RecordedDevice<A> {
         let _ = &feature_levels;
         let _ = &sdk_version;
         let _ = &emulated_interface;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(flags={:?}, sdk_version={:?})",
             direct3d_11::names::ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE,
             flags,
             sdk_version
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(flags={:?}, feature_levels={:?}, sdk_version={:?}, emulated_interface={:?})",
             direct3d_11::names::ID3D11_DEVICE1_CREATE_DEVICE_CONTEXT_STATE,
             flags,
@@ -8334,12 +8410,12 @@ impl<A: Recorded> direct3d_11::Device1 for RecordedDevice<A> {
     {
         let _ = &h_resource;
         let _ = &returned_interface;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(h_resource={:?})",
             direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE1,
             h_resource
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(h_resource={:?}, returned_interface={:?})",
             direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE1,
             h_resource,
@@ -8717,12 +8793,12 @@ impl<A: Recorded> direct3d_11::Device1 for RecordedDevice<A> {
         let _ = &lp_name;
         let _ = &dw_desired_access;
         let _ = &returned_interface;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dw_desired_access={:?})",
             direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE_BY_NAME,
             dw_desired_access
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(lp_name={:?}, dw_desired_access={:?}, returned_interface={:?})",
             direct3d_11::names::ID3D11_DEVICE1_OPEN_SHARED_RESOURCE_BY_NAME,
             lp_name,
@@ -9106,8 +9182,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &desc;
         let _ = &initial_data;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_BUFFER));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_BUFFER));
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, initial_data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_BUFFER,
             desc,
@@ -9125,8 +9201,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &desc;
         let _ = &initial_data;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D));
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, initial_data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_1D,
             desc,
@@ -9144,8 +9220,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &desc;
         let _ = &initial_data;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D));
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, initial_data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_2D,
             desc,
@@ -9163,8 +9239,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &desc;
         let _ = &initial_data;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D));
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, initial_data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_TEXTURE_3D,
             desc,
@@ -9182,10 +9258,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &resource;
         let _ = &desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_SHADER_RESOURCE_VIEW,
             match &resource {
@@ -9212,10 +9288,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &resource;
         let _ = &desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_UNORDERED_ACCESS_VIEW,
             match &resource {
@@ -9242,10 +9318,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &resource;
         let _ = &desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_RENDER_TARGET_VIEW,
             match &resource {
@@ -9272,10 +9348,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &resource;
         let _ = &desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_VIEW,
             match &resource {
@@ -9302,10 +9378,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &input_element_descs;
         let _ = &shader_bytecode_with_input_signature;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(input_element_descs={:?}, shader_bytecode_with_input_signature={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_INPUT_LAYOUT,
             input_element_descs,
@@ -9323,10 +9399,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_VERTEX_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader_bytecode={:?}, class_linkage={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_VERTEX_SHADER,
             shader_bytecode,
@@ -9347,10 +9423,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader_bytecode={:?}, class_linkage={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER,
             shader_bytecode,
@@ -9377,12 +9453,12 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         let _ = &buffer_strides;
         let _ = &rasterized_stream;
         let _ = &class_linkage;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(rasterized_stream={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
             rasterized_stream
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader_bytecode={:?}, so_declaration={:?}, buffer_strides={:?}, rasterized_stream={:?}, class_linkage={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_GEOMETRY_SHADER_WITH_STREAM_OUTPUT,
             shader_bytecode,
@@ -9406,10 +9482,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_PIXEL_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader_bytecode={:?}, class_linkage={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_PIXEL_SHADER,
             shader_bytecode,
@@ -9430,8 +9506,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_HULL_SHADER));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_HULL_SHADER));
+        <A as Recorded>::record_arguments(format!(
             "{}(shader_bytecode={:?}, class_linkage={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_HULL_SHADER,
             shader_bytecode,
@@ -9452,10 +9528,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_DOMAIN_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader_bytecode={:?}, class_linkage={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_DOMAIN_SHADER,
             shader_bytecode,
@@ -9476,10 +9552,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     > {
         let _ = &shader_bytecode;
         let _ = &class_linkage;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_COMPUTE_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader_bytecode={:?}, class_linkage={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_COMPUTE_SHADER,
             shader_bytecode,
@@ -9496,10 +9572,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         <Self::Api as direct3d_11::Direct3D11>::ClassLinkage,
         component_object_model::structures::HResult,
     > {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_CLASS_LINKAGE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_CLASS_LINKAGE,
         ));
         Ok(RecordedClassLinkage::new())
@@ -9512,8 +9588,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &blend_state_desc;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE));
+        <A as Recorded>::record_arguments(format!(
             "{}(blend_state_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_BLEND_STATE,
             blend_state_desc
@@ -9528,10 +9604,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &depth_stencil_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_STATE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(depth_stencil_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_DEPTH_STENCIL_STATE,
             depth_stencil_desc
@@ -9546,10 +9622,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &rasterizer_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_RASTERIZER_STATE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(rasterizer_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_RASTERIZER_STATE,
             rasterizer_desc
@@ -9564,10 +9640,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &sampler_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CREATE_SAMPLER_STATE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(sampler_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_SAMPLER_STATE,
             sampler_desc
@@ -9580,8 +9656,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     ) -> Result<direct3d_11::QueryObject<Self::Api>, component_object_model::structures::HResult>
     {
         let _ = &query_desc;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_QUERY));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_QUERY));
+        <A as Recorded>::record_arguments(format!(
             "{}(query_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_QUERY,
             query_desc
@@ -9596,8 +9672,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &predicate_desc;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_PREDICATE));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_PREDICATE));
+        <A as Recorded>::record_arguments(format!(
             "{}(predicate_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_PREDICATE,
             predicate_desc
@@ -9612,8 +9688,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &counter_desc;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_COUNTER));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CREATE_COUNTER));
+        <A as Recorded>::record_arguments(format!(
             "{}(counter_desc={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_COUNTER,
             counter_desc
@@ -9628,12 +9704,12 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &context_flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(context_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_DEFERRED_CONTEXT,
             context_flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(context_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CREATE_DEFERRED_CONTEXT,
             context_flags
@@ -9648,12 +9724,12 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     {
         let _ = &h_resource;
         let _ = &returned_interface;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(h_resource={:?})",
             direct3d_11::names::ID3D11_DEVICE_OPEN_SHARED_RESOURCE,
             h_resource
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(h_resource={:?}, returned_interface={:?})",
             direct3d_11::names::ID3D11_DEVICE_OPEN_SHARED_RESOURCE,
             h_resource,
@@ -10027,12 +10103,12 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
         let _ = &format;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(format={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHECK_FORMAT_SUPPORT,
             format
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(format={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHECK_FORMAT_SUPPORT,
             format
@@ -10047,13 +10123,13 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         let mut drawn = KnownValues::new();
         let _ = &format;
         let _ = &sample_count;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(format={:?}, sample_count={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHECK_MULTISAMPLE_QUALITY_LEVELS,
             format,
             sample_count
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(format={:?}, sample_count={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHECK_MULTISAMPLE_QUALITY_LEVELS,
             format,
@@ -10063,8 +10139,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     }
     fn check_counter_info(&self) -> direct3d_11::structures::CounterInfo {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHECK_COUNTER_INFO));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHECK_COUNTER_INFO));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHECK_COUNTER_INFO));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHECK_COUNTER_INFO,
+        ));
         direct3d_11::structures::CounterInfo {
             last_device_dependent_counter: direct3d_11::enumerations::CounterKind(drawn.draw()),
             num_simultaneous_counters: drawn.draw::<u32>(),
@@ -10085,8 +10163,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         let _ = &sz_name;
         let _ = &sz_units;
         let _ = &sz_description;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHECK_COUNTER));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHECK_COUNTER));
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, sz_name={:?}, sz_units={:?}, sz_description={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHECK_COUNTER,
             desc,
@@ -10106,15 +10184,16 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &feature;
         let _ = &feature_support_data;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(feature={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHECK_FEATURE_SUPPORT,
             feature
         ));
-        record_arguments(format!(
-            "{}(feature={:?}, feature_support_data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(feature={:?}, feature_support_data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHECK_FEATURE_SUPPORT,
-            feature
+            feature,
+            lent(&feature_support_data)
         ));
         let mut filled = KnownValues::new();
         known_fill(feature_support_data, filled.draw::<usize>());
@@ -10132,11 +10211,12 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(direct3d_11::names::ID3D11_DEVICE_GET_PRIVATE_DATA));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_GET_PRIVATE_DATA));
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -10147,8 +10227,8 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA));
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA,
             guid,
@@ -10163,10 +10243,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -10291,21 +10371,25 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     }
     fn get_feature_level(&self) -> direct3d_common::enumerations::FeatureLevel {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_DEVICE_GET_FEATURE_LEVEL));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_GET_FEATURE_LEVEL));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_GET_FEATURE_LEVEL));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_GET_FEATURE_LEVEL,
+        ));
         direct3d_common::enumerations::FeatureLevel(drawn.draw())
     }
     fn get_creation_flags(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_DEVICE_GET_CREATION_FLAGS));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_GET_CREATION_FLAGS));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_GET_CREATION_FLAGS));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_GET_CREATION_FLAGS,
+        ));
         drawn.draw::<u32>()
     }
     fn get_device_removed_reason(&self) -> Result<(), component_object_model::structures::HResult> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_GET_DEVICE_REMOVED_REASON,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_GET_DEVICE_REMOVED_REASON,
         ));
         Ok(())
@@ -10313,10 +10397,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     fn get_immediate_context(
         &self,
     ) -> Option<<Self::Api as direct3d_11::Direct3D11>::DeviceContext> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
         ));
         if answering_none() {
@@ -10330,12 +10414,12 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
         raise_flags: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &raise_flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(raise_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_SET_EXCEPTION_MODE,
             raise_flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(raise_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_SET_EXCEPTION_MODE,
             raise_flags
@@ -10344,8 +10428,10 @@ impl<A: Recorded> direct3d_11::Device for RecordedDevice<A> {
     }
     fn get_exception_mode(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_DEVICE_GET_EXCEPTION_MODE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_GET_EXCEPTION_MODE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_GET_EXCEPTION_MODE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_GET_EXCEPTION_MODE,
+        ));
         drawn.draw::<u32>()
     }
 }
@@ -10360,10 +10446,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
             name,
@@ -10378,10 +10464,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, unknown={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
@@ -10471,13 +10557,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(name={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name
+            name,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -10489,10 +10576,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedDevice<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
             riid
@@ -10670,10 +10757,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
         <Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter,
         component_object_model::structures::HResult,
     > {
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_ADAPTER,
         ));
         Ok(directx_graphics_infrastructure_recorder::RecordedAdapter::new())
@@ -10683,13 +10770,13 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
         let _ = &num_surfaces;
         let _ = &usage;
         let _ = &shared_resource;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(num_surfaces={:?}, usage={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
             num_surfaces,
             usage
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, num_surfaces={:?}, usage={:?}, shared_resource={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE_CREATE_SURFACE,
             desc,
@@ -10715,10 +10802,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
         component_object_model::structures::HResult,
     > {
         let _ = &resources;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resources={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE_QUERY_RESOURCE_RESIDENCY,
             resources
@@ -10803,12 +10890,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
         priority: i32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
             priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SET_GPU_THREAD_PRIORITY,
             priority
@@ -10817,10 +10904,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Device for RecordedDevice<A> 
     }
     fn get_gpu_thread_priority(&self) -> Result<i32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_GET_GPU_THREAD_PRIORITY,
         ));
         Ok(drawn.draw::<i32>())
@@ -10833,12 +10920,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Device1 for RecordedDevice<A>
         max_latency: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &max_latency;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(max_latency={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(max_latency={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE1_SET_MAXIMUM_FRAME_LATENCY,
             max_latency
@@ -10849,10 +10936,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Device1 for RecordedDevice<A>
         &self,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE1_GET_MAXIMUM_FRAME_LATENCY,
         ));
         Ok(drawn.draw::<u32>())
@@ -10867,12 +10954,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &resources;
         let _ = &priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
             priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resources={:?}, priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE2_OFFER_RESOURCES,
             resources
@@ -10894,10 +10981,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
         resources: &[Option<&<Self::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>],
     ) -> Result<Vec<bool>, component_object_model::structures::HResult> {
         let _ = &resources;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resources={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE2_RECLAIM_RESOURCES,
             resources
@@ -10918,12 +11005,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
         h_event: component_object_model::structures::Handle,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &h_event;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(h_event={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
             h_event
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(h_event={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE2_ENQUEUE_SET_EVENT,
             h_event
@@ -10934,10 +11021,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Device2 for RecordedDevice<A>
 
 impl<A: Recorded> directx_graphics_infrastructure::Device3 for RecordedDevice<A> {
     fn trim(&self) {
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE3_TRIM,
         ));
     }
@@ -10953,13 +11040,13 @@ impl<A: Recorded> directx_graphics_infrastructure::Device4 for RecordedDevice<A>
         let _ = &resources;
         let _ = &priority;
         let _ = &flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(priority={:?}, flags={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
             priority,
             flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resources={:?}, priority={:?}, flags={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE4_OFFER_RESOURCES1,
             resources
@@ -10986,10 +11073,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Device4 for RecordedDevice<A>
     > {
         let mut drawn = KnownValues::new();
         let _ = &resources;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resources={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE4_RECLAIM_RESOURCES1,
             resources
@@ -11013,21 +11100,21 @@ impl<A: Recorded> directx_graphics_infrastructure::Device4 for RecordedDevice<A>
 
 impl<A: Recorded> direct3d_11::Multithread for RecordedDevice<A> {
     fn enter(&self) {
-        record(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
-        record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
     }
     fn leave(&self) {
-        record(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
-        record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
     }
     fn set_multithread_protected(&self, b_mt_protect: bool) -> bool {
         let _ = &b_mt_protect;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(b_mt_protect={:?})",
             direct3d_11::names::ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED,
             b_mt_protect
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(b_mt_protect={:?})",
             direct3d_11::names::ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED,
             b_mt_protect
@@ -11035,10 +11122,10 @@ impl<A: Recorded> direct3d_11::Multithread for RecordedDevice<A> {
         true
     }
     fn get_multithread_protected(&self) -> bool {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_MULTITHREAD_GET_MULTITHREAD_PROTECTED,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_MULTITHREAD_GET_MULTITHREAD_PROTECTED,
         ));
         true
@@ -11056,13 +11143,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDevice<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -11071,12 +11159,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDevice<A> {
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -11093,12 +11181,12 @@ impl<A: Recorded> direct3d_11::DeviceContext4 for RecordedDeviceContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &fence;
         let _ = &value;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(value={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT4_SIGNAL,
             value
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(fence={:?}, value={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT4_SIGNAL,
             named(direct3d_11::names::FENCE_KIND, fence.identity()),
@@ -11113,12 +11201,12 @@ impl<A: Recorded> direct3d_11::DeviceContext4 for RecordedDeviceContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &fence;
         let _ = &value;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(value={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT4_WAIT,
             value
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(fence={:?}, value={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT4_WAIT,
             named(direct3d_11::names::FENCE_KIND, fence.identity()),
@@ -11136,13 +11224,13 @@ impl<A: Recorded> direct3d_11::DeviceContext3 for RecordedDeviceContext<A> {
     ) {
         let _ = &context_type;
         let _ = &h_event;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(context_type={:?}, h_event={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT3_FLUSH1,
             context_type,
             h_event
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(context_type={:?}, h_event={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT3_FLUSH1,
             context_type,
@@ -11151,22 +11239,22 @@ impl<A: Recorded> direct3d_11::DeviceContext3 for RecordedDeviceContext<A> {
     }
     fn set_hardware_protection_state(&self, hw_protection_enable: bool) {
         let _ = &hw_protection_enable;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(hw_protection_enable={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT3_SET_HARDWARE_PROTECTION_STATE,
             hw_protection_enable
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(hw_protection_enable={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT3_SET_HARDWARE_PROTECTION_STATE,
             hw_protection_enable
         ));
     }
     fn get_hardware_protection_state(&self) -> bool {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT3_GET_HARDWARE_PROTECTION_STATE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT3_GET_HARDWARE_PROTECTION_STATE,
         ));
         true
@@ -11193,12 +11281,12 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
         let _ = &tile_pool_start_offsets;
         let _ = &range_tile_counts;
         let _ = &flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
             flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(tiled_resource={:?}, tiled_resource_region_start_coordinates={:?}, tiled_resource_region_sizes={:?}, tile_pool={:?}, range_flags={:?}, tile_pool_start_offsets={:?}, range_tile_counts={:?}, flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILE_MAPPINGS,
             match &tiled_resource {
@@ -11239,12 +11327,12 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
         let _ = &source_region_start_coordinate;
         let _ = &tile_region_size;
         let _ = &flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILE_MAPPINGS,
             flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dest_tiled_resource={:?}, dest_region_start_coordinate={:?}, source_tiled_resource={:?}, source_region_start_coordinate={:?}, tile_region_size={:?}, flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILE_MAPPINGS,
             match &dest_tiled_resource {
@@ -11289,13 +11377,13 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
         let _ = &buffer;
         let _ = &buffer_start_offset_in_bytes;
         let _ = &flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(buffer_start_offset_in_bytes={:?}, flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILES,
             buffer_start_offset_in_bytes,
             flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(tiled_resource={:?}, tile_region_start_coordinate={:?}, tile_region_size={:?}, buffer={:?}, buffer_start_offset_in_bytes={:?}, flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_COPY_TILES,
             match &tiled_resource {
@@ -11331,11 +11419,11 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
         let _ = &dest_tile_region_size;
         let _ = &source_tile_data;
         let _ = &flags;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILES,
         ));
-        record_arguments(format!(
-            "{}(dest_tiled_resource={:?}, dest_tile_region_start_coordinate={:?}, dest_tile_region_size={:?}, source_tile_data=an object or the caller's bytes, flags={:?})",
+        <A as Recorded>::record_arguments(format!(
+            "{}(dest_tiled_resource={:?}, dest_tile_region_start_coordinate={:?}, dest_tile_region_size={:?}, source_tile_data={:?}, flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_UPDATE_TILES,
             match &dest_tiled_resource {
                 direct3d_11::ResourceRef::Buffer(x) =>
@@ -11349,6 +11437,7 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
             },
             dest_tile_region_start_coordinate,
             dest_tile_region_size,
+            lent(&source_tile_data),
             flags
         ));
     }
@@ -11359,12 +11448,12 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &tile_pool;
         let _ = &new_size_in_bytes;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(new_size_in_bytes={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_RESIZE_TILE_POOL,
             new_size_in_bytes
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(tile_pool={:?}, new_size_in_bytes={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_RESIZE_TILE_POOL,
             named(direct3d_11::names::BUFFER_KIND, tile_pool.identity()),
@@ -11383,10 +11472,10 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
     ) {
         let _ = &tiled_resource_or_view_access_before_barrier;
         let _ = &tiled_resource_or_view_access_after_barrier;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_TILED_RESOURCE_BARRIER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(tiled_resource_or_view_access_before_barrier={:?}, tiled_resource_or_view_access_after_barrier={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_TILED_RESOURCE_BARRIER,
             tiled_resource_or_view_access_before_barrier
@@ -11570,10 +11659,10 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
         ));
     }
     fn is_annotation_enabled(&self) -> bool {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_IS_ANNOTATION_ENABLED,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_IS_ANNOTATION_ENABLED,
         ));
         true
@@ -11581,12 +11670,12 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
     fn set_marker_int(&self, label: &[u16], data: i32) {
         let _ = &label;
         let _ = &data;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_SET_MARKER_INT,
             data
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(label={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_SET_MARKER_INT,
             label,
@@ -11596,12 +11685,12 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
     fn begin_event_int(&self, label: &[u16], data: i32) {
         let _ = &label;
         let _ = &data;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_BEGIN_EVENT_INT,
             data
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(label={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT2_BEGIN_EVENT_INT,
             label,
@@ -11609,8 +11698,10 @@ impl<A: Recorded> direct3d_11::DeviceContext2 for RecordedDeviceContext<A> {
         ));
     }
     fn end_event(&self) {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT2_END_EVENT));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT2_END_EVENT));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT2_END_EVENT));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CONTEXT2_END_EVENT,
+        ));
     }
 }
 
@@ -11636,7 +11727,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let _ = &src_subresource;
         let _ = &src_box;
         let _ = &copy_flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dst_subresource={:?}, dst_x={:?}, dst_y={:?}, dst_z={:?}, src_subresource={:?}, copy_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
             dst_subresource,
@@ -11646,7 +11737,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
             src_subresource,
             copy_flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dst_resource={:?}, dst_subresource={:?}, dst_x={:?}, dst_y={:?}, dst_z={:?}, src_resource={:?}, src_subresource={:?}, src_box={:?}, copy_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_COPY_SUBRESOURCE_REGION1,
             match &dst_resource {
@@ -11695,7 +11786,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let _ = &src_row_pitch;
         let _ = &src_depth_pitch;
         let _ = &copy_flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dst_subresource={:?}, src_row_pitch={:?}, src_depth_pitch={:?}, copy_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
             dst_subresource,
@@ -11703,7 +11794,7 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
             src_depth_pitch,
             copy_flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dst_resource={:?}, dst_subresource={:?}, dst_box={:?}, src_data={:?}, src_row_pitch={:?}, src_depth_pitch={:?}, copy_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_UPDATE_SUBRESOURCE1,
             match &dst_resource {
@@ -11726,10 +11817,10 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
     }
     fn discard_resource(&self, resource: direct3d_11::ResourceRef<'_, Self::Api>) {
         let _ = &resource;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_RESOURCE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_RESOURCE,
             match &resource {
@@ -11746,10 +11837,10 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
     }
     fn discard_view(&self, resource_view: direct3d_11::ViewRef<'_, Self::Api>) {
         let _ = &resource_view;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource_view={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_VIEW,
             match &resource_view {
@@ -11787,12 +11878,12 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let _ = &constant_buffers;
         let _ = &first_constant;
         let _ = &num_constants;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_VS_SET_CONSTANT_BUFFERS1,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?}, first_constant={:?}, num_constants={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_VS_SET_CONSTANT_BUFFERS1,
             start_slot,
@@ -11818,12 +11909,12 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let _ = &constant_buffers;
         let _ = &first_constant;
         let _ = &num_constants;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_HS_SET_CONSTANT_BUFFERS1,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?}, first_constant={:?}, num_constants={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_HS_SET_CONSTANT_BUFFERS1,
             start_slot,
@@ -11849,12 +11940,12 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let _ = &constant_buffers;
         let _ = &first_constant;
         let _ = &num_constants;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DS_SET_CONSTANT_BUFFERS1,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?}, first_constant={:?}, num_constants={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DS_SET_CONSTANT_BUFFERS1,
             start_slot,
@@ -11880,12 +11971,12 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let _ = &constant_buffers;
         let _ = &first_constant;
         let _ = &num_constants;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_GS_SET_CONSTANT_BUFFERS1,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?}, first_constant={:?}, num_constants={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_GS_SET_CONSTANT_BUFFERS1,
             start_slot,
@@ -11911,12 +12002,12 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let _ = &constant_buffers;
         let _ = &first_constant;
         let _ = &num_constants;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_PS_SET_CONSTANT_BUFFERS1,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?}, first_constant={:?}, num_constants={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_PS_SET_CONSTANT_BUFFERS1,
             start_slot,
@@ -11942,12 +12033,12 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let _ = &constant_buffers;
         let _ = &first_constant;
         let _ = &num_constants;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CS_SET_CONSTANT_BUFFERS1,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?}, first_constant={:?}, num_constants={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CS_SET_CONSTANT_BUFFERS1,
             start_slot,
@@ -11974,13 +12065,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_VS_GET_CONSTANT_BUFFERS1,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_VS_GET_CONSTANT_BUFFERS1,
             start_slot,
@@ -12012,13 +12103,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_HS_GET_CONSTANT_BUFFERS1,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_HS_GET_CONSTANT_BUFFERS1,
             start_slot,
@@ -12050,13 +12141,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DS_GET_CONSTANT_BUFFERS1,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DS_GET_CONSTANT_BUFFERS1,
             start_slot,
@@ -12088,13 +12179,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_GS_GET_CONSTANT_BUFFERS1,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_GS_GET_CONSTANT_BUFFERS1,
             start_slot,
@@ -12126,13 +12217,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_PS_GET_CONSTANT_BUFFERS1,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_PS_GET_CONSTANT_BUFFERS1,
             start_slot,
@@ -12164,13 +12255,13 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CS_GET_CONSTANT_BUFFERS1,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CS_GET_CONSTANT_BUFFERS1,
             start_slot,
@@ -12195,10 +12286,10 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         state: &<Self::Api as direct3d_11::Direct3D11>::DeviceContextState,
     ) -> Option<<Self::Api as direct3d_11::Direct3D11>::DeviceContextState> {
         let _ = &state;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(state={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_SWAP_DEVICE_CONTEXT_STATE,
             named(
@@ -12221,10 +12312,10 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
         let _ = &view;
         let _ = &color;
         let _ = &rect;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(view={:?}, color={:?}, rect={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_CLEAR_VIEW,
             match &view {
@@ -12260,10 +12351,10 @@ impl<A: Recorded> direct3d_11::DeviceContext1 for RecordedDeviceContext<A> {
     ) {
         let _ = &resource_view;
         let _ = &rects;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_VIEW1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource_view={:?}, rects={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT1_DISCARD_VIEW1,
             match &resource_view {
@@ -12301,12 +12392,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &constant_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_CONSTANT_BUFFERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_CONSTANT_BUFFERS,
             start_slot,
@@ -12328,12 +12419,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &shader_resource_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SHADER_RESOURCES,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, shader_resource_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SHADER_RESOURCES,
             start_slot,
@@ -12356,10 +12447,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &pixel_shader;
         let _ = &class_instances;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(pixel_shader={:?}, class_instances={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SHADER,
             pixel_shader.as_ref().map_or_else(
@@ -12382,12 +12473,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SAMPLERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_SAMPLERS,
             start_slot,
@@ -12407,10 +12498,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &vertex_shader;
         let _ = &class_instances;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(vertex_shader={:?}, class_instances={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SHADER,
             vertex_shader.as_ref().map_or_else(
@@ -12430,14 +12521,14 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &index_count;
         let _ = &start_index_location;
         let _ = &base_vertex_location;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index_count={:?}, start_index_location={:?}, base_vertex_location={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INDEXED,
             index_count,
             start_index_location,
             base_vertex_location
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(index_count={:?}, start_index_location={:?}, base_vertex_location={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INDEXED,
             index_count,
@@ -12448,13 +12539,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     fn draw(&self, vertex_count: u32, start_vertex_location: u32) {
         let _ = &vertex_count;
         let _ = &start_vertex_location;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(vertex_count={:?}, start_vertex_location={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW,
             vertex_count,
             start_vertex_location
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(vertex_count={:?}, start_vertex_location={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW,
             vertex_count,
@@ -12475,14 +12566,14 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &subresource;
         let _ = &map_type;
         let _ = &map_flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(subresource={:?}, map_type={:?}, map_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_MAP,
             subresource,
             map_type,
             map_flags
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, subresource={:?}, map_type={:?}, map_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_MAP,
             match &resource {
@@ -12512,12 +12603,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &resource;
         let _ = &subresource;
         RecordedBytes::unmapped();
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(subresource={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP,
             subresource
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, subresource={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP,
             match &resource {
@@ -12540,12 +12631,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &constant_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_CONSTANT_BUFFERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_SET_CONSTANT_BUFFERS,
             start_slot,
@@ -12563,10 +12654,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         input_layout: Option<&<Self::Api as direct3d_11::Direct3D11>::InputLayout>,
     ) {
         let _ = &input_layout;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_INPUT_LAYOUT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(input_layout={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_INPUT_LAYOUT,
             input_layout.as_ref().map_or_else(
@@ -12586,12 +12677,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &vertex_buffers;
         let _ = &strides;
         let _ = &offsets;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, vertex_buffers={:?}, strides={:?}, offsets={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_VERTEX_BUFFERS,
             start_slot,
@@ -12615,13 +12706,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &index_buffer;
         let _ = &format;
         let _ = &offset;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(format={:?}, offset={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_INDEX_BUFFER,
             format,
             offset
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(index_buffer={:?}, format={:?}, offset={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_INDEX_BUFFER,
             index_buffer.as_ref().map_or_else(
@@ -12645,7 +12736,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &start_index_location;
         let _ = &base_vertex_location;
         let _ = &start_instance_location;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index_count_per_instance={:?}, instance_count={:?}, start_index_location={:?}, base_vertex_location={:?}, start_instance_location={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INDEXED_INSTANCED,
             index_count_per_instance,
@@ -12654,7 +12745,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             base_vertex_location,
             start_instance_location
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(index_count_per_instance={:?}, instance_count={:?}, start_index_location={:?}, base_vertex_location={:?}, start_instance_location={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INDEXED_INSTANCED,
             index_count_per_instance,
@@ -12675,7 +12766,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &instance_count;
         let _ = &start_vertex_location;
         let _ = &start_instance_location;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(vertex_count_per_instance={:?}, instance_count={:?}, start_vertex_location={:?}, start_instance_location={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INSTANCED,
             vertex_count_per_instance,
@@ -12683,7 +12774,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             start_vertex_location,
             start_instance_location
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(vertex_count_per_instance={:?}, instance_count={:?}, start_vertex_location={:?}, start_instance_location={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INSTANCED,
             vertex_count_per_instance,
@@ -12699,12 +12790,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &constant_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_CONSTANT_BUFFERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_CONSTANT_BUFFERS,
             start_slot,
@@ -12724,10 +12815,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &shader;
         let _ = &class_instances;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader={:?}, class_instances={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SHADER,
             shader.as_ref().map_or_else(
@@ -12748,12 +12839,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         topology: direct3d_common::enumerations::PrimitiveTopology,
     ) {
         let _ = &topology;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(topology={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_PRIMITIVE_TOPOLOGY,
             topology
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(topology={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_SET_PRIMITIVE_TOPOLOGY,
             topology
@@ -12768,12 +12859,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &shader_resource_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SHADER_RESOURCES,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, shader_resource_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SHADER_RESOURCES,
             start_slot,
@@ -12796,12 +12887,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SAMPLERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_SET_SAMPLERS,
             start_slot,
@@ -12816,8 +12907,8 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     }
     fn begin(&self, async_: direct3d_11::AsynchronousRef<'_, Self::Api>) {
         let _ = &async_;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_BEGIN));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_BEGIN));
+        <A as Recorded>::record_arguments(format!(
             "{}(async_={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_BEGIN,
             match &async_ {
@@ -12832,8 +12923,8 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     }
     fn end(&self, async_: direct3d_11::AsynchronousRef<'_, Self::Api>) {
         let _ = &async_;
-        record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_END));
-        record_arguments(format!(
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_END));
+        <A as Recorded>::record_arguments(format!(
             "{}(async_={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_END,
             match &async_ {
@@ -12860,13 +12951,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &async_;
         let _ = &data;
         let _ = &get_data_flags;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(get_data_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_DATA,
             get_data_flags
         ));
-        record_arguments(format!(
-            "{}(async_={:?}, data=an object or the caller's bytes, get_data_flags={:?})",
+        <A as Recorded>::record_arguments(format!(
+            "{}(async_={:?}, data={:?}, get_data_flags={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_DATA,
             match &async_ {
                 direct3d_11::AsynchronousRef::Counter(x) =>
@@ -12876,6 +12967,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
                 direct3d_11::AsynchronousRef::Query(x) =>
                     named(direct3d_11::names::QUERY_KIND, x.identity()),
             },
+            data.as_ref().map(|held| lent(held)),
             get_data_flags
         ));
         let mut filled = KnownValues::new();
@@ -12892,12 +12984,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &predicate;
         let _ = &predicate_value;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(predicate_value={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_SET_PREDICATION,
             predicate_value
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(predicate={:?}, predicate_value={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_SET_PREDICATION,
             predicate.as_ref().map_or_else(
@@ -12916,12 +13008,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &shader_resource_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SHADER_RESOURCES,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, shader_resource_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SHADER_RESOURCES,
             start_slot,
@@ -12944,12 +13036,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SAMPLERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_SET_SAMPLERS,
             start_slot,
@@ -12969,10 +13061,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &render_target_views;
         let _ = &depth_stencil_view;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(render_target_views={:?}, depth_stencil_view={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS,
             render_target_views
@@ -13011,8 +13103,8 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &uav_start_slot;
         let _ = &unordered_access_views;
         let _ = &uav_initial_counts;
-        record(format!("{}(uav_start_slot={:?})", direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, uav_start_slot));
-        record_arguments(format!("{}(render_target_views={:?}, depth_stencil_view={:?}, uav_start_slot={:?}, unordered_access_views={:?}, uav_initial_counts={:?})", direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, render_target_views.map(|object| object.iter().map(|item| item.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_11::names::RENDER_TARGET_VIEW_KIND, object.identity()))).collect::<Vec<_>>()), depth_stencil_view.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_11::names::DEPTH_STENCIL_VIEW_KIND, object.identity())), uav_start_slot, unordered_access_views.map(|object| object.iter().map(|item| item.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_11::names::UNORDERED_ACCESS_VIEW_KIND, object.identity()))).collect::<Vec<_>>()), uav_initial_counts));
+        <A as Recorded>::record(format!("{}(uav_start_slot={:?})", direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, uav_start_slot));
+        <A as Recorded>::record_arguments(format!("{}(render_target_views={:?}, depth_stencil_view={:?}, uav_start_slot={:?}, unordered_access_views={:?}, uav_initial_counts={:?})", direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, render_target_views.map(|object| object.iter().map(|item| item.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_11::names::RENDER_TARGET_VIEW_KIND, object.identity()))).collect::<Vec<_>>()), depth_stencil_view.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_11::names::DEPTH_STENCIL_VIEW_KIND, object.identity())), uav_start_slot, unordered_access_views.map(|object| object.iter().map(|item| item.as_ref().map_or_else(|| "none".to_string(), |object| named(direct3d_11::names::UNORDERED_ACCESS_VIEW_KIND, object.identity()))).collect::<Vec<_>>()), uav_initial_counts));
     }
     fn om_set_blend_state(
         &self,
@@ -13025,12 +13117,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &blend_state;
         let _ = &blend_factor;
         let _ = &sample_mask;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(sample_mask={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_BLEND_STATE,
             sample_mask
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(blend_state={:?}, blend_factor={:?}, sample_mask={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_BLEND_STATE,
             blend_state.as_ref().map_or_else(
@@ -13048,12 +13140,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &depth_stencil_state;
         let _ = &stencil_ref;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stencil_ref={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_DEPTH_STENCIL_STATE,
             stencil_ref
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(depth_stencil_state={:?}, stencil_ref={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_SET_DEPTH_STENCIL_STATE,
             depth_stencil_state.as_ref().map_or_else(
@@ -13073,10 +13165,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &so_targets;
         let _ = &offsets;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_SO_SET_TARGETS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(so_targets={:?}, offsets={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_SO_SET_TARGETS,
             so_targets
@@ -13090,8 +13182,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         ));
     }
     fn draw_auto(&self) {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_AUTO));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_AUTO));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_AUTO));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_AUTO,
+        ));
     }
     fn draw_indexed_instanced_indirect(
         &self,
@@ -13100,12 +13194,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &buffer_for_args;
         let _ = &aligned_byte_offset_for_args;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(aligned_byte_offset_for_args={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INDEXED_INSTANCED_INDIRECT,
             aligned_byte_offset_for_args
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(buffer_for_args={:?}, aligned_byte_offset_for_args={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INDEXED_INSTANCED_INDIRECT,
             named(direct3d_11::names::BUFFER_KIND, buffer_for_args.identity()),
@@ -13119,12 +13213,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &buffer_for_args;
         let _ = &aligned_byte_offset_for_args;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(aligned_byte_offset_for_args={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INSTANCED_INDIRECT,
             aligned_byte_offset_for_args
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(buffer_for_args={:?}, aligned_byte_offset_for_args={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DRAW_INSTANCED_INDIRECT,
             named(direct3d_11::names::BUFFER_KIND, buffer_for_args.identity()),
@@ -13140,14 +13234,14 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &thread_group_count_x;
         let _ = &thread_group_count_y;
         let _ = &thread_group_count_z;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(thread_group_count_x={:?}, thread_group_count_y={:?}, thread_group_count_z={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DISPATCH,
             thread_group_count_x,
             thread_group_count_y,
             thread_group_count_z
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(thread_group_count_x={:?}, thread_group_count_y={:?}, thread_group_count_z={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DISPATCH,
             thread_group_count_x,
@@ -13162,12 +13256,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &buffer_for_args;
         let _ = &aligned_byte_offset_for_args;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(aligned_byte_offset_for_args={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DISPATCH_INDIRECT,
             aligned_byte_offset_for_args
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(buffer_for_args={:?}, aligned_byte_offset_for_args={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DISPATCH_INDIRECT,
             named(direct3d_11::names::BUFFER_KIND, buffer_for_args.identity()),
@@ -13179,10 +13273,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         rasterizer_state: Option<&<Self::Api as direct3d_11::Direct3D11>::RasterizerState>,
     ) {
         let _ = &rasterizer_state;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_STATE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(rasterizer_state={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_STATE,
             rasterizer_state.as_ref().map_or_else(
@@ -13193,10 +13287,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     }
     fn rs_set_viewports(&self, viewports: &[direct3d_11::structures::Viewport]) {
         let _ = &viewports;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(viewports={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_VIEWPORTS,
             viewports
@@ -13204,10 +13298,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     }
     fn rs_set_scissor_rects(&self, rects: &[component_object_model::structures::Rect]) {
         let _ = &rects;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_SCISSOR_RECTS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(rects={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_SET_SCISSOR_RECTS,
             rects
@@ -13232,7 +13326,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &src_resource;
         let _ = &src_subresource;
         let _ = &src_box;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dst_subresource={:?}, dst_x={:?}, dst_y={:?}, dst_z={:?}, src_subresource={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
             dst_subresource,
@@ -13241,7 +13335,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             dst_z,
             src_subresource
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dst_resource={:?}, dst_subresource={:?}, dst_x={:?}, dst_y={:?}, dst_z={:?}, src_resource={:?}, src_subresource={:?}, src_box={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_SUBRESOURCE_REGION,
             match &dst_resource {
@@ -13279,10 +13373,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &dst_resource;
         let _ = &src_resource;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_RESOURCE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dst_resource={:?}, src_resource={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_RESOURCE,
             match &dst_resource {
@@ -13322,14 +13416,14 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &src_data;
         let _ = &src_row_pitch;
         let _ = &src_depth_pitch;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dst_subresource={:?}, src_row_pitch={:?}, src_depth_pitch={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
             dst_subresource,
             src_row_pitch,
             src_depth_pitch
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dst_resource={:?}, dst_subresource={:?}, dst_box={:?}, src_data={:?}, src_row_pitch={:?}, src_depth_pitch={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_UPDATE_SUBRESOURCE,
             match &dst_resource {
@@ -13358,12 +13452,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &dst_buffer;
         let _ = &dst_aligned_byte_offset;
         let _ = &src_view;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dst_aligned_byte_offset={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_STRUCTURE_COUNT,
             dst_aligned_byte_offset
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dst_buffer={:?}, dst_aligned_byte_offset={:?}, src_view={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_COPY_STRUCTURE_COUNT,
             named(direct3d_11::names::BUFFER_KIND, dst_buffer.identity()),
@@ -13381,10 +13475,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &render_target_view;
         let _ = &color_rgba;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(render_target_view={:?}, color_rgba={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_RENDER_TARGET_VIEW,
             named(
@@ -13401,10 +13495,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &unordered_access_view;
         let _ = &values;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_UINT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(unordered_access_view={:?}, values={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_UINT,
             named(
@@ -13421,10 +13515,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &unordered_access_view;
         let _ = &values;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_FLOAT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(unordered_access_view={:?}, values={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_UNORDERED_ACCESS_VIEW_FLOAT,
             named(
@@ -13445,14 +13539,14 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &clear_flags;
         let _ = &depth;
         let _ = &stencil;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(clear_flags={:?}, depth={:?}, stencil={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_DEPTH_STENCIL_VIEW,
             clear_flags,
             depth,
             stencil
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(depth_stencil_view={:?}, clear_flags={:?}, depth={:?}, stencil={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_DEPTH_STENCIL_VIEW,
             named(
@@ -13469,10 +13563,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         shader_resource_view: &<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView,
     ) {
         let _ = &shader_resource_view;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GENERATE_MIPS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader_resource_view={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GENERATE_MIPS,
             named(
@@ -13488,12 +13582,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &resource;
         let _ = &min_lod;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(min_lod={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_SET_RESOURCE_MIN_LOD,
             min_lod
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, min_lod={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_SET_RESOURCE_MIN_LOD,
             match &resource {
@@ -13512,10 +13606,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     fn get_resource_min_lod(&self, resource: direct3d_11::ResourceRef<'_, Self::Api>) -> f32 {
         let mut drawn = KnownValues::new();
         let _ = &resource;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_RESOURCE_MIN_LOD,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_RESOURCE_MIN_LOD,
             match &resource {
@@ -13544,14 +13638,14 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &src_resource;
         let _ = &src_subresource;
         let _ = &format;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(dst_subresource={:?}, src_subresource={:?}, format={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RESOLVE_SUBRESOURCE,
             dst_subresource,
             src_subresource,
             format
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dst_resource={:?}, dst_subresource={:?}, src_resource={:?}, src_subresource={:?}, format={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RESOLVE_SUBRESOURCE,
             match &dst_resource {
@@ -13586,12 +13680,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &command_list;
         let _ = &restore_context_state;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(restore_context_state={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_EXECUTE_COMMAND_LIST,
             restore_context_state
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(command_list={:?}, restore_context_state={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_EXECUTE_COMMAND_LIST,
             named(
@@ -13610,12 +13704,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &shader_resource_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_SHADER_RESOURCES,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, shader_resource_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_SHADER_RESOURCES,
             start_slot,
@@ -13638,10 +13732,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &hull_shader;
         let _ = &class_instances;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(hull_shader={:?}, class_instances={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_SHADER,
             hull_shader.as_ref().map_or_else(
@@ -13664,12 +13758,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_SAMPLERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_SAMPLERS,
             start_slot,
@@ -13689,12 +13783,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &constant_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_CONSTANT_BUFFERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_SET_CONSTANT_BUFFERS,
             start_slot,
@@ -13716,12 +13810,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &shader_resource_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_SHADER_RESOURCES,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, shader_resource_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_SHADER_RESOURCES,
             start_slot,
@@ -13744,10 +13838,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &domain_shader;
         let _ = &class_instances;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(domain_shader={:?}, class_instances={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_SHADER,
             domain_shader.as_ref().map_or_else(
@@ -13770,12 +13864,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_SAMPLERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_SAMPLERS,
             start_slot,
@@ -13795,12 +13889,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &constant_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_CONSTANT_BUFFERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_SET_CONSTANT_BUFFERS,
             start_slot,
@@ -13822,12 +13916,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &shader_resource_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_SHADER_RESOURCES,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, shader_resource_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_SHADER_RESOURCES,
             start_slot,
@@ -13854,12 +13948,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &start_slot;
         let _ = &unordered_access_views;
         let _ = &uav_initial_counts;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_UNORDERED_ACCESS_VIEWS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, unordered_access_views={:?}, uav_initial_counts={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_UNORDERED_ACCESS_VIEWS,
             start_slot,
@@ -13883,10 +13977,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &compute_shader;
         let _ = &class_instances;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_SHADER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(compute_shader={:?}, class_instances={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_SHADER,
             compute_shader.as_ref().map_or_else(
@@ -13909,12 +14003,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_SAMPLERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_SAMPLERS,
             start_slot,
@@ -13934,12 +14028,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) {
         let _ = &start_slot;
         let _ = &constant_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_CONSTANT_BUFFERS,
             start_slot
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, constant_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_SET_CONSTANT_BUFFERS,
             start_slot,
@@ -13959,13 +14053,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_CONSTANT_BUFFERS,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_CONSTANT_BUFFERS,
             start_slot,
@@ -13988,13 +14082,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let _ = &start_slot;
         let _ = &num_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_SHADER_RESOURCES,
             start_slot,
             num_views
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_SHADER_RESOURCES,
             start_slot,
@@ -14016,10 +14110,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         Option<<Self::Api as direct3d_11::Direct3D11>::PixelShader>,
         Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ClassInstance>>,
     ) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_SHADER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_SHADER,
         ));
         (None, Vec::new())
@@ -14031,13 +14125,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let _ = &start_slot;
         let _ = &num_samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_SAMPLERS,
             start_slot,
             num_samplers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_SAMPLERS,
             start_slot,
@@ -14059,10 +14153,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         Option<<Self::Api as direct3d_11::Direct3D11>::VertexShader>,
         Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ClassInstance>>,
     ) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_SHADER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_SHADER,
         ));
         (None, Vec::new())
@@ -14074,13 +14168,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_CONSTANT_BUFFERS,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_PS_GET_CONSTANT_BUFFERS,
             start_slot,
@@ -14097,10 +14191,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             .collect()
     }
     fn ia_get_input_layout(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::InputLayout> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_GET_INPUT_LAYOUT,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_GET_INPUT_LAYOUT,
         ));
         if answering_none() {
@@ -14121,13 +14215,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_GET_VERTEX_BUFFERS,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_GET_VERTEX_BUFFERS,
             start_slot,
@@ -14155,10 +14249,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         u32,
     ) {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_GET_INDEX_BUFFER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_GET_INDEX_BUFFER,
         ));
         (
@@ -14178,13 +14272,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_CONSTANT_BUFFERS,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_CONSTANT_BUFFERS,
             start_slot,
@@ -14206,20 +14300,20 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         Option<<Self::Api as direct3d_11::Direct3D11>::GeometryShader>,
         Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ClassInstance>>,
     ) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_SHADER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_SHADER,
         ));
         (None, Vec::new())
     }
     fn ia_get_primitive_topology(&self) -> direct3d_common::enumerations::PrimitiveTopology {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_GET_PRIMITIVE_TOPOLOGY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_IA_GET_PRIMITIVE_TOPOLOGY,
         ));
         direct3d_common::enumerations::PrimitiveTopology(drawn.draw())
@@ -14231,13 +14325,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let _ = &start_slot;
         let _ = &num_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_SHADER_RESOURCES,
             start_slot,
             num_views
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_SHADER_RESOURCES,
             start_slot,
@@ -14260,13 +14354,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let _ = &start_slot;
         let _ = &num_samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_SAMPLERS,
             start_slot,
             num_samplers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_VS_GET_SAMPLERS,
             start_slot,
@@ -14288,10 +14382,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         Option<<Self::Api as direct3d_11::Direct3D11>::Predicate>,
         bool,
     ) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_PREDICATION,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_PREDICATION,
         ));
         (
@@ -14310,13 +14404,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let _ = &start_slot;
         let _ = &num_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_SHADER_RESOURCES,
             start_slot,
             num_views
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_SHADER_RESOURCES,
             start_slot,
@@ -14339,13 +14433,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let _ = &start_slot;
         let _ = &num_samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_SAMPLERS,
             start_slot,
             num_samplers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GS_GET_SAMPLERS,
             start_slot,
@@ -14369,12 +14463,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         Option<<Self::Api as direct3d_11::Direct3D11>::DepthStencilView>,
     ) {
         let _ = &num_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_RENDER_TARGETS,
             num_views
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_RENDER_TARGETS,
             num_views
@@ -14409,8 +14503,8 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         let _ = &num_rt_vs;
         let _ = &uav_start_slot;
         let _ = &num_ua_vs;
-        record(format!("{}(num_rt_vs={:?}, uav_start_slot={:?}, num_ua_vs={:?})", direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, num_rt_vs, uav_start_slot, num_ua_vs));
-        record_arguments(format!("{}(num_rt_vs={:?}, uav_start_slot={:?}, num_ua_vs={:?})", direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, num_rt_vs, uav_start_slot, num_ua_vs));
+        <A as Recorded>::record(format!("{}(num_rt_vs={:?}, uav_start_slot={:?}, num_ua_vs={:?})", direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, num_rt_vs, uav_start_slot, num_ua_vs));
+        <A as Recorded>::record_arguments(format!("{}(num_rt_vs={:?}, uav_start_slot={:?}, num_ua_vs={:?})", direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_RENDER_TARGETS_AND_UNORDERED_ACCESS_VIEWS, num_rt_vs, uav_start_slot, num_ua_vs));
         (
             (0..num_rt_vs.saturating_sub(answered_short_by()))
                 .map(|_| {
@@ -14445,10 +14539,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         u32,
     ) {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_BLEND_STATE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_BLEND_STATE,
         ));
         (
@@ -14468,10 +14562,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         u32,
     ) {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_DEPTH_STENCIL_STATE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_OM_GET_DEPTH_STENCIL_STATE,
         ));
         (
@@ -14488,12 +14582,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         num_buffers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_SO_GET_TARGETS,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_SO_GET_TARGETS,
             num_buffers
@@ -14509,10 +14603,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             .collect()
     }
     fn rs_get_state(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::RasterizerState> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_GET_STATE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_GET_STATE,
         ));
         if answering_none() {
@@ -14523,13 +14617,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     }
     fn rs_get_viewports(&self) -> Vec<direct3d_11::structures::Viewport> {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_GET_VIEWPORTS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_GET_VIEWPORTS,
         ));
-        (0..answered_list_length())
+        (0..<A as Recorded>::answered_list_length())
             .map(|_| direct3d_11::structures::Viewport {
                 top_left_x: drawn.draw_half::<f32>(),
                 top_left_y: drawn.draw_half::<f32>(),
@@ -14542,13 +14636,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     }
     fn rs_get_scissor_rects(&self) -> Vec<component_object_model::structures::Rect> {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_GET_SCISSOR_RECTS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_RS_GET_SCISSOR_RECTS,
         ));
-        (0..answered_list_length())
+        (0..<A as Recorded>::answered_list_length())
             .map(|_| component_object_model::structures::Rect {
                 left: drawn.draw::<i32>(),
                 top: drawn.draw::<i32>(),
@@ -14564,13 +14658,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let _ = &start_slot;
         let _ = &num_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_SHADER_RESOURCES,
             start_slot,
             num_views
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_SHADER_RESOURCES,
             start_slot,
@@ -14592,10 +14686,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         Option<<Self::Api as direct3d_11::Direct3D11>::HullShader>,
         Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ClassInstance>>,
     ) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_SHADER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_SHADER,
         ));
         (None, Vec::new())
@@ -14607,13 +14701,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let _ = &start_slot;
         let _ = &num_samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_SAMPLERS,
             start_slot,
             num_samplers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_SAMPLERS,
             start_slot,
@@ -14636,13 +14730,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_CONSTANT_BUFFERS,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_HS_GET_CONSTANT_BUFFERS,
             start_slot,
@@ -14665,13 +14759,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let _ = &start_slot;
         let _ = &num_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_SHADER_RESOURCES,
             start_slot,
             num_views
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_SHADER_RESOURCES,
             start_slot,
@@ -14693,10 +14787,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         Option<<Self::Api as direct3d_11::Direct3D11>::DomainShader>,
         Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ClassInstance>>,
     ) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_SHADER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_SHADER,
         ));
         (None, Vec::new())
@@ -14708,13 +14802,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let _ = &start_slot;
         let _ = &num_samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_SAMPLERS,
             start_slot,
             num_samplers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_SAMPLERS,
             start_slot,
@@ -14737,13 +14831,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_CONSTANT_BUFFERS,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_DS_GET_CONSTANT_BUFFERS,
             start_slot,
@@ -14766,13 +14860,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
         let _ = &start_slot;
         let _ = &num_views;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_SHADER_RESOURCES,
             start_slot,
             num_views
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_views={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_SHADER_RESOURCES,
             start_slot,
@@ -14795,13 +14889,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::UnorderedAccessView>> {
         let _ = &start_slot;
         let _ = &num_ua_vs;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_ua_vs={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_UNORDERED_ACCESS_VIEWS,
             start_slot,
             num_ua_vs
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_ua_vs={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_UNORDERED_ACCESS_VIEWS,
             start_slot,
@@ -14823,10 +14917,10 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         Option<<Self::Api as direct3d_11::Direct3D11>::ComputeShader>,
         Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ClassInstance>>,
     ) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_SHADER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_SHADER,
         ));
         (None, Vec::new())
@@ -14838,13 +14932,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
         let _ = &start_slot;
         let _ = &num_samplers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_SAMPLERS,
             start_slot,
             num_samplers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_samplers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_SAMPLERS,
             start_slot,
@@ -14867,13 +14961,13 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
         let _ = &start_slot;
         let _ = &num_buffers;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_CONSTANT_BUFFERS,
             start_slot,
             num_buffers
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(start_slot={:?}, num_buffers={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CS_GET_CONSTANT_BUFFERS,
             start_slot,
@@ -14890,29 +14984,31 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             .collect()
     }
     fn clear_state(&self) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_STATE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_CLEAR_STATE,
         ));
     }
     fn flush(&self) {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_FLUSH));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_FLUSH));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_FLUSH));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_FLUSH));
     }
     fn get_type(&self) -> direct3d_11::enumerations::DeviceContextType {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_TYPE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_TYPE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_TYPE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_TYPE,
+        ));
         direct3d_11::enumerations::DeviceContextType(drawn.draw())
     }
     fn get_context_flags(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_CONTEXT_FLAGS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_GET_CONTEXT_FLAGS,
         ));
         drawn.draw::<u32>()
@@ -14925,12 +15021,12 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &restore_deferred_context_state;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(restore_deferred_context_state={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_FINISH_COMMAND_LIST,
             restore_deferred_context_state
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(restore_deferred_context_state={:?})",
             direct3d_11::names::ID3D11_DEVICE_CONTEXT_FINISH_COMMAND_LIST,
             restore_deferred_context_state
@@ -14943,8 +15039,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContext<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -14963,13 +15061,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContext<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -14980,10 +15079,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -14998,10 +15097,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -15128,21 +15227,21 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContext<A> {
 
 impl<A: Recorded> direct3d_11::Multithread for RecordedDeviceContext<A> {
     fn enter(&self) {
-        record(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
-        record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
     }
     fn leave(&self) {
-        record(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
-        record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
     }
     fn set_multithread_protected(&self, b_mt_protect: bool) -> bool {
         let _ = &b_mt_protect;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(b_mt_protect={:?})",
             direct3d_11::names::ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED,
             b_mt_protect
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(b_mt_protect={:?})",
             direct3d_11::names::ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED,
             b_mt_protect
@@ -15150,10 +15249,10 @@ impl<A: Recorded> direct3d_11::Multithread for RecordedDeviceContext<A> {
         true
     }
     fn get_multithread_protected(&self) -> bool {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_MULTITHREAD_GET_MULTITHREAD_PROTECTED,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_MULTITHREAD_GET_MULTITHREAD_PROTECTED,
         ));
         true
@@ -15164,10 +15263,10 @@ impl<A: Recorded> direct3d_11::UserDefinedAnnotation for RecordedDeviceContext<A
     fn begin_event(&self, name: &[u16]) -> i32 {
         let mut drawn = KnownValues::new();
         let _ = &name;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_BEGIN_EVENT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?})",
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_BEGIN_EVENT,
             name
@@ -15176,30 +15275,30 @@ impl<A: Recorded> direct3d_11::UserDefinedAnnotation for RecordedDeviceContext<A
     }
     fn end_event(&self) -> i32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_END_EVENT,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_END_EVENT,
         ));
         drawn.draw::<i32>()
     }
     fn set_marker(&self, name: &[u16]) {
         let _ = &name;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_SET_MARKER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?})",
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_SET_MARKER,
             name
         ));
     }
     fn get_status(&self) -> bool {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_GET_STATUS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_GET_STATUS,
         ));
         true
@@ -15217,13 +15316,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDeviceContext
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -15232,12 +15332,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDeviceContext
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -15252,8 +15352,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDomainShader<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -15272,13 +15374,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDomainShader<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -15289,10 +15392,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDomainShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -15307,10 +15410,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDomainShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -15446,13 +15549,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDomainShader<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -15461,12 +15565,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDomainShader<
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -15488,10 +15592,10 @@ impl<A: Recorded> direct3d_11::Fence for RecordedFence<A> {
         let _ = &attributes;
         let _ = &dw_access;
         let _ = &lp_name;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_FENCE_CREATE_SHARED_HANDLE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(attributes={:?}, dw_access={:?}, lp_name={:?})",
             direct3d_11::names::ID3D11_FENCE_CREATE_SHARED_HANDLE,
             attributes,
@@ -15502,8 +15606,10 @@ impl<A: Recorded> direct3d_11::Fence for RecordedFence<A> {
     }
     fn get_completed_value(&self) -> u64 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_FENCE_GET_COMPLETED_VALUE));
-        record_arguments(called(direct3d_11::names::ID3D11_FENCE_GET_COMPLETED_VALUE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_FENCE_GET_COMPLETED_VALUE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_FENCE_GET_COMPLETED_VALUE,
+        ));
         drawn.draw::<u64>()
     }
     fn set_event_on_completion(
@@ -15513,13 +15619,13 @@ impl<A: Recorded> direct3d_11::Fence for RecordedFence<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &value;
         let _ = &h_event;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(value={:?}, h_event={:?})",
             direct3d_11::names::ID3D11_FENCE_SET_EVENT_ON_COMPLETION,
             value,
             h_event
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(value={:?}, h_event={:?})",
             direct3d_11::names::ID3D11_FENCE_SET_EVENT_ON_COMPLETION,
             value,
@@ -15533,8 +15639,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedFence<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -15553,13 +15661,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedFence<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -15570,10 +15679,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedFence<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -15588,10 +15697,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedFence<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -15727,13 +15836,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedFence<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -15742,12 +15852,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedFence<A> {
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -15762,8 +15872,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedGeometryShader<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -15782,13 +15894,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedGeometryShader<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -15799,10 +15912,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedGeometryShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -15817,10 +15930,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedGeometryShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -15956,13 +16069,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedGeometryShade
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -15971,12 +16085,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedGeometryShade
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -15991,8 +16105,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedHullShader<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -16011,13 +16127,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedHullShader<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -16028,10 +16145,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedHullShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -16046,10 +16163,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedHullShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -16185,13 +16302,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedHullShader<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -16200,12 +16318,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedHullShader<A>
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -16220,12 +16338,12 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         message_count_limit: u64,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &message_count_limit;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(message_count_limit={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
             message_count_limit
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(message_count_limit={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_MESSAGE_COUNT_LIMIT,
             message_count_limit
@@ -16233,10 +16351,10 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         Ok(())
     }
     fn clear_stored_messages(&self) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_CLEAR_STORED_MESSAGES,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_CLEAR_STORED_MESSAGES,
         ));
     }
@@ -16252,66 +16370,67 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &message_index;
         let _ = &message;
-        record(called(direct3d_11::names::ID3D11_INFO_QUEUE_GET_MESSAGE));
-        record_arguments(format!(
-            "{}(message_index={:?}, message=an object or the caller's bytes)",
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_INFO_QUEUE_GET_MESSAGE));
+        <A as Recorded>::record_arguments(format!(
+            "{}(message_index={:?}, message={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_MESSAGE,
-            message_index
+            message_index,
+            message.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
     fn get_num_messages_allowed_by_storage_filter(&self) -> u64 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_MESSAGES_ALLOWED_BY_STORAGE_FILTER,
         ));
         drawn.draw::<u64>()
     }
     fn get_num_messages_denied_by_storage_filter(&self) -> u64 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_MESSAGES_DENIED_BY_STORAGE_FILTER,
         ));
         drawn.draw::<u64>()
     }
     fn get_num_stored_messages(&self) -> u64 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_STORED_MESSAGES,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_STORED_MESSAGES,
         ));
         drawn.draw::<u64>()
     }
     fn get_num_stored_messages_allowed_by_retrieval_filter(&self) -> u64 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTER));
-        record_arguments(called(direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTER));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTER));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_STORED_MESSAGES_ALLOWED_BY_RETRIEVAL_FILTER));
         drawn.draw::<u64>()
     }
     fn get_num_messages_discarded_by_message_count_limit(&self) -> u64 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_NUM_MESSAGES_DISCARDED_BY_MESSAGE_COUNT_LIMIT,
         ));
         drawn.draw::<u64>()
     }
     fn get_message_count_limit(&self) -> u64 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_MESSAGE_COUNT_LIMIT,
         ));
         drawn.draw::<u64>()
@@ -16321,10 +16440,10 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         filter: &direct3d_11::structures::InfoQueueFilter,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &filter;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(filter={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_ADD_STORAGE_FILTER_ENTRIES,
             filter
@@ -16341,28 +16460,29 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &filter;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_STORAGE_FILTER,
         ));
-        record_arguments(format!(
-            "{}(filter=an object or the caller's bytes)",
-            direct3d_11::names::ID3D11_INFO_QUEUE_GET_STORAGE_FILTER
+        <A as Recorded>::record_arguments(format!(
+            "{}(filter={:?})",
+            direct3d_11::names::ID3D11_INFO_QUEUE_GET_STORAGE_FILTER,
+            filter.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
     fn clear_storage_filter(&self) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_CLEAR_STORAGE_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_CLEAR_STORAGE_FILTER,
         ));
     }
     fn push_empty_storage_filter(&self) -> Result<(), component_object_model::structures::HResult> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_EMPTY_STORAGE_FILTER,
         ));
         Ok(())
@@ -16370,10 +16490,10 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     fn push_copy_of_storage_filter(
         &self,
     ) -> Result<(), component_object_model::structures::HResult> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_COPY_OF_STORAGE_FILTER,
         ));
         Ok(())
@@ -16383,10 +16503,10 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         filter: &direct3d_11::structures::InfoQueueFilter,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &filter;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_STORAGE_FILTER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(filter={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_STORAGE_FILTER,
             filter
@@ -16394,19 +16514,19 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         Err(E_NOTIMPL)
     }
     fn pop_storage_filter(&self) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_POP_STORAGE_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_POP_STORAGE_FILTER,
         ));
     }
     fn get_storage_filter_stack_size(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_STORAGE_FILTER_STACK_SIZE,
         ));
         drawn.draw::<u32>()
@@ -16416,10 +16536,10 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         filter: &direct3d_11::structures::InfoQueueFilter,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &filter;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(filter={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_ADD_RETRIEVAL_FILTER_ENTRIES,
             filter
@@ -16436,30 +16556,31 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         >,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &filter;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_RETRIEVAL_FILTER,
         ));
-        record_arguments(format!(
-            "{}(filter=an object or the caller's bytes)",
-            direct3d_11::names::ID3D11_INFO_QUEUE_GET_RETRIEVAL_FILTER
+        <A as Recorded>::record_arguments(format!(
+            "{}(filter={:?})",
+            direct3d_11::names::ID3D11_INFO_QUEUE_GET_RETRIEVAL_FILTER,
+            filter.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
     fn clear_retrieval_filter(&self) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_CLEAR_RETRIEVAL_FILTER,
         ));
     }
     fn push_empty_retrieval_filter(
         &self,
     ) -> Result<(), component_object_model::structures::HResult> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_EMPTY_RETRIEVAL_FILTER,
         ));
         Ok(())
@@ -16467,10 +16588,10 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     fn push_copy_of_retrieval_filter(
         &self,
     ) -> Result<(), component_object_model::structures::HResult> {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_COPY_OF_RETRIEVAL_FILTER,
         ));
         Ok(())
@@ -16480,10 +16601,10 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         filter: &direct3d_11::structures::InfoQueueFilter,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &filter;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(filter={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_PUSH_RETRIEVAL_FILTER,
             filter
@@ -16491,19 +16612,19 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         Err(E_NOTIMPL)
     }
     fn pop_retrieval_filter(&self) {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_POP_RETRIEVAL_FILTER,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_POP_RETRIEVAL_FILTER,
         ));
     }
     fn get_retrieval_filter_stack_size(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_RETRIEVAL_FILTER_STACK_SIZE,
         ));
         drawn.draw::<u32>()
@@ -16519,14 +16640,14 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
         let _ = &severity;
         let _ = &id;
         let _ = &description;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(category={:?}, severity={:?}, id={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_ADD_MESSAGE,
             category,
             severity,
             id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(category={:?}, severity={:?}, id={:?}, description={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_ADD_MESSAGE,
             category,
@@ -16543,12 +16664,12 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &severity;
         let _ = &description;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(severity={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
             severity
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(severity={:?}, description={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_ADD_APPLICATION_MESSAGE,
             severity,
@@ -16563,13 +16684,13 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &category;
         let _ = &b_enable;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(category={:?}, b_enable={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
             category,
             b_enable
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(category={:?}, b_enable={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_BREAK_ON_CATEGORY,
             category,
@@ -16584,13 +16705,13 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &severity;
         let _ = &b_enable;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(severity={:?}, b_enable={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
             severity,
             b_enable
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(severity={:?}, b_enable={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_BREAK_ON_SEVERITY,
             severity,
@@ -16605,13 +16726,13 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &id;
         let _ = &b_enable;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(id={:?}, b_enable={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_BREAK_ON_ID,
             id,
             b_enable
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(id={:?}, b_enable={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_BREAK_ON_ID,
             id,
@@ -16621,12 +16742,12 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     }
     fn get_break_on_category(&self, category: direct3d_11::enumerations::MessageCategory) -> bool {
         let _ = &category;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(category={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
             category
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(category={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_BREAK_ON_CATEGORY,
             category
@@ -16635,12 +16756,12 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     }
     fn get_break_on_severity(&self, severity: direct3d_11::enumerations::MessageSeverity) -> bool {
         let _ = &severity;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(severity={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
             severity
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(severity={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_BREAK_ON_SEVERITY,
             severity
@@ -16649,12 +16770,12 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     }
     fn get_break_on_id(&self, id: direct3d_11::enumerations::MessageId) -> bool {
         let _ = &id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(id={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_BREAK_ON_ID,
             id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(id={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_BREAK_ON_ID,
             id
@@ -16663,22 +16784,22 @@ impl<A: Recorded> direct3d_11::InfoQueue for RecordedInfoQueue<A> {
     }
     fn set_mute_debug_output(&self, b_mute: bool) {
         let _ = &b_mute;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(b_mute={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
             b_mute
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(b_mute={:?})",
             direct3d_11::names::ID3D11_INFO_QUEUE_SET_MUTE_DEBUG_OUTPUT,
             b_mute
         ));
     }
     fn get_mute_debug_output(&self) -> bool {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_INFO_QUEUE_GET_MUTE_DEBUG_OUTPUT,
         ));
         true
@@ -16696,13 +16817,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedInfoQueue<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -16711,12 +16833,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedInfoQueue<A> 
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -16731,8 +16853,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedInputLayout<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -16751,13 +16875,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedInputLayout<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -16768,10 +16893,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedInputLayout<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -16786,10 +16911,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedInputLayout<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -16925,13 +17050,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedInputLayout<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -16940,12 +17066,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedInputLayout<A
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -16956,21 +17082,21 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedInputLayout<A
 
 impl<A: Recorded> direct3d_11::Multithread for RecordedMultithread<A> {
     fn enter(&self) {
-        record(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
-        record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_ENTER));
     }
     fn leave(&self) {
-        record(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
-        record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_MULTITHREAD_LEAVE));
     }
     fn set_multithread_protected(&self, b_mt_protect: bool) -> bool {
         let _ = &b_mt_protect;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(b_mt_protect={:?})",
             direct3d_11::names::ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED,
             b_mt_protect
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(b_mt_protect={:?})",
             direct3d_11::names::ID3D11_MULTITHREAD_SET_MULTITHREAD_PROTECTED,
             b_mt_protect
@@ -16978,10 +17104,10 @@ impl<A: Recorded> direct3d_11::Multithread for RecordedMultithread<A> {
         true
     }
     fn get_multithread_protected(&self) -> bool {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_MULTITHREAD_GET_MULTITHREAD_PROTECTED,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_MULTITHREAD_GET_MULTITHREAD_PROTECTED,
         ));
         true
@@ -16999,13 +17125,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedMultithread<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -17014,12 +17141,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedMultithread<A
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -17034,8 +17161,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPixelShader<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -17054,13 +17183,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPixelShader<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -17071,10 +17201,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPixelShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -17089,10 +17219,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPixelShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -17228,13 +17358,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedPixelShader<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -17243,12 +17374,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedPixelShader<A
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -17262,8 +17393,8 @@ impl<A: Recorded> direct3d_11::Predicate for RecordedPredicate<A> {}
 impl<A: Recorded> direct3d_11::Query for RecordedPredicate<A> {
     fn get_desc(&self) -> direct3d_11::structures::QueryDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_QUERY_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_QUERY_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_QUERY_GET_DESC));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_QUERY_GET_DESC));
         direct3d_11::structures::QueryDesc {
             query: direct3d_11::enumerations::QueryKind(drawn.draw()),
             misc_flags: drawn.draw::<u32>(),
@@ -17274,10 +17405,10 @@ impl<A: Recorded> direct3d_11::Query for RecordedPredicate<A> {
 impl<A: Recorded> direct3d_11::Asynchronous for RecordedPredicate<A> {
     fn get_data_size(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_ASYNCHRONOUS_GET_DATA_SIZE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_ASYNCHRONOUS_GET_DATA_SIZE,
         ));
         drawn.draw::<u32>()
@@ -17288,8 +17419,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPredicate<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -17308,13 +17441,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPredicate<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -17325,10 +17459,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPredicate<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -17343,10 +17477,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedPredicate<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -17482,13 +17616,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedPredicate<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -17497,12 +17632,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedPredicate<A> 
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -17514,8 +17649,8 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedPredicate<A> 
 impl<A: Recorded> direct3d_11::Query1 for RecordedQuery<A> {
     fn get_desc1(&self) -> direct3d_11::structures::QueryDesc1 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_QUERY1_GET_DESC1));
-        record_arguments(called(direct3d_11::names::ID3D11_QUERY1_GET_DESC1));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_QUERY1_GET_DESC1));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_QUERY1_GET_DESC1));
         direct3d_11::structures::QueryDesc1 {
             query: direct3d_11::enumerations::QueryKind(drawn.draw()),
             misc_flags: drawn.draw::<u32>(),
@@ -17527,8 +17662,8 @@ impl<A: Recorded> direct3d_11::Query1 for RecordedQuery<A> {
 impl<A: Recorded> direct3d_11::Query for RecordedQuery<A> {
     fn get_desc(&self) -> direct3d_11::structures::QueryDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_QUERY_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_QUERY_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_QUERY_GET_DESC));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_QUERY_GET_DESC));
         direct3d_11::structures::QueryDesc {
             query: direct3d_11::enumerations::QueryKind(drawn.draw()),
             misc_flags: drawn.draw::<u32>(),
@@ -17539,10 +17674,10 @@ impl<A: Recorded> direct3d_11::Query for RecordedQuery<A> {
 impl<A: Recorded> direct3d_11::Asynchronous for RecordedQuery<A> {
     fn get_data_size(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_ASYNCHRONOUS_GET_DATA_SIZE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_ASYNCHRONOUS_GET_DATA_SIZE,
         ));
         drawn.draw::<u32>()
@@ -17553,8 +17688,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedQuery<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -17573,13 +17710,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedQuery<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -17590,10 +17728,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedQuery<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -17608,10 +17746,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedQuery<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -17747,13 +17885,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedQuery<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -17762,12 +17901,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedQuery<A> {
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -17779,10 +17918,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedQuery<A> {
 impl<A: Recorded> direct3d_11::RasterizerState2 for RecordedRasterizerState<A> {
     fn get_desc2(&self) -> direct3d_11::structures::RasterizerDesc2 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_RASTERIZER_STATE2_GET_DESC2,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_RASTERIZER_STATE2_GET_DESC2,
         ));
         direct3d_11::structures::RasterizerDesc2 {
@@ -17807,10 +17946,10 @@ impl<A: Recorded> direct3d_11::RasterizerState2 for RecordedRasterizerState<A> {
 impl<A: Recorded> direct3d_11::RasterizerState1 for RecordedRasterizerState<A> {
     fn get_desc1(&self) -> direct3d_11::structures::RasterizerDesc1 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_RASTERIZER_STATE1_GET_DESC1,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_RASTERIZER_STATE1_GET_DESC1,
         ));
         direct3d_11::structures::RasterizerDesc1 {
@@ -17832,8 +17971,10 @@ impl<A: Recorded> direct3d_11::RasterizerState1 for RecordedRasterizerState<A> {
 impl<A: Recorded> direct3d_11::RasterizerState for RecordedRasterizerState<A> {
     fn get_desc(&self) -> direct3d_11::structures::RasterizerDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_RASTERIZER_STATE_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_RASTERIZER_STATE_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_RASTERIZER_STATE_GET_DESC));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_RASTERIZER_STATE_GET_DESC,
+        ));
         direct3d_11::structures::RasterizerDesc {
             fill_mode: direct3d_11::enumerations::FillMode(drawn.draw()),
             cull_mode: direct3d_11::enumerations::CullMode(drawn.draw()),
@@ -17853,8 +17994,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRasterizerState<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -17873,13 +18016,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRasterizerState<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -17890,10 +18034,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRasterizerState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -17908,10 +18052,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRasterizerState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -18047,13 +18191,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRasterizerSta
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -18062,12 +18207,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRasterizerSta
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -18084,13 +18229,13 @@ impl<A: Recorded> direct3d_11::RefDefaultTrackingOptions for RecordedRefDefaultT
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &resource_type_flags;
         let _ = &options;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(resource_type_flags={:?}, options={:?})",
             direct3d_11::names::ID3D11_REF_DEFAULT_TRACKING_OPTIONS_SET_TRACKING_OPTIONS,
             resource_type_flags,
             options
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource_type_flags={:?}, options={:?})",
             direct3d_11::names::ID3D11_REF_DEFAULT_TRACKING_OPTIONS_SET_TRACKING_OPTIONS,
             resource_type_flags,
@@ -18111,13 +18256,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRefDefaultTra
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -18126,12 +18272,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRefDefaultTra
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -18146,12 +18292,12 @@ impl<A: Recorded> direct3d_11::RefTrackingOptions for RecordedRefTrackingOptions
         u_options: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &u_options;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(u_options={:?})",
             direct3d_11::names::ID3D11_REF_TRACKING_OPTIONS_SET_TRACKING_OPTIONS,
             u_options
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(u_options={:?})",
             direct3d_11::names::ID3D11_REF_TRACKING_OPTIONS_SET_TRACKING_OPTIONS,
             u_options
@@ -18171,13 +18317,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRefTrackingOp
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -18186,12 +18333,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRefTrackingOp
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -18203,10 +18350,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRefTrackingOp
 impl<A: Recorded> direct3d_11::RenderTargetView1 for RecordedRenderTargetView<A> {
     fn get_desc1(&self) -> direct3d_11::structures::RenderTargetViewDesc1 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_RENDER_TARGET_VIEW1_GET_DESC1,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_RENDER_TARGET_VIEW1_GET_DESC1,
         ));
         direct3d_11::structures::RenderTargetViewDesc1 {
@@ -18261,10 +18408,10 @@ impl<A: Recorded> direct3d_11::RenderTargetView1 for RecordedRenderTargetView<A>
 impl<A: Recorded> direct3d_11::RenderTargetView for RecordedRenderTargetView<A> {
     fn get_desc(&self) -> direct3d_11::structures::RenderTargetViewDesc {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_RENDER_TARGET_VIEW_GET_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_RENDER_TARGET_VIEW_GET_DESC,
         ));
         direct3d_11::structures::RenderTargetViewDesc {
@@ -18316,8 +18463,8 @@ impl<A: Recorded> direct3d_11::RenderTargetView for RecordedRenderTargetView<A> 
 
 impl<A: Recorded> direct3d_11::View for RecordedRenderTargetView<A> {
     fn get_resource(&self) -> Option<direct3d_11::ResourceObject<Self::Api>> {
-        record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
-        record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
         None
     }
 }
@@ -18326,8 +18473,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRenderTargetView<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -18346,13 +18495,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRenderTargetView<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -18363,10 +18513,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRenderTargetView<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -18381,10 +18531,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedRenderTargetView<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -18520,13 +18670,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRenderTargetV
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -18535,12 +18686,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRenderTargetV
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -18552,8 +18703,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedRenderTargetV
 impl<A: Recorded> direct3d_11::SamplerState for RecordedSamplerState<A> {
     fn get_desc(&self) -> direct3d_11::structures::SamplerDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_SAMPLER_STATE_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_SAMPLER_STATE_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_SAMPLER_STATE_GET_DESC));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_SAMPLER_STATE_GET_DESC,
+        ));
         direct3d_11::structures::SamplerDesc {
             filter: direct3d_11::enumerations::Filter(drawn.draw()),
             address_u: direct3d_11::enumerations::TextureAddressMode(drawn.draw()),
@@ -18573,8 +18726,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedSamplerState<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -18593,13 +18748,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedSamplerState<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -18610,10 +18766,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedSamplerState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -18628,10 +18784,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedSamplerState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -18767,13 +18923,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSamplerState<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -18782,12 +18939,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSamplerState<
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -18799,10 +18956,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSamplerState<
 impl<A: Recorded> direct3d_11::ShaderResourceView1 for RecordedShaderResourceView<A> {
     fn get_desc1(&self) -> direct3d_11::structures::ShaderResourceViewDesc1 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_SHADER_RESOURCE_VIEW1_GET_DESC1,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_SHADER_RESOURCE_VIEW1_GET_DESC1,
         ));
         direct3d_11::structures::ShaderResourceViewDesc1 {
@@ -18875,10 +19032,10 @@ impl<A: Recorded> direct3d_11::ShaderResourceView1 for RecordedShaderResourceVie
 impl<A: Recorded> direct3d_11::ShaderResourceView for RecordedShaderResourceView<A> {
     fn get_desc(&self) -> direct3d_11::structures::ShaderResourceViewDesc {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_SHADER_RESOURCE_VIEW_GET_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_SHADER_RESOURCE_VIEW_GET_DESC,
         ));
         direct3d_11::structures::ShaderResourceViewDesc {
@@ -18948,8 +19105,8 @@ impl<A: Recorded> direct3d_11::ShaderResourceView for RecordedShaderResourceView
 
 impl<A: Recorded> direct3d_11::View for RecordedShaderResourceView<A> {
     fn get_resource(&self) -> Option<direct3d_11::ResourceObject<Self::Api>> {
-        record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
-        record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
         None
     }
 }
@@ -18958,8 +19115,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedShaderResourceView<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -18978,13 +19137,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedShaderResourceView<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -18995,10 +19155,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedShaderResourceView<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -19013,10 +19173,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedShaderResourceView<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -19152,13 +19312,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderResourc
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -19167,12 +19328,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderResourc
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -19184,23 +19345,27 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderResourc
 impl<A: Recorded> direct3d_11::ShaderTrace for RecordedShaderTrace<A> {
     fn trace_ready(&self) -> Result<u64, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_SHADER_TRACE_TRACE_READY));
-        record_arguments(called(direct3d_11::names::ID3D11_SHADER_TRACE_TRACE_READY));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_SHADER_TRACE_TRACE_READY));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_SHADER_TRACE_TRACE_READY,
+        ));
         Ok(drawn.draw::<u64>())
     }
     fn reset_trace(&self) {
-        record(called(direct3d_11::names::ID3D11_SHADER_TRACE_RESET_TRACE));
-        record_arguments(called(direct3d_11::names::ID3D11_SHADER_TRACE_RESET_TRACE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_SHADER_TRACE_RESET_TRACE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_SHADER_TRACE_RESET_TRACE,
+        ));
     }
     fn get_trace_stats(
         &self,
     ) -> Result<direct3d_11::structures::TraceStats, component_object_model::structures::HResult>
     {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_TRACE_STATS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_TRACE_STATS,
         ));
         Ok(direct3d_11::structures::TraceStats {
@@ -19268,12 +19433,12 @@ impl<A: Recorded> direct3d_11::ShaderTrace for RecordedShaderTrace<A> {
         stamp_index: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &stamp_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stamp_index={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_PS_SELECT_STAMP,
             stamp_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(stamp_index={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_PS_SELECT_STAMP,
             stamp_index
@@ -19287,10 +19452,10 @@ impl<A: Recorded> direct3d_11::ShaderTrace for RecordedShaderTrace<A> {
     {
         let mut drawn = KnownValues::new();
         let _ = &register;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_INITIAL_REGISTER_CONTENTS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(register={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_INITIAL_REGISTER_CONTENTS,
             register
@@ -19307,12 +19472,12 @@ impl<A: Recorded> direct3d_11::ShaderTrace for RecordedShaderTrace<A> {
     {
         let mut drawn = KnownValues::new();
         let _ = &step_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(step_index={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_STEP,
             step_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(step_index={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_STEP,
             step_index
@@ -19341,13 +19506,13 @@ impl<A: Recorded> direct3d_11::ShaderTrace for RecordedShaderTrace<A> {
         let mut drawn = KnownValues::new();
         let _ = &step_index;
         let _ = &written_register_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(step_index={:?}, written_register_index={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_WRITTEN_REGISTER,
             step_index,
             written_register_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(step_index={:?}, written_register_index={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_WRITTEN_REGISTER,
             step_index,
@@ -19383,13 +19548,13 @@ impl<A: Recorded> direct3d_11::ShaderTrace for RecordedShaderTrace<A> {
         let mut drawn = KnownValues::new();
         let _ = &step_index;
         let _ = &read_register_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(step_index={:?}, read_register_index={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_READ_REGISTER,
             step_index,
             read_register_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(step_index={:?}, read_register_index={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_GET_READ_REGISTER,
             step_index,
@@ -19424,13 +19589,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderTrace<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -19439,12 +19605,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderTrace<A
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -19466,10 +19632,10 @@ impl<A: Recorded> direct3d_11::ShaderTraceFactory for RecordedShaderTraceFactory
     > {
         let _ = &shader;
         let _ = &trace_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_SHADER_TRACE_FACTORY_CREATE_SHADER_TRACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader={:?}, trace_desc={:?})",
             direct3d_11::names::ID3D11_SHADER_TRACE_FACTORY_CREATE_SHADER_TRACE,
             match &shader {
@@ -19602,13 +19768,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderTraceFa
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -19617,12 +19784,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderTraceFa
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -19634,12 +19801,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedShaderTraceFa
 impl<A: Recorded> direct3d_11::SwitchToRef for RecordedSwitchToRef<A> {
     fn set_use_ref(&self, use_ref: bool) -> bool {
         let _ = &use_ref;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(use_ref={:?})",
             direct3d_11::names::ID3D11_SWITCH_TO_REF_SET_USE_REF,
             use_ref
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(use_ref={:?})",
             direct3d_11::names::ID3D11_SWITCH_TO_REF_SET_USE_REF,
             use_ref
@@ -19647,8 +19814,10 @@ impl<A: Recorded> direct3d_11::SwitchToRef for RecordedSwitchToRef<A> {
         true
     }
     fn get_use_ref(&self) -> bool {
-        record(called(direct3d_11::names::ID3D11_SWITCH_TO_REF_GET_USE_REF));
-        record_arguments(called(direct3d_11::names::ID3D11_SWITCH_TO_REF_GET_USE_REF));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_SWITCH_TO_REF_GET_USE_REF));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_SWITCH_TO_REF_GET_USE_REF,
+        ));
         true
     }
 }
@@ -19664,13 +19833,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSwitchToRef<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -19679,12 +19849,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSwitchToRef<A
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -19696,8 +19866,8 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedSwitchToRef<A
 impl<A: Recorded> direct3d_11::Texture1D for RecordedTexture1D<A> {
     fn get_desc(&self) -> direct3d_11::structures::Texture1DDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_TEXTURE_1D_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_1D_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_TEXTURE_1D_GET_DESC));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_1D_GET_DESC));
         direct3d_11::structures::Texture1DDesc {
             width: drawn.draw::<u32>(),
             mip_levels: drawn.draw::<u32>(),
@@ -19714,18 +19884,18 @@ impl<A: Recorded> direct3d_11::Texture1D for RecordedTexture1D<A> {
 impl<A: Recorded> direct3d_11::Resource for RecordedTexture1D<A> {
     fn get_type(&self) -> direct3d_11::enumerations::ResourceDimension {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
-        record_arguments(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
         direct3d_11::enumerations::ResourceDimension(drawn.draw())
     }
     fn set_eviction_priority(&self, eviction_priority: u32) {
         let _ = &eviction_priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(eviction_priority={:?})",
             direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(eviction_priority={:?})",
             direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
@@ -19733,10 +19903,10 @@ impl<A: Recorded> direct3d_11::Resource for RecordedTexture1D<A> {
     }
     fn get_eviction_priority(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_RESOURCE_GET_EVICTION_PRIORITY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_RESOURCE_GET_EVICTION_PRIORITY,
         ));
         drawn.draw::<u32>()
@@ -19747,8 +19917,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture1D<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -19767,13 +19939,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture1D<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -19784,10 +19957,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture1D<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -19802,10 +19975,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture1D<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -19940,10 +20113,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture1D<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
             name,
@@ -19958,10 +20131,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture1D<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, unknown={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
@@ -20051,13 +20224,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture1D<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(name={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name
+            name,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -20069,10 +20243,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture1D<
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
             riid
@@ -20252,10 +20426,10 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedT
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
             riid
@@ -20434,10 +20608,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture1
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
         ));
         Ok(component_object_model::structures::Handle(drawn.draw()))
@@ -20449,10 +20623,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture1
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
         ));
         Ok(directx_graphics_infrastructure::enumerations::Usage(
@@ -20464,12 +20638,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture1
         eviction_priority: directx_graphics_infrastructure::enumerations::ResourcePriority,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &eviction_priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(eviction_priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(eviction_priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
@@ -20483,10 +20657,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture1
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
         ));
         Ok(directx_graphics_infrastructure::enumerations::ResourcePriority(drawn.draw()))
@@ -20502,12 +20676,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedTexture
         component_object_model::structures::HResult,
     > {
         let _ = &index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(index={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
@@ -20526,10 +20700,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedTexture
         let _ = &attributes;
         let _ = &dw_access;
         let _ = &lp_name;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(attributes={:?}, dw_access={:?}, lp_name={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
             attributes,
@@ -20551,13 +20725,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture1D<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -20566,12 +20741,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture1D<A> 
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -20583,8 +20758,8 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture1D<A> 
 impl<A: Recorded> direct3d_11::Texture2D1 for RecordedTexture2D<A> {
     fn get_desc1(&self) -> direct3d_11::structures::Texture2DDesc1 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_TEXTURE_2D1_GET_DESC1));
-        record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_2D1_GET_DESC1));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_TEXTURE_2D1_GET_DESC1));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_2D1_GET_DESC1));
         direct3d_11::structures::Texture2DDesc1 {
             width: drawn.draw::<u32>(),
             height: drawn.draw::<u32>(),
@@ -20607,8 +20782,8 @@ impl<A: Recorded> direct3d_11::Texture2D1 for RecordedTexture2D<A> {
 impl<A: Recorded> direct3d_11::Texture2D for RecordedTexture2D<A> {
     fn get_desc(&self) -> direct3d_11::structures::Texture2DDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_TEXTURE_2D_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_2D_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_TEXTURE_2D_GET_DESC));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_2D_GET_DESC));
         direct3d_11::structures::Texture2DDesc {
             width: drawn.draw::<u32>(),
             height: drawn.draw::<u32>(),
@@ -20630,18 +20805,18 @@ impl<A: Recorded> direct3d_11::Texture2D for RecordedTexture2D<A> {
 impl<A: Recorded> direct3d_11::Resource for RecordedTexture2D<A> {
     fn get_type(&self) -> direct3d_11::enumerations::ResourceDimension {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
-        record_arguments(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
         direct3d_11::enumerations::ResourceDimension(drawn.draw())
     }
     fn set_eviction_priority(&self, eviction_priority: u32) {
         let _ = &eviction_priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(eviction_priority={:?})",
             direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(eviction_priority={:?})",
             direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
@@ -20649,10 +20824,10 @@ impl<A: Recorded> direct3d_11::Resource for RecordedTexture2D<A> {
     }
     fn get_eviction_priority(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_RESOURCE_GET_EVICTION_PRIORITY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_RESOURCE_GET_EVICTION_PRIORITY,
         ));
         drawn.draw::<u32>()
@@ -20663,8 +20838,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture2D<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -20683,13 +20860,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture2D<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -20700,10 +20878,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture2D<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -20718,10 +20896,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture2D<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -20856,10 +21034,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture2D<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
             name,
@@ -20874,10 +21052,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture2D<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, unknown={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
@@ -20967,13 +21145,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture2D<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(name={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name
+            name,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -20985,10 +21164,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture2D<
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
             riid
@@ -21168,10 +21347,10 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedT
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
             riid
@@ -21350,10 +21529,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture2
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
         ));
         Ok(component_object_model::structures::Handle(drawn.draw()))
@@ -21365,10 +21544,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture2
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
         ));
         Ok(directx_graphics_infrastructure::enumerations::Usage(
@@ -21380,12 +21559,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture2
         eviction_priority: directx_graphics_infrastructure::enumerations::ResourcePriority,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &eviction_priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(eviction_priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(eviction_priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
@@ -21399,10 +21578,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture2
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
         ));
         Ok(directx_graphics_infrastructure::enumerations::ResourcePriority(drawn.draw()))
@@ -21418,12 +21597,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedTexture
         component_object_model::structures::HResult,
     > {
         let _ = &index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(index={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
@@ -21442,10 +21621,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedTexture
         let _ = &attributes;
         let _ = &dw_access;
         let _ = &lp_name;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(attributes={:?}, dw_access={:?}, lp_name={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
             attributes,
@@ -21464,10 +21643,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface for RecordedTexture2D
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE_GET_DESC,
         ));
         Ok(directx_graphics_infrastructure::structures::SurfaceDesc {
@@ -21488,10 +21667,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface for RecordedTexture2D
         component_object_model::structures::HResult,
     > {
         let _ = &map_flags;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(map_flags={:?})",
             directx_graphics_infrastructure::names::IDXGI_SURFACE_MAP,
             map_flags
@@ -21499,10 +21678,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface for RecordedTexture2D
         Err(E_NOTIMPL)
     }
     fn unmap(&self) -> Result<(), component_object_model::structures::HResult> {
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE_UNMAP,
         ));
         Ok(())
@@ -21517,12 +21696,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface1 for RecordedTexture2
     {
         let mut drawn = KnownValues::new();
         let _ = &discard;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(discard={:?})",
             directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
             discard
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(discard={:?})",
             directx_graphics_infrastructure::names::IDXGI_SURFACE1_GET_DC,
             discard
@@ -21534,10 +21713,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface1 for RecordedTexture2
         dirty_rect: Option<&component_object_model::structures::Rect>,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &dirty_rect;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(dirty_rect={:?})",
             directx_graphics_infrastructure::names::IDXGI_SURFACE1_RELEASE_DC,
             dirty_rect
@@ -21559,10 +21738,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Surface2 for RecordedTexture2
     > {
         let mut drawn = KnownValues::new();
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_SURFACE2_GET_RESOURCE,
             riid
@@ -21745,13 +21924,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture2D<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -21760,12 +21940,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture2D<A> 
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -21777,8 +21957,8 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture2D<A> 
 impl<A: Recorded> direct3d_11::Texture3D1 for RecordedTexture3D<A> {
     fn get_desc1(&self) -> direct3d_11::structures::Texture3DDesc1 {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_TEXTURE_3D1_GET_DESC1));
-        record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_3D1_GET_DESC1));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_TEXTURE_3D1_GET_DESC1));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_3D1_GET_DESC1));
         direct3d_11::structures::Texture3DDesc1 {
             width: drawn.draw::<u32>(),
             height: drawn.draw::<u32>(),
@@ -21797,8 +21977,8 @@ impl<A: Recorded> direct3d_11::Texture3D1 for RecordedTexture3D<A> {
 impl<A: Recorded> direct3d_11::Texture3D for RecordedTexture3D<A> {
     fn get_desc(&self) -> direct3d_11::structures::Texture3DDesc {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_TEXTURE_3D_GET_DESC));
-        record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_3D_GET_DESC));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_TEXTURE_3D_GET_DESC));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_TEXTURE_3D_GET_DESC));
         direct3d_11::structures::Texture3DDesc {
             width: drawn.draw::<u32>(),
             height: drawn.draw::<u32>(),
@@ -21816,18 +21996,18 @@ impl<A: Recorded> direct3d_11::Texture3D for RecordedTexture3D<A> {
 impl<A: Recorded> direct3d_11::Resource for RecordedTexture3D<A> {
     fn get_type(&self) -> direct3d_11::enumerations::ResourceDimension {
         let mut drawn = KnownValues::new();
-        record(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
-        record_arguments(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_RESOURCE_GET_TYPE));
         direct3d_11::enumerations::ResourceDimension(drawn.draw())
     }
     fn set_eviction_priority(&self, eviction_priority: u32) {
         let _ = &eviction_priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(eviction_priority={:?})",
             direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(eviction_priority={:?})",
             direct3d_11::names::ID3D11_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
@@ -21835,10 +22015,10 @@ impl<A: Recorded> direct3d_11::Resource for RecordedTexture3D<A> {
     }
     fn get_eviction_priority(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_RESOURCE_GET_EVICTION_PRIORITY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_RESOURCE_GET_EVICTION_PRIORITY,
         ));
         drawn.draw::<u32>()
@@ -21849,8 +22029,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture3D<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -21869,13 +22051,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture3D<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -21886,10 +22069,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture3D<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -21904,10 +22087,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedTexture3D<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -22042,10 +22225,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture3D<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA,
             name,
@@ -22060,10 +22243,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture3D<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &unknown;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?}, unknown={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_SET_PRIVATE_DATA_INTERFACE,
             name,
@@ -22153,13 +22336,14 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture3D<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(name={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(name={:?}, data={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PRIVATE_DATA,
-            name
+            name,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -22171,10 +22355,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Object for RecordedTexture3D<
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_OBJECT_GET_PARENT,
             riid
@@ -22354,10 +22538,10 @@ impl<A: Recorded> directx_graphics_infrastructure::DeviceSubObject for RecordedT
         component_object_model::structures::HResult,
     > {
         let _ = &riid;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(riid={:?})",
             directx_graphics_infrastructure::names::IDXGI_DEVICE_SUB_OBJECT_GET_DEVICE,
             riid
@@ -22536,10 +22720,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture3
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_SHARED_HANDLE,
         ));
         Ok(component_object_model::structures::Handle(drawn.draw()))
@@ -22551,10 +22735,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture3
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_USAGE,
         ));
         Ok(directx_graphics_infrastructure::enumerations::Usage(
@@ -22566,12 +22750,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture3
         eviction_priority: directx_graphics_infrastructure::enumerations::ResourcePriority,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &eviction_priority;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(eviction_priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(eviction_priority={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_SET_EVICTION_PRIORITY,
             eviction_priority
@@ -22585,10 +22769,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource for RecordedTexture3
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE_GET_EVICTION_PRIORITY,
         ));
         Ok(directx_graphics_infrastructure::enumerations::ResourcePriority(drawn.draw()))
@@ -22604,12 +22788,12 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedTexture
         component_object_model::structures::HResult,
     > {
         let _ = &index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(index={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SUBRESOURCE_SURFACE,
             index
@@ -22628,10 +22812,10 @@ impl<A: Recorded> directx_graphics_infrastructure::Resource1 for RecordedTexture
         let _ = &attributes;
         let _ = &dw_access;
         let _ = &lp_name;
-        record(called(
+        <A as Recorded>::record(called(
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(attributes={:?}, dw_access={:?}, lp_name={:?})",
             directx_graphics_infrastructure::names::IDXGI_RESOURCE1_CREATE_SHARED_HANDLE,
             attributes,
@@ -22653,13 +22837,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture3D<A> 
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -22668,12 +22853,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTexture3D<A> 
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -22692,13 +22877,13 @@ impl<A: Recorded> direct3d_11::TracingDevice for RecordedTracingDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &resource_type_flags;
         let _ = &options;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(resource_type_flags={:?}, options={:?})",
             direct3d_11::names::ID3D11_TRACING_DEVICE_SET_SHADER_TRACKING_OPTIONS_BY_TYPE,
             resource_type_flags,
             options
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource_type_flags={:?}, options={:?})",
             direct3d_11::names::ID3D11_TRACING_DEVICE_SET_SHADER_TRACKING_OPTIONS_BY_TYPE,
             resource_type_flags,
@@ -22713,12 +22898,12 @@ impl<A: Recorded> direct3d_11::TracingDevice for RecordedTracingDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &shader;
         let _ = &options;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(options={:?})",
             direct3d_11::names::ID3D11_TRACING_DEVICE_SET_SHADER_TRACKING_OPTIONS,
             options
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(shader={:?}, options={:?})",
             direct3d_11::names::ID3D11_TRACING_DEVICE_SET_SHADER_TRACKING_OPTIONS,
             match &shader {
@@ -22851,13 +23036,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTracingDevice
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -22866,12 +23052,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTracingDevice
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -22883,10 +23069,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedTracingDevice
 impl<A: Recorded> direct3d_11::UnorderedAccessView1 for RecordedUnorderedAccessView<A> {
     fn get_desc1(&self) -> direct3d_11::structures::UnorderedAccessViewDesc1 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_UNORDERED_ACCESS_VIEW1_GET_DESC1,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_UNORDERED_ACCESS_VIEW1_GET_DESC1,
         ));
         direct3d_11::structures::UnorderedAccessViewDesc1 {
@@ -22929,10 +23115,10 @@ impl<A: Recorded> direct3d_11::UnorderedAccessView1 for RecordedUnorderedAccessV
 impl<A: Recorded> direct3d_11::UnorderedAccessView for RecordedUnorderedAccessView<A> {
     fn get_desc(&self) -> direct3d_11::structures::UnorderedAccessViewDesc {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_UNORDERED_ACCESS_VIEW_GET_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_UNORDERED_ACCESS_VIEW_GET_DESC,
         ));
         direct3d_11::structures::UnorderedAccessViewDesc {
@@ -22972,8 +23158,8 @@ impl<A: Recorded> direct3d_11::UnorderedAccessView for RecordedUnorderedAccessVi
 
 impl<A: Recorded> direct3d_11::View for RecordedUnorderedAccessView<A> {
     fn get_resource(&self) -> Option<direct3d_11::ResourceObject<Self::Api>> {
-        record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
-        record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
         None
     }
 }
@@ -22982,8 +23168,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedUnorderedAccessView<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -23002,13 +23190,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedUnorderedAccessView<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -23019,10 +23208,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedUnorderedAccessView<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -23037,10 +23226,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedUnorderedAccessView<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -23176,13 +23365,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedUnorderedAcce
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -23191,12 +23381,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedUnorderedAcce
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -23211,8 +23401,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVertexShader<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -23231,13 +23423,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVertexShader<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -23248,10 +23441,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVertexShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -23266,10 +23459,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVertexShader<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -23405,13 +23598,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVertexShader<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -23420,12 +23614,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVertexShader<
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -23448,10 +23642,10 @@ impl<A: Recorded> direct3d_11::VideoContext3 for RecordedVideoContext<A> {
         let _ = &content_key;
         let _ = &histogram_offsets;
         let _ = &histogram_buffers;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT3_DECODER_BEGIN_FRAME1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder={:?}, view={:?}, content_key={:?}, histogram_offsets={:?}, histogram_buffers={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT3_DECODER_BEGIN_FRAME1,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
@@ -23478,10 +23672,10 @@ impl<A: Recorded> direct3d_11::VideoContext3 for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &decoder;
         let _ = &buffer_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT3_SUBMIT_DECODER_BUFFERS2,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder={:?}, buffer_desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT3_SUBMIT_DECODER_BUFFERS2,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
@@ -23501,12 +23695,12 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &type_;
         let _ = &hdr_meta_data;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(type_={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_OUTPUT_HDR_META_DATA,
             type_
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, type_={:?}, hdr_meta_data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_OUTPUT_HDR_META_DATA,
             named(
@@ -23530,16 +23724,17 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &meta_data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA,
         ));
-        record_arguments(format!(
-            "{}(video_processor={:?}, meta_data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(video_processor={:?}, meta_data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_OUTPUT_HDR_META_DATA,
             named(
                 direct3d_11::names::VIDEO_PROCESSOR_KIND,
                 video_processor.identity()
-            )
+            ),
+            meta_data.as_ref().map(|held| lent(held))
         ));
         let mut filled = KnownValues::new();
         let meta_data_salt = filled.draw::<usize>();
@@ -23559,13 +23754,13 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
         let _ = &stream_index;
         let _ = &type_;
         let _ = &hdr_meta_data;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, type_={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_STREAM_HDR_META_DATA,
             stream_index,
             type_
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, type_={:?}, hdr_meta_data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_SET_STREAM_HDR_META_DATA,
             named(
@@ -23592,19 +23787,20 @@ impl<A: Recorded> direct3d_11::VideoContext2 for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &stream_index;
         let _ = &meta_data;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA,
             stream_index
         ));
-        record_arguments(format!(
-            "{}(video_processor={:?}, stream_index={:?}, meta_data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(video_processor={:?}, stream_index={:?}, meta_data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT2_VIDEO_PROCESSOR_GET_STREAM_HDR_META_DATA,
             named(
                 direct3d_11::names::VIDEO_PROCESSOR_KIND,
                 video_processor.identity()
             ),
-            stream_index
+            stream_index,
+            meta_data.as_ref().map(|held| lent(held))
         ));
         let mut filled = KnownValues::new();
         let meta_data_salt = filled.draw::<usize>();
@@ -23623,10 +23819,10 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &decoder;
         let _ = &buffer_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_SUBMIT_DECODER_BUFFERS1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder={:?}, buffer_desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_SUBMIT_DECODER_BUFFERS1,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
@@ -23642,10 +23838,10 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &crypto_session;
         let _ = &privat_input_data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_GET_DATA_FOR_NEW_HARDWARE_KEY,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(crypto_session={:?}, privat_input_data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_GET_DATA_FOR_NEW_HARDWARE_KEY,
             named(
@@ -23665,10 +23861,10 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
     > {
         let mut drawn = KnownValues::new();
         let _ = &crypto_session;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_CHECK_CRYPTO_SESSION_STATUS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(crypto_session={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_CHECK_CRYPTO_SESSION_STATUS,
             named(
@@ -23689,13 +23885,13 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
         let _ = &input_color_space;
         let _ = &output_desc;
         let _ = &reference_frame_count;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(input_color_space={:?}, reference_frame_count={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_DECODER_ENABLE_DOWNSAMPLING,
             input_color_space,
             reference_frame_count
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder={:?}, input_color_space={:?}, output_desc={:?}, reference_frame_count={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_DECODER_ENABLE_DOWNSAMPLING,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
@@ -23712,10 +23908,10 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &decoder;
         let _ = &output_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_DECODER_UPDATE_DOWNSAMPLING,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder={:?}, output_desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_DECODER_UPDATE_DOWNSAMPLING,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
@@ -23730,12 +23926,12 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
     ) {
         let _ = &video_processor;
         let _ = &color_space;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(color_space={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_SET_OUTPUT_COLOR_SPACE1,
             color_space
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, color_space={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_SET_OUTPUT_COLOR_SPACE1,
             named(
@@ -23752,12 +23948,12 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
     ) {
         let _ = &video_processor;
         let _ = &shader_usage;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(shader_usage={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_SET_OUTPUT_SHADER_USAGE,
             shader_usage
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, shader_usage={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_SET_OUTPUT_SHADER_USAGE,
             named(
@@ -23773,10 +23969,10 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
     ) -> directx_graphics_infrastructure::enumerations::ColorSpaceType {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_OUTPUT_COLOR_SPACE1,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_OUTPUT_COLOR_SPACE1,
             named(
@@ -23791,10 +23987,10 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> bool {
         let _ = &video_processor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_OUTPUT_SHADER_USAGE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_OUTPUT_SHADER_USAGE,
             named(
@@ -23813,13 +24009,13 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &stream_index;
         let _ = &color_space;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, color_space={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_SET_STREAM_COLOR_SPACE1,
             stream_index,
             color_space
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, color_space={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_SET_STREAM_COLOR_SPACE1,
             named(
@@ -23843,7 +24039,7 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
         let _ = &enable;
         let _ = &flip_horizontal;
         let _ = &flip_vertical;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, enable={:?}, flip_horizontal={:?}, flip_vertical={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_SET_STREAM_MIRROR,
             stream_index,
@@ -23851,7 +24047,7 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
             flip_horizontal,
             flip_vertical
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, enable={:?}, flip_horizontal={:?}, flip_vertical={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_SET_STREAM_MIRROR,
             named(
@@ -23872,12 +24068,12 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_STREAM_COLOR_SPACE1,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_STREAM_COLOR_SPACE1,
             named(
@@ -23895,12 +24091,12 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
     ) -> (bool, bool, bool) {
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_STREAM_MIRROR,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_STREAM_MIRROR,
             named(
@@ -23925,14 +24121,14 @@ impl<A: Recorded> direct3d_11::VideoContext1 for RecordedVideoContext<A> {
         let _ = &output_height;
         let _ = &output_format;
         let _ = &streams;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(output_width={:?}, output_height={:?}, output_format={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_BEHAVIOR_HINTS,
             output_width,
             output_height,
             output_format
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, output_width={:?}, output_height={:?}, output_format={:?}, streams={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT1_VIDEO_PROCESSOR_GET_BEHAVIOR_HINTS,
             named(
@@ -23961,14 +24157,15 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &decoder;
         let _ = &type_;
         let _ = &buffer;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_GET_DECODER_BUFFER,
         ));
-        record_arguments(format!(
-            "{}(decoder={:?}, type_={:?}, buffer=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(decoder={:?}, type_={:?}, buffer={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_GET_DECODER_BUFFER,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
-            type_
+            type_,
+            lent(&buffer)
         ));
         Err(E_NOTIMPL)
     }
@@ -23979,12 +24176,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &decoder;
         let _ = &type_;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(type_={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER,
             type_
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder={:?}, type_={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_RELEASE_DECODER_BUFFER,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
@@ -24001,10 +24198,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &decoder;
         let _ = &view;
         let _ = &content_key;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_BEGIN_FRAME,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder={:?}, view={:?}, content_key={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_BEGIN_FRAME,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
@@ -24021,10 +24218,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         decoder: &<Self::Api as direct3d_11::Direct3D11>::VideoDecoder,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &decoder;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_END_FRAME,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_END_FRAME,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity())
@@ -24038,10 +24235,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &decoder;
         let _ = &buffer_desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_SUBMIT_DECODER_BUFFERS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder={:?}, buffer_desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_SUBMIT_DECODER_BUFFERS,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity()),
@@ -24056,11 +24253,11 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> i32 {
         let _ = &decoder;
         let _ = &extension_data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_EXTENSION,
         ));
-        record_arguments(format!(
-            "{}(decoder={:?}, extension_data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(decoder={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECODER_EXTENSION,
             named(direct3d_11::names::VIDEO_DECODER_KIND, decoder.identity())
         ));
@@ -24075,12 +24272,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &enable;
         let _ = &rect;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(enable={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_TARGET_RECT,
             enable
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, enable={:?}, rect={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_TARGET_RECT,
             named(
@@ -24100,12 +24297,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &y_cb_cr;
         let _ = &color;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(y_cb_cr={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_BACKGROUND_COLOR,
             y_cb_cr
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, y_cb_cr={:?}, color={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_BACKGROUND_COLOR,
             named(
@@ -24123,10 +24320,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) {
         let _ = &video_processor;
         let _ = &color_space;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_COLOR_SPACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, color_space={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_COLOR_SPACE,
             named(
@@ -24145,13 +24342,13 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &alpha_fill_mode;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(alpha_fill_mode={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_ALPHA_FILL_MODE,
             alpha_fill_mode,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, alpha_fill_mode={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_ALPHA_FILL_MODE,
             named(
@@ -24171,10 +24368,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &enable;
         let _ = &size;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_CONSTRICTION,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, enable={:?}, size={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_CONSTRICTION,
             named(
@@ -24192,12 +24389,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) {
         let _ = &video_processor;
         let _ = &enable;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(enable={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_STEREO_MODE,
             enable
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, enable={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_STEREO_MODE,
             named(
@@ -24221,18 +24418,19 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &extension_guid;
         let _ = &data_size;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_EXTENSION,
         ));
-        record_arguments(format!(
-            "{}(video_processor={:?}, extension_guid={:?}, data_size={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(video_processor={:?}, extension_guid={:?}, data_size={:?}, data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_OUTPUT_EXTENSION,
             named(
                 direct3d_11::names::VIDEO_PROCESSOR_KIND,
                 video_processor.identity()
             ),
             extension_guid,
-            data_size
+            data_size,
+            lent(&data)
         ));
         Default::default()
     }
@@ -24242,10 +24440,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> (bool, component_object_model::structures::Rect) {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_TARGET_RECT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_TARGET_RECT,
             named(
@@ -24268,10 +24466,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> (bool, direct3d_11::structures::VideoColor) {
         let _ = &video_processor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_BACKGROUND_COLOR,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_BACKGROUND_COLOR,
             named(
@@ -24305,10 +24503,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> direct3d_11::structures::VideoProcessorColorSpace {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_COLOR_SPACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_COLOR_SPACE,
             named(
@@ -24326,10 +24524,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> (direct3d_11::enumerations::VideoProcessorAlphaFillMode, u32) {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_ALPHA_FILL_MODE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_ALPHA_FILL_MODE,
             named(
@@ -24348,10 +24546,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> (bool, component_object_model::structures::Size) {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_CONSTRICTION,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_CONSTRICTION,
             named(
@@ -24372,10 +24570,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
     ) -> bool {
         let _ = &video_processor;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_STEREO_MODE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_STEREO_MODE,
             named(
@@ -24398,17 +24596,18 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &extension_guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_EXTENSION,
         ));
-        record_arguments(format!(
-            "{}(video_processor={:?}, extension_guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(video_processor={:?}, extension_guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_OUTPUT_EXTENSION,
             named(
                 direct3d_11::names::VIDEO_PROCESSOR_KIND,
                 video_processor.identity()
             ),
-            extension_guid
+            extension_guid,
+            lent(&data)
         ));
         let mut filled = KnownValues::new();
         known_fill(data, filled.draw::<usize>());
@@ -24423,13 +24622,13 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &stream_index;
         let _ = &frame_format;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, frame_format={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_FRAME_FORMAT,
             stream_index,
             frame_format
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, frame_format={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_FRAME_FORMAT,
             named(
@@ -24449,12 +24648,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &stream_index;
         let _ = &color_space;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_COLOR_SPACE,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, color_space={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_COLOR_SPACE,
             named(
@@ -24478,14 +24677,14 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &output_rate;
         let _ = &repeat_frame;
         let _ = &custom_rate;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, output_rate={:?}, repeat_frame={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_OUTPUT_RATE,
             stream_index,
             output_rate,
             repeat_frame
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, output_rate={:?}, repeat_frame={:?}, custom_rate={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_OUTPUT_RATE,
             named(
@@ -24509,13 +24708,13 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &stream_index;
         let _ = &enable;
         let _ = &rect;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, enable={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_SOURCE_RECT,
             stream_index,
             enable
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, enable={:?}, rect={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_SOURCE_RECT,
             named(
@@ -24538,13 +24737,13 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &stream_index;
         let _ = &enable;
         let _ = &rect;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, enable={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_DEST_RECT,
             stream_index,
             enable
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, enable={:?}, rect={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_DEST_RECT,
             named(
@@ -24567,14 +24766,14 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &stream_index;
         let _ = &enable;
         let _ = &alpha;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, enable={:?}, alpha={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_ALPHA,
             stream_index,
             enable,
             alpha
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, enable={:?}, alpha={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_ALPHA,
             named(
@@ -24595,12 +24794,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &stream_index;
         let _ = &entries;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PALETTE,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, entries={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PALETTE,
             named(
@@ -24624,13 +24823,13 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &enable;
         let _ = &source_aspect_ratio;
         let _ = &destination_aspect_ratio;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, enable={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO,
             stream_index,
             enable
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, enable={:?}, source_aspect_ratio={:?}, destination_aspect_ratio={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_PIXEL_ASPECT_RATIO,
             named(
@@ -24656,7 +24855,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &enable;
         let _ = &lower;
         let _ = &upper;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, enable={:?}, lower={:?}, upper={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_LUMA_KEY,
             stream_index,
@@ -24664,7 +24863,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             lower,
             upper
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, enable={:?}, lower={:?}, upper={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_LUMA_KEY,
             named(
@@ -24696,7 +24895,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &base_view_frame0;
         let _ = &flip_mode;
         let _ = &mono_offset;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, enable={:?}, format={:?}, left_view_frame0={:?}, base_view_frame0={:?}, flip_mode={:?}, mono_offset={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_STEREO_FORMAT,
             stream_index,
@@ -24707,7 +24906,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             flip_mode,
             mono_offset
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, enable={:?}, format={:?}, left_view_frame0={:?}, base_view_frame0={:?}, flip_mode={:?}, mono_offset={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_STEREO_FORMAT,
             named(
@@ -24732,8 +24931,8 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &stream_index;
         let _ = &enable;
-        record(format!("{}(stream_index={:?}, enable={:?})", direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_AUTO_PROCESSING_MODE, stream_index, enable));
-        record_arguments(format!("{}(video_processor={:?}, stream_index={:?}, enable={:?})", direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_AUTO_PROCESSING_MODE, named(direct3d_11::names::VIDEO_PROCESSOR_KIND, video_processor.identity()), stream_index, enable));
+        <A as Recorded>::record(format!("{}(stream_index={:?}, enable={:?})", direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_AUTO_PROCESSING_MODE, stream_index, enable));
+        <A as Recorded>::record_arguments(format!("{}(video_processor={:?}, stream_index={:?}, enable={:?})", direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_AUTO_PROCESSING_MODE, named(direct3d_11::names::VIDEO_PROCESSOR_KIND, video_processor.identity()), stream_index, enable));
     }
     fn video_processor_set_stream_filter(
         &self,
@@ -24748,7 +24947,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &filter;
         let _ = &enable;
         let _ = &level;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, filter={:?}, enable={:?}, level={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_FILTER,
             stream_index,
@@ -24756,7 +24955,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             enable,
             level
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, filter={:?}, enable={:?}, level={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_FILTER,
             named(
@@ -24785,11 +24984,11 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &extension_guid;
         let _ = &data_size;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_EXTENSION,
         ));
-        record_arguments(format!(
-            "{}(video_processor={:?}, stream_index={:?}, extension_guid={:?}, data_size={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(video_processor={:?}, stream_index={:?}, extension_guid={:?}, data_size={:?}, data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_EXTENSION,
             named(
                 direct3d_11::names::VIDEO_PROCESSOR_KIND,
@@ -24797,7 +24996,8 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             ),
             stream_index,
             extension_guid,
-            data_size
+            data_size,
+            lent(&data)
         ));
         Default::default()
     }
@@ -24809,12 +25009,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_FRAME_FORMAT,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_FRAME_FORMAT,
             named(
@@ -24833,12 +25033,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_COLOR_SPACE,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_COLOR_SPACE,
             named(
@@ -24863,12 +25063,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_OUTPUT_RATE,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_OUTPUT_RATE,
             named(
@@ -24894,12 +25094,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_SOURCE_RECT,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_SOURCE_RECT,
             named(
@@ -24926,12 +25126,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_DEST_RECT,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_DEST_RECT,
             named(
@@ -24958,12 +25158,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_ALPHA,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_ALPHA,
             named(
@@ -24984,13 +25184,13 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &stream_index;
         let _ = &count;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, count={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_PALETTE,
             stream_index,
             count
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, count={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_PALETTE,
             named(
@@ -25014,12 +25214,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_PIXEL_ASPECT_RATIO,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_PIXEL_ASPECT_RATIO,
             named(
@@ -25048,12 +25248,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_LUMA_KEY,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_LUMA_KEY,
             named(
@@ -25079,12 +25279,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_STEREO_FORMAT,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_STEREO_FORMAT,
             named(
@@ -25109,8 +25309,8 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> bool {
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!("{}(stream_index={:?})", direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_AUTO_PROCESSING_MODE, stream_index));
-        record_arguments(format!("{}(video_processor={:?}, stream_index={:?})", direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_AUTO_PROCESSING_MODE, named(direct3d_11::names::VIDEO_PROCESSOR_KIND, video_processor.identity()), stream_index));
+        <A as Recorded>::record(format!("{}(stream_index={:?})", direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_AUTO_PROCESSING_MODE, stream_index));
+        <A as Recorded>::record_arguments(format!("{}(video_processor={:?}, stream_index={:?})", direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_AUTO_PROCESSING_MODE, named(direct3d_11::names::VIDEO_PROCESSOR_KIND, video_processor.identity()), stream_index));
         true
     }
     fn video_processor_get_stream_filter(
@@ -25123,13 +25323,13 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &video_processor;
         let _ = &stream_index;
         let _ = &filter;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, filter={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_FILTER,
             stream_index,
             filter
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, filter={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_FILTER,
             named(
@@ -25156,20 +25356,21 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &stream_index;
         let _ = &extension_guid;
         let _ = &data;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_EXTENSION,
             stream_index
         ));
-        record_arguments(format!(
-            "{}(video_processor={:?}, stream_index={:?}, extension_guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(video_processor={:?}, stream_index={:?}, extension_guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_EXTENSION,
             named(
                 direct3d_11::names::VIDEO_PROCESSOR_KIND,
                 video_processor.identity()
             ),
             stream_index,
-            extension_guid
+            extension_guid,
+            lent(&data)
         ));
         let mut filled = KnownValues::new();
         known_fill(data, filled.draw::<usize>());
@@ -25186,11 +25387,11 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &view;
         let _ = &output_frame;
         let _ = &streams;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_BLT,
         ));
-        record_arguments(format!(
-            "{}(video_processor={:?}, view={:?}, output_frame={:?}, streams={:?})",
+        <A as Recorded>::record_arguments(format!(
+            "{}(video_processor={:?}, view={:?}, output_frame={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_BLT,
             named(
                 direct3d_11::names::VIDEO_PROCESSOR_KIND,
@@ -25200,8 +25401,7 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
                 direct3d_11::names::VIDEO_PROCESSOR_OUTPUT_VIEW_KIND,
                 view.identity()
             ),
-            output_frame,
-            streams.len()
+            output_frame
         ));
         Err(E_NOTIMPL)
     }
@@ -25215,16 +25415,17 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &crypto_session;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE,
         ));
-        record_arguments(format!(
-            "{}(crypto_session={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(crypto_session={:?}, data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE,
             named(
                 direct3d_11::names::CRYPTO_SESSION_KIND,
                 crypto_session.identity()
-            )
+            ),
+            lent(&data)
         ));
         let mut filled = KnownValues::new();
         known_fill(data, filled.draw::<usize>());
@@ -25246,18 +25447,19 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &src_surface;
         let _ = &dst_surface;
         let _ = &iv;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_ENCRYPTION_BLT,
         ));
-        record_arguments(format!(
-            "{}(crypto_session={:?}, src_surface={:?}, dst_surface={:?}, iv=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(crypto_session={:?}, src_surface={:?}, dst_surface={:?}, iv={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_ENCRYPTION_BLT,
             named(
                 direct3d_11::names::CRYPTO_SESSION_KIND,
                 crypto_session.identity()
             ),
             named(direct3d_11::names::TEXTURE_2D_KIND, src_surface.identity()),
-            named(direct3d_11::names::TEXTURE_2D_KIND, dst_surface.identity())
+            named(direct3d_11::names::TEXTURE_2D_KIND, dst_surface.identity()),
+            iv.as_ref().map(|held| lent(held))
         ));
         let mut filled = KnownValues::new();
         let iv_salt = filled.draw::<usize>();
@@ -25285,11 +25487,11 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &encrypted_block_info;
         let _ = &content_key;
         let _ = &iv;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
         ));
-        record_arguments(format!(
-            "{}(crypto_session={:?}, src_surface={:?}, dst_surface={:?}, encrypted_block_info={:?}, content_key={:?}, iv=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(crypto_session={:?}, src_surface={:?}, dst_surface={:?}, encrypted_block_info={:?}, content_key={:?}, iv={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_DECRYPTION_BLT,
             named(
                 direct3d_11::names::CRYPTO_SESSION_KIND,
@@ -25298,7 +25500,8 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             named(direct3d_11::names::TEXTURE_2D_KIND, src_surface.identity()),
             named(direct3d_11::names::TEXTURE_2D_KIND, dst_surface.identity()),
             encrypted_block_info,
-            content_key
+            content_key,
+            iv.as_ref().map(|held| lent(held))
         ));
         let mut filled = KnownValues::new();
         let iv_salt = filled.draw::<usize>();
@@ -25316,16 +25519,17 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) {
         let _ = &crypto_session;
         let _ = &random_number;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_START_SESSION_KEY_REFRESH,
         ));
-        record_arguments(format!(
-            "{}(crypto_session={:?}, random_number=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(crypto_session={:?}, random_number={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_START_SESSION_KEY_REFRESH,
             named(
                 direct3d_11::names::CRYPTO_SESSION_KIND,
                 crypto_session.identity()
-            )
+            ),
+            lent(&random_number)
         ));
         let mut filled = KnownValues::new();
         known_fill(random_number, filled.draw::<usize>());
@@ -25335,10 +25539,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         crypto_session: &<Self::Api as direct3d_11::Direct3D11>::CryptoSession,
     ) {
         let _ = &crypto_session;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_FINISH_SESSION_KEY_REFRESH,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(crypto_session={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_FINISH_SESSION_KEY_REFRESH,
             named(
@@ -25357,16 +25561,17 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &crypto_session;
         let _ = &readback_key;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_GET_ENCRYPTION_BLT_KEY,
         ));
-        record_arguments(format!(
-            "{}(crypto_session={:?}, readback_key=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(crypto_session={:?}, readback_key={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_GET_ENCRYPTION_BLT_KEY,
             named(
                 direct3d_11::names::CRYPTO_SESSION_KIND,
                 crypto_session.identity()
-            )
+            ),
+            lent(&readback_key)
         ));
         let mut filled = KnownValues::new();
         known_fill(readback_key, filled.draw::<usize>());
@@ -25382,16 +25587,17 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &channel;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE,
         ));
-        record_arguments(format!(
-            "{}(channel={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(channel={:?}, data={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_NEGOTIATE_AUTHENTICATED_CHANNEL_KEY_EXCHANGE,
             named(
                 direct3d_11::names::AUTHENTICATED_CHANNEL_KIND,
                 channel.identity()
-            )
+            ),
+            lent(&data)
         ));
         let mut filled = KnownValues::new();
         known_fill(data, filled.draw::<usize>());
@@ -25409,17 +25615,18 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &channel;
         let _ = &input;
         let _ = &output;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_QUERY_AUTHENTICATED_CHANNEL,
         ));
-        record_arguments(format!(
-            "{}(channel={:?}, input={:?}, output=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(channel={:?}, input={:?}, output={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_QUERY_AUTHENTICATED_CHANNEL,
             named(
                 direct3d_11::names::AUTHENTICATED_CHANNEL_KIND,
                 channel.identity()
             ),
-            input
+            input,
+            lent(&output)
         ));
         let mut filled = KnownValues::new();
         known_fill(output, filled.draw::<usize>());
@@ -25436,10 +25643,10 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &channel;
         let _ = &input;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_CONFIGURE_AUTHENTICATED_CHANNEL,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(channel={:?}, input={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_CONFIGURE_AUTHENTICATED_CHANNEL,
             named(
@@ -25474,14 +25681,14 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let _ = &stream_index;
         let _ = &enable;
         let _ = &rotation;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?}, enable={:?}, rotation={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_ROTATION,
             stream_index,
             enable,
             rotation
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?}, enable={:?}, rotation={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_SET_STREAM_ROTATION,
             named(
@@ -25501,12 +25708,12 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
         let mut drawn = KnownValues::new();
         let _ = &video_processor;
         let _ = &stream_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_ROTATION,
             stream_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_processor={:?}, stream_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_CONTEXT_VIDEO_PROCESSOR_GET_STREAM_ROTATION,
             named(
@@ -25526,8 +25733,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoContext<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -25546,13 +25755,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoContext<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -25563,10 +25773,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -25581,10 +25791,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoContext<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -25720,13 +25930,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoContext<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -25735,12 +25946,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoContext<
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -25760,10 +25971,10 @@ impl<A: Recorded> direct3d_11::VideoDecoder for RecordedVideoDecoder<A> {
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DECODER_GET_CREATION_PARAMETERS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_DECODER_GET_CREATION_PARAMETERS,
         ));
         Ok((
@@ -25821,10 +26032,10 @@ impl<A: Recorded> direct3d_11::VideoDecoder for RecordedVideoDecoder<A> {
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DECODER_GET_DRIVER_HANDLE,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_DECODER_GET_DRIVER_HANDLE,
         ));
         Ok(component_object_model::structures::Handle(drawn.draw()))
@@ -25835,8 +26046,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoder<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -25855,13 +26068,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoder<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -25872,10 +26086,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoder<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -25890,10 +26104,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoder<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -26029,13 +26243,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDecoder<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -26044,12 +26259,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDecoder<
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -26061,10 +26276,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDecoder<
 impl<A: Recorded> direct3d_11::VideoDecoderOutputView for RecordedVideoDecoderOutputView<A> {
     fn get_desc(&self) -> direct3d_11::structures::VideoDecoderOutputViewDesc {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DECODER_OUTPUT_VIEW_GET_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_DECODER_OUTPUT_VIEW_GET_DESC,
         ));
         direct3d_11::structures::VideoDecoderOutputViewDesc {
@@ -26086,8 +26301,8 @@ impl<A: Recorded> direct3d_11::VideoDecoderOutputView for RecordedVideoDecoderOu
 
 impl<A: Recorded> direct3d_11::View for RecordedVideoDecoderOutputView<A> {
     fn get_resource(&self) -> Option<direct3d_11::ResourceObject<Self::Api>> {
-        record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
-        record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
         None
     }
 }
@@ -26096,8 +26311,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoderOutputView<A>
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -26116,13 +26333,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoderOutputView<A>
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -26133,10 +26351,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoderOutputView<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -26151,10 +26369,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoDecoderOutputView<A>
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -26290,13 +26508,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDecoderO
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -26305,12 +26524,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDecoderO
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -26330,15 +26549,16 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &feature;
         let _ = &feature_support_data;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(feature={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE2_CHECK_FEATURE_SUPPORT,
             feature
         ));
-        record_arguments(format!(
-            "{}(feature={:?}, feature_support_data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(feature={:?}, feature_support_data={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE2_CHECK_FEATURE_SUPPORT,
-            feature
+            feature,
+            lent(&feature_support_data)
         ));
         let mut filled = KnownValues::new();
         known_fill(feature_support_data, filled.draw::<usize>());
@@ -26356,19 +26576,20 @@ impl<A: Recorded> direct3d_11::VideoDevice2 for RecordedVideoDevice<A> {
         let _ = &crypto_session;
         let _ = &flags;
         let _ = &data;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(flags={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT,
             flags
         ));
-        record_arguments(format!(
-            "{}(crypto_session={:?}, flags={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(crypto_session={:?}, flags={:?}, data={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE2_NEGOTIATE_CRYPTO_SESSION_KEY_EXCHANGE_MT,
             named(
                 direct3d_11::names::CRYPTO_SESSION_KIND,
                 crypto_session.identity()
             ),
-            flags
+            flags,
+            lent(&data)
         ));
         let mut filled = KnownValues::new();
         known_fill(data, filled.draw::<usize>());
@@ -26387,10 +26608,10 @@ impl<A: Recorded> direct3d_11::VideoDevice1 for RecordedVideoDevice<A> {
         let _ = &crypto_type;
         let _ = &decoder_profile;
         let _ = &key_exchange_type;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(crypto_type={:?}, decoder_profile={:?}, key_exchange_type={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_CRYPTO_SESSION_PRIVATE_DATA_SIZE,
             crypto_type,
@@ -26415,14 +26636,14 @@ impl<A: Recorded> direct3d_11::VideoDevice1 for RecordedVideoDevice<A> {
         let _ = &frame_rate;
         let _ = &bit_rate;
         let _ = &crypto_type;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(sample_width={:?}, sample_height={:?}, bit_rate={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_VIDEO_DECODER_CAPS,
             sample_width,
             sample_height,
             bit_rate
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder_profile={:?}, sample_width={:?}, sample_height={:?}, frame_rate={:?}, bit_rate={:?}, crypto_type={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE1_GET_VIDEO_DECODER_CAPS,
             decoder_profile,
@@ -26447,12 +26668,12 @@ impl<A: Recorded> direct3d_11::VideoDevice1 for RecordedVideoDevice<A> {
         let _ = &input_config;
         let _ = &frame_rate;
         let _ = &output_desc;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(input_color_space={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
             input_color_space
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(input_desc={:?}, input_color_space={:?}, input_config={:?}, frame_rate={:?}, output_desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE1_CHECK_VIDEO_DECODER_DOWNSAMPLING,
             input_desc,
@@ -26476,12 +26697,12 @@ impl<A: Recorded> direct3d_11::VideoDevice1 for RecordedVideoDevice<A> {
         let _ = &input_color_space;
         let _ = &input_config;
         let _ = &frame_rate;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(input_color_space={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS,
             input_color_space
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(input_desc={:?}, input_color_space={:?}, input_config={:?}, frame_rate={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE1_RECOMMEND_VIDEO_DECODER_DOWNSAMPLE_PARAMETERS,
             input_desc,
@@ -26513,10 +26734,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
     > {
         let _ = &video_desc;
         let _ = &config;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(video_desc={:?}, config={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER,
             video_desc,
@@ -26534,12 +26755,12 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
     > {
         let _ = &enum_;
         let _ = &rate_conversion_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(rate_conversion_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR,
             rate_conversion_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(enum_={:?}, rate_conversion_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR,
             named(
@@ -26558,12 +26779,12 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &channel_type;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(channel_type={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_AUTHENTICATED_CHANNEL,
             channel_type
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(channel_type={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_AUTHENTICATED_CHANNEL,
             channel_type
@@ -26582,10 +26803,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
         let _ = &crypto_type;
         let _ = &decoder_profile;
         let _ = &key_exchange_type;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(crypto_type={:?}, decoder_profile={:?}, key_exchange_type={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_CRYPTO_SESSION,
             crypto_type,
@@ -26604,10 +26825,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
     > {
         let _ = &resource;
         let _ = &desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER_OUTPUT_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_DECODER_OUTPUT_VIEW,
             match &resource {
@@ -26636,10 +26857,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
         let _ = &resource;
         let _ = &enum_;
         let _ = &desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_INPUT_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, enum_={:?}, desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_INPUT_VIEW,
             match &resource {
@@ -26672,10 +26893,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
         let _ = &resource;
         let _ = &enum_;
         let _ = &desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_OUTPUT_VIEW,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(resource={:?}, enum_={:?}, desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_OUTPUT_VIEW,
             match &resource {
@@ -26704,10 +26925,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
         component_object_model::structures::HResult,
     > {
         let _ = &desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_ENUMERATOR,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CREATE_VIDEO_PROCESSOR_ENUMERATOR,
             desc
@@ -26716,10 +26937,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
     }
     fn get_video_decoder_profile_count(&self) -> u32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_PROFILE_COUNT,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_PROFILE_COUNT,
         ));
         drawn.draw::<u32>()
@@ -26731,12 +26952,12 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
     {
         let mut drawn = KnownValues::new();
         let _ = &index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_PROFILE,
             index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(index={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_PROFILE,
             index
@@ -26755,12 +26976,12 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
     ) -> Result<bool, component_object_model::structures::HResult> {
         let _ = &decoder_profile;
         let _ = &format;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(format={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_VIDEO_DECODER_FORMAT,
             format
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(decoder_profile={:?}, format={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_VIDEO_DECODER_FORMAT,
             decoder_profile,
@@ -26774,10 +26995,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
         let _ = &desc;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_CONFIG_COUNT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_CONFIG_COUNT,
             desc
@@ -26795,12 +27016,12 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
         let mut drawn = KnownValues::new();
         let _ = &desc;
         let _ = &index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_CONFIG,
             index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(desc={:?}, index={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_VIDEO_DECODER_CONFIG,
             desc,
@@ -26852,10 +27073,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
         let mut drawn = KnownValues::new();
         let _ = &crypto_type;
         let _ = &decoder_profile;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(crypto_type={:?}, decoder_profile={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_GET_CONTENT_PROTECTION_CAPS,
             crypto_type,
@@ -26879,12 +27100,12 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
         let _ = &crypto_type;
         let _ = &decoder_profile;
         let _ = &index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(index={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_CRYPTO_KEY_EXCHANGE,
             index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(crypto_type={:?}, decoder_profile={:?}, index={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_CHECK_CRYPTO_KEY_EXCHANGE,
             crypto_type,
@@ -26905,10 +27126,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA,
             guid,
@@ -26923,10 +27144,10 @@ impl<A: Recorded> direct3d_11::VideoDevice for RecordedVideoDevice<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_VIDEO_DEVICE_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -27062,13 +27283,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDevice<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -27077,12 +27299,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDevice<A
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -27094,10 +27316,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoDevice<A
 impl<A: Recorded> direct3d_11::VideoProcessor for RecordedVideoProcessor<A> {
     fn get_content_desc(&self) -> direct3d_11::structures::VideoProcessorContentDesc {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_GET_CONTENT_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_GET_CONTENT_DESC,
         ));
         direct3d_11::structures::VideoProcessorContentDesc {
@@ -27121,10 +27343,10 @@ impl<A: Recorded> direct3d_11::VideoProcessor for RecordedVideoProcessor<A> {
         &self,
     ) -> direct3d_11::structures::VideoProcessorRateConversionCaps {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_GET_RATE_CONVERSION_CAPS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_GET_RATE_CONVERSION_CAPS,
         ));
         direct3d_11::structures::VideoProcessorRateConversionCaps {
@@ -27141,8 +27363,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessor<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -27161,13 +27385,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessor<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -27178,10 +27403,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessor<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -27196,10 +27421,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessor<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -27335,13 +27560,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -27350,12 +27576,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -27376,8 +27602,8 @@ impl<A: Recorded> direct3d_11::VideoProcessorEnumerator1 for RecordedVideoProces
         let _ = &input_color_space;
         let _ = &output_format;
         let _ = &output_color_space;
-        record(format!("{}(input_format={:?}, input_color_space={:?}, output_format={:?}, output_color_space={:?})", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR1_CHECK_VIDEO_PROCESSOR_FORMAT_CONVERSION, input_format, input_color_space, output_format, output_color_space));
-        record_arguments(format!("{}(input_format={:?}, input_color_space={:?}, output_format={:?}, output_color_space={:?})", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR1_CHECK_VIDEO_PROCESSOR_FORMAT_CONVERSION, input_format, input_color_space, output_format, output_color_space));
+        <A as Recorded>::record(format!("{}(input_format={:?}, input_color_space={:?}, output_format={:?}, output_color_space={:?})", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR1_CHECK_VIDEO_PROCESSOR_FORMAT_CONVERSION, input_format, input_color_space, output_format, output_color_space));
+        <A as Recorded>::record_arguments(format!("{}(input_format={:?}, input_color_space={:?}, output_format={:?}, output_color_space={:?})", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR1_CHECK_VIDEO_PROCESSOR_FORMAT_CONVERSION, input_format, input_color_space, output_format, output_color_space));
         Ok(true)
     }
 }
@@ -27390,10 +27616,10 @@ impl<A: Recorded> direct3d_11::VideoProcessorEnumerator for RecordedVideoProcess
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_CONTENT_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_CONTENT_DESC,
         ));
         Ok(direct3d_11::structures::VideoProcessorContentDesc {
@@ -27419,12 +27645,12 @@ impl<A: Recorded> direct3d_11::VideoProcessorEnumerator for RecordedVideoProcess
     ) -> Result<u32, component_object_model::structures::HResult> {
         let mut drawn = KnownValues::new();
         let _ = &format;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(format={:?})",
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_CHECK_VIDEO_PROCESSOR_FORMAT,
             format
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(format={:?})",
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_CHECK_VIDEO_PROCESSOR_FORMAT,
             format
@@ -27438,10 +27664,10 @@ impl<A: Recorded> direct3d_11::VideoProcessorEnumerator for RecordedVideoProcess
         component_object_model::structures::HResult,
     > {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_CAPS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_CAPS,
         ));
         Ok(direct3d_11::structures::VideoProcessorCaps {
@@ -27465,8 +27691,8 @@ impl<A: Recorded> direct3d_11::VideoProcessorEnumerator for RecordedVideoProcess
     > {
         let mut drawn = KnownValues::new();
         let _ = &type_index;
-        record(format!("{}(type_index={:?})", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS, type_index));
-        record_arguments(format!("{}(type_index={:?})", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS, type_index));
+        <A as Recorded>::record(format!("{}(type_index={:?})", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS, type_index));
+        <A as Recorded>::record_arguments(format!("{}(type_index={:?})", direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS, type_index));
         Ok(direct3d_11::structures::VideoProcessorRateConversionCaps {
             past_frames: drawn.draw::<u32>(),
             future_frames: drawn.draw::<u32>(),
@@ -27486,13 +27712,13 @@ impl<A: Recorded> direct3d_11::VideoProcessorEnumerator for RecordedVideoProcess
         let mut drawn = KnownValues::new();
         let _ = &type_index;
         let _ = &custom_rate_index;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(type_index={:?}, custom_rate_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_CUSTOM_RATE,
             type_index,
             custom_rate_index
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(type_index={:?}, custom_rate_index={:?})",
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_CUSTOM_RATE,
             type_index,
@@ -27517,12 +27743,12 @@ impl<A: Recorded> direct3d_11::VideoProcessorEnumerator for RecordedVideoProcess
     > {
         let mut drawn = KnownValues::new();
         let _ = &filter;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(filter={:?})",
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_FILTER_RANGE,
             filter
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(filter={:?})",
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_ENUMERATOR_GET_VIDEO_PROCESSOR_FILTER_RANGE,
             filter
@@ -27540,8 +27766,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorEnumerator<
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -27560,13 +27788,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorEnumerator<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -27577,10 +27806,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorEnumerator<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -27595,10 +27824,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorEnumerator<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -27734,13 +27963,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -27749,12 +27979,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -27766,10 +27996,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
 impl<A: Recorded> direct3d_11::VideoProcessorInputView for RecordedVideoProcessorInputView<A> {
     fn get_desc(&self) -> direct3d_11::structures::VideoProcessorInputViewDesc {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_INPUT_VIEW_GET_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_INPUT_VIEW_GET_DESC,
         ));
         direct3d_11::structures::VideoProcessorInputViewDesc {
@@ -27787,8 +28017,8 @@ impl<A: Recorded> direct3d_11::VideoProcessorInputView for RecordedVideoProcesso
 
 impl<A: Recorded> direct3d_11::View for RecordedVideoProcessorInputView<A> {
     fn get_resource(&self) -> Option<direct3d_11::ResourceObject<Self::Api>> {
-        record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
-        record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
         None
     }
 }
@@ -27797,8 +28027,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorInputView<A
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -27817,13 +28049,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorInputView<A
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -27834,10 +28067,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorInputView<A
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -27852,10 +28085,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorInputView<A
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -27991,13 +28224,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -28006,12 +28240,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -28023,10 +28257,10 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
 impl<A: Recorded> direct3d_11::VideoProcessorOutputView for RecordedVideoProcessorOutputView<A> {
     fn get_desc(&self) -> direct3d_11::structures::VideoProcessorOutputViewDesc {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_GET_DESC,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_GET_DESC,
         ));
         direct3d_11::structures::VideoProcessorOutputViewDesc {
@@ -28047,8 +28281,8 @@ impl<A: Recorded> direct3d_11::VideoProcessorOutputView for RecordedVideoProcess
 
 impl<A: Recorded> direct3d_11::View for RecordedVideoProcessorOutputView<A> {
     fn get_resource(&self) -> Option<direct3d_11::ResourceObject<Self::Api>> {
-        record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
-        record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
+        <A as Recorded>::record_arguments(called(direct3d_11::names::ID3D11_VIEW_GET_RESOURCE));
         None
     }
 }
@@ -28057,8 +28291,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorOutputView<
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -28077,13 +28313,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorOutputView<
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -28094,10 +28331,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorOutputView<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -28112,10 +28349,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedVideoProcessorOutputView<
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -28251,13 +28488,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -28266,12 +28504,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedVideoProcesso
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -28286,8 +28524,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContextState<A> {
     type Api = A;
 
     fn get_device(&self) -> Option<<Self::Api as direct3d_11::Direct3D11>::Device> {
-        record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
-        record_arguments(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record(called(direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE));
+        <A as Recorded>::record_arguments(called(
+            direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+        ));
         if answering_none() {
             None
         } else {
@@ -28306,13 +28546,14 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContextState<A> {
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
-            "{}(guid={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_GET_PRIVATE_DATA,
-            guid
+            guid,
+            data.as_ref().map(|held| lent(held))
         ));
         Err(E_NOTIMPL)
     }
@@ -28323,10 +28564,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContextState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA,
             guid,
@@ -28341,10 +28582,10 @@ impl<A: Recorded> direct3d_11::DeviceChild for RecordedDeviceContextState<A> {
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &guid;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(guid={:?}, data={:?})",
             direct3d_11::names::ID3D11_DEVICE_CHILD_SET_PRIVATE_DATA_INTERFACE,
             guid,
@@ -28480,13 +28721,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDeviceContext
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -28495,12 +28737,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDeviceContext
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -28513,10 +28755,10 @@ impl<A: Recorded> direct3d_11::UserDefinedAnnotation for RecordedUserDefinedAnno
     fn begin_event(&self, name: &[u16]) -> i32 {
         let mut drawn = KnownValues::new();
         let _ = &name;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_BEGIN_EVENT,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?})",
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_BEGIN_EVENT,
             name
@@ -28525,30 +28767,30 @@ impl<A: Recorded> direct3d_11::UserDefinedAnnotation for RecordedUserDefinedAnno
     }
     fn end_event(&self) -> i32 {
         let mut drawn = KnownValues::new();
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_END_EVENT,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_END_EVENT,
         ));
         drawn.draw::<i32>()
     }
     fn set_marker(&self, name: &[u16]) {
         let _ = &name;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_SET_MARKER,
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(name={:?})",
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_SET_MARKER,
             name
         ));
     }
     fn get_status(&self) -> bool {
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_GET_STATUS,
         ));
-        record_arguments(called(
+        <A as Recorded>::record_arguments(called(
             direct3d_11::names::ID3D_USER_DEFINED_ANNOTATION_GET_STATUS,
         ));
         true
@@ -28566,13 +28808,14 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedUserDefinedAn
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
-        record(called(
+        <A as Recorded>::record(called(
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
         ));
-        record_arguments(format!(
-            "{}(callback_fn={:?}, data=an object or the caller's bytes)",
+        <A as Recorded>::record_arguments(format!(
+            "{}(callback_fn={:?}, data={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_REGISTER_DESTRUCTION_CALLBACK,
-            callback_fn
+            callback_fn,
+            lent(&data)
         ));
         Err(E_NOTIMPL)
     }
@@ -28581,12 +28824,12 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedUserDefinedAn
         callback_id: u32,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &callback_id;
-        record(format!(
+        <A as Recorded>::record(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
         ));
-        record_arguments(format!(
+        <A as Recorded>::record_arguments(format!(
             "{}(callback_id={:?})",
             direct3d_common::names::ID3D_DESTRUCTION_NOTIFIER_UNREGISTER_DESTRUCTION_CALLBACK,
             callback_id
@@ -28784,14 +29027,34 @@ impl direct3d_11::Direct3D11 for Recorder {
     }
 }
 
-impl Recorded for Recorder {}
+impl Recorded for Recorder {
+    fn record(call: String) {
+        record(call);
+    }
+    fn record_arguments(call: String) {
+        record_arguments(call);
+    }
+    fn answered_list_length() -> u32 {
+        answered_list_length()
+    }
+}
 
 impl direct3d_common::Direct3DCommon for Recorder {
     type Blob = direct3d_common_recorder::RecordedBlob<Self>;
     type DestructionNotifier = direct3d_common_recorder::RecordedDestructionNotifier<Self>;
 }
 
-impl direct3d_common_recorder::Recorded for Recorder {}
+impl direct3d_common_recorder::Recorded for Recorder {
+    fn record(call: String) {
+        record(call);
+    }
+    fn record_arguments(call: String) {
+        record_arguments(call);
+    }
+    fn answered_list_length() -> u32 {
+        answered_list_length()
+    }
+}
 
 impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder {
     type Adapter = directx_graphics_infrastructure_recorder::RecordedAdapter<Self>;
@@ -29568,6 +29831,15 @@ impl directx_graphics_infrastructure::DirectXGraphicsInfrastructure for Recorder
 }
 
 impl directx_graphics_infrastructure_recorder::Recorded for Recorder {
+    fn record(call: String) {
+        record(call);
+    }
+    fn record_arguments(call: String) {
+        record_arguments(call);
+    }
+    fn answered_list_length() -> u32 {
+        answered_list_length()
+    }
     fn made_buffer() -> Option<RecordedTexture2D<Self>> {
         answering_bound().then(RecordedTexture2D::new)
     }

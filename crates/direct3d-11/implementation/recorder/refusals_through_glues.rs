@@ -6,8 +6,14 @@
 #[test]
 fn no_call_reaches_a_refusal_of_the_serving_glue() {
     let answers = wcontainers_direct3d_11_conformance::answers_of(
-        wcontainers_direct3d_11_direct::served(wcontainers_direct3d_11_recorder::Recorder),
+        wcontainers_direct3d_11_direct::served(recorder()),
     );
     assert!(!answers.is_empty());
     assert_eq!(wcontainers_direct3d_11_direct::refusals_reached(), 0);
+}
+
+/// Returns the recorder, whose getters of a bound object answer one from now on.
+fn recorder() -> wcontainers_direct3d_11_recorder::Recorder {
+    wcontainers_direct3d_11_recorder::answer_bound(true);
+    wcontainers_direct3d_11_recorder::Recorder
 }
