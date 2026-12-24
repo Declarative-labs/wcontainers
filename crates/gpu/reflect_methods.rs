@@ -197,7 +197,8 @@ mod tests {
             )
         };
         use core::mem::offset_of;
-        assert_eq!(word(offset_of!(TargetCombineValue, writes)), value.writes);
+        // Red and alpha, the first and fourth bit.
+        assert_eq!(word(offset_of!(TargetCombineValue, writes)), 0b1001);
         assert_eq!(
             word(offset_of!(TargetCombineValue, logic_op)),
             crate::state::LogicOp::Copy as u32

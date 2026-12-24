@@ -4285,12 +4285,14 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
         if b.caps().features.contains(Features::INDIRECT) {
             let args = buffer(
                 &mut b,
-                32,
+                72,
                 BufferUsage::INDIRECT | BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
             );
-            // Of no vertex, then the quad.
-            let both = words(&[0, 1, 0, 0, 4, 1, 0, 0]);
-            b.write_buffer(&args, 0, &both, WriteMode::Discard);
+            // Of no vertex, then the quad; of no index, then the quad by its indices.
+            let each = words(&[0, 1, 0, 0, 4, 1, 0, 0, 0, 1, 0, 0, 0, 4, 1, 0, 0, 0]);
+            b.write_buffer(&args, 0, &each, WriteMode::Discard);
+            let indices = buffer(&mut b, 16, BufferUsage::INDEX | BufferUsage::COPY_DST);
+            b.write_buffer(&indices, 0, &words(&[0, 1, 2, 3]), WriteMode::Discard);
             counter.begin(&mut b, &mut passes).expect("begin");
             for range in [
                 vertices(0, 4),
@@ -4298,18 +4300,29 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
                     args: &args,
                     offset: 16,
                 },
+                DrawRange::IndexedIndirect {
+                    args: &args,
+                    offset: 52,
+                },
             ] {
-                let c = call(
-                    &p,
-                    &bl,
-                    &ds,
-                    &rs,
-                    &vl,
-                    &streams,
-                    &vp,
-                    Topology::TriangleStrip,
-                    range,
-                );
+                let c = DrawCall {
+                    index: Some(IndexBinding {
+                        buffer: &indices,
+                        offset: 0,
+                        format: IndexFormat::U32,
+                    }),
+                    ..call(
+                        &p,
+                        &bl,
+                        &ds,
+                        &rs,
+                        &vl,
+                        &streams,
+                        &vp,
+                        Topology::TriangleStrip,
+                        range,
+                    )
+                };
                 let facts = CountedDraw {
                     counting: &counting,
                     alpha_to_coverage: false,
@@ -4328,7 +4341,7 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
             let bytes = read_buffer(&mut b, &heap, 8, 8);
             assert_eq!(
                 u64::from_le_bytes(bytes.try_into().unwrap()),
-                2 * 37 * 21 * u64::from(samples),
+                3 * 37 * 21 * u64::from(samples),
                 "{samples} samples, direct and indirect"
             );
         }

@@ -1436,9 +1436,10 @@ fn an_indirect_draw_counts_as_unbounded_primitives() {
 
 /// One draw reaching the counting format's bound is counted again in halves of its primitives:
 /// points 2 to 11 as 2 to 6 and 7 to 11; a list of 5 lines as 2 lines and 3; a strip of 10 lines
-/// (11 vertices) as 5 lines and 5, the vertex between them in both.
+/// (11 vertices) as 5 lines and 5, the vertex between them in both; a list of 2 triangles as one and one. A strip of
+/// triangles is cut after an even number of them, so those after the cut keep their winding: 8 as 4 and 4, 10 as 4 and 6.
 #[test]
-fn the_occlusion_counter_halves_points_and_lines_by_primitives() {
+fn the_occlusion_counter_halves_a_draw_by_its_primitives() {
     type Counter = crate::occlusion::OcclusionCounter<Recorder>;
     let halves = |topology, first, count| {
         let [a, c] = Counter::halves(&[kept(topology, (first, count), (0, 1))], false)
@@ -1458,16 +1459,65 @@ fn the_occlusion_counter_halves_points_and_lines_by_primitives() {
         halves(Topology::LineStrip, 0, 11),
         ((0, 6, 0, 1), (5, 6, 0, 1))
     );
+    assert_eq!(
+        halves(Topology::TriangleList, 3, 6),
+        ((3, 3, 0, 1), (6, 3, 0, 1))
+    );
+    assert_eq!(
+        halves(Topology::TriangleStrip, 1, 10),
+        ((1, 6, 0, 1), (5, 6, 0, 1))
+    );
+    assert_eq!(
+        halves(Topology::TriangleStrip, 1, 12),
+        ((1, 6, 0, 1), (5, 8, 0, 1))
+    );
+}
+
+/// Several draws are halved between them, each as it was: an indirect one with its buffer, its offset and whether it takes
+/// indices, and one of indices with its base vertex and first instance.
+#[test]
+fn the_occlusion_counter_halves_draws_as_they_were_kept() {
+    use crate::occlusion::KeptRange::{Indexed, Indirect};
+    type Counter = crate::occlusion::OcclusionCounter<Recorder>;
+    let of = |range| crate::occlusion::KeptDraw {
+        range,
+        ..kept(Topology::TriangleList, (0, 0), (0, 0))
+    };
+    let indexed = Indexed {
+        first: 1,
+        count: 2,
+        base_vertex: 3,
+        first_instance: 4,
+        instances: 5,
+    };
+    let draws = [Indirect(7, 20, true), Indirect(8, 24, false), indexed].map(of);
+    let [a, c] = Counter::halves(&draws, true).expect("split between the draws");
+    assert_eq!((a.len(), c.len()), (1, 2));
+    assert!(matches!(a[0].range, Indirect(7, 20, true)));
+    assert!(matches!(c[0].range, Indirect(8, 24, false)));
+    assert!(matches!(
+        c[1].range,
+        Indexed {
+            first: 1,
+            count: 2,
+            base_vertex: 3,
+            first_instance: 4,
+            instances: 5,
+        }
+    ));
 }
 
 /// Where the first instance can be raised, one draw's instances are halved instead: instances 2
-/// to 8 as 2 to 4 and 5 to 8.
+/// to 8 as 2 to 4 and 5 to 8, and two of one triangle as one and one.
 #[test]
 fn the_occlusion_counter_halves_a_draws_instances_from_its_first() {
     type Counter = crate::occlusion::OcclusionCounter<Recorder>;
     let [a, c] = Counter::halves(&[kept(Topology::TriangleStrip, (0, 4), (2, 7))], true)
         .expect("split by instances");
     assert_eq!((span(&a[0]), span(&c[0])), ((0, 4, 2, 3), (0, 4, 5, 4)));
+    let [a, c] = Counter::halves(&[kept(Topology::TriangleList, (0, 3), (0, 2))], true)
+        .expect("split by instances");
+    assert_eq!((span(&a[0]), span(&c[0])), ((0, 3, 0, 1), (0, 3, 1, 1)));
 }
 
 /// A texture holding a normalised format's integer twin is decoded by that format's largest code: the type of the
@@ -1506,7 +1556,7 @@ fn a_count_summed_on_the_gpu_alone_is_copied_there() {
     use crate::passes::PassTracker;
     let mut r = Recorder::new();
     r.ready_after_wait = true;
-    let [sum, dst] = [8, 16].map(|size| {
+    let [sum, dst] = [8, 24].map(|size| {
         let desc = BufferDesc {
             size,
             usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
@@ -1525,15 +1575,15 @@ fn a_count_summed_on_the_gpu_alone_is_copied_there() {
         counter.running = true;
         counter.sum = counted;
         let mut passes = PassTracker::default();
-        counter.end_into(&mut r, &mut passes, &dst, 8).unwrap();
+        counter.end_into(&mut r, &mut passes, &dst, 16).unwrap();
         core::mem::take(&mut r.log)
     };
-    assert_eq!(ended(0), ["copy_buffer 1 at 0 to 2 at 8, 8 bytes"]);
+    assert_eq!(ended(0), ["copy_buffer 1 at 0 to 2 at 16, 8 bytes"]);
     let read = ended(5);
     assert!(read.contains(&"read_back 1".into()), "{read:?}");
     let written = "write_buffer 2 8 bytes Ordered".into();
     assert_eq!(read.last(), Some(&written));
-    assert_eq!(r.buffers[dst as usize][8..], 12u64.to_le_bytes());
+    assert_eq!(r.buffers[dst as usize][16..], 12u64.to_le_bytes());
     counter.running = true;
     counter.sum = 5;
     let ended = counter.end(&mut r, &mut PassTracker::default());

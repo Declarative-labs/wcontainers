@@ -29,8 +29,14 @@ struct Params { color: vec4<f32>, depth: f32 }
 @vertex fn shifted(@location(0) p: vec2<f32>, @location(1) s: vec2<f32>) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p + s, params.depth, 1.0);
 }
+@vertex fn from_fifth(@location(0) p: vec2<f32>, @builtin(instance_index) n: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(select(vec2<f32>(9.0), p, n >= 5u), params.depth, 1.0);
+}
 @fragment fn color() -> @location(0) vec4<f32> {
     return params.color;
+}
+@fragment fn transparent() -> @location(0) vec4<f32> {
+    return vec4<f32>(1.0, 1.0, 1.0, 0.0);
 }
 struct Two { @location(0) a: vec4<f32>, @location(1) b: vec4<f32> }
 @fragment fn two() -> Two {
@@ -574,14 +580,11 @@ fn colour_targets_of_different_sizes_are_fitted() {
 
 /// A multisampled colour target larger than the pass, its common area loaded into and stored from a
 /// temporary by draws: each sample read and written where the back end reads samples in programs,
-/// otherwise through the resolved value, which makes the samples of a pixel equal. Each sample of the
-/// larger target is read afterwards by a program loading it.
-fn multisampled_targets_fitted(direct: bool) {
-    let mut k = if direct {
-        Kit::new()
-    } else {
-        Kit::on(with_caps(|c| c.features.remove(Features::MULTISAMPLE_READ)))
-    };
+/// otherwise (`lacking` a feature that needs) through the resolved value, which makes the samples of a pixel equal. Each
+/// sample of the larger target is read afterwards by a program loading it.
+fn multisampled_targets_fitted(lacking: Features) {
+    let direct = lacking.is_empty();
+    let mut k = Kit::new();
     let mut passes = PassTracker::default();
     let small = k.target_of(2, 4, Format::Rgba8Unorm, 4);
     let large = k.target_of(4, 3, Format::Rgba8Unorm, 4);
@@ -598,6 +601,8 @@ fn multisampled_targets_fitted(direct: bool) {
         &none,
         [Some(&set), None, None, None],
     );
+
+    k.r.caps.features.remove(lacking);
 
     // Both as targets of one pass of the smaller one's size; a draw covers the top row.
     let mut targets = colors(small.clone());
@@ -648,12 +653,14 @@ fn multisampled_targets_fitted(direct: bool) {
 
 #[test]
 fn multisampled_targets_of_different_sizes_are_fitted_sample_by_sample() {
-    multisampled_targets_fitted(true);
+    multisampled_targets_fitted(Features::empty());
 }
 
 #[test]
 fn multisampled_targets_of_different_sizes_are_fitted_through_the_resolved_value() {
-    multisampled_targets_fitted(false);
+    for lacking in [Features::MULTISAMPLE_READ, Features::SAMPLE_SHADING] {
+        multisampled_targets_fitted(lacking);
+    }
 }
 
 /// A program run per sample sees its varyings at that sample's own position.
@@ -1990,6 +1997,157 @@ fn the_occlusion_counter_counts_past_its_formats_bound_in_halves() {
         counted(&mut k, &[(&quad, strip, 4, 2000, false)]),
         (8_000, 1)
     );
+    k.healthy();
+}
+
+/// A counted draw is counted with the arguments it was drawn with, its halves too: its first instance, of a program whose
+/// instances below 5 draw nothing; and its alpha to coverage, of a program whose alpha is zero.
+#[test]
+fn the_occlusion_counter_counts_with_each_draws_own_arguments() {
+    let mut k = Kit::on(with_caps(|c| {
+        c.formats.uses[Format::R32Float as usize].remove(FormatUse::BLEND);
+    }));
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let none = k.depth(None, false);
+    let set = k.params(0, [1.0; 4], 0.5);
+    let usage = BufferUsage::INDEX | BufferUsage::COPY_DST;
+    let desc = BufferDesc {
+        size: 16,
+        usage,
+        intent: MapIntent::Rarely,
+    };
+    let indices = k.r.create_buffer(&desc).unwrap();
+    let bytes: Vec<u8> = (0..4u32).flat_map(u32::to_le_bytes).collect();
+    k.r.write_buffer(&indices, 0, &bytes, WriteMode::Discard);
+    let program = |k: &mut Kit, vertex: &str, fragment: &str| {
+        let v = shader(&mut k.r, vertex, ShaderStage::Vertex);
+        let f = shader(&mut k.r, fragment, ShaderStage::Fragment);
+        let program = Program::Render {
+            vertex: &v,
+            fragment: Some(&f),
+        };
+        k.r.create_program(&program).unwrap()
+    };
+    let numbered = program(&mut k, "from_fifth", "counting");
+    let counting = program(&mut k, "vs", "counting");
+    let transparent = program(&mut k, "vs", "transparent");
+    let vertices = |first_instance, instances| DrawRange::Vertices {
+        first: 0,
+        count: 4,
+        first_instance,
+        instances,
+    };
+    let indexed = |first_instance, instances| DrawRange::Indexed {
+        first: 0,
+        count: 4,
+        base_vertex: 0,
+        first_instance,
+        instances,
+    };
+    // The samples of the 2 by 2 target; each draw's counting program, alpha to coverage and range; the count.
+    let cases = [
+        (1, vec![(&numbered, false, vertices(4, 3))], 2 * 4),
+        (1, vec![(&numbered, false, indexed(4, 3))], 2 * 4),
+        (1, vec![(&numbered, false, vertices(4, 3001))], 3000 * 4),
+        (1, vec![(&numbered, false, indexed(4, 3001))], 3000 * 4),
+        (
+            4,
+            vec![
+                (&counting, false, vertices(0, 600)),
+                (&transparent, true, vertices(0, 600)),
+            ],
+            600 * 4 * 4,
+        ),
+    ];
+    for (n, (samples, draws, want)) in cases.into_iter().enumerate() {
+        let color = k.target_of(2, 2, Format::Rgba8Unorm, samples);
+        passes.set_targets(&mut k.r, colors(color)).unwrap();
+        counter.begin(&mut k.r, &mut passes).unwrap();
+        let viewport = [Viewport {
+            x: 0f32.to_bits(),
+            y: 0f32.to_bits(),
+            width: 2f32.to_bits(),
+            height: 2f32.to_bits(),
+            min_depth: 0f32.to_bits(),
+            max_depth: 1f32.to_bits(),
+        }];
+        for (program, alpha_to_coverage, range) in draws {
+            let takes_indices = matches!(range, DrawRange::Indexed { .. });
+            let streams = [Some(VertexBinding {
+                buffer: &k.quad,
+                offset: 0,
+            })];
+            let call = DrawCall {
+                program,
+                blend: &k.blend,
+                depth_stencil: &none,
+                raster: &k.raster,
+                vertex_layout: &k.layout,
+                bindings: [Some(&set), None, None, None],
+                vertex_buffers: &streams,
+                index: takes_indices.then_some(IndexBinding {
+                    buffer: &indices,
+                    offset: 0,
+                    format: IndexFormat::U32,
+                }),
+                topology: Topology::TriangleStrip,
+                restart: false,
+                viewports: &viewport,
+                scissors: &[],
+                blend_constant: [0; 4],
+                stencil_reference: [0; 2],
+                immediates: &[],
+                range,
+            };
+            let facts = CountedDraw {
+                alpha_to_coverage,
+                ..facts(program, false)
+            };
+            counter.draw(&mut k.r, &mut passes, &call, &facts).unwrap();
+            passes.before_draw(&mut k.r, &[]).unwrap();
+            k.r.draw(&call);
+        }
+        assert_eq!(counter.end(&mut k.r, &mut passes), Ok(want), "case {n}");
+    }
+    k.healthy();
+}
+
+/// A pixel's count is read whole from a target of 32-bit floats: 65,793 fragments, whose float has no
+/// byte of zeros.
+#[test]
+fn the_occlusion_counter_reads_every_byte_of_a_pixels_count() {
+    const FRAGMENTS: u32 = 0x10101;
+    assert!(
+        (FRAGMENTS as f32)
+            .to_le_bytes()
+            .iter()
+            .all(|byte| *byte != 0)
+    );
+    let mut k = Kit::new();
+    let mut passes = PassTracker::default();
+    let mut counter = OcclusionCounter::default();
+    let color = k.target(1, 1, Format::Rgba8Unorm);
+    passes.set_targets(&mut k.r, colors(color)).unwrap();
+    let p = k.program("counting");
+    let none = k.depth(None, false);
+    let set = k.params(0, [1.0; 4], 0.5);
+    counter.begin(&mut k.r, &mut passes).unwrap();
+    let ds = (&none, false);
+    let quads = (None, 4, FRAGMENTS);
+    counted_draw(
+        &mut k,
+        &mut passes,
+        &mut counter,
+        (&p, &p),
+        ds,
+        &set,
+        1.0,
+        quads,
+    )
+    .unwrap();
+    let count = counter.end(&mut k.r, &mut passes);
+    assert_eq!(count, Ok(u64::from(FRAGMENTS)));
     k.healthy();
 }
 
