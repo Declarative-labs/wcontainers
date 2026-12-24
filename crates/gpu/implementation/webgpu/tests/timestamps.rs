@@ -39,9 +39,8 @@ fn now() -> f64 {
 fn timestamps_are_ordered_scaled_and_run_at_the_cpu_clocks_rate() {
     let (mut b, adapter) = pollster::block_on(draw::device(backends())).expect("a GPU adapter");
     eprintln!("adapter: {adapter}");
-    let stamps = timestamps::measure(&mut b, now).unwrap();
+    let stamps = timestamps::measured(&mut b, now).unwrap_or_else(|e| panic!("{e}"));
     eprintln!("{}", stamps.line());
-    stamps.check().unwrap();
     assert_eq!(b.timestamps_disjoint(), Ok(false));
 }
 

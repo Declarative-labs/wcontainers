@@ -265,10 +265,7 @@ mod web {
     #[wasm_bindgen(jspi)]
     pub fn timestamps() -> Result<String, JsError> {
         let (mut b, _) = block_on(draw::device(wgpu::Backends::BROWSER_WEBGPU)).map_err(js)?;
-        let stamps = super::timestamps::measure(&mut b, now).map_err(js)?;
-        stamps
-            .check()
-            .map_err(|e| js(format!("{e}; {}", stamps.line())))?;
+        let stamps = super::timestamps::measured(&mut b, now).map_err(js)?;
         Ok(stamps.line())
     }
 
