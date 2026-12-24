@@ -568,6 +568,56 @@ pub fn a_copy_of_nothing_changes_nothing<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A read back of no bytes, no texels or no queries is one of nothing: it arrives, holds nothing, and the device goes on.
+/// Results of no queries change no byte of the buffer they go to.
+pub fn a_read_back_of_nothing_holds_nothing<B: Gpu>(mut b: B) {
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let kept = pattern(64, 9);
+    let buffer = buffer(&mut b, 64, copies);
+    b.write_buffer(&buffer, 0, &kept, WriteMode::Ordered);
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let texture = texture(&mut b, Format::Rgba8Unorm, (4, 4), 2, 1, usage);
+    let bytes = |offset| ReadSource::Buffer {
+        buffer: &buffer,
+        offset,
+        size: 0,
+    };
+    let texels = |extent| ReadSource::Texture {
+        region: region(&texture, 0, 0, 0, 0),
+        extent,
+    };
+    let sources = [
+        bytes(0),
+        bytes(5),
+        bytes(64),
+        texels(extent(0, 4, 2)),
+        texels(extent(4, 0, 2)),
+        texels(extent(4, 4, 0)),
+    ];
+    for (n, source) in sources.iter().enumerate() {
+        let nothing = b
+            .read_back(source)
+            .unwrap_or_else(|e| panic!("source {n}: {e}"));
+        b.submit();
+        b.wait_read(&nothing);
+        b.finish_read(nothing, &mut []);
+        assert_eq!(b.status(), DeviceStatus::Ok, "source {n}");
+    }
+    if let Ok(set) = b.create_query_set(QueryKind::OcclusionAny, 2) {
+        for first in [0, 2] {
+            let nothing = b.read_queries(&set, first, 0).expect("read_queries");
+            b.submit();
+            b.wait_read(&nothing);
+            b.finish_read(nothing, &mut []);
+            let resolved = b.resolve_queries(&set, first, 0, &buffer, 64);
+            assert_eq!(resolved, Ok(()), "from query {first}");
+            assert_eq!(b.status(), DeviceStatus::Ok, "from query {first}");
+        }
+    }
+    assert_eq!(read_buffer(&mut b, &buffer, 0, 64), kept);
+    ok(&mut b);
+}
+
 /// A level is never narrower than a texel: of textures one texel high or wide, each level is written, copied into another
 /// texture, copied into a buffer and out of it, and read back, whatever a back end does for the format.
 pub fn a_level_is_at_least_a_texel_each_way<B: Gpu>(mut b: B) {
@@ -19771,6 +19821,11 @@ macro_rules! tests {
         #[test]
         fn a_copy_of_nothing_changes_nothing() {
             $crate::a_copy_of_nothing_changes_nothing($value);
+        }
+
+        #[test]
+        fn a_read_back_of_nothing_holds_nothing() {
+            $crate::a_read_back_of_nothing_holds_nothing($value);
         }
 
         #[test]
