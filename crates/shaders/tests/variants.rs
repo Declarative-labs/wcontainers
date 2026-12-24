@@ -2513,6 +2513,39 @@ fn centroid_positions_move_or_are_refused_by_name_on_both_routes() {
     both(&code, &key);
 }
 
+/// A pixel program's system values are where its signature has them, on both routes alike: the position at register 0, and
+/// clip distances spread over two registers at each of them, by their names.
+#[test]
+fn system_values_are_at_their_signatures_registers() {
+    let key = VariantKey {
+        flags: VariantFlags::CLIP_DISTANCE,
+        linked: LinkedValues {
+            location: 5,
+            clip_distances: 6,
+        },
+        samples: 1,
+        ..Default::default()
+    };
+    for (name, semantic, places) in [
+        ("ps_position_centroid", "SV_POSITION", vec![(0, 0, 0xf)]),
+        (
+            "ps_clip_read",
+            "SV_CLIPDISTANCE",
+            vec![(0, 3, 0xf), (1, 4, 0x3)],
+        ),
+    ] {
+        for (c, route) in both(&own_pair(name), &key).iter().zip(["dxbc", "dxil"]) {
+            let system = c.reflection.inputs.iter().filter(|v| v.system.is_some());
+            let mut found: Vec<_> = system
+                .filter(|v| v.semantic.to_uppercase() == semantic)
+                .map(|v| (v.semantic_index, v.register, v.mask))
+                .collect();
+            found.sort_unstable();
+            assert_eq!(found, places, "{name} {route}");
+        }
+    }
+}
+
 /// Depth and stencil tests run before a pixel program only where it forces them
 /// (`[earlydepthstencil]`); conservative depth outputs (`SV_DepthGreaterEqual`,
 /// `SV_DepthLessEqual`) are a hint and force nothing, on both routes.

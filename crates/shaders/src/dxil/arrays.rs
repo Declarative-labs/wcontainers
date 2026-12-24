@@ -1049,8 +1049,35 @@ mod tests {
         }
     }
 
+    /// A constant made of others is copied with them, each made part emitted in the function it is copied into, so that
+    /// function is valid and gives the same value.
+    #[test]
+    fn a_copied_constant_is_emitted_where_it_goes() {
+        let text = "fn f() -> vec4f { return vec4f(vec2f(3.0), 1.0, 2.0); }";
+        let mut m = naga::front::wgsl::parse_str(text).expect("parses");
+        let from = m.functions.iter().next().expect("f").1.clone();
+        let returned = from.body.iter().find_map(|s| match *s {
+            Statement::Return { value } => value,
+            _ => None,
+        });
+        let mut to = Function {
+            result: from.result.clone(),
+            ..Default::default()
+        };
+        let made = copy_constant(&from, &mut to, returned.expect("a value"));
+        let value = Some(made);
+        to.body.push(Statement::Return { value }, Span::UNDEFINED);
+        m.functions.append(to, Span::UNDEFINED);
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&m)
+        .expect("valid");
+    }
+
     /// The 128 texture slots bound a texture array: a constant length of 128 is taken and 129
-    /// refused; an array with no length takes the rest of the range holding its first register,
+    /// refused, and one reaching past the last register is malformed; an array with no length takes the rest of the range holding its first register,
     /// counted from that register, and is refused where that rest is 129.
     #[test]
     fn array_lengths_stop_at_the_slots_of_their_kind() {
@@ -1063,6 +1090,10 @@ mod tests {
         let plain = VariantKey::default();
         assert_eq!(array_length(&plain, VIEW, 0, 5, constant(128)), Ok(128));
         assert_eq!(array_length(&plain, VIEW, 0, 5, constant(129)), beyond);
+        let past = Err(ConvertError::Malformed(PAST_THE_REGISTERS.into()));
+        let near = |register| array_length(&plain, VIEW, 0, register, constant(128));
+        assert_eq!(near(u32::MAX - 128), Ok(128));
+        assert_eq!(near(u32::MAX - 127), past);
         let ranged = |range| VariantKey {
             register_ranges: alloc::vec![(SlotKind::Texture, 0, range)],
             ..Default::default()
