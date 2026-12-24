@@ -72,7 +72,8 @@ pub struct TemporaryTarget<B: Gpu> {
     pub key: (u32, u32, Format, u32),
     pub texture: B::Texture,
     pub view: B::TextureView,
-    pub in_use: bool,
+    /// The pass that took it last, of those [`PassTracker::opened`] counts: it is in use while that is the last one.
+    pub taken: u64,
 }
 
 /// The pass that is open, and what closing it must do.
@@ -109,10 +110,10 @@ pub struct PassTracker<B: Gpu> {
     pub targets: Option<PassTargets<B>>,
     pub ops: PassOps,
     pub open: Option<OpenPass>,
-    /// The temporaries, no more than [`PassTracker::MOST_POOLED`] while no pass needs more at once, and the place the
-    /// next one to go is looked for from.
+    /// The temporaries, no more than [`PassTracker::MOST_POOLED`] while no pass needs more at once.
     pub pool: Vec<TemporaryTarget<B>>,
-    pub oldest: usize,
+    /// How many passes were opened.
+    pub opened: u64,
     pub queries: Option<PassQueries<B>>,
     pub generation: u64,
 }

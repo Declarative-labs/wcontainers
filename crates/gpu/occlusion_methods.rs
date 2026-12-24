@@ -106,8 +106,6 @@ impl<B: Gpu> Clone for KeptDraw<B> {
     }
 }
 
-/// The summing program: adds every sample of a counting target into a u64 as two words, each
-/// workgroup's part first in workgroup memory. Each sample holds an exact integer below 2^24.
 /// The format a counting target of `samples` samples has, the count up to which its values are exact, and its bytes a
 /// texel. Alpha to coverage takes a first target that holds alpha where the back end is as strict as WebGPU, which has
 /// several samples of the 16-bit float one alone.
@@ -126,6 +124,8 @@ fn counting_format(formats: &FormatCaps, samples: u32, coverage: bool) -> (Forma
 }
 
 impl<B: Gpu> OcclusionCounter<B> {
+    /// The summing program: adds every sample of a counting target into a u64 as two words, each
+    /// workgroup's part first in workgroup memory. Each sample holds an exact integer below 2^24.
     fn summing_source(multisampled: bool) -> String {
         let (ty, samples, at) = match multisampled {
             true => (
@@ -175,7 +175,6 @@ impl<B: Gpu> Default for OcclusionCounter<B> {
             copied: false,
             saved: None,
             targets: Vec::new(),
-            oldest: 0,
             blends: [None, None],
             summing: [None, None],
             sum_buffer: None,
@@ -186,7 +185,7 @@ impl<B: Gpu> Default for OcclusionCounter<B> {
 
 impl<B: Gpu> OcclusionCounter<B> {
     /// The counting targets kept for later counts: four sizes of multisampled targets with the single-sampled ones they
-    /// resolve into. Past them a guest changing sizes gives up the oldest for each new one.
+    /// resolve into. Past them a guest changing sizes gives up the one used longest ago for each new one.
     pub const MOST_TARGETS: usize = 8;
 
     /// Begins a counted query: the open pass ends, so the count starts from the targets as they are.
@@ -491,7 +490,6 @@ impl<B: Gpu> OcclusionCounter<B> {
             .ok_or(GpuError::Invalid("a counted draw with no targets"))?;
         let coverage = draws.iter().any(|k| k.alpha_to_coverage);
         let (format, bound, texel) = counting_format(&b.caps().formats, size.2, coverage);
-        let key = (size.0, size.1, format, size.2);
         let on_gpu = b
             .caps()
             .occlusion_sums(size.2, Self::primitives(draws), bound as u64);
@@ -501,15 +499,12 @@ impl<B: Gpu> OcclusionCounter<B> {
         let usage = TextureUsage::RENDER
             .union(TextureUsage::COPY_SRC)
             .union(TextureUsage::SAMPLE);
-        let same = |t: &PooledTexture<B>, samples: u32| t.key == (key.0, key.1, format, samples);
-        let t = match self.targets.iter().position(|t| same(t, key.3)) {
-            Some(i) => i,
-            None => self.counting_target(b, key, usage, None)?,
-        };
-        // A single-sampled target of the size: `t` itself where the targets have one sample.
-        if !self.targets.iter().any(|t| same(t, 1)) {
-            self.counting_target(b, (key.0, key.1, format, 1), usage, Some(t))?;
+        // One of the targets' samples, then one of a single sample, which is the same where they have one.
+        for samples in [size.2, 1] {
+            self.counting_target(b, (size.0, size.1, format, samples), usage)?;
         }
+        let single = self.targets.len() - 1;
+        let t = if size.2 > 1 { single - 1 } else { single };
         for (i, slot) in self.blends.iter_mut().enumerate() {
             if slot.is_none() {
                 let add = BlendComponent {
@@ -667,11 +662,7 @@ impl<B: Gpu> OcclusionCounter<B> {
         // Sum the target, resolved first where it has several samples (the average times the count).
         let mut read = &self.targets[t];
         if size.2 > 1 {
-            let single = self
-                .targets
-                .iter()
-                .find(|p| same(p, 1))
-                .ok_or(GpuError::Invalid("no resolve target"))?;
+            let single = &self.targets[single];
             let at = |texture| TextureRegion {
                 texture,
                 mip: 0,
@@ -896,26 +887,24 @@ impl<B: Gpu> OcclusionCounter<B> {
         Ok(())
     }
 
-    /// Makes a counting target of `key`, in the place of the oldest but `kept` where the pool is full. Gives its place.
+    /// Makes the counting target of `key` the last of the pool: the one there, or a new one, for which a full pool gives
+    /// up its first.
     fn counting_target(
         &mut self,
         b: &mut B,
         key: (u32, u32, Format, u32),
         usage: TextureUsage,
-        kept: Option<usize>,
-    ) -> Result<usize, GpuError> {
+    ) -> Result<(), GpuError> {
+        if let Some(at) = self.targets.iter().position(|t| t.key == key) {
+            self.targets[at..].rotate_left(1);
+            return Ok(());
+        }
         let made = Self::pooled(b, key, usage)?;
-        if self.targets.len() < Self::MOST_TARGETS {
-            self.targets.push(made);
-            return Ok(self.targets.len() - 1);
+        if self.targets.len() == Self::MOST_TARGETS {
+            Self::release(b, self.targets.remove(0));
         }
-        let mut at = self.oldest;
-        if Some(at) == kept {
-            at = (at + 1) % Self::MOST_TARGETS;
-        }
-        self.oldest = (at + 1) % Self::MOST_TARGETS;
-        Self::release(b, core::mem::replace(&mut self.targets[at], made));
-        Ok(at)
+        self.targets.push(made);
+        Ok(())
     }
 }
 

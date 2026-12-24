@@ -94,7 +94,7 @@ impl<B: Gpu> Default for PassTracker<B> {
             ops: PassOps::LOAD_STORE,
             open: None,
             pool: Vec::new(),
-            oldest: 0,
+            opened: 0,
             queries: None,
             generation: 0,
         }
@@ -138,7 +138,7 @@ pub(crate) fn pooled_texture<B: Gpu>(
 
 impl<B: Gpu> PassTracker<B> {
     /// The temporaries kept for later passes: as many as one pass with every colour and resolve target fitted takes.
-    /// Past them a guest changing sizes gives up the oldest for each new one.
+    /// Past them a guest changing sizes gives up the one used longest ago for each new one.
     pub const MOST_POOLED: usize = 2 * MAX_COLOR_TARGETS;
 
     /// The targets set, if any.
@@ -432,8 +432,13 @@ impl<B: Gpu> PassTracker<B> {
 
     /// A pooled temporary of this size, format and sample count, made if none is free.
     fn temporary(&mut self, b: &mut B, key: (u32, u32, Format, u32)) -> Result<usize, GpuError> {
-        if let Some(i) = self.pool.iter().position(|t| !t.in_use && t.key == key) {
-            self.pool[i].in_use = true;
+        let now = self.opened;
+        if let Some(i) = self
+            .pool
+            .iter()
+            .position(|t| t.taken != now && t.key == key)
+        {
+            self.pool[i].taken = now;
             return Ok(i);
         }
         let usage = TextureUsage::RENDER
@@ -445,18 +450,16 @@ impl<B: Gpu> PassTracker<B> {
             key,
             texture,
             view,
-            in_use: true,
+            taken: now,
         };
         let held = self.pool.len();
-        let free = (0..held)
-            .map(|k| (self.oldest + k) % held)
-            .find(|&i| !self.pool[i].in_use);
-        match free.filter(|_| held >= Self::MOST_POOLED) {
+        let free = (0..held).filter(|&i| self.pool[i].taken != now);
+        let longest_ago = free.min_by_key(|&i| self.pool[i].taken);
+        match longest_ago.filter(|_| held >= Self::MOST_POOLED) {
             Some(i) => {
                 let old = core::mem::replace(&mut self.pool[i], made);
                 b.destroy(Object::TextureView(old.view));
                 b.destroy(Object::Texture(old.texture));
-                self.oldest = i + 1;
                 Ok(i)
             }
             None => {
@@ -535,10 +538,8 @@ impl<B: Gpu> PassTracker<B> {
     }
 
     fn open_pass(&mut self, b: &mut B) -> Result<(), GpuError> {
-        // None is in use while no pass is open, a pass that was refused half made included.
-        for t in &mut self.pool {
-            t.in_use = false;
-        }
+        // Every temporary is free again, those of a pass that was refused half made too.
+        self.opened += 1;
         let targets = self
             .targets
             .clone()

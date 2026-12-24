@@ -96,9 +96,8 @@ pub struct OcclusionCounter<B: Gpu> {
     pub copied: bool,
     /// The copy as it was before a count that may have to be done again in halves.
     pub saved: Option<PooledTexture<B>>,
-    /// The counting targets, at most [`OcclusionCounter::MOST_TARGETS`], and the one that goes next for another.
+    /// The counting targets, at most [`OcclusionCounter::MOST_TARGETS`], the one last used last.
     pub targets: Vec<PooledTexture<B>>,
-    pub oldest: usize,
     /// The One plus One blocks, without and with alpha to coverage.
     pub blends: [Option<B::Blend>; 2],
     /// The summing programs for single-sampled and multisampled counting targets, and the buffer

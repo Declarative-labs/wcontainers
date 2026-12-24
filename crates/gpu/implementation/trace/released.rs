@@ -233,10 +233,10 @@ fn fitted_passes_of_many_sizes_keep_a_few_temporaries() {
     kept.sort_unstable();
     let last = &sizes[sizes.len() + 1 - most..];
     assert_eq!(kept, [&[3], last].concat());
-    // One temporary of the pool, the next to go, and a new one of another format.
+    // One temporary of the pool, the one used longest ago, and a new one of another format: the one used longest ago
+    // but that goes.
     let other = target(&mut b, (2, 2), Format::Bgra8Unorm, 1);
-    let next = passes.pool[passes.oldest % most].key.0;
-    let large = target(&mut b, (next, 3), Format::Rgba8Unorm, 1);
+    let large = target(&mut b, (last[0], 3), Format::Rgba8Unorm, 1);
     let all = targets(&[&large, &small, &other], None);
     passes.set_targets(&mut b, all).expect("the targets");
     let red = [1.0, 0.0, 0.0, 1.0].map(f32::to_bits);
@@ -246,7 +246,30 @@ fn fitted_passes_of_many_sizes_keep_a_few_temporaries() {
     passes.close(&mut b).expect("the pass");
     assert_eq!(read(&mut b, &small), [255, 0, 0, 255].repeat(4));
     assert_eq!(read(&mut b, &other), [0, 0, 255, 255].repeat(4));
-    assert_eq!(passes.pool.len(), most);
+    let held = |passes: &PassTracker<Device>| {
+        let mut kept: Vec<(u32, Format)> = passes.pool.iter().map(|t| (t.key.0, t.key.2)).collect();
+        kept.sort_unstable_by_key(|(width, format)| (*format as usize, *width));
+        kept
+    };
+    let rgba = |widths: &[u32]| widths.iter().map(|&w| (w, Format::Rgba8Unorm)).collect();
+    let both = |widths: &[u32]| {
+        let mut kept: Vec<(u32, Format)> = rgba(widths);
+        kept.push((last[0], Format::Bgra8Unorm));
+        kept.sort_unstable_by_key(|(width, format)| (*format as usize, *width));
+        kept
+    };
+    assert_eq!(held(&passes), both(&[&[3, last[0]], &last[2..]].concat()));
+    // Each new size then takes the place of the one used longest ago, not of the one beside the last to go.
+    for (n, width) in [(3, 100), (4, 101)] {
+        let large = target(&mut b, (width, 3), Format::Rgba8Unorm, 1);
+        let all = targets(&[&large, &small], None);
+        passes.set_targets(&mut b, all).expect("the targets");
+        passes.clear_color(&mut b, 1, red).expect("a clear");
+        passes.close(&mut b).expect("the pass");
+        let new: Vec<u32> = (100..=width).collect();
+        let want = [&[3, last[0]], &last[n..], &new].concat();
+        assert_eq!(held(&passes), both(&want), "{width} wide");
+    }
     healthy(b);
 }
 
@@ -347,7 +370,7 @@ fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
     let mut counter = OcclusionCounter::default();
     let most = OcclusionCounter::<Device>::MOST_TARGETS as u32;
     // Each size once, by turns of one sample and of four, the last again and the first; then a size of one sample and of
-    // four, whose targets lie side by side, six more, and that of four again, once its resolve's target alone is gone.
+    // four, six more, the first of those again, two more, and one of four samples.
     let each = (1..=3 * most)
         .chain([3 * most, 1])
         .zip([1, 4].into_iter().cycle());
@@ -360,8 +383,12 @@ fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
         (94, 1),
         (95, 1),
         (96, 1),
+        (91, 1),
+        (97, 1),
+        (98, 1),
+        (99, 4),
     ];
-    let each = each.chain(after).chain([(97, 1), (90, 4)]);
+    let each = each.chain(after);
     for (n, (width, samples)) in each.enumerate() {
         let color = target(&mut b, (width, 2), Format::Rgba8Unorm, samples);
         let depth = target(&mut b, (width, 2), Format::Depth32Float, samples);
@@ -432,8 +459,8 @@ fn counted_queries_of_many_sizes_keep_a_few_counting_targets() {
     }
     let mut kept: Vec<(u32, u32)> = counter.targets.iter().map(|t| (t.key.0, t.key.3)).collect();
     kept.sort_unstable();
-    let singles = [90, 93, 94, 95, 96, 97].map(|width| (width, 1));
-    let want = [&singles[..1], &[(90, 4)], &[(92, 1)], &singles[1..]].concat();
-    assert_eq!(kept, want);
+    // Those used last: the size of 91 was used again since those of 92 and 93 were.
+    let singles = [91, 94, 95, 96, 97, 98, 99].map(|width| (width, 1));
+    assert_eq!(kept, [&singles[..], &[(99, 4)]].concat());
     healthy(b);
 }
