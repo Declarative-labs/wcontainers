@@ -303,6 +303,9 @@ fn the_written_direct3d_crates_leave_nothing_out() {
     assert_eq!(["    b0: Option<<A as direct3d_12::Direct3D12>::Resource>,", "    b1: "].map(|field| suite.matches(field).count()), [1, 0]);
     let after_modules = |api: &str| texts[&format!("{api}/interface.rs")].lines().skip_while(|line| !line.starts_with("pub mod ")).find(|line| !line.starts_with("pub mod ")).map(str::to_string);
     assert_eq!(apis.map(after_modules), [const { Some(String::new()) }; 4]);
+    // The fuzz of the methods taking a GPU address passes offsets past the end of the 256 bytes of the suite's buffers.
+    let offsets: BTreeSet<&str> = of("direct3d-12", "hostile/hostile.rs").split("offset: u64::try_from(r.below(").skip(1).filter_map(|rest| rest.split(')').next()).collect();
+    assert_eq!(offsets, BTreeSet::from(["320"]));
     // Only the recorders whose tests name the next object answered let a test name it.
     assert_eq!(apis.map(|api| of(api, "recorder/recorder.rs").contains("pub fn answer_next(")), [false, false, true, true]);
     // VideoProcessorBlt's streams hold objects and are no plain data: the recorder logs how many it received.
@@ -362,15 +365,26 @@ fn extended<'t>(traits: &'t BTreeMap<String, Trait>, path: &'t str, found: &mut 
     }
 }
 
+/// Returns the methods and exports a call of which reaches the implementation through both glues, by the Direct3D report.
+///
+/// They are those the calling glue passes on, as they are or checked, less those the serving glue does not carry.
+fn reaches_the_implementation(report: &str) -> BTreeSet<String> {
+    let refused: BTreeSet<&str> = section(report, "NOT GLUED ", "NULL ENTRIES ").into_iter().filter(|line| !line.starts_with("      ")).map(|line| line.trim_start().split(": ").next().unwrap_or_default()).collect();
+    let carried = |line: &str| line.contains("): passed; ") || line.contains("): checked");
+    report.lines().filter_map(|line| line.strip_prefix("  METHOD ")).filter(|line| carried(line)).filter_map(|line| line.split(' ').next()).filter(|place| !refused.contains(place)).map(str::to_string).collect()
+}
+
 /// Checks that each suite calls every method of every interface each kind of object answers, once, and says what it answered.
 ///
 /// The methods and the kinds are read from the written interface.rs files alone: a kind answers the traits bounding it and
 /// those they extend. A method that returns nothing is said to answer nothing, and no other is. DXGI's `Buffer` is no kind: the
-/// object GetBuffer hands out, which the hostile and the recording implementations make only when a test asks.
+/// object GetBuffer hands out, which the hostile and the recording implementations make only when a test asks. An answer is
+/// compared, and an object made a second time, only of a method whose call reaches the implementation (the report's kinds).
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn each_suite_calls_every_method_of_every_kind() {
-    let (_, texts) = direct3d_set("suites");
+    let (report, texts) = direct3d_set("suites");
+    let reaches = reaches_the_implementation(&report);
     let apis = [("direct3d_common", "direct3d-common", "Direct3DCommon"), ("directx_graphics_infrastructure", "directx-graphics-infrastructure", "DirectXGraphicsInfrastructure"), ("direct3d_11", "direct3d-11", "Direct3D11"), ("direct3d_12", "direct3d-12", "Direct3D12")];
     let traits: BTreeMap<String, Trait> = apis.iter().flat_map(|(alias, folder, _)| traits_of(alias, &texts[&format!("{folder}/interface.rs")])).collect();
     let counts = apis[1..].iter().map(|(alias, folder, top)| {
@@ -392,11 +406,17 @@ fn each_suite_calls_every_method_of_every_kind() {
             let kind = block.lines().next().and_then(|head| head.split(" on ").nth(1)).unwrap_or_default().to_string();
             let squeezed: String = block.split("\n    }\n").next().unwrap_or_default().split_whitespace().collect();
             let nothing = squeezed.contains("->nothing");
+            let place = block.split(" on ").next().unwrap_or_default();
+            assert!(reaches.contains(place) || !squeezed.contains("answers.push("), "{folder}: the answer of {place}, which a glue gives itself, is compared with the implementation's");
             // The method the head names in C, whichever others its arguments are made with (a view's texture).
             let named = block.split(" on ").next().and_then(|head| head.split("::").last()).unwrap_or_default().to_lowercase();
             let plain = |method: &str| method.trim_end_matches('(').rsplit("::").next().unwrap_or_default().replace('_', "");
             let called = wanted.iter().find(|(of, method, _)| *of == kind && plain(method) == named && squeezed.contains(method.as_str()));
             found.push((kind, called.map_or("no method".to_string(), |(_, method, _)| method.clone()), !nothing));
+        }
+        // (`Interface::Method for Kind`: one a creation hands out by the id of an interface of the kind.)
+        for again in suite.lines().filter_map(|line| line.trim().strip_prefix("// ")?.strip_suffix(", a second time")) {
+            assert!(reaches.contains(again.split(" for ").next().unwrap_or_default()), "{folder}: {again} makes no object through both glues");
         }
         wanted.sort();
         found.sort();
