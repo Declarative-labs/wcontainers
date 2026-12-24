@@ -124,7 +124,7 @@ pub fn generate(methods: &[(bool, String, Vec<String>, String)], crate_folder: &
 
 #[cfg(test)]
 mod tests {
-    use super::{returned, split_params};
+    use super::{method, returned, split_params};
 
     /// Checks that parameter texts split only at their top-level commas, each into its name and its type.
     #[test]
@@ -146,6 +146,7 @@ mod tests {
         assert_eq!(value(crate::rust_types::U64), Some("0".to_string()));
         assert_eq!(value("Option<Self::Context>"), Some("Some(RecordingContext { log: Arc::clone(&self.log) })".to_string()));
         assert_eq!(value("values::PipeFormat"), Some("values::PipeFormat(0)".to_string()));
+        assert_eq!(value("Option<Mapped<<Self::Screen as Gallium>::Mapping>>"), Some("Some(Mapped { mapping: self.log.made(\"Mapping\"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })".to_string()));
         assert_eq!(value("Option<<Self::Screen as Gallium>::Fence>"), Some("Some(self.log.made(\"Fence\"))".to_string()));
         assert_eq!(value("Result<<S as G>::ActiveQuery, <S as G>::Query>"), Some("Ok(taken)".to_string()));
         assert_eq!(returned("Result<A, B>", &params[..3]), None);
@@ -153,5 +154,21 @@ mod tests {
         assert_eq!(value(crate::c_types::CHAR), None);
         // A fixed value is for its type exactly, not for a longer type that starts with it.
         assert_eq!([value("boolean"), value("u64x2"), value("Vec<u8>s")], [None, None, None]);
+    }
+
+    /// Checks a recording method whole: it logs its name and each argument by `Debug`, a program only as one, then answers.
+    #[test]
+    fn a_method_logs_what_it_received_then_answers() {
+        let written = |name: &str, params: &[&str], ret: &str| method(name, &params.iter().map(|param| param.to_string()).collect::<Vec<_>>(), ret);
+        assert_eq!(written("destroy", &[], ""), Ok("    fn destroy(&self) {\n        self.log.record(\"destroy\".to_string());\n    }\n\n".to_string()));
+        assert_eq!(
+            written("finish", &["fence: &F", "timeout: u64"], "bool"),
+            Ok("    fn finish(&self, fence: &F, timeout: u64) -> bool {\n        self.log.record(format!(\"finish fence {fence:?} timeout {timeout:?}\"));\n        true\n    }\n\n".to_string())
+        );
+        assert_eq!(
+            written("create", &["program: <C as MesaCompiler>::Received, state: &S"], ""),
+            Ok("    fn create(&self, program: <C as MesaCompiler>::Received, state: &S) {\n        let _ = &program;\n        self.log.record(format!(\"create program <program> state {state:?}\"));\n    }\n\n".to_string())
+        );
+        assert_eq!(written("odd", &[], "[f32; 2]"), Err("recording: no value for odd's return [f32; 2]".to_string()));
     }
 }

@@ -1012,6 +1012,10 @@ mod written_crate {
             "fn resource_create(&self, templat: &ResourceTemplate) -> Option<Self::Resource>".to_string(),
             "fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>)".to_string(),
         ];
+        // Every kind of object but the screen and its context, whose types are its own, is one plain object of the recording.
+        let recorded: Vec<&str> = files["implementation/recording/implementation.rs"].lines().filter_map(|line| line.strip_prefix("    type ")?.strip_suffix(" = Object;")).collect();
+        let kinds = ["Resource", "Fence", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements", "VertexShader", "FragmentShader", "GeometryShader", "TessControlShader", "TessEvaluationShader", "ComputeShader", "SamplerView", "StreamOutputTarget", "Query", "ActiveQuery", "EndOnlyQuery", "Mapping"];
+        assert_eq!(recorded, kinds);
         for method in &methods {
             assert_eq!(files["interface.rs"].lines().filter(|line| line.trim() == format!("{method};")).count(), 1, "{method}");
         }
@@ -1044,6 +1048,8 @@ mod written_crate {
             "extern \"C\" fn create_vertex_elements_state<G: Servable>(screen: usize, context: usize, list: VertexElementsList) -> usize {",
             "    pub keys: [usize; 32],",
             "    pub elements: [FlatVertexElement; 32],",
+            "    pub depth_stencil_alpha: Map<G::DepthStencilAlpha>,",
+            "            vertex_elements: Map::default(),",
         ]);
         has(c, &[
             "    uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t private, uint32_t flags);",

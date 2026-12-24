@@ -811,6 +811,17 @@ mod made_up_plans {
         assert_eq!(at(plain, "values", "const float", 1, false), None);
     }
 
+    /// Checks that a structure a call reads is told apart by whether it names an object, and is read only where it is const.
+    #[test]
+    fn a_structure_read_is_told_apart_by_the_objects_it_names() {
+        const PLAN: &[Entry] = &[entry(PIPE_CONTEXT, "plain", &[Role::Reads(&[])])];
+        let header = cheader::read(&["struct pipe_size { unsigned x; };\nstruct pipe_holder { struct pipe_resource *held; };\n".to_string()]);
+        let at = |base: &str| row(PLAN, &PLAN[0], &param("state", base, 1), false, &header);
+        assert_eq!(at("const struct pipe_holder"), Some(super::ROW_DATA_NAMING_OBJECTS));
+        assert_eq!(at("const struct pipe_size"), Some(super::ROW_DATA_READ));
+        assert_eq!([at("struct pipe_holder"), at("struct pipe_size"), at("const struct wc_size")], [None, None, None]);
+    }
+
     /// Checks that a pointer the same as another takes that pointer's rows from the plan it is given.
     ///
     /// In this made-up plan pipe_screen.resource_create only reads, so the pointer the same as it maps a returned
