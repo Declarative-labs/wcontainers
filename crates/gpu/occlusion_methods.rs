@@ -20,7 +20,7 @@ use crate::slow::SlowPath;
 use crate::state::{
     BlendComponent, BlendDesc, BlendFactor, BlendOp, ColorWrites, RenderTargetBlend, Topology,
 };
-use crate::{MAX_COLOR_TARGETS, caps::Caps, caps::Features, caps::FormatUse};
+use crate::{MAX_COLOR_TARGETS, caps::Caps, caps::Features, caps::FormatCaps, caps::FormatUse};
 use crate::{Object, draw::DispatchCall, draw::DispatchGroups, shader::StageSet};
 use alloc::format;
 use alloc::string::String;
@@ -108,6 +108,23 @@ impl<B: Gpu> Clone for KeptDraw<B> {
 
 /// The summing program: adds every sample of a counting target into a u64 as two words, each
 /// workgroup's part first in workgroup memory. Each sample holds an exact integer below 2^24.
+/// The format a counting target of `samples` samples has, the count up to which its values are exact, and its bytes a
+/// texel. Alpha to coverage takes a first target that holds alpha where the back end is as strict as WebGPU, which has
+/// several samples of the 16-bit float one alone.
+fn counting_format(formats: &FormatCaps, samples: u32, coverage: bool) -> (Format, f64, usize) {
+    let counts = |format: Format| {
+        formats.uses[format as usize].contains(FormatUse::RENDER | FormatUse::BLEND)
+            && formats.takes_samples(format, samples)
+    };
+    if coverage && counts(Format::Rgba16Float) {
+        (Format::Rgba16Float, 2048.0, 8)
+    } else if counts(Format::R32Float) {
+        (Format::R32Float, 16_777_216.0, 4)
+    } else {
+        (Format::R16Float, 2048.0, 2)
+    }
+}
+
 impl<B: Gpu> OcclusionCounter<B> {
     fn summing_source(multisampled: bool) -> String {
         let (ty, samples, at) = match multisampled {
@@ -472,21 +489,8 @@ impl<B: Gpu> OcclusionCounter<B> {
             .map(|t| (t.width, t.height, t.samples))
             .or(targets.empty.map(|e| (e.width, e.height, e.samples)))
             .ok_or(GpuError::Invalid("a counted draw with no targets"))?;
-        let formats = &b.caps().formats;
-        let counts = |format: Format| {
-            formats.uses[format as usize].contains(FormatUse::RENDER | FormatUse::BLEND)
-                && (size.2 == 1 || formats.takes_samples(format, size.2))
-        };
-        // Alpha to coverage takes a first target that holds alpha where the back end is as strict as WebGPU, which has
-        // several samples of the 16-bit float one alone.
         let coverage = draws.iter().any(|k| k.alpha_to_coverage);
-        let (format, bound, texel) = if coverage && counts(Format::Rgba16Float) {
-            (Format::Rgba16Float, 2048.0, 8)
-        } else if counts(Format::R32Float) {
-            (Format::R32Float, 16_777_216.0, 4)
-        } else {
-            (Format::R16Float, 2048.0, 2)
-        };
+        let (format, bound, texel) = counting_format(&b.caps().formats, size.2, coverage);
         let key = (size.0, size.1, format, size.2);
         let on_gpu = b
             .caps()
@@ -912,5 +916,55 @@ impl<B: Gpu> OcclusionCounter<B> {
         self.oldest = (at + 1) % Self::MOST_TARGETS;
         Self::release(b, core::mem::replace(&mut self.targets[at], made));
         Ok(at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The widest format that is drawn into, blended and of the samples asked counts; where draws take alpha to coverage,
+    /// the one that holds alpha, if it does all of that. Half floats hold each count up to 2^11, floats up to 2^24.
+    #[test]
+    fn a_format_counts_where_it_takes_every_use_and_the_samples() {
+        const HALF: (Format, f64, usize) = (Format::R16Float, 2048.0, 2);
+        const FLOAT: (Format, f64, usize) = (Format::R32Float, 16_777_216.0, 4);
+        const ALPHA: (Format, f64, usize) = (Format::Rgba16Float, 2048.0, 8);
+        let both = FormatUse::RENDER | FormatUse::BLEND;
+        // One and four samples, a bit a count.
+        const ONE: u8 = 1;
+        const FOUR: u8 = 1 | 4;
+        // What `R32Float` and `Rgba16Float` take: their uses and counts; then the format of one sample and of four, without
+        // and with coverage.
+        for (float, alpha, want) in [
+            ((both, FOUR), (both, FOUR), [FLOAT, ALPHA, FLOAT, ALPHA]),
+            ((both, ONE), (both, FOUR), [FLOAT, ALPHA, HALF, ALPHA]),
+            ((both, FOUR), (both, ONE), [FLOAT, ALPHA, FLOAT, FLOAT]),
+            ((both, ONE), (both, ONE), [FLOAT, ALPHA, HALF, HALF]),
+            (
+                (FormatUse::RENDER, FOUR),
+                (both, FOUR),
+                [HALF, ALPHA, HALF, ALPHA],
+            ),
+            (
+                (FormatUse::BLEND, FOUR),
+                (both, FOUR),
+                [HALF, ALPHA, HALF, ALPHA],
+            ),
+            ((both, FOUR), (FormatUse::RENDER, FOUR), [FLOAT; 4]),
+            ((both, FOUR), (FormatUse::BLEND, FOUR), [FLOAT; 4]),
+        ] {
+            let mut formats = FormatCaps {
+                uses: [FormatUse::empty(); crate::format::FORMAT_COUNT],
+                samples: [0; crate::format::FORMAT_COUNT],
+            };
+            for (format, (uses, samples)) in [(FLOAT.0, float), (ALPHA.0, alpha)] {
+                formats.uses[format as usize] = uses;
+                formats.samples[format as usize] = samples;
+            }
+            let got = [(1, false), (1, true), (4, false), (4, true)]
+                .map(|(samples, coverage)| counting_format(&formats, samples, coverage));
+            assert_eq!(got, want, "{float:?} {alpha:?}");
+        }
     }
 }
