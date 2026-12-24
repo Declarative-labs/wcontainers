@@ -982,15 +982,11 @@ impl Writer<'_, '_> {
                 // An object by its identity (the suite numbers identities in the order they first come), so that a glue
                 // passing another object of the same kind is seen; the caller's bytes by their length; plain data whole.
                 let plain = || (!ty.contains(API_ITSELF)).then(|| name.clone());
-                match self.identity_of(name, ty).or_else(|| lent_shown(name, ty)).or_else(plain) {
-                    Some(value) => {
-                        shown.push(format!("{name}={{:?}}"));
-                        let _ = write!(shown_values, ", {value}");
-                    }
-                    // (An argument whose objects no form here names is logged by none, and never by a call that reaches the
-                    // implementation.)
-                    None if called_through => self.failures.borrow_mut().push(format!("NOT LOGGED {place}({name}): {ty} is of no form the recorder names the objects of")),
-                    None => {}
+                // (An argument whose objects no form here names is logged by none: the crate's own test, logged.rs, tells each
+                // of a method a call reaches.)
+                if let Some(value) = self.identity_of(name, ty).or_else(|| lent_shown(name, ty)).or_else(plain) {
+                    shown.push(format!("{name}={{:?}}"));
+                    let _ = write!(shown_values, ", {value}");
                 }
             }
             if shown.is_empty() {
