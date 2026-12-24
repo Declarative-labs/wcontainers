@@ -966,7 +966,7 @@ fn render_pipeline(
         }
     }
     let fragment = match fragment {
-        Some(f) => Some((f.0.raw.clone(), f.0.entry.as_str(), targets)),
+        Some(f) => Some((f.0.raw.clone(), crate::ENTRY_POINT, targets)),
         None if targets.iter().all(Option::is_none) => None,
         // WebGPU draws into colour targets only with a fragment stage: one writing nothing,
         // so the targets keep what they hold, as with no fragment shader in other APIs.
@@ -1026,7 +1026,7 @@ fn render_pipeline(
             layout: Some(&layout.raw),
             vertex: wgpu::VertexState {
                 module: &vertex.0.raw,
-                entry_point: Some(&vertex.0.entry),
+                entry_point: Some(crate::ENTRY_POINT),
                 compilation_options: Default::default(),
                 buffers: &buffers,
             },
@@ -1838,7 +1838,7 @@ pub(crate) fn dispatch_impl(
                     label: None,
                     layout: Some(&layout.raw),
                     module: &shader.0.raw,
-                    entry_point: Some(&shader.0.entry),
+                    entry_point: Some(crate::ENTRY_POINT),
                     compilation_options: Default::default(),
                     cache: None,
                 });

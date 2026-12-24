@@ -381,13 +381,17 @@ struct SamplerObj {
     filtering: bool,
 }
 
+/// What every program's entry point is called in the module wgpu is given. naga writes the browser's WGSL with names of its
+/// own where WGSL or naga keeps one, one ending in a digit too, so a guest's own name may not be found there.
+const ENTRY_POINT: &str = "entry_point";
+
 #[derive(Debug)]
 struct ShaderObj {
     module: naga::Module,
     info: naga::valid::ModuleInfo,
     entry_index: usize,
-    entry: String,
     stage: naga::ShaderStage,
+    /// Its entry point alone, named [`ENTRY_POINT`].
     raw: wgpu::ShaderModule,
     /// Per set, the texture bits of the textures it samples through a sampler.
     paired: [u128; MAX_BINDING_SETS],
@@ -1731,11 +1735,17 @@ impl Gpu for WebGpu {
             eprintln!("webgpu: program refused: {}", e.as_inner());
             GpuError::Invalid("a program WebGPU's language and this device's features do not allow")
         })?;
+        let mut given = module.module.clone();
+        let entry = given.entry_points.swap_remove(entry_index);
+        given.entry_points = vec![naga::EntryPoint {
+            name: ENTRY_POINT.into(),
+            ..entry
+        }];
         let raw = self
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: None,
-                source: wgpu::ShaderSource::Naga(Cow::Owned(module.module.clone())),
+                source: wgpu::ShaderSource::Naga(Cow::Owned(given)),
             });
         let number = self.id();
         let made = HeldShader(Rc::new(ShaderObj {
@@ -1743,7 +1753,6 @@ impl Gpu for WebGpu {
             paired: layout::paired(&module.module, info.get_entry_point(entry_index)),
             info,
             entry_index,
-            entry: module.entry_point.clone(),
             stage,
             raw,
         }));
