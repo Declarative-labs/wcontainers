@@ -618,6 +618,72 @@ pub fn a_read_back_of_nothing_holds_nothing<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A program with no fragment stage draws depth alone: the colour target beside it keeps what it holds, blended or not.
+pub fn a_draw_without_a_fragment_stage_leaves_its_colours<B: Gpu>(mut b: B) {
+    const N: u32 = 4;
+    let vertex = shader(&mut b, CONSTANT, "vs", ShaderStage::Vertex);
+    let p = Program::Render {
+        vertex: &vertex,
+        fragment: None,
+    };
+    let p = b.create_program(&p).expect("create_program");
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    let blended = RenderTargetBlend {
+        blend: Some((add, add)),
+        ..opaque()
+    };
+    let ds = depth_test(&mut b, Some(CompareFn::Less), true);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    for target in [opaque(), blended] {
+        let bl = blend(&mut b, target);
+        let (t, v) = rgba8_target(&mut b, N);
+        let depth = texture(&mut b, Format::Depth32Float, (N, N), 1, 1, usage);
+        let dv = view(&mut b, &depth, Format::Depth32Float);
+        let clear = [0.2f32, 0.4, 0.6, 1.0].map(f32::to_bits);
+        let mut pass = color_pass::<B>(&v, LoadOp::Clear(clear));
+        pass.depth = Some(DepthAttachment {
+            view: &dv,
+            depth: Some(AspectOps {
+                load: LoadOp::Clear(1.0f32.to_bits()),
+                store: StoreOp::Store,
+                read_only: false,
+            }),
+            stencil: None,
+        });
+        b.begin_pass(&pass);
+        let streams = [Some(VertexBinding {
+            buffer: &covering,
+            offset: 0,
+        })];
+        let range = DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        };
+        let topology = Topology::TriangleList;
+        b.draw(&call(
+            &p, &bl, &ds, &rs, &vl, &streams, &vp, topology, range,
+        ));
+        b.end_pass();
+        let whole = extent(N, N, 1);
+        let texels = (N * N) as usize;
+        let colours = read_texture(&mut b, region(&t, 0, 0, 0, 0), whole, 4);
+        assert_eq!(colours, [51, 102, 153, 255].repeat(texels));
+        let depths = read_texture(&mut b, region(&depth, 0, 0, 0, 0), whole, 4);
+        assert_eq!(depths, 0.5f32.to_le_bytes().repeat(texels));
+    }
+    ok(&mut b);
+}
+
 /// A query never begun counts nothing: read back beside one that counted a draw, and written into a buffer, it is zero.
 pub fn a_query_never_begun_counts_nothing<B: Gpu>(mut b: B) {
     const N: u32 = 4;
@@ -19880,6 +19946,11 @@ macro_rules! tests {
         #[test]
         fn a_query_never_begun_counts_nothing() {
             $crate::a_query_never_begun_counts_nothing($value);
+        }
+
+        #[test]
+        fn a_draw_without_a_fragment_stage_leaves_its_colours() {
+            $crate::a_draw_without_a_fragment_stage_leaves_its_colours($value);
         }
 
         #[test]
