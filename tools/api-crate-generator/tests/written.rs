@@ -330,6 +330,10 @@ fn the_written_direct3d_crates_leave_nothing_out() {
     assert_eq!(offsets, BTreeSet::from(["320"]));
     // Only the recorders whose tests name the next object answered let a test name it.
     assert_eq!(apis.map(|api| of(api, "recorder/recorder.rs").contains("pub fn answer_next(")), [false, false, true, true]);
+    // Of the three objects D3D11CreateDeviceAndSwapChain makes, only the swap chain answers its description (GetDesc), so only
+    // its record holds it.
+    let kept: Vec<&str> = of("direct3d-11", "direct/serve.rs").lines().map(str::trim).filter(|line| line.ends_with(".push(Box::new(Recorded(value)));")).filter(|line| ["swap_chain_record", "device_record", "immediate_context_record"].iter().any(|record| line.starts_with(record))).collect();
+    assert_eq!(kept, ["swap_chain_record.push(Box::new(Recorded(value)));"]);
     // Only Direct3D 11's hostile objects lie in their equality, the lies its own tests tell.
     assert_eq!(apis.map(|api| of(api, "hostile/hostile.rs").contains("`PartialEq` answers equal always")), [false, false, true, false]);
     // VideoProcessorBlt's streams hold objects and are no plain data: the recorder logs how many it received.
