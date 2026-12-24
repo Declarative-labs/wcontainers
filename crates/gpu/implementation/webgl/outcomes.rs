@@ -5621,3 +5621,13 @@ fn a_blend_block_reaches_the_targets_the_context_has_and_no_other() {
     assert_eq!(shown, [(); TARGETS].map(|()| vec![255; 4]));
     assert_eq!(calls, Vec::<String>::new());
 }
+
+/// The library is taken from the folder named, whichever was opened before: one without the library gives none, though the
+/// system's is open, and the system's is still given after it.
+#[test]
+fn a_folder_without_the_egl_library_gives_none() {
+    let library = |folder: Option<&str>| crate::platform::library(folder.map(std::path::Path::new));
+    let empty = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
+    let opened = [None, Some(empty), None].map(|folder| library(folder).is_ok());
+    assert_eq!(opened, [true, false, true]);
+}
