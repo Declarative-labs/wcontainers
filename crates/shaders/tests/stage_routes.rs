@@ -3268,7 +3268,7 @@ fn domain_cull_distances_drop_the_tessellated_primitives_direct3d_drops() {
             streamed: false,
             ..Tessellate::of_lines(hs, "ds_line", None, &factors)
         });
-        let (points, indices) = tess::patch_bounds(64.0);
+        let (points, indices) = tess::PATCH_BOUND;
         let of = |each: u32| u64::from((factors.len() as u32 * each).div_ceil(64));
         let more = of(points) + of(indices / if lines { 2 } else { 1 });
         assert_eq!(ran.workgroups - alone.workgroups, more, "{hs}");
@@ -3281,7 +3281,7 @@ fn domain_cull_distances_drop_the_tessellated_primitives_direct3d_drops() {
             true => (2, Topology::LineList),
             false => (1, Topology::PointList),
         };
-        let per_patch = tess::patch_bounds(64.0).1 / vertices * vertices;
+        let per_patch = tess::PATCH_BOUND.1 / vertices * vertices;
         assert_eq!(
             ran.last,
             Some((topology, factors.len() as u32 * per_patch)),
@@ -4077,10 +4077,11 @@ fn tessellation_stages_refuse_what_direct3d_refuses() {
     let hull = program("hs_line_integer_line.dxbc", &plain);
     // A domain shader of another domain than its hull shader's: Direct3D refuses the pair.
     let tri = program("ds_tri.dxbc", &plain);
-    assert_eq!(
-        Stages::tessellated(&mut b, &vs, &hull, &tri).map(|_| ()),
-        Err(StageError::Declaration)
-    );
+    let gs = program("gs_tess_line.dxbc", &plain);
+    for gs in [None, Some(&gs)] {
+        let made = Stages::tessellated_with(&mut b, &vs, &hull, &tri, gs, None);
+        assert_eq!(made.map(|_| ()), Err(StageError::Declaration));
+    }
     // Stream output from a domain shader writing cull distances, with no geometry shader.
     let culling = program("ds_line_cull.dxbc", &plain);
     let so = declaration();
@@ -4155,7 +4156,7 @@ fn a_tessellated_draw_alone_draws_the_tessellators_indices_indirectly() {
     // The most indices four patches of the hull shader's largest factor, 64, can make, from the buffer's start;
     // and the domain program's patches and points whole: the patches' header, whose first word is a patch's
     // words, then the patches, and four words for each point there can be.
-    let (points, indices) = tess::patch_bounds(64.0);
+    let (points, indices) = tess::PATCH_BOUND;
     assert_eq!((last.count, last.index_offset), (4 * indices, Some(0)));
     let patches = &tessellated.patches;
     let words = read(&mut b, &patches.buffer, 4)[0];
@@ -4867,6 +4868,43 @@ fn a_hull_shaders_partitioning_is_the_tessellators() {
         assert_eq!(filled[STREAM_BUFFERS + 1], segments, "{hs}");
         assert_eq!(filled[0], 16 * 2 * segments, "{hs}");
     }
+}
+
+/// A geometry shader reads the clip and cull distances its domain shader writes, of every point its patches can make: a
+/// domain shader writing cull distances runs for that stage, not for the cull route.
+#[test]
+fn a_geometry_stage_reads_its_domain_stages_distances() {
+    let ran = tessellate(&Tessellate::of_lines(
+        "hs_line_integer_line",
+        "ds_line_measured",
+        Some("gs_line_measured"),
+        &[[64, 64]; 2],
+    ));
+    // The last line of the second patch, each point's distances as `ds_line_measured` works them out.
+    let last = isolines(1, [64, 64], true).split_off(63 * 64);
+    let want: Vec<Vec<Streamed>> = last
+        .into_iter()
+        .map(|line| {
+            let measured = line.iter().map(|s| {
+                let [u, v, _] = s.location;
+                Streamed {
+                    location: [u + 3.0, v + 5.0, u * 2.0 - 9.0],
+                    ..*s
+                }
+            });
+            measured.collect()
+        })
+        .collect();
+    let (words, filled) = ran.streamed.expect("stream output");
+    compare_streamed("distances", &want, &words, &filled);
+    assert_eq!(
+        ran.paths,
+        [
+            SlowPath::GeometryAsCompute,
+            SlowPath::StreamOutAsCompute,
+            SlowPath::TessellationAsCompute
+        ]
+    );
 }
 
 /// A patch of fewer control points than the hull shader takes gives it none it can run on.

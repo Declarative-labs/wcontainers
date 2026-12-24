@@ -21,8 +21,6 @@ pub struct Tessellation {
     pub partitioning: u8,
     /// Points (0), lines (1), clockwise (2) or counter-clockwise (3) triangles.
     pub output: u8,
-    /// The largest factor the hull shader declares; every factor it writes is clamped to it.
-    pub max_factor: f32,
 }
 
 /// The tessellator program and its output buffers, grown as draws need.
@@ -107,7 +105,7 @@ impl<B: Gpu> Tessellator<B> {
             return Err(StageError::Declaration);
         }
         let [counts_bytes, points_bytes, indices_bytes] =
-            buffer_bytes(patches.max(1), tess::patch_bounds(t.max_factor));
+            buffer_bytes(patches.max(1), tess::PATCH_BOUND);
         let usage = BufferUsage::STORAGE.union(BufferUsage::COPY_SRC);
         grow(
             backend,

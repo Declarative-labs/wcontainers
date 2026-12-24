@@ -274,7 +274,6 @@ pub enum StageExtras {
         partitioning: u8,
         /// Point (0), line (1), clockwise (2) or counter-clockwise (3) triangle output.
         output_primitive: u8,
-        max_tess_factor: u32,
         /// Locations written per output control point, and locations of patch constants: what the
         /// stage helper's record of a patch holds.
         point_locations: u8,

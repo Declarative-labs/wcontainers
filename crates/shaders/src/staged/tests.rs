@@ -389,7 +389,6 @@ fn a_hull_program_reflects_its_inputs_and_its_patches() {
             domain: 1,
             partitioning: 3,
             output_primitive: 1,
-            max_tess_factor: 64,
             point_locations: 4,
             constant_locations: 4,
         }

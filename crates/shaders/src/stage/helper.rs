@@ -859,7 +859,6 @@ impl<B: Gpu> Stages<B> {
             domain: hull_domain,
             partitioning,
             output_primitive,
-            max_tess_factor,
             point_locations,
             constant_locations,
         } = hull.reflection.extras
@@ -954,7 +953,6 @@ impl<B: Gpu> Stages<B> {
                     domain: hull_domain,
                     partitioning,
                     output: output_primitive,
-                    max_factor: max_tess_factor as f32,
                 },
                 input_points: input_control_points.into(),
                 patch_words,
@@ -1282,9 +1280,9 @@ impl<B: Gpu> Stages<B> {
             .ok_or(GpuError::OutOfMemory)?;
         let listed = match (&self.hull, &self.domain) {
             (Some(h), Some(_)) => {
-                let bounds = tess::patch_bounds(h.tessellation.max_factor);
                 let vertices = tess::output_vertices(h.tessellation.output);
-                let (points, listed) = tessellated_bounds(patch_total, bounds, vertices)?;
+                let (points, listed) =
+                    tessellated_bounds(patch_total, tess::PATCH_BOUND, vertices)?;
                 Some((points, listed, vertices))
             }
             _ => None,
@@ -1567,7 +1565,6 @@ impl<B: Gpu> Stages<B> {
                 primitives,
                 rotate,
             )?;
-            let (_, per_indices) = tess::patch_bounds(h.tessellation.max_factor);
             let (arguments, points, indices) = h.tessellator.owned();
             last = Some(FinalDraw {
                 buffer: indices.buffer.clone(),
@@ -1577,7 +1574,7 @@ impl<B: Gpu> Stages<B> {
                     1 => Topology::LineList,
                     _ => Topology::TriangleList,
                 },
-                count: patch_total.saturating_mul(per_indices),
+                count: patch_total.saturating_mul(tess::PATCH_BOUND.1),
                 tessellated: Some(TessellatedDraw {
                     arguments: arguments.buffer.clone(),
                     patches: BufferRange {
@@ -2214,7 +2211,7 @@ pub(super) fn cull_layout(
 
 /// The most points (a whole number of workgroups) and primitives of `vertices` vertices each the
 /// tessellator makes of `patches` patches, each of at most `per_points` points and `per_indices`
-/// indices ([`tess::patch_bounds`]).
+/// indices ([`tess::PATCH_BOUND`]).
 pub(super) fn tessellated_bounds(
     patches: u32,
     (per_points, per_indices): (u32, u32),

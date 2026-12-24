@@ -396,7 +396,6 @@ fn tessellator_matches_direct3d() {
                         domain,
                         partitioning: partitioning as u8,
                         output,
-                        max_factor: 64.0,
                     },
                     format!("hs_{name}_{mode}_{out}"),
                     format!("ds_{name}"),
@@ -415,7 +414,7 @@ fn tessellator_matches_direct3d() {
                 1 => 2,
                 _ => 3,
             };
-            let bound = PATCHES * tess::patch_bounds(t.max_factor).1 as usize;
+            let bound = PATCHES * tess::PATCH_BOUND.1 as usize;
             let streamed = ours(&mut backend, &mut tessellator, t, &factors, 0);
             // Turned for another provoking vertex (`Stages::provoking`): the last vertex leading
             // (1) or the first trailing (2), each triangle's winding kept and each line reversed.
@@ -1425,7 +1424,7 @@ fn stream_output_after_the_domain_stage_matches_direct3d() {
             let mut rng = fastrand::Rng::with_seed(seed * 1000 + i as u64);
             let factors = factors(&mut rng);
             // A geometry shader makes at most twice the primitives.
-            let bound = 2 * PATCHES * tess::patch_bounds(64.0).1 as usize;
+            let bound = 2 * PATCHES * tess::PATCH_BOUND.1 as usize;
             let (reference, written) = direct3d(&gpu, hs, ds, *gs, *points, bound, &factors);
             let reference = &reference[..written as usize * per];
             for route in Route::BOTH {
@@ -1499,7 +1498,7 @@ fn hulls_giving_no_control_points_stream_as_direct3d_does() {
     for seed in seed..seed + seeds {
         let mut rng = fastrand::Rng::with_seed(seed);
         let factors = factors(&mut rng);
-        let bound = PATCHES * tess::patch_bounds(64.0).1 as usize;
+        let bound = PATCHES * tess::PATCH_BOUND.1 as usize;
         let (reference, written) = direct3d(&gpu, hs, ds, None, 1, bound, &factors);
         eprintln!("seed {seed}: direct3d streamed {written} primitives");
         let reference = &reference[..written as usize * 3];
@@ -1587,7 +1586,7 @@ fn hull_and_domain_programs_from_a_module_stream_as_direct3d_does() {
             }
         }
     }
-    let bound = 2 * PATCHES * tess::patch_bounds(64.0).1 as usize;
+    let bound = 2 * PATCHES * tess::PATCH_BOUND.1 as usize;
     let mut failures = Vec::new();
     let mut compared = 0;
     for seed in seed..seed + seeds {
@@ -1672,7 +1671,7 @@ fn stage_values_hold_wherever_the_data_ring_wraps() {
     let seeds: u64 = std::env::var("WCONTAINERS_TESSELLATION_CASES")
         .map(|s| s.parse().unwrap())
         .unwrap_or(4);
-    let bound = 2 * PATCHES * tess::patch_bounds(64.0).1 as usize;
+    let bound = 2 * PATCHES * tess::PATCH_BOUND.1 as usize;
     let mut failures = Vec::new();
     let mut compared = 0;
     let cases = (first..first + seeds).flat_map(|seed| {

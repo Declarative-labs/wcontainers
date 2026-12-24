@@ -182,7 +182,7 @@ fn domain_invocations_past_the_point_total_write_no_point() {
     let h = stages.hull.as_ref().unwrap();
     let (counts, _, _) = h.tessellator.owned();
     let (counts_buffer, counts_size) = (counts.buffer.clone(), counts.size);
-    let (per_points, _) = tess::patch_bounds(h.tessellation.max_factor);
+    let (per_points, _) = tess::PATCH_BOUND;
     let d = stages.domain.as_ref().unwrap();
     let (record_words, records) = (d.words, d.records.as_ref().unwrap());
     let (records_buffer, records_size) = (records.buffer.clone(), records.size);
@@ -828,7 +828,6 @@ fn the_tessellator_refuses_declarations_past_its_numbering() {
         domain,
         partitioning,
         output,
-        max_factor: 1.0,
     };
     let mut run = |b: &mut WebGpu, d: Tessellation| {
         let range = BufferRange {
@@ -866,30 +865,21 @@ fn tessellated(
     points: u32,
     indices: u32,
 ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
-    tessellated_under(domain, 0, factor.to_bits(), factor, n, points, indices)
+    tessellated_under(domain, 0, factor.to_bits(), n, points, indices)
 }
 
 /// As [`tessellated`], of `partitioning` ([`Tessellation`]'s codes), every factor the float of
-/// `factor_bits`, under the declared largest factor `max_factor`.
+/// `factor_bits`.
 fn tessellated_under(
     domain: u8,
     partitioning: u8,
     factor_bits: u32,
-    max_factor: f32,
     n: u32,
     points: u32,
     indices: u32,
 ) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
     let factors = [factor_bits; tess::FACTOR_WORDS as usize];
-    tessellated_with(
-        domain,
-        partitioning,
-        factors,
-        max_factor,
-        n,
-        points,
-        indices,
-    )
+    tessellated_with(domain, partitioning, factors, n, points, indices)
 }
 
 /// As [`tessellated_under`], each patch's factor words `factors` (a triangle's edges in words 0 to
@@ -898,7 +888,6 @@ fn tessellated_with(
     domain: u8,
     partitioning: u8,
     factors: [u32; tess::FACTOR_WORDS as usize],
-    max_factor: f32,
     n: u32,
     points: u32,
     indices: u32,
@@ -907,7 +896,6 @@ fn tessellated_with(
         domain,
         partitioning,
         output: 2,
-        max_factor,
     };
     tessellated_as(&declared, factors, n, points, indices)
 }
@@ -1015,6 +1003,7 @@ fn the_tessellator_makes_each_patch_of_more_than_one_workgroup() {
 fn the_tessellator_holds_two_quads_at_the_largest_factor() {
     const POINTS: u32 = 65 * 65;
     const INDICES: u32 = 3 * 2 * 64 * 64;
+    assert_eq!(tess::PATCH_BOUND, (POINTS, INDICES));
     let made = tessellated(1, 64.0, 2, 2 * POINTS, 2 * INDICES);
     assert_eq!(made.0[0], 2 * INDICES, "indices drawn");
     assert_eq!(
@@ -1033,7 +1022,7 @@ fn the_tessellator_holds_two_quads_at_the_largest_factor() {
 #[test]
 fn a_nan_factor_culls_its_patch_whatever_its_fraction() {
     for nan in [0x7fc0_0000, 0x7f80_0001] {
-        let made = tessellated_under(0, 0, nan, 64.0, 2, 3, 3);
+        let made = tessellated_under(0, 0, nan, 2, 3, 3);
         assert_eq!(made.0[0], 0, "indices drawn for {nan:#x}");
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
@@ -1059,7 +1048,7 @@ fn integer_partitioning_rounds_a_factor_up() {
 /// of a quad at 4: 5 * 5 = 25 points and 2 * 4 * 4 = 32 triangles, 96 indices.
 #[test]
 fn fractional_even_partitioning_takes_a_factor_up_to_an_even_count() {
-    let made = tessellated_under(1, 3, 3f32.to_bits(), 64.0, 1, 25, 96);
+    let made = tessellated_under(1, 3, 3f32.to_bits(), 1, 25, 96);
     assert_eq!(made.0[0], 96, "indices drawn");
     assert_eq!(made.0[tess::POINT_TOTAL as usize], 25, "points made");
 }
@@ -1089,7 +1078,7 @@ fn grid_bits(at: &[u32]) -> Vec<(u32, u32)> {
 /// at 3.0 everywhere is the grid of 0, 3/8, 1/2, 5/8 and 1 on both axes.
 #[test]
 fn fractional_even_partitioning_places_points_between_the_even_counts() {
-    let made = tessellated_under(1, 3, 3f32.to_bits(), 64.0, 1, 25, 96);
+    let made = tessellated_under(1, 3, 3f32.to_bits(), 1, 25, 96);
     let want = grid_bits(&[0, 0x6000, 0x8000, 0xa000, 0x10000]);
     assert_eq!(point_bits(&made, 25), want, "the points of a quad at 3.0");
 }
@@ -1100,7 +1089,7 @@ fn fractional_even_partitioning_places_points_between_the_even_counts() {
 /// 2^-16, each measured from its nearer end) on both axes: 16 points, 3 by 3 squares, 54 indices.
 #[test]
 fn fractional_odd_partitioning_places_points_between_the_odd_counts() {
-    let made = tessellated_under(1, 2, 2f32.to_bits(), 64.0, 1, 16, 54);
+    let made = tessellated_under(1, 2, 2f32.to_bits(), 1, 16, 54);
     assert_eq!(made.0[0], 54, "indices drawn");
     assert_eq!(made.0[tess::POINT_TOTAL as usize], 16, "points made");
     let want = grid_bits(&[0, 0x2aab, 0x10000 - 0x2aab, 0x10000]);
@@ -1123,7 +1112,7 @@ fn integer_partitioning_places_points_evenly() {
 /// everywhere is the quad at 2, the grid of 0, 1/2 and 1 on both axes, 9 points and 8 triangles.
 #[test]
 fn fractional_even_partitioning_takes_a_factor_below_two_as_two() {
-    let made = tessellated_under(1, 3, 1.5f32.to_bits(), 64.0, 1, 9, 24);
+    let made = tessellated_under(1, 3, 1.5f32.to_bits(), 1, 9, 24);
     assert_eq!(made.0[0], 24, "indices drawn");
     assert_eq!(made.0[tess::POINT_TOTAL as usize], 9, "points made");
     let want = grid_bits(&[0, 0x8000, 0x10000]);
@@ -1138,7 +1127,7 @@ fn a_nan_inner_factor_takes_the_lower_bound() {
     for nan in [0x7fc0_0000, 0x7f80_0001] {
         let three = 3f32.to_bits();
         let factors = [three, three, three, 0, nan, 0, 0, 0];
-        let made = tessellated_with(0, 0, factors, 64.0, 1, 10, 27);
+        let made = tessellated_with(0, 0, factors, 1, 10, 27);
         assert_eq!(made.0[0], 27, "indices drawn for {nan:#x}");
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
@@ -1156,7 +1145,7 @@ fn a_nan_inner_factor_takes_fractional_evens_lower_bound() {
     for nan in [0x7fc0_0000, 0x7f80_0001] {
         let two = 2f32.to_bits();
         let factors = [two, two, two, two, nan, nan, 0, 0];
-        let made = tessellated_with(1, 3, factors, 64.0, 1, 9, 24);
+        let made = tessellated_with(1, 3, factors, 1, 9, 24);
         assert_eq!(made.0[0], 24, "indices drawn for {nan:#x}");
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
@@ -1175,7 +1164,7 @@ fn a_factor_past_the_largest_takes_the_largest() {
     const POINTS: u32 = 65 * 65;
     const INDICES: u32 = 3 * 2 * 64 * 64;
     for big in [1000f32.to_bits(), f32::INFINITY.to_bits()] {
-        let made = tessellated_under(1, 0, big, 64.0, 1, POINTS, INDICES);
+        let made = tessellated_under(1, 0, big, 1, POINTS, INDICES);
         assert_eq!(made.0[0], INDICES, "indices drawn for {big:#x}");
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
@@ -1192,7 +1181,7 @@ fn a_factor_past_the_largest_takes_the_largest() {
 fn fractional_odd_partitioning_takes_a_factor_past_63_as_63() {
     const POINTS: u32 = 64 * 64;
     const INDICES: u32 = 3 * 2 * 63 * 63;
-    let made = tessellated_under(1, 2, 64f32.to_bits(), 64.0, 1, POINTS, INDICES);
+    let made = tessellated_under(1, 2, 64f32.to_bits(), 1, POINTS, INDICES);
     assert_eq!(made.0[0], INDICES, "indices drawn");
     assert_eq!(made.0[tess::POINT_TOTAL as usize], POINTS, "points made");
 }
@@ -1203,7 +1192,7 @@ fn fractional_odd_partitioning_takes_a_factor_past_63_as_63() {
 fn a_factor_below_the_least_takes_the_least() {
     let one = 1f32.to_bits();
     let factors = [one, one, one, 0, 0.5f32.to_bits(), 0, 0, 0];
-    let made = tessellated_with(0, 2, factors, 64.0, 1, 3, 3);
+    let made = tessellated_with(0, 2, factors, 1, 3, 3);
     assert_eq!(made.0[0], 3, "indices drawn");
     assert_eq!(made.0[tess::POINT_TOTAL as usize], 3, "points made");
 }
@@ -1242,15 +1231,7 @@ fn fractional_odd_raises_a_quads_inner_factor_past_one_once_an_edge_is() {
     let three = 3f32.to_bits();
     for inner in [0.5f32, 1.0] {
         let i = inner.to_bits();
-        let made = tessellated_with(
-            1,
-            2,
-            [three, three, three, three, i, i, 0, 0],
-            64.0,
-            1,
-            16,
-            0,
-        );
+        let made = tessellated_with(1, 2, [three, three, three, three, i, i, 0, 0], 1, 16, 0);
         assert_eq!(made.0[tess::POINT_TOTAL as usize], 16, "points at {inner}");
         let corners = [(0, 0), (0x10000, 0), (0, 0x10000), (0x10000, 0x10000)];
         assert_eq!(
@@ -1272,7 +1253,6 @@ fn fractional_odd_raises_a_triangles_inner_factor_past_one_once_an_edge_is() {
             0,
             2,
             [three, three, three, 0, inner.to_bits(), 0, 0, 0],
-            64.0,
             1,
             12,
             0,
@@ -1299,7 +1279,7 @@ fn fractional_odd_raises_the_inner_factors_for_any_one_edge_past_one() {
         for e in 0..4 {
             let mut factors = [one, one, one, one, half, half, 0, 0];
             factors[e] = past.to_bits();
-            let made = tessellated_with(1, 2, factors, 64.0, 1, 10, 0);
+            let made = tessellated_with(1, 2, factors, 1, 10, 0);
             assert_eq!(
                 made.0[tess::POINT_TOTAL as usize],
                 10,
@@ -1315,7 +1295,7 @@ fn fractional_odd_raises_the_inner_factors_for_any_one_edge_past_one() {
         for e in 0..3 {
             let mut factors = [one, one, one, 0, half, 0, 0, 0];
             factors[e] = past.to_bits();
-            let made = tessellated_with(0, 2, factors, 64.0, 1, 8, 0);
+            let made = tessellated_with(0, 2, factors, 1, 8, 0);
             assert_eq!(
                 made.0[tess::POINT_TOTAL as usize],
                 8,
@@ -1354,7 +1334,6 @@ fn fractional_odd_raises_the_other_inner_factor_for_one_just_past_one() {
             1,
             2,
             [one, one, one, one, inner[0], inner[1], 0, 0],
-            64.0,
             1,
             8,
             0,
@@ -1390,7 +1369,7 @@ fn a_quad_at_one_is_two_triangles_over_its_corners() {
     ];
     want.sort_unstable();
     for (partitioning, factors) in cases {
-        let made = tessellated_with(1, partitioning, factors, 64.0, 1, 4, 6);
+        let made = tessellated_with(1, partitioning, factors, 1, 4, 6);
         let case = format!("partitioning {partitioning}, {factors:x?}");
         assert_eq!(made.0[0], 6, "indices drawn, {case}");
         assert_eq!(made.0[tess::POINT_TOTAL as usize], 4, "points made, {case}");
@@ -1439,7 +1418,6 @@ fn fractional_odd_raises_one_inner_factor_past_one_for_the_other() {
             1,
             2,
             [one, one, one, one, inner[0], inner[1], 0, 0],
-            64.0,
             1,
             8,
             0,
@@ -1467,7 +1445,7 @@ fn integer_partitioning_takes_a_quads_inner_factor_of_one_as_even() {
     let (two, three) = (2f32.to_bits(), 3f32.to_bits());
     for inner in [1f32, 0.5] {
         let i = inner.to_bits();
-        let made = tessellated_with(1, 0, [two, two, two, two, i, i, 0, 0], 64.0, 1, 9, 24);
+        let made = tessellated_with(1, 0, [two, two, two, two, i, i, 0, 0], 1, 9, 24);
         assert_eq!(made.0[0], 24, "indices drawn, edges 2, inner {inner}");
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
@@ -1480,15 +1458,7 @@ fn integer_partitioning_takes_a_quads_inner_factor_of_one_as_even() {
             want,
             "the points, edges 2, inner {inner}"
         );
-        let made = tessellated_with(
-            1,
-            0,
-            [three, three, three, three, i, i, 0, 0],
-            64.0,
-            1,
-            13,
-            36,
-        );
+        let made = tessellated_with(1, 0, [three, three, three, three, i, i, 0, 0], 1, 13, 36);
         assert_eq!(made.0[0], 36, "indices drawn, edges 3, inner {inner}");
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
@@ -1528,7 +1498,7 @@ fn a_quad_with_one_factor_past_one_is_not_two_triangles() {
             want.push(middles[at]);
         }
         let (points, indices) = (want.len() as u32, 3 * (want.len() as u32 - 1));
-        let made = tessellated_with(1, 0, factors, 64.0, 1, points, indices);
+        let made = tessellated_with(1, 0, factors, 1, points, indices);
         assert_eq!(made.0[0], indices, "indices drawn, factor {at} at 2");
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
@@ -1553,7 +1523,7 @@ fn a_triangle_with_one_factor_past_one_is_not_one_triangle() {
     for (at, points, indices) in [(4, 4, 9), (0, 5, 12), (1, 5, 12), (2, 5, 12)] {
         let mut factors = [one, one, one, 0, one, 0, 0, 0];
         factors[at] = two;
-        let made = tessellated_with(0, 0, factors, 64.0, 1, points, indices);
+        let made = tessellated_with(0, 0, factors, 1, points, indices);
         assert_eq!(made.0[0], indices, "indices drawn, factor {at} at 2");
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
@@ -1575,7 +1545,6 @@ fn isolines(
         domain: 2,
         partitioning: 0,
         output: 1,
-        max_factor: 64.0,
     };
     let factors = [density.to_bits(), detail.to_bits(), 0, 0, 0, 0, 0, 0];
     tessellated_as(&declared, factors, 1, points, indices)
@@ -1703,45 +1672,13 @@ fn a_vertex_program_is_exactly_one_vertex_entry_point() {
     }
 }
 
-/// A patch's bound is a square grid of n points a side, n the most segments any partitioning makes
-/// of a factor up to the largest one asked, plus one: the factor rounded up, one more to reach the
-/// next odd or even count (a factor below 1, or NaN for the largest, taken as 1 or 64), and at
-/// most 64 segments (64 is even and 63 the largest odd count); two triangles, 6 indices, a point.
+/// Fractional even partitioning takes a factor of 2.25 up to 4 segments, so a quad at 2.25 everywhere has the counts of
+/// one at 4, 5 * 5 = 25 points and 32 triangles, 96 indices, and a triangle three rings, of 12 and 6 points around the
+/// centre, 19 points and 18 + 6 triangles, 72 indices.
 #[test]
-fn a_patchs_bound_is_the_grid_of_its_most_segments() {
-    for (max_factor, n) in [
-        (0.5f32, 3u32),
-        (1.0, 3),
-        (1.25, 4),
-        (2.0, 4),
-        (2.25, 5),
-        (2.5, 5),
-        (3.0, 5),
-        (62.5, 65),
-        (63.0, 65),
-        (64.0, 65),
-        (1000.0, 65),
-        (f32::NAN, 65),
-    ] {
-        assert_eq!(
-            tess::patch_bounds(max_factor),
-            (n * n, 6 * n * n),
-            "max factor {max_factor}"
-        );
-    }
-}
-
-/// A patch whose largest factor is not whole fits the bound of that factor: under fractional even
-/// partitioning a factor of 2.25 is taken up to 4 segments, so a quad at 2.25 everywhere is the grid
-/// of a quad at 4, 5 * 5 = 25 points and 32 triangles, 96 indices, and a triangle its three rings of
-/// 12 and 6 points around the centre, 19 points and 18 + 6 triangles, 72 indices, both within the
-/// bound of 2.25 (25 points), each read from buffers the bound sizes.
-#[test]
-fn a_patch_at_a_largest_factor_between_whole_numbers_fits_its_bound() {
-    let f = 2.25f32;
-    assert_eq!(tess::patch_bounds(f).0, 25, "the bound at {f}");
+fn a_factor_past_an_even_count_makes_the_next_ones_rings() {
     for (domain, points, indices) in [(1, 25, 96), (0, 19, 72)] {
-        let made = tessellated_under(domain, 3, f.to_bits(), f, 1, points, indices);
+        let made = tessellated_under(domain, 3, 2.25f32.to_bits(), 1, points, indices);
         assert_eq!(made.0[0], indices, "indices drawn, domain {domain}");
         assert_eq!(
             made.0[tess::POINT_TOTAL as usize],
@@ -1758,7 +1695,6 @@ fn drawn_as(domain: u8, partitioning: u8, output: u8, factors: [u32; 8], n: u32)
         domain,
         partitioning,
         output,
-        max_factor: 64.0,
     };
     let made = tessellated_as(&declared, factors, 1, 64, n);
     assert_eq!(made.0[0], n, "indices drawn");

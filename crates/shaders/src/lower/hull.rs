@@ -696,7 +696,6 @@ impl HullPass<'_> {
             domain: t.domain,
             partitioning: t.partitioning,
             output_primitive: t.output,
-            max_tess_factor: tess::MAX_FACTOR as u32,
             point_locations: point_outputs.len() as u8,
             constant_locations: constant_outputs.len() as u8,
         })

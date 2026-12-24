@@ -1191,7 +1191,6 @@ fn hull_and_domain_shaders_declare_what_they_are() {
                             domain,
                             partitioning,
                             output_primitive: output,
-                            max_tess_factor: 64,
                             point_locations: 1,
                             constant_locations: 0,
                         },

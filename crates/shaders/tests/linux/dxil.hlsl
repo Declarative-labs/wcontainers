@@ -619,3 +619,24 @@ void gs_line_moved(line MovedPoint l[2], uint run : SV_GSInstanceID, inout LineS
         MovedPoint o = l[i]; o.location += moves.xyz; o.primitive = 2 * o.primitive + run; stream.Append(o);
     }
 }
+
+// Isoline points with two clip distances and a cull distance, and a geometry program that passes on, as the location,
+// the distances it reads of the last line of segments of patch 1 (of a detail of 64) alone.
+struct MeasuredPoint {
+    float4 pos : SV_Position; float3 location : DOMAIN; uint primitive : PRIMITIVE;
+    float2 clip : SV_ClipDistance0; float cull : SV_CullDistance0;
+};
+[domain("isoline")]
+MeasuredPoint ds_line_measured(LineFactors f, float2 uv : SV_DomainLocation, uint p : SV_PrimitiveID,
+                               const OutputPatch<LinePoint, 1> c) {
+    MeasuredPoint o; o.pos = float4(uv, 0, 1); o.location = float3(uv, 0); o.primitive = p;
+    o.clip = uv + float2(3, 5); o.cull = uv.x * 2 - 9; return o;
+}
+[maxvertexcount(2)]
+void gs_line_measured(line MeasuredPoint l[2], inout LineStream<MovedPoint> stream) {
+    if (l[0].primitive != 1 || l[0].location.y < 63.0 / 64.0) return;
+    for (uint i = 0; i < 2; i++) {
+        MovedPoint o; o.pos = l[i].pos; o.location = float3(l[i].clip, l[i].cull); o.primitive = l[i].primitive;
+        stream.Append(o);
+    }
+}

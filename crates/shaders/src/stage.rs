@@ -1294,13 +1294,9 @@ pub mod tess {
     pub const INDEX_HEADER: u32 = 4;
     /// Words of a record's tessellation factors: outer 0 to 3 and inner 0 and 1, in two slots.
     pub const FACTOR_WORDS: u32 = 8;
-    /// Direct3D's largest tessellation factor (`D3D11_TESSELLATOR_MAX_TESSELLATION_FACTOR`).
-    pub const MAX_FACTOR: f32 = 64.0;
-    /// Points along an edge past the factor rounded up: a segment more to reach the next odd or even
-    /// count, and the closing point.
-    const EDGE_POINTS_PAST_FACTOR: u32 = 2;
-    /// Indices of two triangles, the most a point adds.
-    const INDICES_PER_POINT: u32 = 6;
+    /// The most points and indices one patch makes: a quad at Direct3D's largest tessellation factor
+    /// (`D3D11_TESSELLATOR_MAX_TESSELLATION_FACTOR`, 64), a grid of 64 by 64 squares of two triangles.
+    pub const PATCH_BOUND: (u32, u32) = (65 * 65, 64 * 64 * 6);
     /// The hull shader's output primitive codes ([`wcontainers_gpu::reflect::StageExtras::Hull`]): points and
     /// lines; the others are triangles.
     pub const OUTPUT_POINT: u8 = 0;
@@ -1313,21 +1309,6 @@ pub mod tess {
             OUTPUT_LINE => 2,
             _ => super::TRIANGLE_VERTICES,
         }
-    }
-
-    /// The most points and indices one patch can make with factors up to `max_factor`, for sizing
-    /// the tessellator's output: at most `n` points along any edge, where `n` is the factor rounded up
-    /// to the next odd or even number of segments plus one.
-    pub fn patch_bounds(max_factor: f32) -> (u32, u32) {
-        let f = if max_factor.is_nan() {
-            MAX_FACTOR
-        } else {
-            max_factor.clamp(1.0, MAX_FACTOR)
-        };
-        // At the largest factor, which is even, no segment is added.
-        let most = MAX_FACTOR as u32 + EDGE_POINTS_PAST_FACTOR - 1;
-        let n = (f.ceil() as u32 + EDGE_POINTS_PAST_FACTOR).min(most);
-        (n * n, INDICES_PER_POINT * n * n)
     }
 }
 
