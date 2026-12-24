@@ -3361,8 +3361,17 @@ const SAMPLES_OF: &str = "
 }
 ";
 
-/// A four-sample `rgba8unorm` target of n by n, or none where the back end has no such texture.
+/// A four-sample `rgba8unorm` target of n by n that programs may read, or none where the back end has no such texture.
 fn four_sample_target<B: Gpu>(b: &mut B, n: u32) -> Option<(B::Texture, B::TextureView)> {
+    four_sample_target_of(b, n, TextureUsage::RENDER | TextureUsage::SAMPLE)
+}
+
+/// A four-sample `rgba8unorm` target of n by n made for `usage`, or none where the back end has no such texture.
+fn four_sample_target_of<B: Gpu>(
+    b: &mut B,
+    n: u32,
+    usage: TextureUsage,
+) -> Option<(B::Texture, B::TextureView)> {
     if !b.caps().formats.takes_samples(Format::Rgba8Unorm, 4) {
         return None;
     }
@@ -3375,7 +3384,7 @@ fn four_sample_target<B: Gpu>(b: &mut B, n: u32) -> Option<(B::Texture, B::Textu
             depth_or_layers: 1,
             mip_levels: 1,
             samples: 4,
-            usage: TextureUsage::RENDER | TextureUsage::SAMPLE,
+            usage,
             cube: false,
             reinterpret: false,
         })
@@ -3540,10 +3549,10 @@ pub fn multisampled_targets_cover_their_samples_and_resolve<B: Gpu>(mut b: B) {
 /// 188 and 225; alpha is linear in both). The bytes follow the format named, not the destination's,
 /// so an `rgba8unorm` and an `rgba8unorm-srgb` destination hold the same. Where a back end averages
 /// the stored values instead it counts `ResolveInStoredFormat`, and the stored averages are what it
-/// must give.
+/// must give. The source is made to be drawn into alone: a resolve is no use of its own.
 pub fn resolves_average_in_the_format_named<B: Gpu>(mut b: B) {
     const N: u32 = 4;
-    let Some((ms, msv)) = four_sample_target(&mut b, N) else {
+    let Some((ms, msv)) = four_sample_target_of(&mut b, N, TextureUsage::RENDER) else {
         return;
     };
     let uses = FormatUse::RENDER | FormatUse::COPY_OUT | FormatUse::RESOLVE;
@@ -4091,7 +4100,8 @@ pub fn the_occlusion_counter_counts_every_sample_that_passes<B: Gpu>(mut b: B) {
 /// of a single-sampled 20 by 12 one, each counted alone (37 x 9, 17 x 21, 37 x 21 x 4 samples,
 /// 37 x 21, and 17 x 9). Then, on the four-sample target, a draw whose counting program writes alpha
 /// 0 with alpha to coverage, which covers no sample (Direct3D 11 and Vulkan: alpha 0 gives an empty
-/// coverage mask), counts 0, and the same draw without it counts every sample.
+/// coverage mask), counts 0, the same draw without it counts every sample, and so do the two drawn in one query, in
+/// either order.
 pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut b: B) {
     const COUNTED: &str = "
     @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
@@ -4131,18 +4141,21 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
     })];
     let mut passes = PassTracker::default();
     let mut counter = OcclusionCounter::default();
-    // (target width, height, samples, counted width, height, counting program, alpha to coverage,
+    // (target width, height, samples, counted width, height, counting program, alpha to coverage of each draw,
     // count)
+    let (with, without): (&[bool], &[bool]) = (&[true], &[false]);
     let cases = [
-        (40, 12, 1, 37, 9, &counting, false, 37 * 9),
-        (20, 24, 1, 17, 21, &counting, false, 17 * 21),
-        (40, 24, 4, 37, 21, &counting, false, 37 * 21 * 4),
-        (40, 24, 1, 37, 21, &counting, false, 37 * 21),
-        (20, 12, 1, 17, 9, &counting, false, 17 * 9),
-        (40, 24, 4, 37, 21, &transparent, true, 0),
-        (40, 24, 4, 37, 21, &transparent, false, 37 * 21 * 4),
+        (40, 12, 1, 37, 9, &counting, without, 37 * 9),
+        (20, 24, 1, 17, 21, &counting, without, 17 * 21),
+        (40, 24, 4, 37, 21, &counting, without, 37 * 21 * 4),
+        (40, 24, 1, 37, 21, &counting, without, 37 * 21),
+        (20, 12, 1, 17, 9, &counting, without, 17 * 9),
+        (40, 24, 4, 37, 21, &transparent, with, 0),
+        (40, 24, 4, 37, 21, &transparent, without, 37 * 21 * 4),
+        (40, 24, 4, 37, 21, &transparent, &[true, false], 37 * 21 * 4),
+        (40, 24, 4, 37, 21, &transparent, &[false, true], 37 * 21 * 4),
     ];
-    for (width, height, samples, w, h, program, coverage, want) in cases {
+    for (width, height, samples, w, h, program, draws, want) in cases {
         let texture = b
             .create_texture(&TextureDesc {
                 dimension: TextureDimension::D2,
@@ -4189,30 +4202,32 @@ pub fn the_occlusion_counter_uses_a_target_of_each_size_and_coverage<B: Gpu>(mut
             ..viewport(width, height)[0]
         }];
         counter.begin(&mut b, &mut passes).expect("begin");
-        let c = call(
-            &p,
-            if coverage { &covering } else { &bl },
-            &ds,
-            &rs,
-            &vl,
-            &streams,
-            &vp,
-            Topology::TriangleStrip,
-            vertices(0, 4),
-        );
-        let facts = CountedDraw {
-            counting: program,
-            alpha_to_coverage: coverage,
-            writes_depth_stencil: false,
-            instances_step_by_one: true,
-        };
-        counter.draw(&mut b, &mut passes, &c, &facts).expect("draw");
-        passes.before_draw(&mut b, &[]).expect("before_draw");
-        b.draw(&c);
+        for &coverage in draws {
+            let c = call(
+                &p,
+                if coverage { &covering } else { &bl },
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            );
+            let facts = CountedDraw {
+                counting: program,
+                alpha_to_coverage: coverage,
+                writes_depth_stencil: false,
+                instances_step_by_one: true,
+            };
+            counter.draw(&mut b, &mut passes, &c, &facts).expect("draw");
+            passes.before_draw(&mut b, &[]).expect("before_draw");
+            b.draw(&c);
+        }
         let count = counter.end(&mut b, &mut passes).expect("end");
         assert_eq!(
             count, want,
-            "{width} by {height}, {samples} samples, {w} by {h} counted, alpha to coverage {coverage}"
+            "{width} by {height}, {samples} samples, {w} by {h} counted, alpha to coverage {draws:?}"
         );
         passes.close(&mut b).expect("close");
     }
