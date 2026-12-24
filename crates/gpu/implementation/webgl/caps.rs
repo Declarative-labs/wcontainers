@@ -206,6 +206,7 @@ mod tests {
     #[test]
     fn multisampled_float_formats_alone_resolve() {
         assert!(super::resolves(1 | 4, FormatKind::Float));
+        assert!(super::resolves(2, FormatKind::Float));
         assert!(!super::resolves(1, FormatKind::Float));
         assert!(!super::resolves(1 | 4, FormatKind::Uint));
         assert!(!super::resolves(1 | 4, FormatKind::Sint));

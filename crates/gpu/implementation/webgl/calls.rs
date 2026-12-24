@@ -34,6 +34,12 @@ pub(crate) struct Recorded<O> {
     /// While set, `create_shader` makes nothing and answers 0, as GL does when it cannot make a
     /// shader (for tests of a program GL cannot make).
     pub(crate) no_shaders: core::cell::Cell<bool>,
+    /// The kind of object GL has no memory for: asked for names of it, it gives zeros.
+    pub(crate) none_of: core::cell::Cell<Option<&'static str>>,
+    /// While set, GL makes no sync object, as in a lost context.
+    pub(crate) no_syncs: core::cell::Cell<bool>,
+    /// While set, no buffer can be read.
+    pub(crate) no_reads: core::cell::Cell<bool>,
     /// While set, every shader source GL is given ends in a `#error` line, so its compile fails (for
     /// tests of a program GL cannot build).
     pub(crate) failing_sources: core::cell::Cell<bool>,
@@ -46,6 +52,8 @@ pub(crate) struct Recorded<O> {
     given_bias: core::cell::Cell<f32>,
     /// ANGLE's polygon mode, where `extensions` names it: kept and answered here, the context's draws unchanged.
     polygon_mode: core::cell::Cell<u32>,
+    /// ANGLE's provoking vertex, as its polygon mode.
+    provoking: core::cell::Cell<u32>,
     /// Extensions GL names after the wrapped context's own.
     pub(crate) extensions: RefCell<Vec<&'static str>>,
     /// Whether each buffer holds indices or other data, as its first binding to a target of either said, and the buffer
@@ -69,12 +77,16 @@ impl<O> Recorded<O> {
             log: RefCell::new(None),
             answers: RefCell::new(BTreeMap::new()),
             no_shaders: core::cell::Cell::new(false),
+            none_of: core::cell::Cell::new(None),
+            no_syncs: core::cell::Cell::new(false),
+            no_reads: core::cell::Cell::new(false),
             failing_sources: core::cell::Cell::new(false),
             sources: RefCell::new(Vec::new()),
             depth24: core::cell::Cell::new(None),
             whole_bias: core::cell::Cell::new(false),
             given_bias: core::cell::Cell::new(0.0),
             polygon_mode: core::cell::Cell::new(gles::FILL_ANGLE),
+            provoking: core::cell::Cell::new(gles::LAST_VERTEX_CONVENTION),
             extensions: RefCell::new(Vec::new()),
             kinds: RefCell::new(BTreeMap::new()),
             bound: RefCell::new(BTreeMap::new()),
@@ -85,6 +97,11 @@ impl<O> Recorded<O> {
 
     fn has_polygon_mode(&self) -> bool {
         self.extensions.borrow().contains(&"GL_ANGLE_polygon_mode")
+    }
+
+    fn has_provoking_vertex(&self) -> bool {
+        let extensions = self.extensions.borrow();
+        extensions.contains(&"GL_ANGLE_provoking_vertex")
     }
 
     /// Notes `buffer` bound to `target`, which WebGL refuses where the buffer is of the other kind.
@@ -838,7 +855,10 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             "fence_sync",
             vec![format!("{condition:?}"), format!("{flags:?}")],
         );
-        self.inner.fence_sync(condition, flags)
+        match self.no_syncs.get() {
+            true => None,
+            false => self.inner.fence_sync(condition, flags),
+        }
     }
 
     fn finish(&self) {
@@ -922,36 +942,54 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn gen_buffers(&self, buffers: &mut [u32]) {
         self.note("gen_buffers", vec![]);
+        if self.none_of.get() == Some("buffers") {
+            return buffers.fill(0);
+        }
         self.inner.gen_buffers(buffers);
         self.given("buffers", buffers);
     }
 
     fn gen_framebuffers(&self, framebuffers: &mut [u32]) {
         self.note("gen_framebuffers", vec![]);
+        if self.none_of.get() == Some("framebuffers") {
+            return framebuffers.fill(0);
+        }
         self.inner.gen_framebuffers(framebuffers);
         self.given("framebuffers", framebuffers);
     }
 
     fn gen_queries(&self, ids: &mut [u32]) {
         self.note("gen_queries", vec![]);
+        if self.none_of.get() == Some("queries") {
+            return ids.fill(0);
+        }
         self.inner.gen_queries(ids);
         self.given("queries", ids);
     }
 
     fn gen_renderbuffers(&self, renderbuffers: &mut [u32]) {
         self.note("gen_renderbuffers", vec![]);
+        if self.none_of.get() == Some("renderbuffers") {
+            return renderbuffers.fill(0);
+        }
         self.inner.gen_renderbuffers(renderbuffers);
         self.given("renderbuffers", renderbuffers);
     }
 
     fn gen_samplers(&self, samplers: &mut [u32]) {
         self.note("gen_samplers", vec![]);
+        if self.none_of.get() == Some("samplers") {
+            return samplers.fill(0);
+        }
         self.inner.gen_samplers(samplers);
         self.given("samplers", samplers);
     }
 
     fn gen_textures(&self, textures: &mut [u32]) {
         self.note("gen_textures", vec![]);
+        if self.none_of.get() == Some("textures") {
+            return textures.fill(0);
+        }
         self.inner.gen_textures(textures);
         self.given("textures", textures);
     }
@@ -1001,6 +1039,9 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
         self.note("get_integerv", vec![format!("{pname:?}")]);
         if self.has_polygon_mode() && pname == gles::POLYGON_MODE_ANGLE {
             return data.fill(self.polygon_mode.get() as i32);
+        }
+        if self.has_provoking_vertex() && pname == gles::PROVOKING_VERTEX_ANGLE {
+            return data.fill(self.provoking.get() as i32);
         }
         self.inner.get_integerv(pname, data);
         let answers = self.answers.borrow();
@@ -1856,6 +1897,10 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn provoking_vertex_angle(&self, provoke_mode: u32) -> Option<()> {
         self.note("provoking_vertex_angle", vec![format!("{provoke_mode:?}")]);
+        if self.has_provoking_vertex() {
+            self.provoking.set(provoke_mode);
+            return Some(());
+        }
         self.inner.provoking_vertex_angle(provoke_mode)
     }
 
@@ -1872,7 +1917,7 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             "map_buffer_range_read",
             vec![format!("{target:?}"), format!("{offset:?}")],
         );
-        self.inner.map_buffer_range_read(target, offset, data)
+        !self.no_reads.get() && self.inner.map_buffer_range_read(target, offset, data)
     }
 }
 

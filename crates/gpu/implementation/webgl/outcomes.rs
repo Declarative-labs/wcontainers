@@ -6546,3 +6546,350 @@ fn a_viewport_past_the_bounds_is_refused_on_either_axis() {
         assert_eq!(c.b.status() == DeviceStatus::Ok, taken, "{x} {y}");
     }
 }
+
+/// The limits are GL's own, each taken from its own name, and none of what WebGL has no use for; a stage reads through a
+/// unit for each texture and sampler pair, so both take the fewer units the two stages have.
+#[test]
+fn the_limits_are_gls_and_none_of_what_webgl_lacks() {
+    for (vertex, fragment) in [(15, 16), (16, 15)] {
+        let b = recorded_with(
+            &["EXT_texture_filter_anisotropic"],
+            &[
+                (gles::MAX_VERTEX_TEXTURE_IMAGE_UNITS, vertex),
+                (gles::MAX_TEXTURE_IMAGE_UNITS, fragment),
+                (gles::MAX_VERTEX_UNIFORM_BLOCKS, 13),
+                (gles::MAX_FRAGMENT_UNIFORM_BLOCKS, 14),
+                (gles::UNIFORM_BUFFER_OFFSET_ALIGNMENT, 64),
+            ],
+        );
+        let limits = &b.caps().limits;
+        assert_eq!(
+            (limits.textures_per_stage, limits.samplers_per_stage),
+            (15, 15)
+        );
+        assert_eq!(
+            limits.uniform_buffers_per_stage,
+            13 - crate::UNUSABLE_UNIFORM_BLOCKS
+        );
+        let alignments = [
+            limits.min_uniform_offset_alignment,
+            limits.min_storage_offset_alignment,
+            limits.buffer_copy_alignment,
+        ];
+        assert_eq!(alignments, [64, 64, 1]);
+        // WebGL 2 has no storage and no compute stage.
+        assert_eq!(limits.max_storage_buffer_size, 0);
+        let none = [
+            limits.storage_buffers_per_stage,
+            limits.storage_textures_per_stage,
+            limits.compute_workgroup_storage,
+            limits.compute_invocations,
+            limits.max_dispatch,
+        ];
+        assert_eq!((none, limits.compute_size), ([0; 5], [0; 3]));
+        assert_eq!(limits.max_buffer_size, 0x7fff_ffff);
+        assert_eq!(limits.immediate_bytes, 256);
+        assert_eq!((limits.max_line_width, limits.max_anisotropy), (1.0, 1));
+        // WebGL names the adapter by text alone.
+        let adapter = &b.caps().adapter;
+        assert_eq!((adapter.vendor, adapter.device), (0, 0));
+        let formats = &b.caps().formats;
+        for (uses, samples) in formats.uses.iter().zip(formats.samples) {
+            assert_eq!(*uses == FormatUse::empty(), samples == 0);
+        }
+    }
+}
+
+/// A context without extensions has what WebGL 2 is, and each extension adds the feature it gives and no other.
+#[test]
+fn each_extension_gives_its_own_feature() {
+    let plain = Features::READ_BACK_NOW
+        | Features::PROVOKING_VERTEX_LAST
+        | Features::FAN_AND_LOOP
+        | Features::CLIP_DEPTH_MINUS_ONE
+        | Features::INDEX_U8
+        | Features::TRANSFORM_FEEDBACK
+        | Features::INSTANCE_STEP_RATE
+        | Features::POINT_SIZE
+        | Features::BLEND_CONSTANT_ALPHA
+        | Features::DEPTH24_UNORM
+        | Features::FRACTIONAL_DEPTH_BIAS;
+    let system = recorded();
+    let all: Vec<&'static str> = system.extensions().collect();
+    let features = |on: &str, given: &'static str| {
+        let library = crate::platform::library(None).expect("the system's EGL library");
+        let made = crate::platform::context::<_, Context>(library);
+        let (gl, held) = made.expect("an OpenGL ES 3.0 context");
+        let gl = calls::Recorded::new(gl);
+        gl.extensions.borrow_mut().push(given);
+        let off: Vec<&str> = all.iter().copied().filter(|name| *name != on).collect();
+        let mut b = Gl::new(gl, crate::UNUSABLE_UNIFORM_BLOCKS, &off);
+        b.held = Some(held);
+        b.gl.redundant.borrow_mut().clear();
+        b.caps().features
+    };
+    assert_eq!(features("", ""), plain);
+    for (on, given, feature) in [
+        ("EXT_clip_control", "", Features::CLIP_DEPTH_ZERO_ONE),
+        (
+            "",
+            "GL_ANGLE_provoking_vertex",
+            Features::PROVOKING_VERTEX_FIRST,
+        ),
+        ("OES_draw_buffers_indexed", "", Features::INDEPENDENT_BLEND),
+        ("EXT_depth_clamp", "", Features::DEPTH_CLAMP),
+        ("EXT_polygon_offset_clamp", "", Features::DEPTH_BIAS_CLAMP),
+        (
+            "EXT_texture_mirror_clamp_to_edge",
+            "",
+            Features::MIRROR_ONCE,
+        ),
+    ] {
+        assert_eq!(features(on, given), plain | feature, "{on}{given}");
+    }
+}
+
+/// Where the context lets either vertex give the flat values, a draw names its raster block's where that changes: GL
+/// starts with the last.
+#[test]
+fn the_provoking_vertex_is_named_where_it_changes() {
+    use crate::kept::{Draw, POSITIONS, draw};
+    let named = recorded_on(|gl| {
+        let mut extensions = gl.extensions.borrow_mut();
+        extensions.push("GL_ANGLE_provoking_vertex");
+    });
+    let mut b = named;
+    let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let (blend, depth_stencil, _) = blocks(&mut b);
+    let [first, last] = [ProvokingVertex::First, ProvokingVertex::Last].map(|provoking| {
+        let desc = RasterDesc {
+            provoking,
+            ..plain_raster(&mut b)
+        };
+        b.create_raster(&desc).expect("create_raster")
+    });
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let (_t, v) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    let named = [&last, &first, &first, &last].map(|raster| {
+        let blocks = (blend.clone(), depth_stencil.clone(), raster.clone());
+        let calls = calls_of(&mut b, |b| {
+            b.begin_pass(&colour_pass(&v, None));
+            draw(
+                b,
+                &Draw {
+                    program: &p,
+                    blocks: &blocks,
+                    layout: &layout,
+                    vertices: &vertices,
+                    set: None,
+                    size: 1,
+                },
+            );
+            b.end_pass();
+        });
+        let set = calls.into_iter();
+        let set = set.filter(|c| c.starts_with("provoking_vertex_angle("));
+        set.collect::<Vec<_>>()
+    });
+    let vertex = |v| vec![format!("provoking_vertex_angle({v})")];
+    let want = [
+        vec![],
+        vertex(gles::FIRST_VERTEX_CONVENTION),
+        vec![],
+        vertex(gles::LAST_VERTEX_CONVENTION),
+    ];
+    assert_eq!(named, want);
+}
+
+/// The numbers in the arguments of `call`.
+fn numbers(call: &str) -> Vec<f64> {
+    let arguments = call.split_once('(').map_or("", |(_, rest)| rest);
+    let split = arguments.split(|c: char| !(c.is_ascii_digit() || ".-".contains(c)));
+    split.filter_map(|n| n.parse().ok()).collect()
+}
+
+/// The probes of a new back end draw one texel each: every texture they make has one row, level and layer, each depth
+/// target is cleared before its draw, and every draw is into the one texel there is.
+#[test]
+fn a_new_back_ends_probes_draw_one_texel() {
+    let library = crate::platform::library(None).expect("the system's EGL library");
+    let (gl, held) =
+        crate::platform::context::<_, Context>(library).expect("an OpenGL ES 3.0 context");
+    let gl = calls::Recorded::new(gl);
+    *gl.log.borrow_mut() = Some(Vec::new());
+    let mut b = Gl::new(gl, crate::UNUSABLE_UNIFORM_BLOCKS, &[]);
+    b.held = Some(held);
+    b.gl.redundant.borrow_mut().clear();
+    let calls = b.gl.log.borrow_mut().take().expect("the log");
+    let of = |name: &str| -> Vec<Vec<f64>> {
+        let made = calls.iter().filter(|c| c.starts_with(name));
+        made.map(|c| numbers(c)).collect()
+    };
+    let stored = of("tex_storage_2d(");
+    assert!(stored.len() > 4, "{stored:?}");
+    // One level of one row; the probe of blits has one of four texels.
+    for made in &stored {
+        assert_eq!((made[1], made[4]), (1.0, 1.0), "{made:?}");
+        assert!([1.0, 4.0].contains(&made[3]), "{made:?}");
+    }
+    let depths: Vec<Vec<f64>> = of("clear_bufferfv(");
+    let depths: Vec<_> = depths
+        .iter()
+        .filter(|c| c[0] == f64::from(gles::DEPTH))
+        .collect();
+    // Three probes of two draws each: 24-bit storage, its sampling, and a bias with a fraction.
+    assert_eq!(depths.len(), 6, "{depths:?}");
+    for viewport in of("viewport(") {
+        assert_eq!(viewport[..2], [0.0, 0.0], "{viewport:?}");
+        assert!(
+            viewport[2..] == [1.0, 1.0] || viewport[2..] == [4.0, 1.0],
+            "{viewport:?}"
+        );
+    }
+    // What the back end reads and writes of the client's memory is packed whole.
+    for name in [gles::PACK_ALIGNMENT, gles::UNPACK_ALIGNMENT] {
+        let set = format!("pixel_storei({name}, 1)");
+        assert_eq!(count(&calls, &set), 1, "{name:#x}");
+    }
+    let restart = format!("enable({})", gles::PRIMITIVE_RESTART_FIXED_INDEX);
+    assert_eq!(count(&calls, &restart), 1);
+    assert_eq!(count(&calls, "bind_vertex_array("), 1);
+}
+
+/// A context that cannot build the probes' programs loses the device when it is made, which says which probe found it.
+#[test]
+fn a_context_that_builds_no_probe_is_lost_from_the_start() {
+    let every: fn(&calls::Recorded<Context>) = |gl| gl.failing_sources.set(true);
+    let biased: fn(&calls::Recorded<Context>) = |gl| {
+        let broken = ("uniform float z;", "uniform float;");
+        gl.sources.borrow_mut().push(broken);
+    };
+    for (fails, probe) in [
+        // Every one fails, the last without a name of its own.
+        (every, ""),
+        (biased, "webgl: the fractional depth bias probe: "),
+    ] {
+        let mut b = recorded_on(fails);
+        assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+        assert!(b.last_log().starts_with(probe), "{}", b.last_log());
+    }
+}
+
+/// A context that makes no sync object is lost: a submission and a read back say so, and neither is waited for.
+#[test]
+fn without_a_sync_object_the_context_is_lost() {
+    let mut b = recorded();
+    b.gl.no_syncs.set(true);
+    let fence = b.submit();
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Reset));
+    assert!(b.last_log().contains("no sync object"), "{}", b.last_log());
+    assert!(b.fence_done(&fence));
+    let mut b = recorded();
+    let held = buffer(&mut b, &[7; 4], BufferUsage::COPY_SRC);
+    b.gl.no_syncs.set(true);
+    let bytes = ReadSource::Buffer {
+        buffer: &held,
+        offset: 0,
+        size: 4,
+    };
+    let back = b.read_back(&bytes).expect("read_back");
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Reset));
+    assert_eq!(b.read_state(&back), ReadState::Ready);
+}
+
+/// A read back GL gives no bytes of loses the device, which would else answer with bytes nobody wrote.
+#[test]
+fn a_read_back_that_gives_no_bytes_loses_the_device() {
+    let mut b = recorded();
+    let held = buffer(&mut b, &[7; 4], BufferUsage::COPY_SRC);
+    let bytes = ReadSource::Buffer {
+        buffer: &held,
+        offset: 0,
+        size: 4,
+    };
+    let back = b.read_back(&bytes).expect("read_back");
+    b.wait_read(&back);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    b.gl.no_reads.set(true);
+    b.finish_read(back, &mut [0; 4]);
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+}
+
+/// Where GL has no memory for an object a call that gives no error needs, the device is lost for want of it.
+#[test]
+fn a_context_out_of_memory_loses_the_device_for_it() {
+    let out = DeviceStatus::Lost(LossReason::OutOfMemory);
+    // The query of a pass.
+    let mut b = recorded();
+    let set = b
+        .create_query_set(QueryKind::OcclusionAny, 1)
+        .expect("create_query_set");
+    let (_t, v) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    b.gl.none_of.set(Some("queries"));
+    b.begin_pass(&query_pass(&set, &v));
+    b.begin_query(0);
+    assert_eq!(b.status(), out);
+    // The buffer a copy between formats goes through.
+    let mut b = recorded();
+    let src = holding_blocks(&mut b, Format::Rgba8Unorm, &[9; 64], (4, 4));
+    let dst = holding_blocks(&mut b, Format::R32Float, &[], (4, 4));
+    let all = Extent {
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+    };
+    b.gl.none_of.set(Some("buffers"));
+    b.copy_texture(&whole(&src), &whole(&dst), all);
+    assert_eq!(b.status(), out);
+}
+
+/// What needs a feature the back end lacks is refused by that feature's name.
+#[test]
+fn what_the_caps_lack_is_refused_by_name() {
+    use crate::kept::POSITIONS;
+    let mut b = recorded();
+    let vs = shader(&mut b, POSITIONS, "vs", ShaderStage::Vertex);
+    let compute = wcontainers_gpu::shader::Program::Compute(&vs);
+    assert_eq!(
+        b.create_program(&compute).err(),
+        Some(GpuError::Absent(Features::COMPUTE))
+    );
+    let t = texture(&mut b, Format::Rgba8Unorm, 1, 1, 1, TextureUsage::SAMPLE);
+    let desc = TextureViewDesc {
+        format: Format::R32Uint,
+        dimension: ViewDimension::D2,
+        base_mip: 0,
+        mip_count: 1,
+        base_layer: 0,
+        layer_count: 1,
+        stencil: false,
+    };
+    assert_eq!(
+        b.create_view(&t, &desc).err(),
+        Some(GpuError::Absent(Features::FORMAT_REINTERPRET))
+    );
+    let mut c = Capture::new(&COVERING);
+    let args = buffer(&mut c.b, &[0; 16], BufferUsage::COPY_SRC);
+    let range = DrawRange::Indirect {
+        args: &args,
+        offset: 0,
+    };
+    let drawn = capture_with(&mut c, Topology::PointList, None, range, 48);
+    assert_eq!(drawn, Err(GpuError::Absent(Features::INDIRECT)));
+}
+
+/// Natively no window's surface is made, and the log names the window.
+#[test]
+fn a_native_surface_is_refused_naming_its_window() {
+    let mut b = recorded();
+    let made = b.create_surface(71).err();
+    let why = "webgl: the host has no such window";
+    assert_eq!(made, Some(GpuError::Invalid(why)));
+    assert_eq!(
+        b.last_log(),
+        "webgl: attaching to window 71: no window surface"
+    );
+}
