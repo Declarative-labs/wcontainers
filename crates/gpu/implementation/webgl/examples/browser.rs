@@ -26,6 +26,8 @@ mod kit;
 mod rig;
 #[path = "common/scenes.rs"]
 mod scenes;
+#[path = "common/shared.rs"]
+mod shared;
 
 use scenes::{Change, Scene};
 use std::cell::RefCell;
@@ -153,7 +155,7 @@ mod host {
     }
 }
 
-/// Every check of examples/common/checks.rs, by name; the shared suite's programs are [`SHARED`].
+/// Every check of examples/common/checks.rs, by name; the shared suite's programs are [`shared::PROGRAMS`].
 macro_rules! suite {
     ($($check:ident),* $(,)?) => {
         const SUITE: &[(&str, fn())] = &[
@@ -262,194 +264,11 @@ suite!(
     stages_past_the_uniform_buffer_limit_are_refused,
 );
 
-/// Every program of the shared suite (wcontainers-gpu-conformance), by name, each on a new canvas's back end:
-/// the list browser/suite-linux.mjs runs is the native run's (`conformance -- --list`), so a program missing
-/// here fails there.
-macro_rules! shared {
-    ($($program:ident),* $(,)?; made: $($made:ident),* $(,)?) => {
-        const SHARED: &[(&str, fn())] = &[
-            $((stringify!($program), || wcontainers_gpu_conformance::$program(host::make())),)*
-            $((stringify!($made), || wcontainers_gpu_conformance::$made(host::make)),)*
-        ];
-    };
-}
-
-shared!(
-    buffer_writes_land_in_order_and_read_back,
-    texture_writes_land_and_read_back,
-    copies_move_bytes_exactly,
-    clears_fill_exactly,
-    triangle_covers_the_pixels_whose_centres_it_holds,
-    textured_draw_with_depth_and_blending,
-    presents_cleared_frames,
-    edges_through_pixel_centres_follow_the_top_left_rule,
-    strips_take_flat_values_from_the_provoking_vertex,
-    depth_writes_off_leave_the_depth,
-    a_fragment_covering_no_sample_writes_nothing,
-    srgb_targets_convert_colour_but_not_alpha,
-    generate_mips_averages_in_the_values_format,
-    values_are_interpolated_with_perspective,
-    the_scissor_bounds_the_draw,
-    a_scissor_past_the_target_is_clipped_to_it,
-    each_draw_takes_its_own_scissor,
-    each_draw_takes_its_own_viewport_and_depth_range,
-    each_draw_blends_with_its_own_constant,
-    each_draw_tests_the_stencil_against_its_own_reference,
-    each_draw_takes_each_field_of_its_own_scissor,
-    each_draw_takes_each_field_of_its_own_viewport,
-    each_draw_takes_each_end_of_its_own_depth_range,
-    each_draw_blends_with_each_channel_of_its_own_constant,
-    each_draw_takes_each_field_of_each_face_of_its_own_stencil_block,
-    each_draw_takes_each_field_of_its_own_blend,
-    each_target_takes_each_field_of_its_own_blend,
-    a_depth_write_after_a_draw_in_a_narrowed_depth_range_lands_as_written,
-    a_draw_after_stencil_texels_are_written_or_read_takes_its_own_stencil_state,
-    each_draw_takes_each_field_of_its_own_depth_offset,
-    copies_take_each_field_of_their_own_region,
-    each_draw_reads_each_dimension_of_its_own_texture,
-    a_view_loaded_then_sampled_beside_another_texture_reads_its_own_level,
-    each_draw_takes_its_own_depth_and_stencil_block,
-    each_draw_takes_its_own_blend_block,
-    each_draw_takes_its_own_alpha_to_coverage,
-    each_draw_takes_its_own_raster_block,
-    each_draw_runs_its_own_program,
-    each_draw_reads_its_own_bindings,
-    each_draw_reads_its_own_streams_and_indices,
-    a_pass_without_attachments_writes_no_earlier_target,
-    each_draw_samples_its_own_aspect,
-    each_draw_samples_its_own_aspect_on_a_later_unit,
-    each_draw_reads_its_own_set_above_the_first,
-    depth_is_written_only_where_both_tests_pass,
-    programs_combine_and_convert_booleans_known_at_run_time,
-    stencil_copies_take_each_field_of_their_own_region,
-    generate_mips_fills_the_levels_each_call_names,
-    a_write_after_each_operation_lands_after_it,
-    a_copy_takes_none_of_the_state_of_the_draw_before,
-    a_copy_of_samples_takes_no_alpha_to_coverage_of_the_draw_before,
-    a_draw_after_a_depth_write_takes_its_own_program,
-    a_draw_after_a_stencil_write_takes_its_own_program,
-    a_draw_after_a_depth_read_back_takes_its_own_program,
-    a_draw_after_a_stencil_read_back_takes_its_own_program,
-    a_draw_after_a_24_bit_depth_read_back_takes_its_own_program,
-    clear_rects_clear_each_rectangle_clipped_to_the_view,
-    clear_rects_clear_each_field_of_their_own_rectangle,
-    clear_rects_clear_each_kind_of_format_by_its_value,
-    copies_between_depth_stencil_textures_move_both_aspects,
-    stencil_operations_and_tests,
-    each_face_takes_its_own_stencil_operations,
-    near_clipping_and_the_viewport_depth_range,
-    linear_filtering_and_address_modes,
-    each_uniform_block_reads_its_own_binding,
-    instances_start_at_the_first_instance,
-    a_stream_of_stride_zero_reads_its_first_element,
-    comparison_samplers_compare_with_the_stored_depth,
-    indexed_strips_restart_and_add_the_base_vertex,
-    an_indexed_draw_past_a_streams_end_covers_only_what_its_stream_allows,
-    fragments_write_storage_buffers,
-    multisampled_targets_cover_their_samples_and_resolve,
-    resolves_average_in_the_format_named,
-    a_multisampled_half_float_copy_keeps_each_channel,
-    programs_run_per_sample_and_read_samples,
-    occlusion_queries_answer_whether_samples_passed,
-    the_occlusion_counter_counts_every_sample_that_passes,
-    fill_modes_draw_edges_or_corners,
-    values_pass_between_programs_by_location,
-    vertices_pulled_from_storage_match_the_fetched_ones,
-    constants_read_through_a_texture_lie_256_rows_to_a_texture_row,
-    missing_components_read_their_defaults,
-    captures_write_location_outputs_packed_in_draw_order,
-    a_copy_within_one_subresource_moves_the_region,
-    a_copy_within_one_3d_or_compressed_subresource_moves_the_region,
-    a_copy_within_one_depth_or_stencil_subresource_moves_the_region,
-    copies_of_whole_rows_or_columns_of_depth_or_stencil_move_only_them,
-    copies_between_subresources_of_one_texture_take_no_detour,
-    mips_generated_for_some_layers_leave_the_others,
-    typed_buffers_through_storage_read_their_views_place_and_length,
-    typed_buffers_through_a_texture_lie_2048_elements_to_a_row,
-    every_vertex_format_reads_its_element,
-    slow_paths_are_counted_and_warned_once,
-    ring_writes_place_each_part_at_an_aligned_offset,
-    binding_sets_of_one_layout_share_its_key,
-    fences_are_done_once_waited_on,
-    fans_cover_their_triangles,
-    clear_texture_fills_every_texel,
-    absent_abilities_answer_absent,
-    buffer_writes_from_changing_bytes_land_as_held,
-    texture_writes_from_changing_bytes_land_as_held,
-    read_backs_finish_into_changing_bytes,
-    buffer_writes_from_changing_bytes_land_in_order,
-    texture_read_backs_finish_into_changing_bytes,
-    indirect_draws_and_dispatches_read_their_arguments_when_they_run,
-    timestamps_between_passes_read_back_in_order,
-    programs_ask_a_texture_its_levels_and_samples,
-    bgra4_texels_sample_and_copy_in_direct3d_bit_order,
-    depth_bounds_keep_fragments_whose_stored_depth_lies_within,
-    fragments_read_the_index_of_their_primitive,
-    programs_compute_in_16_bit_floats,
-    vertex_programs_write_storage_buffers,
-    clip_distances_clip_where_they_are_negative,
-    fractional_viewports_cover_the_centres_within_them,
-    prepared_combinations_draw_as_those_built_at_the_draw,
-    instances_step_through_their_streams_at_each_streams_rate,
-    a_stream_widened_on_the_host_drawn_again_in_one_pass_reads_its_elements,
-    a_stream_widened_on_the_host_drawn_again_in_a_later_pass_reads_its_elements,
-    captures_while_drawing_write_indexed_instances_in_draw_order,
-    a_capture_after_a_draw_of_its_stream_in_one_pass_writes_its_vertices,
-    a_capture_after_an_indexed_draw_of_its_buffers_in_one_pass_writes_its_vertices,
-    a_capture_after_a_draw_of_its_stream_in_an_earlier_pass_writes_its_vertices,
-    a_capture_after_an_indexed_draw_of_its_buffers_in_an_earlier_pass_writes_its_vertices,
-    depth_copies_through_buffers_keep_their_pitches_and_values,
-    every_24_bit_depth_word_copies_out_as_written,
-    a_24_bit_depth_level_and_a_texel_off_its_origin_copy_out_as_written,
-    depth32float_texels_at_the_floats_of_24_bit_words_copy_out_as_written,
-    the_largest_16_bit_index_without_restart_is_a_vertex,
-    a_24_bit_depth_copy_after_a_narrow_depth_range_copies_out_as_written,
-    every_16_bit_depth_word_copies_out_as_written,
-    every_face_of_a_cube_reads_and_copies_texel_for_texel,
-    every_byte_of_an_srgb_texture_copies_into_its_linear_twin_as_stored,
-    float_targets_drawn_with_every_kind_of_value_read_back_its_bits,
-    typeless_group_copies_keep_every_bit,
-    writes_into_a_drawn_16_bit_float_level_keep_their_bits,
-    loads_read_every_texel_of_every_level_beside_samples,
-    each_sampler_takes_its_own_minifying_and_level_filters,
-    states_needing_a_feature_are_made_exactly_when_it_is_reported,
-    programs_compute_integer_unary_operations_and_conversions,
-    depth_textures_copied_into_their_own_format_keep_every_value,
-    float_texels_written_read_back_with_every_bit,
-    depth_tests_and_writes_in_every_depth_format,
-    stencil_writes_land_in_the_level_and_layer_they_name,
-    the_occlusion_counter_uses_a_target_of_each_size_and_coverage,
-    the_occlusion_counter_counts_depth_writing_draws_on_a_copy_of_each_depth_target,
-    texture_writes_land_in_the_level_and_layer_they_name,
-    buffer_and_texture_copies_reach_the_3d_slices_they_name,
-    copies_land_in_the_level_layer_and_place_they_name,
-    copies_land_in_the_level_and_face_of_one_layer_and_cube_textures,
-    block_compressed_writes_land_in_the_level_layer_and_face_they_name,
-    a_target_beside_one_lacking_a_channel_keeps_its_own_write_mask,
-    programs_read_a_view_from_its_own_first_level_and_layer,
-    a_pass_on_a_3d_slice_changes_that_slice_alone,
-    stencil_references_and_masks_are_taken_per_face,
-    the_pass_tracker_draws_into_each_targets_own_level_layer_and_slice,
-    the_pass_tracker_fits_each_target_differing_in_one_dimension,
-    a_resolve_into_a_packed_level_and_layer_holds_its_bits,
-    a_signed_normalised_level_drawn_into_reads_back_as_drawn,
-    a_resolve_into_a_packed_level_rounds_its_average_to_the_formats_bits,
-    a_pass_resolves_into_the_level_and_layer_of_its_resolve_view,
-    a_draw_into_a_16_bit_packed_level_layer_or_slice_holds_its_bits,
-    blends_into_normalised_targets_clamp_the_fragment_first,
-    constant_depth_offsets_on_float_formats_step_by_the_depths_binade,
-    a_depth_test_without_a_depth_aspect_passes,
-    min_and_max_blends_ignore_their_factors,
-    // Each made on a device of its own per part, by `host::make`.
-    ;
-    made: captures_that_break_a_rule_are_refused,
-);
-
 thread_local! {
     /// The seed of the checks' patterns and how many seeds from it each check runs.
     static SAMPLING: core::cell::Cell<(u32, u32)> = const { core::cell::Cell::new((0, 1)) };
     /// The test `suite_test` chose, which `suite_run` runs.
-    static CHOSEN: core::cell::Cell<Option<fn()>> = const { core::cell::Cell::new(None) };
+    static CHOSEN: core::cell::Cell<Option<Box<dyn Fn()>>> = const { core::cell::Cell::new(None) };
 }
 
 /// Chooses the suite test `name`, with `off` (extensions to treat as missing, separated by spaces);
@@ -458,13 +277,17 @@ thread_local! {
 pub fn suite_test(name: &str, off: &str, seed: u32, cases: u32) -> Result<(), JsError> {
     SAMPLING.set((seed, cases));
     std::panic::set_hook(Box::new(|info| panicked(&info.to_string())));
-    let (_, test) = SUITE
-        .iter()
-        .chain(SHARED)
-        .find(|(n, _)| *n == name)
-        .ok_or_else(|| JsError::new(&format!("the browser host has no suite test {name}")))?;
+    let own = SUITE.iter().find(|(n, _)| *n == name);
+    let test: Box<dyn Fn()> = match (own, shared::PROGRAMS.iter().find(|n| **n == name)) {
+        (Some((_, test)), _) => Box::new(test),
+        (None, Some(program)) => Box::new(|| shared::run(program, host::make)),
+        (None, None) => {
+            let missing = format!("the browser host has no suite test {name}");
+            return Err(JsError::new(&missing));
+        }
+    };
     OFF.set(off.to_string());
-    CHOSEN.set(Some(*test));
+    CHOSEN.set(Some(test));
     Ok(())
 }
 

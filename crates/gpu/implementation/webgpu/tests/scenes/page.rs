@@ -10,7 +10,7 @@
 //! queries.rs), checks frames presented into a canvas (`presented`, presents.rs), checks sRGB views of storage textures (`srgb_views`, views.rs), float clears' bits
 //! (`float_clears`, clears.rs), checks subgroups, the primitive index and fine derivatives
 //! (`program_features`, features.rs), and measures instance data fetched in the program
-//! (`pulled_costs`, pulled.rs). The shared suite runs only from conformance_run.rs.
+//! (`pulled_costs`, pulled.rs). web/suite.html runs one program of the shared suite (`suite_test`, `suite_run`).
 
 #![forbid(unsafe_code)]
 
@@ -103,6 +103,10 @@ mod presents;
 #[cfg(target_arch = "wasm32")]
 mod queries;
 
+#[cfg(target_arch = "wasm32")]
+#[path = "../../../webgl/examples/common/shared.rs"]
+mod shared;
+
 /// Gives no counts: the page is outside the crate and cannot read what the back end's caches made.
 ///
 /// The shared checks leave their counts out here; the crate's unit tests count them.
@@ -134,6 +138,45 @@ mod web {
 
     fn js(e: impl std::fmt::Display) -> JsError {
         JsError::new(&e.to_string())
+    }
+
+    #[wasm_bindgen]
+    extern "C" {
+        /// A new canvas, made by the page.
+        #[wasm_bindgen(js_namespace = window, js_name = makeCanvas)]
+        fn make_canvas() -> web_sys::HtmlCanvasElement;
+    }
+
+    thread_local! {
+        /// The program `suite_test` chose, which `suite_run` runs.
+        static CHOSEN: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    }
+
+    /// Chooses the shared suite's program `name`.
+    #[wasm_bindgen]
+    pub fn suite_test(name: String) -> Result<(), JsError> {
+        if !super::shared::PROGRAMS.contains(&name.as_str()) {
+            return Err(js(format!("the browser page has no suite test {name}")));
+        }
+        CHOSEN.set(name);
+        Ok(())
+    }
+
+    /// The number of the window the suite presents into (`presents_cleared_frames`).
+    const SUITE_WINDOW: u32 = 1;
+
+    /// Runs the chosen program, each of its devices with a canvas of its own as the window it presents into. It takes and
+    /// returns nothing, so its export is the plain WebAssembly function, which the page calls through
+    /// `WebAssembly.promising` so the back end's waits can suspend it. A failing program panics.
+    #[wasm_bindgen]
+    pub fn suite_run() {
+        super::shared::run(&CHOSEN.take(), || {
+            let instance = draw::instance(wgpu::Backends::BROWSER_WEBGPU);
+            let (mut b, _) = block_on(draw::device_on(&instance)).expect("a WebGPU adapter");
+            let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(make_canvas()));
+            b.add_window(SUITE_WINDOW, surface.expect("a canvas' surface"));
+            b
+        });
     }
 
     /// Returns the browser's adapter as the back end sees it, and whether it declares
