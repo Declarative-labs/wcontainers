@@ -1324,9 +1324,8 @@ impl Writer<'_, '_> {
     /// method of the device, else the device that made it (its record's relation).
     fn descriptor_types(&self, api_type: &str, inner: &mut String, place: &str, bound: &mut bool) -> (String, String) {
         let api = self.current.get();
-        let (_, heap_kind) = self.descriptor_kinds(api).unwrap_or((usize::MAX, usize::MAX));
         self.bind_call_device(inner, place, bound);
-        let heap = if heap_kind == usize::MAX { String::new() } else { self.kind_type(heap_kind, api_type) };
+        let heap = self.descriptor_kinds(api).map_or_else(String::new, |(_, heap_kind)| self.kind_type(heap_kind, api_type));
         (heap, format!("{}::Descriptor", alias(self.g.apis[api])))
     }
 

@@ -1570,8 +1570,8 @@ fn extension_calls<G: OpenGlEs>(gl: &G, named: &dyn Fn(&[&str]) -> bool) {
     }
 }
 
-/// The number of the trait's methods `call_one` calls (155 of 157: glClientWaitSync and glFinish are called by the
-/// scenarios, never with a picked timeout, which could wait for ever).
+/// The number of the trait's methods, each of which `call_one` calls but glClientWaitSync and glFinish: the scenarios call
+/// those, never with a picked timeout, which could wait for ever.
 pub const METHODS: usize = 157;
 
 /// Calls the trait's method numbered `which`, with arguments picked by `seed`.

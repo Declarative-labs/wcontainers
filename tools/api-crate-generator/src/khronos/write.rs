@@ -865,7 +865,6 @@ fn zero(elem: &Scalar) -> &'static str {
 fn write_suite(set: &Set, classified: &Classified, template: &str) -> String {
     let mut calls = String::new();
     let skipped = ["glClientWaitSync", "glFinish"];
-    let mut called = 0;
     for (index, method) in classified.methods.iter().enumerate() {
         if skipped.contains(&method.command.name.as_str()) {
             continue;
@@ -873,7 +872,6 @@ fn write_suite(set: &Set, classified: &Classified, template: &str) -> String {
         let _ = write!(calls, "        {index} => ");
         let text = suite_call(set, method);
         let _ = writeln!(calls, "{{\n{text}        }}");
-        called += 1;
     }
     // Each extension's command, called with the context naming none of its extensions, must answer None.
     let mut gated = String::new();
@@ -894,7 +892,6 @@ fn write_suite(set: &Set, classified: &Classified, template: &str) -> String {
     let count = classified.methods.len() + set.composed.len();
     for (index, composed) in (classified.methods.len()..count).zip(set.composed) {
         let _ = writeln!(calls, "        {index} => {{\n            let mut data = vec![0_u8; length(seed.wrapping_add(2))];\n            let _ = gl.{}(pick(&WORDS, seed.wrapping_add(0)), pick(&SIZES, seed.wrapping_add(1)), &mut data);\n        }}", composed.name);
-        called += 1;
     }
     let mut text = header(set);
     text.push_str(template);
@@ -904,7 +901,7 @@ fn write_suite(set: &Set, classified: &Classified, template: &str) -> String {
     );
     let _ = writeln!(
         text,
-        "\n/// The number of the trait's methods `call_one` calls ({called} of {count}: glClientWaitSync and glFinish are called by the\n/// scenarios, never with a picked timeout, which could wait for ever).\npub const METHODS: usize = {count};\n\n/// Calls the trait's method numbered `which`, with arguments picked by `seed`.\nfn call_one<G: OpenGlEs>(gl: &G, fence: &G::Fence, which: usize, seed: usize) {{\n    match which {{\n{calls}        _ => {{}}\n    }}\n}}"
+        "\n/// The number of the trait's methods, each of which `call_one` calls but glClientWaitSync and glFinish: the scenarios call\n/// those, never with a picked timeout, which could wait for ever.\npub const METHODS: usize = {count};\n\n/// Calls the trait's method numbered `which`, with arguments picked by `seed`.\nfn call_one<G: OpenGlEs>(gl: &G, fence: &G::Fence, which: usize, seed: usize) {{\n    match which {{\n{calls}        _ => {{}}\n    }}\n}}"
     );
     text
 }

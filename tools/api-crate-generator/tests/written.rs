@@ -255,6 +255,7 @@ fn the_direct3d_report_counts_each_entry_and_each_file_once() {
         section(&report, "NOT GLUED ", "NULL ENTRIES ").into_iter().filter(|line| !line.starts_with("      ")).map(|line| line.trim_start().split(": ").next().unwrap_or_default()).collect();
     assert_eq!((glued.len(), refused.len()), (number_after(&report, "GLUED "), number_after(&report, "NOT GLUED ")), "each list holds as many as its count");
     assert_eq!(glued.intersection(&refused).count(), 0, "none is glued and not");
+    assert!(!report.contains("UNDECLARED DEPENDENCY"), "each crate names only the crates src/api.rs says it is built on");
     // Each crate's traits but its library's, their methods, and the kinds of object its library declares.
     for (folder, library) in [("direct3d-common", "Direct3DCommon"), ("directx-graphics-infrastructure", "DirectXGraphicsInfrastructure"), ("direct3d-11", "Direct3D11"), ("direct3d-12", "Direct3D12")] {
         let interface = &texts[&format!("{folder}/interface.rs")];
@@ -429,22 +430,50 @@ fn what_the_calling_glue_refuses_is_passed_as_zero() {
     }
 }
 
-/// Checks that each interface method of more arguments than Clippy's most, seven with its receiver, says why, and no other.
+/// Returns how many methods of an interface's `text` take more arguments than Clippy's most, seven with the receiver, and how many not.
+///
+/// Each of more says why, and no other does.
+fn of_many_arguments(file: &str, text: &str) -> (usize, usize) {
+    // The lines between the method before and each method are its own: its doc and its attributes.
+    let before = text.split("\n    fn ").map(|before| before.rsplit(";\n").next().unwrap_or_default().contains("clippy::too_many_arguments"));
+    let methods = declared(text);
+    let many = methods.iter().zip(before).filter(|(method, says)| {
+        let of_many = method.parameters.len() + 1 > 7;
+        assert_eq!(*says, of_many, "{file}: {} of {} parameters", method.name, method.parameters.len());
+        of_many
+    });
+    let many = many.count();
+    (many, methods.len() - many)
+}
+
+/// Checks that each interface method of more arguments than Clippy's most says why, and no other.
 #[test]
 #[ignore = "needs GAC_WINMD"]
 fn a_method_of_many_arguments_says_why() {
     let (_, texts) = direct3d_set("many");
-    let (mut many, mut few) = (0, 0);
-    for (file, text) in texts.iter().filter(|(file, _)| file.ends_with("/interface.rs")) {
-        // The lines between the method before and each method are its own: its doc and its attributes.
-        let before = text.split("\n    fn ").map(|before| before.rsplit(";\n").next().unwrap_or_default().contains("clippy::too_many_arguments"));
-        for (method, says) in declared(text).iter().zip(before) {
-            let of_many = method.parameters.len() + 1 > 7;
-            assert_eq!(says, of_many, "{file}: {} of {} parameters", method.name, method.parameters.len());
-            if of_many { many += 1 } else { few += 1 }
+    let counted: Vec<(usize, usize)> = texts.iter().filter(|(file, _)| file.ends_with("/interface.rs")).map(|(file, text)| of_many_arguments(file, text)).collect();
+    assert!(counted.iter().any(|(many, few)| *many > 0 && *few > 0), "{counted:?}");
+}
+
+/// Checks that a pointer an entry of the serving glue refuses where it is null is not asked again whether it is.
+///
+/// Every other pointer an object is handed out through is asked, so that a null one loses no reference.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn a_pointer_refused_as_null_is_asked_once() {
+    let (_, texts) = direct3d_set("null");
+    let (mut refused, mut asked) = (0, 0);
+    for (file, text) in texts.iter().filter(|(file, _)| file.ends_with("/direct/serve.rs")) {
+        for entry in text.split("extern \"system\" fn ").skip(1) {
+            let entry: String = entry.split("\n    }\n").next().unwrap_or_default().split_whitespace().collect();
+            let names = |before: &str, after: &str| -> BTreeSet<String> { entry.split(before).skip(1).filter_map(|rest| rest.split_once(after)).map(|(name, _)| name.to_string()).filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).collect() };
+            let (gone, kept) = (names("if", ".is_null(){return"), names("(if", ".is_null(){usize::MIN}"));
+            assert_eq!(gone.intersection(&kept).collect::<Vec<_>>(), Vec::<&String>::new(), "{file}: {}", entry.split('(').next().unwrap_or_default());
+            refused += gone.len();
+            asked += kept.len();
         }
     }
-    assert!(many > 0 && few > 0, "{many} methods of many arguments, {few} of few");
+    assert!(refused > 0 && asked > 0, "{refused} refused, {asked} asked");
 }
 
 /// Checks that every Rust file written is compiled: its crate's manifest names it, or a file beside it or above it declares it.
@@ -691,6 +720,8 @@ fn galliums_report_counts_what_is_written() {
     let (interface, values) = (read("interface.rs"), read("values.rs"));
     let _ = std::fs::remove_dir_all(&out);
     assert!(run.status.success(), "the generator fails: {}", run.status);
+    let (many, few) = of_many_arguments("gallium", &interface);
+    assert!(many > 0 && few > 0, "{many} methods of many arguments, {few} of few");
     let lines = |text: &str, start: &str| text.lines().filter(|line| line.starts_with(start)).count();
     // Every kind but the screen is a type of its trait, beside Mesa's compiler; a mapped resource (`Mapped`) is the crate's own.
     let kinds = interface.split("pub trait GalliumContext").next().map_or(0, |screen| lines(screen, "    type "));
@@ -858,6 +889,8 @@ fn the_khronos_suite_and_stand_in_leave_nothing_out() {
         let passed = if call.starts_with(')') { 0 } else { commas(&format!("({call}")) + 1 };
         assert_eq!(passed, *parameters, "{name} is passed {call}");
     }
+    let (many, few) = of_many_arguments("opengl-es", &opengl_es);
+    assert!(many > 0 && few > 0 && of_many_arguments("egl", &egl).0 == 0, "{many} methods of many arguments, {few} of few");
     // Each command of an extension answers none where the context names none that has it, as its own summary says.
     let mut of_extensions = 0;
     for (summary, method) in library.lines().zip(library.lines().skip(1)) {

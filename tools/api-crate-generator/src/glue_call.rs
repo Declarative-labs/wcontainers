@@ -527,13 +527,11 @@ impl Writer<'_, '_> {
                         // The header's keep value when every array it counts is none (an exception line).
                         let first = required.first().copied().or(users.first()).map(|(user, _)| (*user).clone()).unwrap_or_default();
                         let _ = writeln!(body, "        let {name}: {c} = match {first} {{ None => {keep:#x}, Some(values) => {{ let Ok(count) = {c}::try_from(values.len()) else {{ {fail} }}; count }} }};");
-                        for (user, part) in &users {
-                            if matches!(part, Part::ValuesIn { optional: true, .. }) {
-                                let _ = writeln!(body, "        if {user}.is_some_and(|values| !values.is_empty() && {c}::try_from(values.len()).ok() != Some({name})) {{ {fail} }}");
-                            } else if **user != first {
-                                // (The array whose count is the count is never compared with itself.)
-                                let _ = writeln!(body, "        if {user}.map(|values| {c}::try_from(values.len()).ok()) != {first}.map(|values| {c}::try_from(values.len()).ok()) {{ {fail} }}");
-                            }
+                        for (user, _) in users.iter().filter(|(_, part)| matches!(part, Part::ValuesIn { optional: true, .. })) {
+                            let _ = writeln!(body, "        if {user}.is_some_and(|values| !values.is_empty() && {c}::try_from(values.len()).ok() != Some({name})) {{ {fail} }}");
+                        }
+                        if let [_, (another, _), ..] = required.as_slice() {
+                            self.failures.borrow_mut().push(format!("KEPT COUNT: {place}'s {name} counts {first} and {another}, which nothing compares"));
                         }
                         let span = match start {
                             Some(start) => format!("{}.checked_add({name}).is_none_or(|end| end > {most})", glued.parts[*start].0),

@@ -5,11 +5,12 @@
 //! each call of the conformance suites is labeled with the method it calls and the kind of the object it calls it on, and
 //! each count it limits is a parameter of that method; each case of the hostile C caller names the table entry its C
 //! calls, by the entry's place in the COM table. A Rust method `create_texture_1d` is the metadata's `CreateTexture1D`:
-//! the same letters, case and underscores aside. It needs `GAC_WINMD` (the pinned metadata) and `GAC_TREE` (the
-//! repository's root), and fails when asked for without them.
+//! the same letters, case and underscores aside. The crates are those the generator writes. It needs `GAC_WINMD` (the pinned
+//! metadata), and fails when asked for without it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 use windows_metadata::Type;
 use windows_metadata::reader::{TypeCategory, TypeIndex};
@@ -282,72 +283,103 @@ fn hold_names(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, Str
     }
 }
 
+/// Returns each method `text` implements of a trait of an API: the trait's path, the method's name and its body.
+fn implemented(text: &str) -> Vec<(String, String, String)> {
+    let mut found: Vec<(String, String, String)> = Vec::new();
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if !line.starts_with("impl") {
+            continue;
+        }
+        // The header, to its opening brace (formatted over several lines when long).
+        let mut header = line.trim().to_string();
+        while !header.ends_with('{') && !header.ends_with("{}") {
+            let Some(next) = lines.next() else { return found };
+            header.push(' ');
+            header.push_str(next.trim());
+        }
+        // An implementation of a trait of no methods (`{}`) holds none.
+        let Some((before_for, _)) = header.split_once(" for ").filter(|_| !header.ends_with("{}")) else { continue };
+        let path = before_for.split_whitespace().last().unwrap_or_default().split('<').next().unwrap_or_default();
+        let known = path.split_once("::").is_some_and(|(alias, _)| prefix_of(alias).is_some());
+        // Each method of the block, to the block's end.
+        for line in lines.by_ref().take_while(|line| *line != "}").filter(|_| known) {
+            if let Some(rest) = line.strip_prefix("    fn ") {
+                let rust: String = rest.chars().take_while(|character| character.is_ascii_alphanumeric() || *character == '_').collect();
+                found.push((path.to_string(), rust, String::new()));
+            } else if let Some((_, _, body)) = found.last_mut() {
+                body.push_str(line);
+                body.push('\n');
+            }
+        }
+    }
+    found
+}
+
 /// Holds each method a recorder or hostile implementation implements to naming only its own place in its body.
 ///
 /// Its place is its own interface's method of its own name, or, for an export of an API's top-level trait, that export.
 fn hold_implementation(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, String>>, file: &Path, found: &mut Found) {
     let Ok(text) = std::fs::read_to_string(file) else { return };
     let shown = file.display().to_string();
-    let lines: Vec<&str> = text.lines().collect();
-    let mut at = 0;
-    while at < lines.len() {
-        if !lines[at].starts_with("impl") {
-            at += 1;
-            continue;
-        }
-        // The header, to its opening brace (formatted over several lines when long).
-        let mut header = String::new();
-        while at < lines.len() {
-            header.push_str(lines[at].trim());
-            header.push(' ');
-            at += 1;
-            if header.trim_end().ends_with('{') || header.trim_end().ends_with("{}") {
-                break;
-            }
-        }
-        // An implementation of a trait of no methods (`{}`) holds none.
-        if header.trim_end().ends_with("{}") {
-            continue;
-        }
-        let Some((before_for, _)) = header.split_once(" for ") else { continue };
-        let trait_path = before_for.split_whitespace().last().unwrap_or_default();
-        let Some((alias, trait_name)) = trait_path.split_once("::") else { continue };
-        if prefix_of(alias).is_none() {
-            continue;
-        }
+    for (path, rust, body) in implemented(&text) {
+        let (alias, trait_name) = path.split_once("::").unwrap_or_default();
         let interface = metadata.interface_of(alias, trait_name);
         let is_interface = metadata.interfaces.contains_key(&interface);
-        // Each method of the block, to the block's end.
-        let mut method: Option<(String, String)> = None;
-        let close = |method: Option<(String, String)>, found: &mut Found| {
-            let Some((rust, body)) = method else { return };
-            for (used_alias, constant) in named_in(&body) {
-                let Some(named) = names.get(&used_alias).and_then(|table| table.get(&constant)) else {
-                    found.hold("implementations: a name", false, || format!("{shown}: {trait_path}::{rust} names {used_alias}::names::{constant}, in no names module"));
-                    continue;
-                };
-                match named.split_once("::") {
-                    Some((kind_alias, _)) if kind_alias.starts_with(|character: char| character.is_ascii_lowercase()) => {}
-                    Some((named_interface, named_method)) => found.hold("implementations: a method's place", is_interface && named_interface == interface && same_name(&rust, named_method), || {
-                        format!("{shown}: {trait_path}::{rust} (the metadata's {interface}) logs {named}")
-                    }),
-                    None => found.hold("implementations: an export's place", !is_interface && same_export(&rust, named), || format!("{shown}: {trait_path}::{rust} logs {named}")),
+        for (used_alias, constant) in named_in(&body) {
+            let Some(named) = names.get(&used_alias).and_then(|table| table.get(&constant)) else {
+                found.hold("implementations: a name", false, || format!("{shown}: {path}::{rust} names {used_alias}::names::{constant}, in no names module"));
+                continue;
+            };
+            match named.split_once("::") {
+                Some((kind_alias, _)) if kind_alias.starts_with(|character: char| character.is_ascii_lowercase()) => {}
+                Some((named_interface, named_method)) => {
+                    found.hold("implementations: a method's place", is_interface && named_interface == interface && same_name(&rust, named_method), || format!("{shown}: {path}::{rust} (the metadata's {interface}) logs {named}"));
                 }
+                None => found.hold("implementations: an export's place", !is_interface && same_export(&rust, named), || format!("{shown}: {path}::{rust} logs {named}")),
             }
-        };
-        while at < lines.len() && lines[at] != "}" {
-            let line = lines[at];
-            if let Some(rest) = line.strip_prefix("    fn ") {
-                close(method.take(), found);
-                let rust: String = rest.chars().take_while(|character| character.is_ascii_alphanumeric() || *character == '_').collect();
-                method = Some((rust, String::new()));
-            } else if let Some((_, body)) = method.as_mut() {
-                body.push_str(line);
-                body.push('\n');
-            }
-            at += 1;
         }
-        close(method.take(), found);
+    }
+}
+
+/// Returns the interface of the newest version of the kind `kind` of the API of alias `alias`, by its library's declaration.
+fn newest_of(metadata: &Metadata, tree: &Path, alias: &str, kind: &str) -> Option<String> {
+    let (folder, ..) = APIS.iter().find(|(_, known, _)| *known == alias)?;
+    let text = std::fs::read_to_string(tree.join("crates").join(folder).join("interface.rs")).ok()?;
+    let bound = text.split(&format!("\n    type {kind}: ")).nth(1)?;
+    let trait_name: String = bound.chars().take_while(char::is_ascii_alphanumeric).collect();
+    Some(metadata.interface_of(alias, &trait_name))
+}
+
+/// Holds each object the calling glue takes from the system to the version of its kind the header says is handed out.
+///
+/// An object handed out as an older interface is asked for the newest (`from_owned_older`): its own table may end before the
+/// newest one's methods. One handed out as the newest is taken as it is (`from_owned`).
+fn hold_adoptions(metadata: &Metadata, tree: &Path, own: &str, file: &Path, found: &mut Found) {
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    for (path, rust, body) in implemented(&text) {
+        let (alias, trait_name) = path.split_once("::").unwrap_or_default();
+        let interface = metadata.interface_of(alias, trait_name);
+        let place = match metadata.interfaces.get(&interface) {
+            Some((_, methods)) => methods.iter().find(|(method, _)| same_name(&rust, method)).map(|(method, _)| format!("{interface}::{method}")),
+            None => metadata.exports.iter().find(|(export, _)| same_export(&rust, export)).map(|(export, _)| export.clone()),
+        };
+        let place = place.unwrap_or_default();
+        let body: String = body.split_whitespace().collect();
+        for (at, taken) in body.match_indices("::from_owned") {
+            // `SystemBuffer::<A>::from_owned(`, or another API's `x_direct::SystemBuffer::<A>::from_owned(`.
+            let of = body[..at].trim_end_matches(|character: char| character.is_ascii_alphanumeric() || "<>:".contains(character));
+            let (of, before) = (&body[of.len()..at], of);
+            let Some(kind) = of.split("System").nth(1).and_then(|rest| rest.split("::").next()) else { continue };
+            let alias = if of.starts_with("::") { before.rsplit(|character: char| !(character.is_ascii_alphanumeric() || character == '_')).next().unwrap_or_default().trim_end_matches("_direct") } else { own };
+            let Some(newest) = newest_of(metadata, tree, alias, kind) else { continue };
+            let versions: Vec<String> = std::iter::successors(Some(newest.clone()), |name| metadata.interfaces.get(name).and_then(|(base, _)| base.clone())).collect();
+            // The last parameter that names a version of the kind is the one the object comes through.
+            let handed: Option<&String> = (0..).map_while(|parameter| metadata.held.get(&(place.clone(), parameter))).filter_map(|named| named.iter().find(|name| versions.contains(name))).last();
+            let Some(handed) = handed else { continue };
+            let older = body[at + taken.len()..].starts_with("_older(");
+            found.hold("calling glue: an object's version", older == (*handed != newest), || format!("{place} hands out {handed} of {newest}, taken as {}", if older { "an older one" } else { "the newest" }));
+        }
     }
 }
 
@@ -585,32 +617,36 @@ fn hold_caller(metadata: &Metadata, names: &BTreeMap<String, BTreeMap<String, St
 }
 
 #[test]
-#[ignore = "needs GAC_WINMD and GAC_TREE"]
+#[ignore = "needs GAC_WINMD"]
 fn every_place_is_named_as_the_metadata_names_it() {
-    let (Some(winmd), Some(tree)) = (std::env::var_os("GAC_WINMD"), std::env::var_os("GAC_TREE")) else {
-        panic!("GAC_WINMD (the pinned metadata) and GAC_TREE (the repository's root) must be set");
-    };
+    let winmd = std::env::var_os("GAC_WINMD").expect("GAC_WINMD (the pinned metadata) must be set");
     let mut metadata = Metadata::read(&winmd.to_string_lossy());
-    let tree = Path::new(&tree);
+    let out = std::env::temp_dir().join(format!("gac-places-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("generate").arg(&winmd).arg("direct3d-glue").arg(&out).stdout(Stdio::null()).stderr(Stdio::null()).status().expect("the generator runs");
+    assert!(run.success(), "the generator fails: {run}");
+    let tree = out.as_path();
     metadata.read_documented(tree);
     let names = names_of(tree);
     let mut found = Found::default();
     hold_names(&metadata, &names, tree, &mut found);
-    for (folder, _, _) in APIS {
+    for (folder, alias, _) in APIS {
         let root = tree.join("crates").join(folder);
+        hold_adoptions(&metadata, tree, alias, &root.join("implementation/direct/call.rs"), &mut found);
         hold_implementation(&metadata, &names, &root.join("implementation/recorder/recorder.rs"), &mut found);
         hold_implementation(&metadata, &names, &root.join("implementation/hostile/hostile.rs"), &mut found);
         hold_hostile_drive(&metadata, &names, &root.join("implementation/hostile/hostile.rs"), &mut found);
         hold_suite(&metadata, &names, &root.join("conformance/suite.rs"), &mut found);
         hold_caller(&metadata, &names, &root.join("implementation/direct/tests/c_caller"), &mut found);
     }
+    let _ = std::fs::remove_dir_all(&out);
     for (what, count) in &found.held {
         println!("HELD {what}: {count}");
     }
     for wrong in &found.wrong {
         println!("WRONG {wrong}");
     }
-    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface"] {
+    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "calling glue: an object's version"] {
         assert!(found.held.get(what).is_some_and(|count| *count > 0), "nothing held for {what}");
     }
     assert_eq!(found.wrong, Vec::<String>::new(), "a place is named otherwise than the metadata names it");

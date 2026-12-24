@@ -345,6 +345,15 @@ mod made_up_registries {
         assert_eq!(groups, vec![("First", vec!["GL_A"]), ("Second", vec!["GL_A"])]);
     }
 
+    /// Checks that a parameter's declaration is its own text and its type's: a comment or another element adds nothing.
+    #[test]
+    fn a_parameters_declaration_is_its_text_and_its_type() {
+        let text = "<registry><commands><command><proto>void <name>glMade</name></proto><param>const <ptype>GLint</ptype> *<!-- ** --><other>**</other><name>values</name></param></command></commands></registry>";
+        let registry = read(text, "gles2").expect("the made-up registry reads");
+        let param = &registry.commands["glMade"].params[0];
+        assert_eq!((param.name.as_str(), param.ptype.as_str(), param.pointers, param.is_const), ("values", "GLint", 1, true));
+    }
+
     /// Checks that a value is the one of the API asked for, else the one marked for none.
     #[test]
     fn a_value_is_the_one_of_its_api() {
