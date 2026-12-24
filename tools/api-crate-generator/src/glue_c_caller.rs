@@ -993,7 +993,7 @@ fn is_out_pointer(part: &Part) -> bool {
 
 /// Returns a call of an entry that refuses its method.
 ///
-/// Arguments of the right types and any values where it reads and writes nothing, an out-buffer of exactly the size it
+/// Arguments of the right types and any values, a pointer's too, where it reads and writes nothing, an out-buffer of exactly the size it
 /// writes where it writes (null now and then), its answer checked and what it wrote checked to be COM's null or zeros.
 fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Result<String, String> {
     let mut c_types = vec!["void *".to_string()];
@@ -1015,7 +1015,6 @@ fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Resul
         args.push(match c {
             "GuidAbi" => "pick_guid(s)".to_string(),
             _ if c_types::FLOATS.contains(&c) => format!("({c})pick_float(s)"),
-            _ if c.ends_with('*') => format!("({c})pick_object(s, 1)"),
             _ => format!("({c})pick_value(s)"),
         });
     }
