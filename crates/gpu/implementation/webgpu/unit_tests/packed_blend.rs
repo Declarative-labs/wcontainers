@@ -28,12 +28,16 @@ use wcontainers_gpu_webgpu::WebGpu;
 /// What each fragment adds, in steps of each channel's bits.
 const STEP_PART: f32 = 0.7;
 
-/// A triangle covering the target whatever vertex of it comes first: corner `vertex_index % 3`.
-fn program_text() -> String {
+/// A triangle covering the target whatever vertex of it comes first: corner `vertex_index % 3`. Vertices below
+/// `outside` all lie at one point beyond the target, so a triangle of them draws nothing.
+fn program_text(outside: u32) -> String {
     let (five, six) = (STEP_PART / 31.0, STEP_PART / 63.0);
     format!(
         "
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {{
+    if i < {outside}u {{
+        return vec4f(9.0, 9.0, 0.0, 1.0);
+    }}
     let corner = i % 3u;
     let p = vec2f(f32((corner << 1u) & 2u), f32(corner & 2u));
     return vec4f(p * 4.0 - 1.0, 0.0, 1.0);
@@ -234,8 +238,56 @@ fn texel(n: u32) -> u16 {
 /// Each case's target holds a step a primitive in every channel and texel.
 #[test]
 fn each_primitive_blends_with_what_the_last_left_rounded() {
+    steps_are_primitives(cases(), 0);
+}
+
+/// Draws of 2 triangles from vertex 3, where the three vertices before it draw nothing: called with their range, from a
+/// buffer, and both by indices whose first three name those vertices.
+#[test]
+fn primitives_start_at_the_draws_first_vertex() {
+    let indices = || Indices {
+        format: IndexFormat::U32,
+        offset: 0,
+        values: (0..9).collect(),
+    };
+    let case = |name, indices, range| Case {
+        name,
+        topology: Topology::TriangleList,
+        indices,
+        range,
+        primitives: 2,
+    };
+    let vertices = DrawRange::Vertices {
+        first: 3,
+        count: 6,
+        first_instance: 0,
+        instances: 1,
+    };
+    let indexed = DrawRange::Indexed {
+        first: 3,
+        count: 6,
+        base_vertex: 0,
+        first_instance: 0,
+        instances: 1,
+    };
+    let cases = vec![
+        case("vertices", None, Range::Direct(vertices)),
+        case("indices", Some(indices()), Range::Direct(indexed)),
+        case("indirect vertices", None, Range::Indirect([6, 1, 3, 0])),
+        case(
+            "indirect indices",
+            Some(indices()),
+            Range::IndexedIndirect([6, 1, 3, 0, 0]),
+        ),
+    ];
+    steps_are_primitives(cases, 3);
+}
+
+/// Draws each case with the vertices below `outside` beyond the target, and compares every texel with the case's steps, and
+/// the pass parts with its primitives.
+fn steps_are_primitives(cases: Vec<Case>, outside: u32) {
     let mut b = device();
-    let program = draw::program(&mut b, &program_text()).unwrap();
+    let program = draw::program(&mut b, &program_text(outside)).unwrap();
     let mut desc = draw::opaque();
     let add = BlendComponent {
         src: BlendFactor::One,
@@ -247,7 +299,7 @@ fn each_primitive_blends_with_what_the_last_left_rounded() {
     let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
     let raster = b.create_raster(&draw::solid()).unwrap();
     let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
-    for case in cases() {
+    for case in cases {
         let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
         let (target, view) =
             draw::texture_2d(&mut b, Format::B5g6r5Unorm, TARGET_SIDE, TARGET_SIDE, usage).unwrap();

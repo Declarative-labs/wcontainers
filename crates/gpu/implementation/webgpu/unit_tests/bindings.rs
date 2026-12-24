@@ -1341,6 +1341,40 @@ fn an_equal_binding_set_lives_until_every_creation_is_destroyed() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Three creations of one block need three destroys, as of one binding set.
+#[test]
+fn an_equal_block_lives_until_every_creation_is_destroyed() {
+    let mut table = crate::draw::BlockTable::default();
+    let desc = draw::solid();
+    let made = [7, 8, 9].map(|id| table.get(&desc, id));
+    assert_eq!(made.each_ref().map(|(b, _)| b.id), [7; 3]);
+    assert_eq!(made.each_ref().map(|(_, new)| *new), [true, false, false]);
+    let released = made.each_ref().map(|(b, _)| table.release(b));
+    assert_eq!(released, [None, None, Some(7)]);
+    assert!(table.get(&desc, 10).1);
+}
+
+/// A set destroyed after its last creation and made again while a recorded draw still holds it is given out again, and draws.
+#[test]
+fn a_binding_set_made_again_while_recorded_work_holds_it_draws() {
+    use wcontainers_gpu::Object;
+    let mut b = device();
+    let k = kit(&mut b, Format::Rgba8Unorm, 2, &draw::opaque());
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    b.write_buffer(&ub, 0, &unorm(color_of(1)), WriteMode::Ordered);
+    let first = set(&mut b, &ub, 0);
+    let number = first.0;
+    begin(&mut b, &k, [0.0; 4]);
+    draw_at(&mut b, &k, &first, Some(0));
+    b.destroy(Object::BindingSet(first));
+    let again = set(&mut b, &ub, 0);
+    assert_eq!(again.0, number);
+    draw_at(&mut b, &k, &again, Some(1));
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert_eq!(got, color_of(1).repeat(2));
+}
+
 /// Programs binding different slots make one bind group layout each.
 ///
 /// Programs whose bind groups differ make a bind group layout each, made once: one, two and

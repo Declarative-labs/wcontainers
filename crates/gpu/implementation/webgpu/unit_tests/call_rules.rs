@@ -107,6 +107,8 @@ fn timestamps_go_only_inside_a_timestamp_set() {
     );
     assert_eq!(b.write_timestamp(&timestamps, 2), outside, "past the set");
     assert_eq!(b.write_timestamp(&timestamps, 1), Ok(()), "inside");
+    // WebGPU's clock never changes its rate under a timestamp.
+    assert_eq!(b.timestamps_disjoint(), Ok(false));
     b.submit();
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
@@ -431,6 +433,46 @@ fn a_prepared_pipeline_for_no_targets_serves_an_empty_pass() {
         misses
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A pass with nothing to draw into names its size; draws belong inside a pass and submits outside one; a read back is taken
+/// once it has arrived. Each rule broken loses the device.
+#[test]
+fn calls_out_of_place_lose_the_device() {
+    use wcontainers_gpu::error::LossReason;
+    let lost = DeviceStatus::Lost(LossReason::Error);
+    let nothing = || PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    let mut b = device();
+    b.begin_pass(&nothing());
+    assert_eq!(b.status(), lost, "a pass of no size");
+    let mut b = device();
+    let p = draw::prepare(
+        &mut b,
+        wcontainers_graphics_test::scene::Scene::Triangle,
+        draw::Twist::None,
+    )
+    .unwrap();
+    draw::draw(&mut b, &p);
+    assert_eq!(b.status(), lost, "a draw outside a pass");
+    let mut b = device();
+    let t = draw::targets(&mut b, None).unwrap();
+    draw::begin(&mut b, &t, true);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    b.submit();
+    assert_eq!(b.status(), lost, "a submit inside a pass");
+    let mut b = device();
+    let t = draw::targets(&mut b, None).unwrap();
+    draw::begin(&mut b, &t, true);
+    b.end_pass();
+    let held = draw::read(&mut b, &t).unwrap();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    b.finish_read(held, &mut [0; 4]);
+    assert_eq!(b.status(), lost, "a read back before its submit");
 }
 
 /// Copies, clears, resolves, dispatches and another pass belong between passes: each called inside one loses the device, or

@@ -675,6 +675,8 @@ fn frames_go_through_a_texture_where_the_window_shows_another_format() {
     );
     let own = crate::stand_in_of(Rgba16Float, Bgra8Unorm, (5, 3), frames).expect("a texture");
     assert_eq!((own.size.width, own.size.height), (5, 3));
+    assert_eq!(own.size.depth_or_array_layers, 1);
+    assert_eq!((own.mip_level_count, own.sample_count), (1, 1));
     assert_eq!(own.format, Rgba16Float);
     let read = frames.union(U::TEXTURE_BINDING);
     assert_eq!(own.usage, read);

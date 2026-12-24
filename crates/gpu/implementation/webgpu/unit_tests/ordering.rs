@@ -93,6 +93,62 @@ fn depth_view(b: &mut WebGpu, texture: &<WebGpu as Gpu>::Texture) -> <WebGpu as 
     b.create_view(texture, &desc).unwrap()
 }
 
+/// The blocks of a draw of depth alone: a triangle over the whole target at 0.25, with no fragment stage.
+struct DepthKit {
+    program: <WebGpu as Gpu>::Program,
+    blend: <WebGpu as Gpu>::Blend,
+    depth_stencil: <WebGpu as Gpu>::DepthStencil,
+    raster: <WebGpu as Gpu>::Raster,
+    layout: <WebGpu as Gpu>::VertexLayout,
+}
+
+fn depth_kit(b: &mut WebGpu, depth_stencil: &DepthStencilDesc) -> DepthKit {
+    let text = "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+        return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.25, 1.0);
+    }";
+    let vertex = draw::shader(b, text, "vs", ShaderStage::Vertex).unwrap();
+    let program = Program::Render {
+        vertex: &vertex,
+        fragment: None,
+    };
+    DepthKit {
+        program: b.create_program(&program).unwrap(),
+        blend: b.create_blend(&draw::opaque()).unwrap(),
+        depth_stencil: b.create_depth_stencil(depth_stencil).unwrap(),
+        raster: b.create_raster(&draw::solid()).unwrap(),
+        layout: b.create_vertex_layout(&draw::layout(&[], &[])).unwrap(),
+    }
+}
+
+impl DepthKit {
+    /// Draws with no viewport and no scissor named.
+    fn draw(&self, b: &mut WebGpu) {
+        b.draw(&DrawCall {
+            program: &self.program,
+            blend: &self.blend,
+            depth_stencil: &self.depth_stencil,
+            raster: &self.raster,
+            vertex_layout: &self.layout,
+            bindings: [None; 4],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &[],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 3,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+    }
+}
+
 /// Texels copied out are those before a write that follows, which the texture then holds: of a colour and of a 4-bit
 /// format, and part of a depth level, which a draw reads.
 #[test]
@@ -185,50 +241,14 @@ fn a_depth_pass_alone_has_the_size_of_its_target() {
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
     let depth = texture(&mut b, Format::Depth32Float, usage);
     let view = depth_view(&mut b, &depth);
-    let text = "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-        return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.25, 1.0);
-    }";
-    let vertex = draw::shader(&mut b, text, "vs", ShaderStage::Vertex).unwrap();
-    let program = b
-        .create_program(&Program::Render {
-            vertex: &vertex,
-            fragment: None,
-        })
-        .unwrap();
-    let blend = b.create_blend(&draw::opaque()).unwrap();
-    let depth_stencil = b
-        .create_depth_stencil(&DepthStencilDesc {
-            depth_compare: Some(CompareFn::Always),
-            depth_write: true,
-            ..draw::no_depth()
-        })
-        .unwrap();
-    let raster = b.create_raster(&draw::solid()).unwrap();
-    let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    let always = DepthStencilDesc {
+        depth_compare: Some(CompareFn::Always),
+        depth_write: true,
+        ..draw::no_depth()
+    };
+    let kit = depth_kit(&mut b, &always);
     b.begin_pass(&depth_pass(&view, Some(1.0)));
-    b.draw(&DrawCall {
-        program: &program,
-        blend: &blend,
-        depth_stencil: &depth_stencil,
-        raster: &raster,
-        vertex_layout: &layout,
-        bindings: [None; 4],
-        vertex_buffers: &[],
-        index: None,
-        topology: Topology::TriangleList,
-        restart: false,
-        viewports: &[],
-        scissors: &[],
-        blend_constant: [0; 4],
-        stencil_reference: [0; 2],
-        immediates: &[],
-        range: DrawRange::Vertices {
-            first: 0,
-            count: 3,
-            first_instance: 0,
-            instances: 1,
-        },
-    });
+    kit.draw(&mut b);
     b.end_pass();
     let source = ReadSource::Texture {
         region: whole(&depth),
@@ -238,6 +258,85 @@ fn a_depth_pass_alone_has_the_size_of_its_target() {
     b.submit();
     let held = finish(&mut b, held, (SIDE * SIDE * 4) as usize);
     assert_eq!(held, 0.25f32.to_le_bytes().repeat((SIDE * SIDE) as usize));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Part of a stencil level copied from a buffer, which draws write, comes before a write of the level that follows.
+#[test]
+fn a_write_after_a_copy_into_stencil_lands_after_it() {
+    let mut b = device();
+    let all = TextureUsage::RENDER | TextureUsage::COPY_DST | TextureUsage::COPY_SRC;
+    let stencil = texture(&mut b, Format::Stencil8, all);
+    let from = buffer(&mut b, 512, BufferUsage::empty(), MapIntent::Rarely);
+    b.write_buffer(&from, 0, &[3; 512], WriteMode::Ordered);
+    let place = CopyBufferTexture {
+        buffer: &from,
+        offset: 0,
+        row_pitch: 256,
+        rows_per_layer: 2,
+    };
+    b.copy_buffer_to_texture(&place, &whole(&stencil), square(2));
+    let count = (SIDE * SIDE) as usize;
+    let texels = vec![5; count];
+    let level = square(SIDE);
+    b.write_texture(
+        &whole(&stencil),
+        level,
+        &texels,
+        SIDE,
+        SIDE,
+        WriteMode::Ordered,
+    );
+    let source = ReadSource::Texture {
+        region: whole(&stencil),
+        extent: level,
+    };
+    let held = b.read_back(&source).unwrap();
+    b.submit();
+    assert_eq!(finish(&mut b, held, count), texels);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A pass of a depth target of four samples alone draws, and counts what passes, at the target's samples.
+#[test]
+fn a_depth_pass_alone_has_the_samples_of_its_target() {
+    let mut b = device();
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Depth32Float,
+        width: SIDE,
+        height: SIDE,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples: 4,
+        usage: TextureUsage::RENDER,
+        cube: false,
+        reinterpret: false,
+    };
+    let depth = b.create_texture(&desc).unwrap();
+    let view = depth_view(&mut b, &depth);
+    let set = b.create_query_set(QueryKind::OcclusionAny, 2).unwrap();
+    let less = DepthStencilDesc {
+        depth_compare: Some(CompareFn::Less),
+        depth_write: true,
+        ..draw::no_depth()
+    };
+    let kit = depth_kit(&mut b, &less);
+    let mut pass = depth_pass(&view, Some(1.0));
+    pass.occlusion = Some(&set);
+    b.begin_pass(&pass);
+    for query in 0..2 {
+        b.begin_query(query);
+        kit.draw(&mut b);
+        b.end_query();
+    }
+    b.end_pass();
+    let counts = b.read_queries(&set, 0, 2).unwrap();
+    b.submit();
+    let counts = finish(&mut b, counts, 16);
+    let [first, second] = [0, 8].map(|at| counts[at..at + 8] != [0; 8]);
+    assert!(first, "the first draw is nearer than the clear");
+    assert!(!second, "the second is no nearer than the first");
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 

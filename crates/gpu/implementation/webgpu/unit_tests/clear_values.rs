@@ -89,7 +89,7 @@ fn clears_keep_their_bits_and_are_drawn_only_where_needed() {
     let past = (1u32 << 24) + 1;
     let negative = |v: i32| v as u32;
     // (format, bits, drawn through floats as (integer, float), drawn through doubles).
-    let cases: [(Format, [u32; 4], (u64, u64), (u64, u64)); 7] = [
+    let cases: [(Format, [u32; 4], (u64, u64), (u64, u64)); 9] = [
         (Format::Rgba32Uint, [1, 2, 3, 1 << 24], (0, 0), (0, 0)),
         (Format::Rgba32Uint, [1, 2, 3, past], (1, 0), (0, 0)),
         (Format::Rgba32Uint, [u32::MAX, 0, 7, 9], (1, 0), (0, 0)),
@@ -102,6 +102,13 @@ fn clears_keep_their_bits_and_are_drawn_only_where_needed() {
         (
             Format::Rgba32Sint,
             [negative(-5), 7, negative(i32::MIN), negative(i32::MAX)],
+            (1, 0),
+            (0, 0),
+        ),
+        (Format::Rgba32Sint, [past, 0, 0, 0], (1, 0), (0, 0)),
+        (
+            Format::Rgba32Sint,
+            [0, negative(-(1 << 24) - 1), 0, 0],
             (1, 0),
             (0, 0),
         ),
