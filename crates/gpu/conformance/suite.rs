@@ -17727,7 +17727,7 @@ pub fn a_pass_without_attachments_writes_no_earlier_target<B: Gpu>(mut b: B) {
 }
 
 /// A pass without attachments has the width, height and samples it names: a pixel drawn inside them passes, and one past
-/// its width or its height is not drawn, in passes 3 by 5 and 5 by 3, single-sampled and, where a target can be, of four
+/// its width or its height is not drawn, in passes 3 by 2, 3 by 5 and 5 by 3, single-sampled and, where a target can be, of four
 /// samples.
 pub fn a_pass_without_attachments_has_the_size_it_names<B: Gpu>(mut b: B) {
     let several = b.caps().formats.takes_samples(Format::R8Unorm, 4);
@@ -17750,7 +17750,11 @@ pub fn a_pass_without_attachments_has_the_size_it_names<B: Gpu>(mut b: B) {
         .create_query_set(QueryKind::OcclusionAny, 4)
         .expect("create_query_set");
     let pixels = [(2, 2), (2, 4), (4, 2), (4, 4)];
-    for (width, height, samples) in [(3, 5, 1), (5, 3, 1), (3, 5, 4), (5, 3, 4)] {
+    let sizes = [(3, 2), (3, 5), (5, 3)];
+    for (width, height, samples) in [1, 4]
+        .into_iter()
+        .flat_map(|n| sizes.map(|(w, h)| (w, h, n)))
+    {
         if samples > 1 && !several {
             continue;
         }

@@ -246,6 +246,42 @@ fn what_is_destroyed_is_held_no_more() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// The pipelines made with a program, a block or a vertex layout go with it, whichever of them is destroyed first.
+#[test]
+fn each_object_takes_the_pipelines_made_with_it() {
+    let mut b = device();
+    let (_, view) =
+        draw::texture_2d(&mut b, Format::Rgba8Uint, 4, 1, TextureUsage::RENDER).unwrap();
+    let before = b.caches.held().0;
+    let own = |o: &Object<WebGpu>| {
+        matches!(
+            o,
+            Object::Program(_)
+                | Object::Blend(_)
+                | Object::DepthStencil(_)
+                | Object::Raster(_)
+                | Object::VertexLayout(_)
+        )
+    };
+    for n in 0..5 {
+        let mut drawn = Drawn::new(&mut b, n);
+        b.begin_pass(&cleared(&view));
+        drawn.draw(&mut b, 4);
+        b.end_pass();
+        b.submit();
+        assert!(b.caches.held().0 > before, "{n}");
+        let first = drawn.objects.iter().enumerate().filter(|(_, o)| own(o));
+        let (at, _) = first.collect::<Vec<_>>()[n as usize];
+        let first = drawn.objects.remove(at);
+        b.destroy(first);
+        assert_eq!(b.caches.held().0, before, "object {at}");
+        for object in drawn.objects {
+            b.destroy(object);
+        }
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Passes without attachments, targets of a packed format and converted vertex streams of ever other sizes and offsets
 /// each hold no more textures or shadows than their table keeps, and draw as before.
 #[test]
@@ -253,28 +289,31 @@ fn ever_other_sizes_and_offsets_hold_a_few() {
     let mut b = device();
     let most = crate::draw::MOST_SIZES;
     for n in 0..3 * most {
-        let width = 1 + n as u32;
-        b.begin_pass(&PassDesc {
-            colors: Default::default(),
-            depth: None,
-            empty: Some(EmptyPass {
-                width,
-                height: 2,
-                samples: 1,
-            }),
-            occlusion: None,
-        });
-        b.end_pass();
-        assert_eq!(b.caches.own_targets_held(), 1 + n % most, "empty pass {n}");
-        let (_, view) =
-            draw::texture_2d(&mut b, Format::B5g6r5Unorm, width, 1, TextureUsage::RENDER).unwrap();
-        b.begin_pass(&cleared(&view));
-        b.end_pass();
-        assert_eq!(
-            b.fills.quantise_copies_held(),
-            1 + n % most,
-            "packed target {n}"
-        );
+        // Two sizes of each width, and each size twice, the second time from the table.
+        let (width, height) = (1 + n as u32 / 2, 1 + n as u32 % 2);
+        for _ in 0..2 {
+            b.begin_pass(&PassDesc {
+                colors: Default::default(),
+                depth: None,
+                empty: Some(EmptyPass {
+                    width,
+                    height,
+                    samples: 1,
+                }),
+                occlusion: None,
+            });
+            b.end_pass();
+            assert_eq!(b.caches.own_targets_held(), 1 + n % most, "empty pass {n}");
+            let packed = Format::B5g6r5Unorm;
+            let target = draw::texture_2d(&mut b, packed, width, height, TextureUsage::RENDER);
+            b.begin_pass(&cleared(&target.unwrap().1));
+            b.end_pass();
+            assert_eq!(
+                b.fills.quantise_copies_held(),
+                1 + n % most,
+                "packed target {n}"
+            );
+        }
     }
     let drawn = Drawn::new(&mut b, 0);
     let (_, view) =
@@ -294,8 +333,8 @@ fn ever_other_sizes_and_offsets_hold_a_few() {
 }
 
 /// Every write, copy and read of a texture gives back the textures and buffers it goes through, on each route a format's
-/// copies take: as they are, through depth and stencil draws, through texels converted for the device, and through pairs
-/// of pixels.
+/// copies take: as they are, through depth and stencil draws, through texels converted for the device, into and out of
+/// integers of the same bits, and through pairs of pixels.
 #[test]
 fn copies_and_reads_hold_nothing_they_went_through() {
     let mut b = device();
@@ -344,6 +383,14 @@ fn copies_and_reads_hold_nothing_they_went_through() {
             reinterpret: false,
         };
         let [from, to] = [(); 2].map(|()| b.create_texture(&desc).unwrap());
+        // A 16-bit packed format is held converted; the integers of its bits are not.
+        let bits = matches!(format, Format::Bgra4Unorm | Format::B5g6r5Unorm).then(|| {
+            let bits = TextureDesc {
+                format: Format::R16Uint,
+                ..desc
+            };
+            b.create_texture(&bits).unwrap()
+        });
         fn at(
             texture: &<WebGpu as Gpu>::Texture,
             x: u32,
@@ -379,6 +426,10 @@ fn copies_and_reads_hold_nothing_they_went_through() {
             if bw < 4 {
                 b.copy_texture(&at(&to, 0, stencil), &at(&to, 2, stencil), half);
             }
+            if let Some(bits) = &bits {
+                b.copy_texture(&at(&from, 0, stencil), &at(bits, 0, stencil), whole);
+                b.copy_texture(&at(bits, 0, stencil), &at(&to, 0, stencil), whole);
+            }
             b.copy_texture_to_buffer(&at(&from, 0, stencil), &packed, whole);
             if !stencil && !matches!(format, Format::Depth32Float) {
                 b.copy_buffer_to_texture(&packed, &at(&to, 0, stencil), whole);
@@ -398,7 +449,7 @@ fn copies_and_reads_hold_nothing_they_went_through() {
                 "{what}, round {round}"
             );
         }
-        for t in [from, to] {
+        for t in [from, to].into_iter().chain(bits) {
             b.destroy(Object::Texture(t));
         }
     }
