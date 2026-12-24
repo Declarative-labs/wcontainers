@@ -503,11 +503,10 @@ fn pass_of<O: OpenGlEs>(gpu: &Gl<O>, pass: &PassDesc<'_, Gl<O>>) -> Option<HeldP
     })
 }
 
-/// `view` as a pass draws into it: one of stencil read from a copy ([`stencil_copy_of`]) is of the texture itself there,
-/// which holds both aspects.
+/// `view` as a pass draws depth and stencil into it: one of stencil read from a copy ([`stencil_copy_of`]), the only twin
+/// of such a texture, is of the texture itself there, which holds both aspects.
 fn drawn_into(view: ViewRef) -> ViewRef {
-    let own = view.texture.own.as_ref().filter(|_| view.desc.stencil);
-    match own.and_then(|own| own.upgrade()) {
+    match view.texture.own.as_ref().and_then(|own| own.upgrade()) {
         Some(texture) => Handle(Rc::new(ViewObj {
             id: view.id,
             texture: Handle(texture),
@@ -6438,19 +6437,22 @@ fn read_back_held<O: OpenGlEs>(
     // The staging buffer takes its WebGL type from its first target (WebGL 2.0 section 5.1), and
     // WebGL copies only between buffers of one type: an index buffer's is the element array type,
     // every other buffer's and texels' the other data type, which the pixel pack target gives.
-    let target = match src {
+    let (target, hint) = match src {
         Source::Buffer { buffer, .. } if buffer.data.is_none() => {
             // The vertex array's index binding changes; the next indexed draw rebinds it.
             gpu.applied.index = 0;
-            gles::ELEMENT_ARRAY_BUFFER
+            // Chrome copies a buffer meant for reading into one of its own through a target that takes no buffer of
+            // indices, and so fails it: this one is not said to be read.
+            (gles::ELEMENT_ARRAY_BUFFER, gles::STREAM_COPY)
         }
-        Source::Buffer { .. } | Source::Texture { .. } => gles::PIXEL_PACK_BUFFER,
+        Source::Buffer { .. } | Source::Texture { .. } => {
+            (gles::PIXEL_PACK_BUFFER, gles::STREAM_READ)
+        }
     };
     let pbo = {
         let pbo = platform::one(|n| gpu.gl.gen_buffers(n)).ok_or(GpuError::OutOfMemory)?;
         gpu.gl.bind_buffer(target, pbo);
-        gpu.gl
-            .buffer_data(target, size as i64, None, gles::STREAM_READ);
+        gpu.gl.buffer_data(target, size as i64, None, hint);
         pbo
     };
     match src {

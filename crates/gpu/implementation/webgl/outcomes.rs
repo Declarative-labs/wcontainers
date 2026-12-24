@@ -4899,6 +4899,7 @@ fn passes_without_attachments_hold_the_storage_of_a_few_sizes() {
     let most = 3 * kept + 2;
     let mut all = Vec::new();
     let mut drawn = Vec::new();
+    let mut held = Vec::new();
     // Each size once, the last two again, which are still kept, and the first again, which went long ago.
     for (width, made) in (1..=most)
         .map(|w| (w, 1))
@@ -4911,10 +4912,15 @@ fn passes_without_attachments_hold_the_storage_of_a_few_sizes() {
         let into = calls.iter().rfind(|c| c.starts_with(&bound));
         drawn.push((width, into.expect("a framebuffer").clone()));
         all.extend(calls);
-        for (kind, held) in left_in_gl(&all) {
-            assert!(held <= i64::from(kept) + 3, "{width}: {held} {kind}");
-        }
+        held.push(left_in_gl(&all));
     }
+    // One size after another is kept until the most are; the next starts them afresh.
+    let of = |n: u32| {
+        let n = i64::from(n % kept + 1);
+        vec![("renderbuffers", n), ("framebuffers", n)]
+    };
+    let made = (0..most).chain([most - 1, most - 1, most]);
+    assert_eq!(held, made.map(of).collect::<Vec<_>>());
     // A size still kept is drawn into the framebuffer made for it.
     for width in [most - 1, most] {
         let of: Vec<_> = drawn.iter().filter(|(w, _)| *w == width).collect();

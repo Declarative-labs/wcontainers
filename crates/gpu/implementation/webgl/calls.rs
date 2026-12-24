@@ -11,7 +11,7 @@
 //! 23 stencil masks and 18 stencil operations over the suite, run 47), so they are not judged.
 
 use core::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use wcontainers_opengl_es::constants as gles;
 use wcontainers_opengl_es::{CompressedPixelUnpack, OpenGlEs, PixelPack, PixelUnpack};
 
@@ -48,6 +48,13 @@ pub(crate) struct Recorded<O> {
     polygon_mode: core::cell::Cell<u32>,
     /// Extensions GL names after the wrapped context's own.
     pub(crate) extensions: RefCell<Vec<&'static str>>,
+    /// Whether each buffer holds indices or other data, as its first binding to a target of either said, and the buffer
+    /// each target has: WebGL binds none to a target of the other kind and copies none into one, which GL takes.
+    kinds: RefCell<BTreeMap<u32, bool>>,
+    bound: RefCell<BTreeMap<u32, u32>>,
+    /// The names GL gave of each kind of object and none has deleted: GL ignores a delete of any other, which would leave
+    /// the object meant.
+    names: RefCell<BTreeSet<(&'static str, u32)>>,
     /// Errors `get_error` answers, first to last, before the wrapped context's own (for tests of
     /// what an error GL records does, which no call of the trait can make on purpose).
     pub(crate) errors: RefCell<Vec<u32>>,
@@ -69,12 +76,45 @@ impl<O> Recorded<O> {
             given_bias: core::cell::Cell::new(0.0),
             polygon_mode: core::cell::Cell::new(gles::FILL_ANGLE),
             extensions: RefCell::new(Vec::new()),
+            kinds: RefCell::new(BTreeMap::new()),
+            bound: RefCell::new(BTreeMap::new()),
+            names: RefCell::new(BTreeSet::new()),
             errors: RefCell::new(Vec::new()),
         }
     }
 
     fn has_polygon_mode(&self) -> bool {
         self.extensions.borrow().contains(&"GL_ANGLE_polygon_mode")
+    }
+
+    /// Notes `buffer` bound to `target`, which WebGL refuses where the buffer is of the other kind.
+    fn holds(&self, target: u32, buffer: u32) {
+        self.bound.borrow_mut().insert(target, buffer);
+        if buffer == 0 || matches!(target, gles::COPY_READ_BUFFER | gles::COPY_WRITE_BUFFER) {
+            return;
+        }
+        let indices = target == gles::ELEMENT_ARRAY_BUFFER;
+        let first = *self.kinds.borrow_mut().entry(buffer).or_insert(indices);
+        assert_eq!(
+            first, indices,
+            "buffer {buffer} bound to {target:#x}, of indices or not as its first binding was"
+        );
+    }
+
+    /// Notes the `names` GL gave for objects of `kind`.
+    fn given(&self, kind: &'static str, names: &[u32]) {
+        let names = names.iter().map(|name| (kind, *name));
+        self.names.borrow_mut().extend(names);
+    }
+
+    /// Takes `names` of `kind` as deleted, each of which GL must have given.
+    fn gone(&self, kind: &'static str, names: &[u32]) {
+        for name in names {
+            assert!(
+                self.names.borrow_mut().remove(&(kind, *name)),
+                "{name} is no name of {kind} GL gave"
+            );
+        }
     }
 
     /// A depth bias as GL takes it.
@@ -210,6 +250,7 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
             "bind_buffer",
             vec![format!("{target:?}"), format!("{buffer:?}")],
         );
+        self.holds(target, buffer);
         self.inner.bind_buffer(target, buffer)
     }
 
@@ -222,6 +263,7 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
                 format!("{buffer:?}"),
             ],
         );
+        self.holds(target, buffer);
         self.inner.bind_buffer_base(target, index, buffer)
     }
 
@@ -236,6 +278,7 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
                 format!("{size:?}"),
             ],
         );
+        self.holds(target, buffer);
         self.inner
             .bind_buffer_range(target, index, buffer, offset, size)
     }
@@ -359,6 +402,14 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
                 format!("{size:?}"),
                 format!("{usage:?}"),
             ],
+        );
+        let read = matches!(
+            usage,
+            gles::STREAM_READ | gles::STATIC_READ | gles::DYNAMIC_READ
+        );
+        assert!(
+            !read || target != gles::ELEMENT_ARRAY_BUFFER,
+            "a buffer of indices said to be read, which Chrome fails"
         );
         self.inner.buffer_data(target, size, data, usage)
     }
@@ -518,6 +569,16 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
                 format!("{size:?}"),
             ],
         );
+        let kind = |target| {
+            let buffer = self.bound.borrow().get(&target).copied();
+            buffer.and_then(|buffer| self.kinds.borrow().get(&buffer).copied())
+        };
+        if let (Some(from), Some(to)) = (kind(read_target), kind(write_target)) {
+            assert_eq!(
+                from, to,
+                "a copy between a buffer of indices and one of other data"
+            );
+        }
         self.inner
             .copy_buffer_sub_data(read_target, write_target, read_offset, write_offset, size)
     }
@@ -601,11 +662,17 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn delete_buffers(&self, buffers: &[u32]) {
         self.note("delete_buffers", vec![]);
+        for buffer in buffers {
+            self.kinds.borrow_mut().remove(buffer);
+            self.bound.borrow_mut().retain(|_, held| held != buffer);
+        }
+        self.gone("buffers", buffers);
         self.inner.delete_buffers(buffers)
     }
 
     fn delete_framebuffers(&self, framebuffers: &[u32]) {
         self.note("delete_framebuffers", vec![]);
+        self.gone("framebuffers", framebuffers);
         self.inner.delete_framebuffers(framebuffers)
     }
 
@@ -616,16 +683,19 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn delete_queries(&self, ids: &[u32]) {
         self.note("delete_queries", vec![]);
+        self.gone("queries", ids);
         self.inner.delete_queries(ids)
     }
 
     fn delete_renderbuffers(&self, renderbuffers: &[u32]) {
         self.note("delete_renderbuffers", vec![]);
+        self.gone("renderbuffers", renderbuffers);
         self.inner.delete_renderbuffers(renderbuffers)
     }
 
     fn delete_samplers(&self, samplers: &[u32]) {
         self.note("delete_samplers", vec![]);
+        self.gone("samplers", samplers);
         self.inner.delete_samplers(samplers)
     }
 
@@ -641,11 +711,13 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn delete_textures(&self, textures: &[u32]) {
         self.note("delete_textures", vec![]);
+        self.gone("textures", textures);
         self.inner.delete_textures(textures)
     }
 
     fn delete_vertex_arrays(&self, arrays: &[u32]) {
         self.note("delete_vertex_arrays", vec![]);
+        self.gone("vertex_arrays", arrays);
         self.inner.delete_vertex_arrays(arrays)
     }
 
@@ -844,37 +916,44 @@ impl<O: OpenGlEs> OpenGlEs for Recorded<O> {
 
     fn gen_buffers(&self, buffers: &mut [u32]) {
         self.note("gen_buffers", vec![]);
-        self.inner.gen_buffers(buffers)
+        self.inner.gen_buffers(buffers);
+        self.given("buffers", buffers);
     }
 
     fn gen_framebuffers(&self, framebuffers: &mut [u32]) {
         self.note("gen_framebuffers", vec![]);
-        self.inner.gen_framebuffers(framebuffers)
+        self.inner.gen_framebuffers(framebuffers);
+        self.given("framebuffers", framebuffers);
     }
 
     fn gen_queries(&self, ids: &mut [u32]) {
         self.note("gen_queries", vec![]);
-        self.inner.gen_queries(ids)
+        self.inner.gen_queries(ids);
+        self.given("queries", ids);
     }
 
     fn gen_renderbuffers(&self, renderbuffers: &mut [u32]) {
         self.note("gen_renderbuffers", vec![]);
-        self.inner.gen_renderbuffers(renderbuffers)
+        self.inner.gen_renderbuffers(renderbuffers);
+        self.given("renderbuffers", renderbuffers);
     }
 
     fn gen_samplers(&self, samplers: &mut [u32]) {
         self.note("gen_samplers", vec![]);
-        self.inner.gen_samplers(samplers)
+        self.inner.gen_samplers(samplers);
+        self.given("samplers", samplers);
     }
 
     fn gen_textures(&self, textures: &mut [u32]) {
         self.note("gen_textures", vec![]);
-        self.inner.gen_textures(textures)
+        self.inner.gen_textures(textures);
+        self.given("textures", textures);
     }
 
     fn gen_vertex_arrays(&self, arrays: &mut [u32]) {
         self.note("gen_vertex_arrays", vec![]);
-        self.inner.gen_vertex_arrays(arrays)
+        self.inner.gen_vertex_arrays(arrays);
+        self.given("vertex_arrays", arrays);
     }
 
     fn generate_mipmap(&self, target: u32) {
@@ -3713,6 +3792,7 @@ mod each_call {
             let buffers = &[256u32, 258];
             let passed = format!("delete_buffers({:?})", buffers);
             let noted = format!("delete_buffers({})", Vec::<String>::new().join(", "));
+            recording.given("buffers", buffers);
             recording.delete_buffers(buffers);
             assert_eq!(recording.inner.seen.take(), [passed], "delete_buffers");
             assert_eq!(recording.log.take(), Some(vec![noted]), "delete_buffers");
@@ -3722,6 +3802,7 @@ mod each_call {
             let framebuffers = &[256u32, 258];
             let passed = format!("delete_framebuffers({:?})", framebuffers);
             let noted = format!("delete_framebuffers({})", Vec::<String>::new().join(", "));
+            recording.given("framebuffers", framebuffers);
             recording.delete_framebuffers(framebuffers);
             assert_eq!(recording.inner.seen.take(), [passed], "delete_framebuffers");
             assert_eq!(
@@ -3744,6 +3825,7 @@ mod each_call {
             let ids = &[256u32, 258];
             let passed = format!("delete_queries({:?})", ids);
             let noted = format!("delete_queries({})", Vec::<String>::new().join(", "));
+            recording.given("queries", ids);
             recording.delete_queries(ids);
             assert_eq!(recording.inner.seen.take(), [passed], "delete_queries");
             assert_eq!(recording.log.take(), Some(vec![noted]), "delete_queries");
@@ -3753,6 +3835,7 @@ mod each_call {
             let renderbuffers = &[256u32, 258];
             let passed = format!("delete_renderbuffers({:?})", renderbuffers);
             let noted = format!("delete_renderbuffers({})", Vec::<String>::new().join(", "));
+            recording.given("renderbuffers", renderbuffers);
             recording.delete_renderbuffers(renderbuffers);
             assert_eq!(
                 recording.inner.seen.take(),
@@ -3770,6 +3853,7 @@ mod each_call {
             let samplers = &[256u32, 258];
             let passed = format!("delete_samplers({:?})", samplers);
             let noted = format!("delete_samplers({})", Vec::<String>::new().join(", "));
+            recording.given("samplers", samplers);
             recording.delete_samplers(samplers);
             assert_eq!(recording.inner.seen.take(), [passed], "delete_samplers");
             assert_eq!(recording.log.take(), Some(vec![noted]), "delete_samplers");
@@ -3797,6 +3881,7 @@ mod each_call {
             let textures = &[256u32, 258];
             let passed = format!("delete_textures({:?})", textures);
             let noted = format!("delete_textures({})", Vec::<String>::new().join(", "));
+            recording.given("textures", textures);
             recording.delete_textures(textures);
             assert_eq!(recording.inner.seen.take(), [passed], "delete_textures");
             assert_eq!(recording.log.take(), Some(vec![noted]), "delete_textures");
@@ -3806,6 +3891,7 @@ mod each_call {
             let arrays = &[256u32, 258];
             let passed = format!("delete_vertex_arrays({:?})", arrays);
             let noted = format!("delete_vertex_arrays({})", Vec::<String>::new().join(", "));
+            recording.given("vertex_arrays", arrays);
             recording.delete_vertex_arrays(arrays);
             assert_eq!(
                 recording.inner.seen.take(),
