@@ -1444,6 +1444,30 @@ mod field_kind_tests {
         assert_eq!(kinds.each_ref().map(zero), ["0.0", "0", "0"]);
     }
 
+    /// Checks each field's type in the mirror C lays out: a bool a byte, a text, an array and a handle an address.
+    #[test]
+    fn a_mirror_holds_each_field_as_c_lays_it_out() {
+        let word = || Box::new(FieldKind::Number { mirror: rust_types::U32, owned: rust_types::U32 });
+        let kinds = [
+            FieldKind::Number { mirror: rust_types::USIZE, owned: rust_types::U64 },
+            FieldKind::Bool,
+            FieldKind::Structure("wc_flat_type".to_string()),
+            FieldKind::Text,
+            FieldKind::Array { element: word(), count: "words_count".to_string() },
+            FieldKind::Handle("wc_prepared".to_string()),
+            FieldKind::Fixed { element: word(), length: 4 },
+        ];
+        assert_eq!(kinds.each_ref().map(super::mirror_type), ["usize", "u8", "FlatTypeMirror", "*mut u8", "*mut u32", "*mut c_void", "[u32; 4]"]);
+    }
+
+    /// Checks the name of the parameter that makes a shader by stage, and that only a free and the functions listed are not offered.
+    #[test]
+    fn a_free_is_not_offered_and_a_shaders_maker_is_named_for_it() {
+        assert_eq!(super::owning_parameter("wc_prepared"), "owning_prepared");
+        assert_eq!(super::not_offered("wc_prepared_free"), Some("a free: a shader type's drop, or inside the copy that reads what the bridge filled"));
+        assert_eq!(super::not_offered("wc_prepared_prepare"), None);
+    }
+
     /// Checks that an owned `u64` goes back into a `size_t` mirror field by a saturating conversion.
     ///
     /// Any other number goes back as it is, alone or as an array's element.
