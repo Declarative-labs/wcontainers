@@ -78,14 +78,14 @@ mod jspi {
         static WOKEN: Cell<bool> = const { Cell::new(false) };
     }
 
-    /// Suspends until the next wake, or returns at once if one came since the last suspension.
+    /// Suspends until the next wake, or returns at once if one came with nothing suspended. It may return with nothing
+    /// new to see, so who waits looks again.
     pub fn suspend() {
         if WOKEN.take() {
             return;
         }
         let promise = js_sys::Promise::new(&mut |resolve, _| RESOLVE.set(Some(resolve)));
         settled(&promise);
-        WOKEN.set(false);
     }
 
     pub fn wake() {

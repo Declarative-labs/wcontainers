@@ -120,8 +120,10 @@ fn made(_: &wcontainers_gpu_webgpu::WebGpu) -> Option<draw::Made> {
 #[allow(deprecated)]
 mod web {
     use super::{draw, scene};
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
     use wasm_bindgen::prelude::*;
-    use wcontainers_gpu::{Gpu, error::DeviceStatus};
+    use wcontainers_gpu::{Gpu, caps::Features, error::DeviceStatus};
     use wcontainers_gpu_webgpu::block_on;
 
     #[wasm_bindgen]
@@ -179,17 +181,30 @@ mod web {
         });
     }
 
+    /// Ends at its second poll, having woken itself in the first, as a future may before it is waited on.
+    struct WakesItself(bool);
+
+    impl Future for WakesItself {
+        type Output = ();
+
+        fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+            if core::mem::replace(&mut self.0, true) {
+                return Poll::Ready(());
+            }
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        }
+    }
+
     /// Returns the browser's adapter as the back end sees it, and whether it declares
     /// `DEPTH24_UNORM`.
     ///
     /// The back end declares it where its depth probe found `depth24plus` stored as 24-bit unorm.
     #[wasm_bindgen(jspi)]
     pub fn adapter() -> Result<String, JsError> {
+        block_on(WakesItself(false));
         let (b, name) = block_on(draw::device(wgpu::Backends::BROWSER_WEBGPU)).map_err(js)?;
-        let unorm = b
-            .caps()
-            .features
-            .contains(wcontainers_gpu::caps::Features::DEPTH24_UNORM);
+        let unorm = b.caps().features.contains(Features::DEPTH24_UNORM);
         Ok(format!("{name}; depth24plus as 24-bit unorm: {unorm}"))
     }
 
@@ -225,10 +240,16 @@ mod web {
 
     /// `programs` new programs drawn first unprepared and then, others, after `prepare`, on the
     /// browser's WebGPU: one line per half, as unit_tests/first_draws.rs prints natively, and a
-    /// line for a prepared strip drawn with indices (an error if it built anything while drawing).
+    /// line for a prepared strip drawn with indices (an error if it built anything while drawing, or if the back end
+    /// does not say that a browser prepares behind the calling thread's back).
     #[wasm_bindgen(jspi)]
     pub fn prepare_timings(programs: u32) -> Result<String, JsError> {
         let (mut b, _) = block_on(draw::device(wgpu::Backends::BROWSER_WEBGPU)).map_err(js)?;
+        if !b.caps().features.contains(Features::BACKGROUND_PREPARE) {
+            return Err(js(
+                "a browser builds pipelines behind the caller's back, which the device does not declare",
+            ));
+        }
         let unprepared = super::prepare::first_draws(&mut b, 0, programs, false, now);
         let prepared = super::prepare::first_draws(&mut b, 1000, programs, true, now);
         let strips = super::prepare::prepared_strips(&mut b).map_err(js)?;
