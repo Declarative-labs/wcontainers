@@ -1475,6 +1475,56 @@ fn an_input_read_in_another_way_too_stays_at_the_centre() {
     }
 }
 
+/// With one sample every place is the pixel's centre: an input evaluated at that sample, or at the centroid, is its value
+/// there, linear or in perspective. A flat input is its own value wherever it is evaluated, at each of four samples too.
+#[test]
+fn an_input_of_one_sample_is_evaluated_at_the_centre() {
+    let one = || ty(F32, 1);
+    let at_sample = op(
+        "x",
+        code::INTERPOLATE_AT_SAMPLE,
+        one(),
+        &["v", "", "0"],
+        &[],
+    );
+    let at_centroid = op("x", code::INTERPOLATE_AT_CENTROID, one(), &["v", ""], &[]);
+    let of_four = op(
+        "x",
+        code::INTERPOLATE_AT_SAMPLE,
+        one(),
+        &["v", "", "3"],
+        &[],
+    );
+    let cases = [
+        (1, at_sample.clone(), 0),
+        (1, at_centroid.clone(), 0),
+        (1, at_sample, interp::NO_PERSPECTIVE),
+        (1, at_centroid, interp::NO_PERSPECTIVE),
+        (4, of_four, interp::FLAT),
+    ];
+    for (n, (samples, evaluation, modes)) in cases.into_iter().enumerate() {
+        let p = pixel(
+            &[input("v", one(), 3, modes), output("o", one(), 0)],
+            &[evaluation, write("o", "x"), returns()],
+        );
+        let key = VariantKey {
+            samples,
+            ..Default::default()
+        };
+        let (m, _) = p.lowered(&key);
+        let flat = modes == interp::FLAT;
+        let value = if flat { f(7.0) } else { sloped(PIXEL, 3.0) };
+        let mut machine = Machine::new(&m);
+        machine.enter(arguments(&m, |binding| match binding {
+            naga::Binding::BuiltIn(naga::BuiltIn::Position { .. }) => position(PIXEL),
+            naga::Binding::BuiltIn(naga::BuiltIn::SampleMask) => u(1),
+            naga::Binding::Location { .. } => Value::Parts(vec![value.clone(); 4]),
+            other => panic!("{other:?}"),
+        }));
+        assert_eq!(*machine.global(&p.variable("o")), value, "case {n}");
+    }
+}
+
 /// A derivative along x is the difference to the pixel on the right and along y to the one below, taken
 /// as coarse, fine or as the device likes where the program asks.
 #[test]

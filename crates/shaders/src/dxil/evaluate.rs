@@ -1345,6 +1345,38 @@ mod tests {
         );
     }
 
+    /// The sample positions `m` holds, in pixels from the centre.
+    fn sample_table(m: &Module) -> Vec<(f32, f32)> {
+        let table = &m.global_variables[global(m, SAMPLE_POSITIONS)];
+        let word = |e: Handle<Expression>| match m.global_expressions[e] {
+            Expression::Literal(Literal::F32(x)) => x,
+            ref e => panic!("{e:?}"),
+        };
+        let Expression::Compose { ref components, .. } =
+            m.global_expressions[table.init.expect("an initial value")]
+        else {
+            panic!("no table");
+        };
+        components
+            .iter()
+            .map(|&c| match m.global_expressions[c] {
+                Expression::Compose { ref components, .. } => {
+                    (word(components[0]), word(components[1]))
+                }
+                ref e => panic!("{e:?}"),
+            })
+            .collect()
+    }
+
+    /// The one sample of targets of one is at the centre.
+    #[test]
+    fn one_sample_is_at_the_centre() {
+        let arguments = "@location(0) @interpolate(linear) a: vec4f";
+        let text = program(arguments, "v = a;", "r = interpolate_at_sample(v, 0);");
+        let (m, _) = run(&text, 1).expect("evaluated");
+        assert_eq!(sample_table(&m), [(0.0, 0.0)]);
+    }
+
     /// At the centroid of four samples the program also takes the coverage, compares it with all
     /// four samples covered (0b1111), and holds Direct3D's standard positions of four samples in
     /// pixels from the centre: (-2, -6), (6, -2), (-6, 2) and (2, 6) sixteenths.
@@ -1364,27 +1396,8 @@ mod tests {
             .filter(|(_, e)| matches!(e, Expression::Literal(Literal::U32(0b1111))))
             .count();
         assert_eq!(full, 1);
-        let table = &m.global_variables[global(&m, SAMPLE_POSITIONS)];
-        let word = |e: Handle<Expression>| match m.global_expressions[e] {
-            Expression::Literal(Literal::F32(x)) => x,
-            ref e => panic!("{e:?}"),
-        };
-        let Expression::Compose { ref components, .. } =
-            m.global_expressions[table.init.expect("an initial value")]
-        else {
-            panic!("no table");
-        };
-        let positions: Vec<(f32, f32)> = components
-            .iter()
-            .map(|&c| match m.global_expressions[c] {
-                Expression::Compose { ref components, .. } => {
-                    (word(components[0]), word(components[1]))
-                }
-                ref e => panic!("{e:?}"),
-            })
-            .collect();
         assert_eq!(
-            positions,
+            sample_table(&m),
             [
                 (-0.125, -0.375),
                 (0.375, -0.125),
