@@ -6824,27 +6824,27 @@ impl<A: Recorded> direct3d_11::DepthStencilView for RecordedDepthStencilView<A> 
             flags: drawn.draw::<u32>(),
             anonymous: direct3d_11::structures::DepthStencilViewDescAnonymous {
                 texture_1d: direct3d_11::structures::Tex1DDsv {
-                    mip_slice: 0x6d6c6b6a_u32,
+                    mip_slice: 0x23222120_u32,
                 },
                 texture_1d_array: direct3d_11::structures::Tex1DArrayDsv {
-                    mip_slice: 0x6d6c6b6a_u32,
-                    first_array_slice: 0x71706f6e_u32,
-                    array_size: 0x75747372_u32,
+                    mip_slice: 0x23222120_u32,
+                    first_array_slice: 0x27262524_u32,
+                    array_size: 0x2b2a2928_u32,
                 },
                 texture_2d: direct3d_11::structures::Tex2DDsv {
-                    mip_slice: 0x6d6c6b6a_u32,
+                    mip_slice: 0x23222120_u32,
                 },
                 texture_2d_array: direct3d_11::structures::Tex2DArrayDsv {
-                    mip_slice: 0x6d6c6b6a_u32,
-                    first_array_slice: 0x71706f6e_u32,
-                    array_size: 0x75747372_u32,
+                    mip_slice: 0x23222120_u32,
+                    first_array_slice: 0x27262524_u32,
+                    array_size: 0x2b2a2928_u32,
                 },
                 texture_2dms: direct3d_11::structures::Tex2DmsDsv {
-                    unused_field_nothing_to_define: 0x6d6c6b6a_u32,
+                    unused_field_nothing_to_define: 0x23222120_u32,
                 },
                 texture_2dms_array: direct3d_11::structures::Tex2DmsArrayDsv {
-                    first_array_slice: 0x6d6c6b6a_u32,
-                    array_size: 0x71706f6e_u32,
+                    first_array_slice: 0x23222120_u32,
+                    array_size: 0x27262524_u32,
                 },
             },
         }
@@ -18362,43 +18362,43 @@ impl<A: Recorded> direct3d_11::RenderTargetView1 for RecordedRenderTargetView<A>
             anonymous: direct3d_11::structures::RenderTargetViewDesc1Anonymous {
                 buffer: direct3d_11::structures::BufferRtv {
                     anonymous1: direct3d_11::structures::BufferRtvAnonymous1 {
-                        first_element: 0x69686766_u32,
-                        element_offset: 0x69686766_u32,
+                        first_element: 0x23222120_u32,
+                        element_offset: 0x23222120_u32,
                     },
                     anonymous2: direct3d_11::structures::BufferRtvAnonymous2 {
-                        num_elements: 0x6d6c6b6a_u32,
-                        element_width: 0x6d6c6b6a_u32,
+                        num_elements: 0x27262524_u32,
+                        element_width: 0x27262524_u32,
                     },
                 },
                 texture_1d: direct3d_11::structures::Tex1DRtv {
-                    mip_slice: 0x69686766_u32,
+                    mip_slice: 0x23222120_u32,
                 },
                 texture_1d_array: direct3d_11::structures::Tex1DArrayRtv {
-                    mip_slice: 0x69686766_u32,
-                    first_array_slice: 0x6d6c6b6a_u32,
-                    array_size: 0x71706f6e_u32,
+                    mip_slice: 0x23222120_u32,
+                    first_array_slice: 0x27262524_u32,
+                    array_size: 0x2b2a2928_u32,
                 },
                 texture_2d: direct3d_11::structures::Tex2DRtv1 {
-                    mip_slice: 0x69686766_u32,
-                    plane_slice: 0x6d6c6b6a_u32,
+                    mip_slice: 0x23222120_u32,
+                    plane_slice: 0x27262524_u32,
                 },
                 texture_2d_array: direct3d_11::structures::Tex2DArrayRtv1 {
-                    mip_slice: 0x69686766_u32,
-                    first_array_slice: 0x6d6c6b6a_u32,
-                    array_size: 0x71706f6e_u32,
-                    plane_slice: 0x75747372_u32,
+                    mip_slice: 0x23222120_u32,
+                    first_array_slice: 0x27262524_u32,
+                    array_size: 0x2b2a2928_u32,
+                    plane_slice: 0x2f2e2d2c_u32,
                 },
                 texture_2dms: direct3d_11::structures::Tex2DmsRtv {
-                    unused_field_nothing_to_define: 0x69686766_u32,
+                    unused_field_nothing_to_define: 0x23222120_u32,
                 },
                 texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv {
-                    first_array_slice: 0x69686766_u32,
-                    array_size: 0x6d6c6b6a_u32,
+                    first_array_slice: 0x23222120_u32,
+                    array_size: 0x27262524_u32,
                 },
                 texture_3d: direct3d_11::structures::Tex3DRtv {
-                    mip_slice: 0x69686766_u32,
-                    first_w_slice: 0x6d6c6b6a_u32,
-                    w_size: 0x71706f6e_u32,
+                    mip_slice: 0x23222120_u32,
+                    first_w_slice: 0x27262524_u32,
+                    w_size: 0x2b2a2928_u32,
                 },
             },
         }
@@ -18420,41 +18420,41 @@ impl<A: Recorded> direct3d_11::RenderTargetView for RecordedRenderTargetView<A> 
             anonymous: direct3d_11::structures::RenderTargetViewDescAnonymous {
                 buffer: direct3d_11::structures::BufferRtv {
                     anonymous1: direct3d_11::structures::BufferRtvAnonymous1 {
-                        first_element: 0x31302f2e_u32,
-                        element_offset: 0x31302f2e_u32,
+                        first_element: 0x2b2a2928_u32,
+                        element_offset: 0x2b2a2928_u32,
                     },
                     anonymous2: direct3d_11::structures::BufferRtvAnonymous2 {
-                        num_elements: 0x35343332_u32,
-                        element_width: 0x35343332_u32,
+                        num_elements: 0x2f2e2d2c_u32,
+                        element_width: 0x2f2e2d2c_u32,
                     },
                 },
                 texture_1d: direct3d_11::structures::Tex1DRtv {
-                    mip_slice: 0x31302f2e_u32,
+                    mip_slice: 0x2b2a2928_u32,
                 },
                 texture_1d_array: direct3d_11::structures::Tex1DArrayRtv {
-                    mip_slice: 0x31302f2e_u32,
-                    first_array_slice: 0x35343332_u32,
-                    array_size: 0x39383736_u32,
+                    mip_slice: 0x2b2a2928_u32,
+                    first_array_slice: 0x2f2e2d2c_u32,
+                    array_size: 0x33323130_u32,
                 },
                 texture_2d: direct3d_11::structures::Tex2DRtv {
-                    mip_slice: 0x31302f2e_u32,
+                    mip_slice: 0x2b2a2928_u32,
                 },
                 texture_2d_array: direct3d_11::structures::Tex2DArrayRtv {
-                    mip_slice: 0x31302f2e_u32,
-                    first_array_slice: 0x35343332_u32,
-                    array_size: 0x39383736_u32,
+                    mip_slice: 0x2b2a2928_u32,
+                    first_array_slice: 0x2f2e2d2c_u32,
+                    array_size: 0x33323130_u32,
                 },
                 texture_2dms: direct3d_11::structures::Tex2DmsRtv {
-                    unused_field_nothing_to_define: 0x31302f2e_u32,
+                    unused_field_nothing_to_define: 0x2b2a2928_u32,
                 },
                 texture_2dms_array: direct3d_11::structures::Tex2DmsArrayRtv {
-                    first_array_slice: 0x31302f2e_u32,
-                    array_size: 0x35343332_u32,
+                    first_array_slice: 0x2b2a2928_u32,
+                    array_size: 0x2f2e2d2c_u32,
                 },
                 texture_3d: direct3d_11::structures::Tex3DRtv {
-                    mip_slice: 0x31302f2e_u32,
-                    first_w_slice: 0x35343332_u32,
-                    w_size: 0x39383736_u32,
+                    mip_slice: 0x2b2a2928_u32,
+                    first_w_slice: 0x2f2e2d2c_u32,
+                    w_size: 0x33323130_u32,
                 },
             },
         }
@@ -18968,61 +18968,61 @@ impl<A: Recorded> direct3d_11::ShaderResourceView1 for RecordedShaderResourceVie
             anonymous: direct3d_11::structures::ShaderResourceViewDesc1Anonymous {
                 buffer: direct3d_11::structures::BufferSrv {
                     anonymous1: direct3d_11::structures::BufferSrvAnonymous1 {
-                        first_element: 0x2a292827_u32,
-                        element_offset: 0x2a292827_u32,
+                        first_element: 0x2f2e2d2c_u32,
+                        element_offset: 0x2f2e2d2c_u32,
                     },
                     anonymous2: direct3d_11::structures::BufferSrvAnonymous2 {
-                        num_elements: 0x2e2d2c2b_u32,
-                        element_width: 0x2e2d2c2b_u32,
+                        num_elements: 0x33323130_u32,
+                        element_width: 0x33323130_u32,
                     },
                 },
                 texture_1d: direct3d_11::structures::Tex1DSrv {
-                    most_detailed_mip: 0x2a292827_u32,
-                    mip_levels: 0x2e2d2c2b_u32,
+                    most_detailed_mip: 0x2f2e2d2c_u32,
+                    mip_levels: 0x33323130_u32,
                 },
                 texture_1d_array: direct3d_11::structures::Tex1DArraySrv {
-                    most_detailed_mip: 0x2a292827_u32,
-                    mip_levels: 0x2e2d2c2b_u32,
-                    first_array_slice: 0x3231302f_u32,
-                    array_size: 0x36353433_u32,
+                    most_detailed_mip: 0x2f2e2d2c_u32,
+                    mip_levels: 0x33323130_u32,
+                    first_array_slice: 0x37363534_u32,
+                    array_size: 0x3b3a3938_u32,
                 },
                 texture_2d: direct3d_11::structures::Tex2DSrv1 {
-                    most_detailed_mip: 0x2a292827_u32,
-                    mip_levels: 0x2e2d2c2b_u32,
-                    plane_slice: 0x3231302f_u32,
+                    most_detailed_mip: 0x2f2e2d2c_u32,
+                    mip_levels: 0x33323130_u32,
+                    plane_slice: 0x37363534_u32,
                 },
                 texture_2d_array: direct3d_11::structures::Tex2DArraySrv1 {
-                    most_detailed_mip: 0x2a292827_u32,
-                    mip_levels: 0x2e2d2c2b_u32,
-                    first_array_slice: 0x3231302f_u32,
-                    array_size: 0x36353433_u32,
-                    plane_slice: 0x3a393837_u32,
+                    most_detailed_mip: 0x2f2e2d2c_u32,
+                    mip_levels: 0x33323130_u32,
+                    first_array_slice: 0x37363534_u32,
+                    array_size: 0x3b3a3938_u32,
+                    plane_slice: 0x3f3e3d3c_u32,
                 },
                 texture_2dms: direct3d_11::structures::Tex2DmsSrv {
-                    unused_field_nothing_to_define: 0x2a292827_u32,
+                    unused_field_nothing_to_define: 0x2f2e2d2c_u32,
                 },
                 texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv {
-                    first_array_slice: 0x2a292827_u32,
-                    array_size: 0x2e2d2c2b_u32,
+                    first_array_slice: 0x2f2e2d2c_u32,
+                    array_size: 0x33323130_u32,
                 },
                 texture_3d: direct3d_11::structures::Tex3DSrv {
-                    most_detailed_mip: 0x2a292827_u32,
-                    mip_levels: 0x2e2d2c2b_u32,
+                    most_detailed_mip: 0x2f2e2d2c_u32,
+                    mip_levels: 0x33323130_u32,
                 },
                 texture_cube: direct3d_11::structures::TexcubeSrv {
-                    most_detailed_mip: 0x2a292827_u32,
-                    mip_levels: 0x2e2d2c2b_u32,
+                    most_detailed_mip: 0x2f2e2d2c_u32,
+                    mip_levels: 0x33323130_u32,
                 },
                 texture_cube_array: direct3d_11::structures::TexcubeArraySrv {
-                    most_detailed_mip: 0x2a292827_u32,
-                    mip_levels: 0x2e2d2c2b_u32,
-                    first_2d_array_face: 0x3231302f_u32,
-                    num_cubes: 0x36353433_u32,
+                    most_detailed_mip: 0x2f2e2d2c_u32,
+                    mip_levels: 0x33323130_u32,
+                    first_2d_array_face: 0x37363534_u32,
+                    num_cubes: 0x3b3a3938_u32,
                 },
                 buffer_ex: direct3d_11::structures::BufferexSrv {
-                    first_element: 0x2a292827_u32,
-                    num_elements: 0x2e2d2c2b_u32,
-                    flags: 0x3231302f_u32,
+                    first_element: 0x2f2e2d2c_u32,
+                    num_elements: 0x33323130_u32,
+                    flags: 0x37363534_u32,
                 },
             },
         }
@@ -19044,59 +19044,59 @@ impl<A: Recorded> direct3d_11::ShaderResourceView for RecordedShaderResourceView
             anonymous: direct3d_11::structures::ShaderResourceViewDescAnonymous {
                 buffer: direct3d_11::structures::BufferSrv {
                     anonymous1: direct3d_11::structures::BufferSrvAnonymous1 {
-                        first_element: 0x302f2e2d_u32,
-                        element_offset: 0x302f2e2d_u32,
+                        first_element: 0x17161514_u32,
+                        element_offset: 0x17161514_u32,
                     },
                     anonymous2: direct3d_11::structures::BufferSrvAnonymous2 {
-                        num_elements: 0x34333231_u32,
-                        element_width: 0x34333231_u32,
+                        num_elements: 0x1b1a1918_u32,
+                        element_width: 0x1b1a1918_u32,
                     },
                 },
                 texture_1d: direct3d_11::structures::Tex1DSrv {
-                    most_detailed_mip: 0x302f2e2d_u32,
-                    mip_levels: 0x34333231_u32,
+                    most_detailed_mip: 0x17161514_u32,
+                    mip_levels: 0x1b1a1918_u32,
                 },
                 texture_1d_array: direct3d_11::structures::Tex1DArraySrv {
-                    most_detailed_mip: 0x302f2e2d_u32,
-                    mip_levels: 0x34333231_u32,
-                    first_array_slice: 0x38373635_u32,
-                    array_size: 0x3c3b3a39_u32,
+                    most_detailed_mip: 0x17161514_u32,
+                    mip_levels: 0x1b1a1918_u32,
+                    first_array_slice: 0x1f1e1d1c_u32,
+                    array_size: 0x23222120_u32,
                 },
                 texture_2d: direct3d_11::structures::Tex2DSrv {
-                    most_detailed_mip: 0x302f2e2d_u32,
-                    mip_levels: 0x34333231_u32,
+                    most_detailed_mip: 0x17161514_u32,
+                    mip_levels: 0x1b1a1918_u32,
                 },
                 texture_2d_array: direct3d_11::structures::Tex2DArraySrv {
-                    most_detailed_mip: 0x302f2e2d_u32,
-                    mip_levels: 0x34333231_u32,
-                    first_array_slice: 0x38373635_u32,
-                    array_size: 0x3c3b3a39_u32,
+                    most_detailed_mip: 0x17161514_u32,
+                    mip_levels: 0x1b1a1918_u32,
+                    first_array_slice: 0x1f1e1d1c_u32,
+                    array_size: 0x23222120_u32,
                 },
                 texture_2dms: direct3d_11::structures::Tex2DmsSrv {
-                    unused_field_nothing_to_define: 0x302f2e2d_u32,
+                    unused_field_nothing_to_define: 0x17161514_u32,
                 },
                 texture_2dms_array: direct3d_11::structures::Tex2DmsArraySrv {
-                    first_array_slice: 0x302f2e2d_u32,
-                    array_size: 0x34333231_u32,
+                    first_array_slice: 0x17161514_u32,
+                    array_size: 0x1b1a1918_u32,
                 },
                 texture_3d: direct3d_11::structures::Tex3DSrv {
-                    most_detailed_mip: 0x302f2e2d_u32,
-                    mip_levels: 0x34333231_u32,
+                    most_detailed_mip: 0x17161514_u32,
+                    mip_levels: 0x1b1a1918_u32,
                 },
                 texture_cube: direct3d_11::structures::TexcubeSrv {
-                    most_detailed_mip: 0x302f2e2d_u32,
-                    mip_levels: 0x34333231_u32,
+                    most_detailed_mip: 0x17161514_u32,
+                    mip_levels: 0x1b1a1918_u32,
                 },
                 texture_cube_array: direct3d_11::structures::TexcubeArraySrv {
-                    most_detailed_mip: 0x302f2e2d_u32,
-                    mip_levels: 0x34333231_u32,
-                    first_2d_array_face: 0x38373635_u32,
-                    num_cubes: 0x3c3b3a39_u32,
+                    most_detailed_mip: 0x17161514_u32,
+                    mip_levels: 0x1b1a1918_u32,
+                    first_2d_array_face: 0x1f1e1d1c_u32,
+                    num_cubes: 0x23222120_u32,
                 },
                 buffer_ex: direct3d_11::structures::BufferexSrv {
-                    first_element: 0x302f2e2d_u32,
-                    num_elements: 0x34333231_u32,
-                    flags: 0x38373635_u32,
+                    first_element: 0x17161514_u32,
+                    num_elements: 0x1b1a1918_u32,
+                    flags: 0x1f1e1d1c_u32,
                 },
             },
         }
@@ -19374,27 +19374,27 @@ impl<A: Recorded> direct3d_11::ShaderTrace for RecordedShaderTrace<A> {
                 flags: drawn.draw::<u32>(),
                 anonymous: direct3d_11::structures::ShaderTraceDescAnonymous {
                     vertex_shader_trace_desc: direct3d_11::structures::VertexShaderTraceDesc {
-                        invocation: 0x21201f1e1d1c1b1a_u64,
+                        invocation: 0x7574737271706f6e_u64,
                     },
                     hull_shader_trace_desc: direct3d_11::structures::HullShaderTraceDesc {
-                        invocation: 0x21201f1e1d1c1b1a_u64,
+                        invocation: 0x7574737271706f6e_u64,
                     },
                     domain_shader_trace_desc: direct3d_11::structures::DomainShaderTraceDesc {
-                        invocation: 0x21201f1e1d1c1b1a_u64,
+                        invocation: 0x7574737271706f6e_u64,
                     },
                     geometry_shader_trace_desc: direct3d_11::structures::GeometryShaderTraceDesc {
-                        invocation: 0x21201f1e1d1c1b1a_u64,
+                        invocation: 0x7574737271706f6e_u64,
                     },
                     pixel_shader_trace_desc: direct3d_11::structures::PixelShaderTraceDesc {
-                        invocation: 0x21201f1e1d1c1b1a_u64,
-                        x: 0x25242322_i32,
-                        y: 0x29282726_i32,
-                        sample_mask: 0x31302f2e2d2c2b2a_u64,
+                        invocation: 0x7574737271706f6e_u64,
+                        x: 0x79787776_i32,
+                        y: 0x7d7c7b7a_i32,
+                        sample_mask: 0x70605040302017e_u64,
                     },
                     compute_shader_trace_desc: direct3d_11::structures::ComputeShaderTraceDesc {
-                        invocation: 0x21201f1e1d1c1b1a_u64,
-                        thread_id_in_group: [0x25242322_u32, 0x29282726_u32, 0x2d2c2b2a_u32],
-                        thread_group_id: [0x31302f2e_u32, 0x35343332_u32, 0x39383736_u32],
+                        invocation: 0x7574737271706f6e_u64,
+                        thread_id_in_group: [0x79787776_u32, 0x7d7c7b7a_u32, 0x302017e_u32],
+                        thread_group_id: [0x7060504_u32, 0xb0a0908_u32, 0xf0e0d0c_u32],
                     },
                 },
             },
@@ -19522,8 +19522,8 @@ impl<A: Recorded> direct3d_11::ShaderTrace for RecordedShaderTrace<A> {
             direct3d_11::structures::TraceRegister {
                 reg_type: direct3d_11::enumerations::TraceRegisterType(drawn.draw()),
                 anonymous: direct3d_11::structures::TraceRegisterAnonymous {
-                    index_1d: 0x5453_u16,
-                    index_2d: [0x5453_u16, 0x5655_u16],
+                    index_1d: 0x706_u16,
+                    index_2d: [0x706_u16, 0x908_u16],
                 },
                 operand_index: drawn.draw::<u8>(),
                 flags: drawn.draw::<u8>(),
@@ -19564,8 +19564,8 @@ impl<A: Recorded> direct3d_11::ShaderTrace for RecordedShaderTrace<A> {
             direct3d_11::structures::TraceRegister {
                 reg_type: direct3d_11::enumerations::TraceRegisterType(drawn.draw()),
                 anonymous: direct3d_11::structures::TraceRegisterAnonymous {
-                    index_1d: 0x5453_u16,
-                    index_2d: [0x5453_u16, 0x5655_u16],
+                    index_1d: 0xf0e_u16,
+                    index_2d: [0xf0e_u16, 0x1110_u16],
                 },
                 operand_index: drawn.draw::<u8>(),
                 flags: drawn.draw::<u8>(),
@@ -23080,32 +23080,32 @@ impl<A: Recorded> direct3d_11::UnorderedAccessView1 for RecordedUnorderedAccessV
             view_dimension: direct3d_11::enumerations::UavDimension(drawn.draw()),
             anonymous: direct3d_11::structures::UnorderedAccessViewDesc1Anonymous {
                 buffer: direct3d_11::structures::BufferUav {
-                    first_element: 0x49484746_u32,
-                    num_elements: 0x4d4c4b4a_u32,
-                    flags: 0x51504f4e_u32,
+                    first_element: 0x45444342_u32,
+                    num_elements: 0x49484746_u32,
+                    flags: 0x4d4c4b4a_u32,
                 },
                 texture_1d: direct3d_11::structures::Tex1DUav {
-                    mip_slice: 0x49484746_u32,
+                    mip_slice: 0x45444342_u32,
                 },
                 texture_1d_array: direct3d_11::structures::Tex1DArrayUav {
-                    mip_slice: 0x49484746_u32,
-                    first_array_slice: 0x4d4c4b4a_u32,
-                    array_size: 0x51504f4e_u32,
+                    mip_slice: 0x45444342_u32,
+                    first_array_slice: 0x49484746_u32,
+                    array_size: 0x4d4c4b4a_u32,
                 },
                 texture_2d: direct3d_11::structures::Tex2DUav1 {
-                    mip_slice: 0x49484746_u32,
-                    plane_slice: 0x4d4c4b4a_u32,
+                    mip_slice: 0x45444342_u32,
+                    plane_slice: 0x49484746_u32,
                 },
                 texture_2d_array: direct3d_11::structures::Tex2DArrayUav1 {
-                    mip_slice: 0x49484746_u32,
-                    first_array_slice: 0x4d4c4b4a_u32,
-                    array_size: 0x51504f4e_u32,
-                    plane_slice: 0x55545352_u32,
+                    mip_slice: 0x45444342_u32,
+                    first_array_slice: 0x49484746_u32,
+                    array_size: 0x4d4c4b4a_u32,
+                    plane_slice: 0x51504f4e_u32,
                 },
                 texture_3d: direct3d_11::structures::Tex3DUav {
-                    mip_slice: 0x49484746_u32,
-                    first_w_slice: 0x4d4c4b4a_u32,
-                    w_size: 0x51504f4e_u32,
+                    mip_slice: 0x45444342_u32,
+                    first_w_slice: 0x49484746_u32,
+                    w_size: 0x4d4c4b4a_u32,
                 },
             },
         }
@@ -23126,30 +23126,30 @@ impl<A: Recorded> direct3d_11::UnorderedAccessView for RecordedUnorderedAccessVi
             view_dimension: direct3d_11::enumerations::UavDimension(drawn.draw()),
             anonymous: direct3d_11::structures::UnorderedAccessViewDescAnonymous {
                 buffer: direct3d_11::structures::BufferUav {
-                    first_element: 0x3a393837_u32,
-                    num_elements: 0x3e3d3c3b_u32,
-                    flags: 0x4241403f_u32,
+                    first_element: 0x100f0e0d_u32,
+                    num_elements: 0x14131211_u32,
+                    flags: 0x18171615_u32,
                 },
                 texture_1d: direct3d_11::structures::Tex1DUav {
-                    mip_slice: 0x3a393837_u32,
+                    mip_slice: 0x100f0e0d_u32,
                 },
                 texture_1d_array: direct3d_11::structures::Tex1DArrayUav {
-                    mip_slice: 0x3a393837_u32,
-                    first_array_slice: 0x3e3d3c3b_u32,
-                    array_size: 0x4241403f_u32,
+                    mip_slice: 0x100f0e0d_u32,
+                    first_array_slice: 0x14131211_u32,
+                    array_size: 0x18171615_u32,
                 },
                 texture_2d: direct3d_11::structures::Tex2DUav {
-                    mip_slice: 0x3a393837_u32,
+                    mip_slice: 0x100f0e0d_u32,
                 },
                 texture_2d_array: direct3d_11::structures::Tex2DArrayUav {
-                    mip_slice: 0x3a393837_u32,
-                    first_array_slice: 0x3e3d3c3b_u32,
-                    array_size: 0x4241403f_u32,
+                    mip_slice: 0x100f0e0d_u32,
+                    first_array_slice: 0x14131211_u32,
+                    array_size: 0x18171615_u32,
                 },
                 texture_3d: direct3d_11::structures::Tex3DUav {
-                    mip_slice: 0x3a393837_u32,
-                    first_w_slice: 0x3e3d3c3b_u32,
-                    w_size: 0x4241403f_u32,
+                    mip_slice: 0x100f0e0d_u32,
+                    first_w_slice: 0x14131211_u32,
+                    w_size: 0x18171615_u32,
                 },
             },
         }
@@ -24482,16 +24482,16 @@ impl<A: Recorded> direct3d_11::VideoContext for RecordedVideoContext<A> {
             direct3d_11::structures::VideoColor {
                 anonymous: direct3d_11::structures::VideoColorAnonymous {
                     y_cb_cr: direct3d_11::structures::VideoColorYcbcra {
-                        y: f32::from_bits(0x6e6d6c6b),
-                        cb: f32::from_bits(0x7271706f),
-                        cr: f32::from_bits(0x76757473),
-                        a: f32::from_bits(0x7a797877),
+                        y: f32::from_bits(0x1f1e1d1c),
+                        cb: f32::from_bits(0x23222120),
+                        cr: f32::from_bits(0x27262524),
+                        a: f32::from_bits(0x2b2a2928),
                     },
                     rgba: direct3d_11::structures::VideoColorRgba {
-                        r: f32::from_bits(0x6e6d6c6b),
-                        g: f32::from_bits(0x7271706f),
-                        b: f32::from_bits(0x76757473),
-                        a: f32::from_bits(0x7a797877),
+                        r: f32::from_bits(0x1f1e1d1c),
+                        g: f32::from_bits(0x23222120),
+                        b: f32::from_bits(0x27262524),
+                        a: f32::from_bits(0x2b2a2928),
                     },
                 },
             },
@@ -26292,7 +26292,7 @@ impl<A: Recorded> direct3d_11::VideoDecoderOutputView for RecordedVideoDecoderOu
             view_dimension: direct3d_11::enumerations::VdovDimension(drawn.draw()),
             anonymous: direct3d_11::structures::VideoDecoderOutputViewDescAnonymous {
                 texture_2d: direct3d_11::structures::Tex2DVdov {
-                    array_slice: 0x56555453_u32,
+                    array_slice: 0xf0e0d0c_u32,
                 },
             },
         }
@@ -28267,12 +28267,12 @@ impl<A: Recorded> direct3d_11::VideoProcessorOutputView for RecordedVideoProcess
             view_dimension: direct3d_11::enumerations::VpovDimension(drawn.draw()),
             anonymous: direct3d_11::structures::VideoProcessorOutputViewDescAnonymous {
                 texture_2d: direct3d_11::structures::Tex2DVpov {
-                    mip_slice: 0x403f3e3d_u32,
+                    mip_slice: 0x100f0e0d_u32,
                 },
                 texture_2d_array: direct3d_11::structures::Tex2DArrayVpov {
-                    mip_slice: 0x403f3e3d_u32,
-                    first_array_slice: 0x44434241_u32,
-                    array_size: 0x48474645_u32,
+                    mip_slice: 0x100f0e0d_u32,
+                    first_array_slice: 0x14131211_u32,
+                    array_size: 0x18171615_u32,
                 },
             },
         }

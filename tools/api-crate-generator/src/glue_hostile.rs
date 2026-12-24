@@ -2065,8 +2065,8 @@ pub(super) fn with_known(lines: String, then: &str) -> String {
 
 /// A known integer is one of `KNOWN_SPAN` values from 1: never zero, and within every integer type.
 const KNOWN_SPAN: usize = 126;
-/// What a known value's salt moves by from one part of an answer to the next, and from one field to the next.
-pub(super) const KNOWN_STEP: usize = 7;
+/// What a known value's salt moves by from one field to the next.
+const KNOWN_STEP: usize = 7;
 
 /// A made-up structure of a test: its path, its fields (name, type), and whether it is a C union.
 #[cfg(test)]

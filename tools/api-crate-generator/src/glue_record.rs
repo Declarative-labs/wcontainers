@@ -989,7 +989,6 @@ impl Writer<'_, '_> {
         };
         // The recorder answers known values (below), the hostile implementation zeros and its lies.
         let known = !self.hostile.get();
-        let salt = salt_of(place);
         // The caller's bytes are written only where the recorder answers success (on failure COM promises nothing of
         // them, and the calling glue gives nothing back).
         let mut fills = String::new();
@@ -1193,7 +1192,6 @@ impl Writer<'_, '_> {
                 continue;
             }
             let ty = types.get(at).cloned().unwrap_or_default();
-            let part_salt = salt + super::hostile::KNOWN_STEP * (at + 1);
             // Drawn in order, as the answer's parts are: a list's elements each.
             let made = if listed {
                 let element = ty.trim().strip_prefix(LIST_START).and_then(|rest| rest.strip_suffix(GENERIC_CLOSE)).unwrap_or_default();
@@ -1207,18 +1205,19 @@ impl Writer<'_, '_> {
                 // that it shares no code with them; the salt folds the known bytes of a C union it holds.
                 // (None known fails generation, below.)
                 texts[at] = self.shapes.borrow().known_text(&ty, &mut drawn);
-                self.shapes.borrow().known_answer(&ty, part_salt)
+                // Each part of its own salt, as each method is.
+                self.shapes.borrow().known_answer(&ty, salt_of(&names::path(place, &at.to_string())))
             };
             *answer = made.unwrap_or_else(|| {
                 self.failures.borrow_mut().push(format!("PANIC BODY recorder {place}: no known value of {ty}"));
                 DEFAULT_VALUE.to_string()
             });
         }
-        let value = match answers.len() {
+        let value = match (answers.as_slice(), glued.not_yet) {
             // A not-yet exception line: the recorder's data is always ready, the hostile implementation's never (it has
             // touched the bytes all the same), so that both answers cross both glues.
-            0 if glued.not_yet.is_some() => (!self.hostile.get()).to_string(),
-            1 => answers.remove(0),
+            ([], Some(_)) => (!self.hostile.get()).to_string(),
+            ([answer], _) => answer.clone(),
             _ => format!("({})", answers.join(NAME_LIST_SEPARATOR)),
         };
         text.push_str(&fills);
