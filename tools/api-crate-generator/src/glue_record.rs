@@ -1528,12 +1528,8 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
         if other == api {
             continue;
         }
-        if text.contains(&format!("{}::", alias(other_spec))) || other == 0 {
-            let _ = writeln!(manifest, "{} = {{ path = \"../../../{}\" }}", package(other_spec), other_spec.folder);
-        }
-        if text.contains(&format!("{}::", recorder_alias(other_spec.folder))) {
-            let _ = writeln!(manifest, "{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(other_spec), other_spec.folder);
-        }
+        // (Each the recorder does not name goes with the other unused ones: src/emit.rs `drop_unused_dependencies`.)
+        let _ = writeln!(manifest, "{0} = {{ path = \"../../../{1}\" }}\n{0}-recorder = {{ path = \"../../../{1}/implementation/recorder\" }}", package(other_spec), other_spec.folder);
     }
     let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     let _ = writeln!(manifest, "{MEMORY_WRITE_LOGS_DEPENDENCY}\n{ATOMIC_INVARIANT_DEPENDENCY}");
