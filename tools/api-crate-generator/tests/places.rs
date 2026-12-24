@@ -8,12 +8,12 @@
 //! the same letters, case and underscores aside. The crates are those the generator writes. It needs `GAC_WINMD` (the pinned
 //! metadata), and fails when asked for without it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use windows_metadata::Type;
-use windows_metadata::reader::{TypeCategory, TypeIndex};
+use windows_metadata::reader::{HasAttributes, TypeCategory, TypeIndex};
 
 /// Each API's folder, the alias its code names its crate by, and the prefix of its interfaces' names before its traits'.
 const APIS: [(&str, &str, &str); 5] = [
@@ -36,6 +36,8 @@ struct Metadata {
     exports: Vec<MetadataMethod>,
     /// The names each parameter's type holds, by the method's place and the parameter's place in it.
     held: BTreeMap<(String, usize), Vec<String>>,
+    /// Each parameter marked as an interface pointer handed out (`ComOutPtr`), by the method's place and its name.
+    handed_out: BTreeSet<(String, String)>,
     /// The names the fields of each structure hold.
     structures: BTreeMap<String, Vec<String>>,
     /// The interface each API's interface.rs documents a trait for, by the API's alias and the trait's name.
@@ -47,7 +49,7 @@ impl Metadata {
         let index = TypeIndex::read(winmd).expect("the pinned metadata reads");
         let mut interfaces = BTreeMap::new();
         let mut exports = Vec::new();
-        let (mut held, mut structures) = (BTreeMap::new(), BTreeMap::new());
+        let (mut held, mut handed_out, mut structures) = (BTreeMap::new(), BTreeSet::new(), BTreeMap::new());
         for def in index.types() {
             let namespace = def.namespace();
             if !NAMESPACES.iter().any(|wanted| namespace.starts_with(wanted)) {
@@ -61,6 +63,7 @@ impl Metadata {
             for method in def.methods() {
                 let place = if library { method.name().to_string() } else { format!("{}::{}", def.name(), method.name()) };
                 let types = method.signature(&[]).types;
+                handed_out.extend(method.params().filter(|param| param.has_attribute("ComOutPtrAttribute")).map(|param| (place.clone(), param.name().to_string())));
                 held.extend(types.iter().enumerate().map(|(at, ty)| ((place.clone(), at), names_in(ty))));
             }
             if library {
@@ -77,7 +80,7 @@ impl Metadata {
             });
             interfaces.entry(def.name().to_string()).or_insert((base, methods));
         }
-        Metadata { interfaces, exports, held, structures, documented: BTreeMap::new() }
+        Metadata { interfaces, exports, held, handed_out, structures, documented: BTreeMap::new() }
     }
 
     /// Reads the interface each API's interface.rs documents each trait for (`/// The header's `Interface`` on it).
@@ -383,6 +386,29 @@ fn hold_adoptions(metadata: &Metadata, tree: &Path, own: &str, file: &Path, foun
     }
 }
 
+/// Holds what the serving glue says the header promises of each pointer it writes one value through.
+///
+/// `ComOutPtr`, where it says so and only there; and one interface pointer where the parameter is so marked or its type names
+/// an interface, else a value.
+fn hold_promises(metadata: &Metadata, file: &Path, found: &mut Found) {
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    let mut place = ("", "");
+    for line in text.lines().map(str::trim) {
+        if let Some((_, reason)) = line.split_once("reason = \"") {
+            place = reason.split_once(", as the header").and_then(|(of, _)| of.split_once(": ")).unwrap_or_default();
+        }
+        let Some((marks, holds)) = line.strip_prefix("// SAFETY: the metadata's `").and_then(|rest| rest.split_once("` is ")).filter(|(param, _)| *param == place.1).and_then(|(_, rest)| rest.split_once(": one ")) else { continue };
+        let Some(pointer) = holds.strip_suffix(" to write, or null, for the call.") else { continue };
+        let (of, param) = (place.0.to_string(), place.1.to_string());
+        let marked = metadata.handed_out.contains(&(of.clone(), param.clone()));
+        let method = of.split_once("::").map_or_else(|| metadata.export(&of), |(interface, method)| metadata.method(interface, method));
+        let at = method.and_then(|(_, params)| params.iter().position(|name| *name == param)).unwrap_or(usize::MAX);
+        let object = metadata.held.get(&(of.clone(), at)).is_some_and(|names| names.iter().any(|name| metadata.interfaces.contains_key(name)));
+        found.hold("serving glue: a promise's marks", marks == if marked { "`Out` and `ComOutPtr`" } else { "`Out`" }, || format!("{of}: {param} is said to be {marks}"));
+        found.hold("serving glue: a promise's value", (pointer == "interface pointer") == (marked || object) && ["interface pointer", "value of this size", "descriptor handle (a SIZE_T)", "GPU descriptor handle (a UINT64)"].contains(&pointer), || format!("{of}: {param} is said to be one {pointer}"));
+    }
+}
+
 /// Holds each call of a hostile implementation's drive (`drive_where`) to the interface or export it is wanted by.
 ///
 /// A block notes the method it calls (`// Interface::Method on Kind`, or the export) and asks `wanted` by the interface's
@@ -633,6 +659,7 @@ fn every_place_is_named_as_the_metadata_names_it() {
     for (folder, alias, _) in APIS {
         let root = tree.join("crates").join(folder);
         hold_adoptions(&metadata, tree, alias, &root.join("implementation/direct/call.rs"), &mut found);
+        hold_promises(&metadata, &root.join("implementation/direct/serve.rs"), &mut found);
         hold_implementation(&metadata, &names, &root.join("implementation/recorder/recorder.rs"), &mut found);
         hold_implementation(&metadata, &names, &root.join("implementation/hostile/hostile.rs"), &mut found);
         hold_hostile_drive(&metadata, &names, &root.join("implementation/hostile/hostile.rs"), &mut found);
@@ -646,7 +673,7 @@ fn every_place_is_named_as_the_metadata_names_it() {
     for wrong in &found.wrong {
         println!("WRONG {wrong}");
     }
-    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "calling glue: an object's version"] {
+    for what in ["names: a method", "names: an export", "names: a kind", "implementations: a method's place", "implementations: an export's place", "suites: a call's method", "suites: a call's kind", "suites: an export call", "suites: a limit call's method", "suites: a count limited", "hostile drive: a wanted interface", "hostile drive: a call's method", "hostile drive: a wanted export", "caller: a case's name", "caller: a case's table entry", "caller: an object's interface", "calling glue: an object's version", "serving glue: a promise's marks", "serving glue: a promise's value"] {
         assert!(found.held.get(what).is_some_and(|count| *count > 0), "nothing held for {what}");
     }
     assert_eq!(found.wrong, Vec::<String>::new(), "a place is named otherwise than the metadata names it");

@@ -20,10 +20,6 @@
 
 #[path = "../direct/data.rs"]
 mod data_direct3d_11;
-#[path = "../../../direct3d-12/implementation/direct/data.rs"]
-mod data_direct3d_12;
-#[path = "../../../directx-graphics-infrastructure/implementation/direct/data.rs"]
-mod data_directx_graphics_infrastructure;
 
 use wcontainers_component_object_model as component_object_model;
 use wcontainers_direct3d_11 as direct3d_11;

@@ -373,6 +373,13 @@ fn each_crate_is_held_to_the_interfaces_by_its_own_tests() {
                 assert!(text.is_some_and(|text| text.contains(&format!("#[test]\nfn {test}() {{"))), "{folder}: {file} holds {test}");
             }
         }
+        // The bytes a suite or a recorder lends are tested where they are written: every read and write, inside and past the end.
+        for (of, bytes) in [("conformance/suite.rs", "struct SuiteBytes("), ("implementation/recorder/recorder.rs", "struct RecordedBytes(")] {
+            let lends = texts.get(&format!("{folder}/{of}")).is_some_and(|text| text.contains(bytes));
+            let (at, _) = of.rsplit_once('/').expect("a folder");
+            let tests = texts.get(&format!("{folder}/{at}/bytes_tests.rs")).map(|text| text.matches("#[test]").count());
+            assert_eq!(tests, lends.then_some(6), "{folder}: {of}");
+        }
         let answers = &texts[&format!("{folder}/implementation/recorder/interface_answers.rs")];
         let listed: String = answers.split("fn every_kind_answers_the_interfaces_it_lists_and_no_other() {").nth(1).expect("the test").split_whitespace().collect();
         let interface = |path: &str| -> String {
@@ -475,6 +482,32 @@ fn a_pointer_refused_as_null_is_asked_once() {
         }
     }
     assert!(refused > 0 && asked > 0, "{refused} refused, {asked} asked");
+}
+
+/// Checks that each crate written depends on no crate its library's code does not name.
+#[test]
+#[ignore = "needs GAC_WINMD"]
+fn each_dependency_is_named_by_the_library() {
+    let (_, texts) = direct3d_set("named");
+    let mut held = 0;
+    for (manifest, text) in texts.iter().filter(|(file, _)| file.ends_with("/Cargo.toml")) {
+        let folder = manifest.trim_end_matches("Cargo.toml");
+        let nested = |file: &str| texts.keys().any(|other| other != manifest && other.starts_with(folder) && other.ends_with("/Cargo.toml") && file.starts_with(other.trim_end_matches("Cargo.toml")));
+        let tests: Vec<&str> = text.split("[[test]]").skip(1).filter_map(|test| test.split("path = \"").nth(1)?.split('"').next()).collect();
+        let own = |file: &str| file.starts_with(folder) && file.ends_with(".rs") && !file.contains("/tests/") && !nested(file) && !tests.contains(&&file[folder.len()..]) && !file.ends_with("/build.rs");
+        let mut code: String = texts.iter().filter(|(file, _)| own(file)).map(|(_, text)| text.as_str()).collect();
+        // (An implementation takes in its API's data module from beside it.)
+        if code.contains("#[path = \"../direct/data.rs\"]") {
+            let (above, _) = folder.trim_end_matches('/').rsplit_once('/').expect("a folder above");
+            code.push_str(&texts[&format!("{above}/direct/data.rs")]);
+        }
+        let dependencies = text.split("\n[dependencies]\n").nth(1).and_then(|rest| rest.split("\n[").next()).unwrap_or_default();
+        for dependency in dependencies.lines().filter_map(|line| line.split_once(" = ")).filter(|(_, how)| !how.contains("optional = true")).map(|(name, _)| name.replace('-', "_")) {
+            assert!(code.contains(&dependency), "{manifest}: {dependency}");
+            held += 1;
+        }
+    }
+    assert!(held > 50, "{held} dependencies");
 }
 
 /// Checks that every Rust file written is compiled: its crate's manifest names it, or a file beside it or above it declares it.

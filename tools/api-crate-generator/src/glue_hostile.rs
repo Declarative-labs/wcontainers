@@ -2500,11 +2500,6 @@ pub(super) fn struct_values(writer: &Writer<'_, '_>, crates: &Path) {
     }
 }
 
-/// Returns the path of the data module of the API crate in `folder` from an implementation crate of the API crate in `from`.
-fn data_module_path(folder: &str, from: &str) -> String {
-    if folder == from { "../direct/data.rs".to_string() } else { format!("../../../{folder}/implementation/direct/data.rs") }
-}
-
 /// Reads the decoders and `Default` structures the set's crates were written with.
 fn codecs(writer: &Writer<'_, '_>, crates: &Path) -> Codecs {
     let g = writer.g;
@@ -2608,10 +2603,10 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     text = text.replace("Recorder", "HostileLibrary").replace("Recorded", "Hostile").replace("_recorder", "_hostile").replace("recorder", "hostile implementation");
     text = text.replacen("//! A recording implementation of", "//! The hostile implementation (src/glue_hostile.rs) of", 1);
     let mut modules = String::new();
-    for (module, folder) in &codecs.modules {
-        let _ = writeln!(modules, "#[path = \"{}\"]\nmod {module};", data_module_path(folder, spec.folder));
+    for (module, _) in codecs.modules.iter().filter(|(_, folder)| folder == spec.folder) {
+        let _ = writeln!(modules, "#[path = \"../direct/data.rs\"]\nmod {module};");
     }
-    // After the inner attributes: the data modules, and the imports of every crate named.
+    // After the inner attributes: the module of its API's data, and the imports of every crate named.
     let mut imports: Vec<String> = Vec::new();
     for other in g.apis.iter() {
         let named = |needle: &str| text.lines().any(|line| !line.starts_with("use ") && !line.starts_with("//") && line.contains(needle));

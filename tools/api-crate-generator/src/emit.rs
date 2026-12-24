@@ -2547,8 +2547,8 @@ pub(crate) fn with_dev_dependencies(manifest: &str, dev: &[String]) -> String {
 /// Rewrites the manifest of the package in `folder` so that its library names each of its `[dependencies]`.
 ///
 /// One only its tests name moves to `[dev-dependencies]`, and one nothing names goes. A test is a file under `tests/`
-/// or the path of a `[[test]]`; the library is every other Rust file under the folder; each takes in the files its
-/// `#[path = "..."]` lines name.
+/// or the path of a `[[test]]`, or a module of a file built for tests alone; the library is every other Rust file under the
+/// folder; each takes in the files its `#[path = "..."]` lines name.
 fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
     let manifest_path = folder.join(MANIFEST_FILE);
     let manifest = std::fs::read_to_string(&manifest_path).map_err(|error| format!("{}: {error}", manifest_path.display()))?;
@@ -2569,8 +2569,8 @@ fn drop_unused_dependencies(folder: &Path) -> Result<(), String> {
             }
         }
     }
-    let library_code = code_taken_in(library)?;
-    let test_code = code_taken_in(tests)?;
+    let (library_code, own_tests) = apart_from_tests(&code_taken_in(library)?);
+    let test_code = code_taken_in(tests)? + &own_tests;
     std::fs::write(&manifest_path, with_dependencies_named(&manifest, &library_code, &test_code)).map_err(|error| format!("{}: {error}", manifest_path.display()))
 }
 
@@ -2581,6 +2581,19 @@ enum ListMember {
     Count,
     /// The flag that says the descriptors are one range.
     Range,
+}
+
+/// Splits `code` into its library's and its modules built for tests alone, each to the brace that ends it at no indent.
+fn apart_from_tests(code: &str) -> (String, String) {
+    let mut parts = code.split("#[cfg(test)]\nmod ");
+    let mut library = parts.next().unwrap_or_default().to_string();
+    let mut tests = String::new();
+    for part in parts {
+        let (test, rest) = part.split_once("\n}\n").unwrap_or((part, ""));
+        tests.push_str(test);
+        library.push_str(rest);
+    }
+    (library, tests)
 }
 
 /// Returns the text of `files` and of every file they take in by `#[path = "..."]`, each read once.
@@ -2659,6 +2672,14 @@ fn names_word(code: &str, word: &str) -> bool {
 
 #[cfg(test)]
 mod dependency_tests {
+    /// Checks that a module built for tests alone is no part of the library, and what comes after it is.
+    #[test]
+    fn a_test_module_is_apart_from_the_library() {
+        let code = "use a::B;\n#[cfg(test)]\nmod one {\n    use c::D;\n}\nfn after() {}\n#[cfg(test)]\nmod two {\n    fn e() {}\n}\n";
+        assert_eq!(super::apart_from_tests(code), ("use a::B;\nfn after() {}\n".to_string(), "one {\n    use c::D;two {\n    fn e() {}".to_string()));
+        assert_eq!(super::apart_from_tests("fn alone() {}\n"), ("fn alone() {}\n".to_string(), String::new()));
+    }
+
     use super::{drop_unused_dependencies, names_word, path_attributes, test_paths, with_dependencies_named};
 
     /// Checks that a file taken in is each `#[path = "..."]` line's path, as written, wherever the line is indented.

@@ -214,7 +214,7 @@ impl Writer<'_, '_> {
                 let ranged = glued.ranges.iter().find(|(count, ..)| *count == position).map(|(_, most, ..)| u64::from(*most));
                 let of_descriptors = || {
                     glued.parts.iter().find_map(|(_, part)| match part {
-                        Part::Descriptors { count, most, .. } if *count == position => self.constant_number(most),
+                        Part::Descriptors { most, .. } => self.constant_number(most),
                         _ => None,
                     })
                 };

@@ -1432,7 +1432,7 @@ impl Writer<'_, '_> {
             let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}'s {label}, as the header declares it for the C side\")]");
             let why = match &item.what {
                 super::Pointed::Bytes => format!("the exception line of src/api.rs names `{count_label}` as the length of `{label}`, bytes the system only reads"),
-                _ => format!("the metadata's `NativeArrayInfo` names `{count_label}` as the count of `{label}`"),
+                super::Pointed::Values { .. } | super::Pointed::Records { .. } | super::Pointed::Object { .. } => format!("the metadata's `NativeArrayInfo` names `{count_label}` as the count of `{label}`"),
             };
             let _ = writeln!(inner, "                // SAFETY: {why}: that many elements of {size} bytes, readable for the call.");
             let _ = writeln!(inner, "                unsafe {{ read_only_at({address}, {}) }}\n            }};", super::times(&format!("{at_name}_count"), &sized));

@@ -18,10 +18,6 @@
     reason = "generated: every method and call has the same shape"
 )]
 
-#[path = "../../../direct3d-11/implementation/direct/data.rs"]
-mod data_direct3d_11;
-#[path = "../../../direct3d-12/implementation/direct/data.rs"]
-mod data_direct3d_12;
 #[path = "../direct/data.rs"]
 mod data_directx_graphics_infrastructure;
 
