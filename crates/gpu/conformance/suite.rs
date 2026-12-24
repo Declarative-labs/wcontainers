@@ -618,7 +618,8 @@ pub fn a_read_back_of_nothing_holds_nothing<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// A program with no fragment stage draws depth alone: the colour target beside it keeps what it holds, blended or not.
+/// A program with no fragment stage draws depth alone: the colour target beside it keeps what it holds, blended or not, by a
+/// second colour too.
 pub fn a_draw_without_a_fragment_stage_leaves_its_colours<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     let vertex = shader(&mut b, CONSTANT, "vs", ShaderStage::Vertex);
@@ -637,12 +638,23 @@ pub fn a_draw_without_a_fragment_stage_leaves_its_colours<B: Gpu>(mut b: B) {
         blend: Some((add, add)),
         ..opaque()
     };
+    let by_second = BlendComponent {
+        src: BlendFactor::Src1,
+        ..add
+    };
+    let mut targets = vec![opaque(), blended];
+    if b.caps().features.contains(Features::DUAL_SOURCE_BLEND) {
+        targets.push(RenderTargetBlend {
+            blend: Some((by_second, by_second)),
+            ..opaque()
+        });
+    }
     let ds = depth_test(&mut b, Some(CompareFn::Less), true);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions(&mut b);
     let vp = viewport(N, N);
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-    for target in [opaque(), blended] {
+    for target in targets {
         let bl = blend(&mut b, target);
         let (t, v) = rgba8_target(&mut b, N);
         let depth = texture(&mut b, Format::Depth32Float, (N, N), 1, 1, usage);
