@@ -618,6 +618,60 @@ pub fn a_read_back_of_nothing_holds_nothing<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A query never begun counts nothing: read back beside one that counted a draw, and written into a buffer, it is zero.
+pub fn a_query_never_begun_counts_nothing<B: Gpu>(mut b: B) {
+    const N: u32 = 4;
+    let set = b
+        .create_query_set(QueryKind::OcclusionAny, 3)
+        .expect("a set");
+    let covering = vertex_buffer(&mut b, &[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+    let p = program(&mut b, CONSTANT, "vs", "fs");
+    let bl = blend(&mut b, opaque());
+    let ds = depth_test(&mut b, None, false);
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    let vp = viewport(N, N);
+    let (_t, v) = rgba8_target(&mut b, N);
+    let mut pass = color_pass::<B>(&v, LoadOp::Clear([0; 4]));
+    pass.occlusion = Some(&set);
+    b.begin_pass(&pass);
+    b.begin_query(1);
+    let streams = [Some(VertexBinding {
+        buffer: &covering,
+        offset: 0,
+    })];
+    let range = DrawRange::Vertices {
+        first: 0,
+        count: 3,
+        first_instance: 0,
+        instances: 1,
+    };
+    let topology = Topology::TriangleList;
+    b.draw(&call(
+        &p, &bl, &ds, &rs, &vl, &streams, &vp, topology, range,
+    ));
+    b.end_query();
+    b.end_pass();
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let out = buffer(&mut b, 24, copies);
+    b.write_buffer(&out, 0, &[0xee; 24], WriteMode::Ordered);
+    b.resolve_queries(&set, 0, 3, &out, 0)
+        .expect("resolve_queries");
+    let held = b.read_queries(&set, 0, 3).expect("read_queries");
+    b.submit();
+    b.wait_read(&held);
+    let mut counts = [0xee; 24];
+    b.finish_read(held, &mut counts);
+    let resolved = read_buffer(&mut b, &out, 0, 24);
+    for (what, counts) in [("read", &counts[..]), ("resolved", &resolved[..])] {
+        assert_eq!(counts[..8], [0; 8], "{what}: the first, never begun");
+        let passed = counts[8..16].iter().any(|byte| *byte > 0);
+        assert!(passed, "{what}: the second, whose draw covers the target");
+        assert_eq!(counts[16..], [0; 8], "{what}: the third, never begun");
+    }
+    ok(&mut b);
+}
+
 /// A level is never narrower than a texel: of textures one texel high or wide, each level is written, copied into another
 /// texture, copied into a buffer and out of it, and read back, whatever a back end does for the format.
 pub fn a_level_is_at_least_a_texel_each_way<B: Gpu>(mut b: B) {
@@ -19821,6 +19875,11 @@ macro_rules! tests {
         #[test]
         fn a_copy_of_nothing_changes_nothing() {
             $crate::a_copy_of_nothing_changes_nothing($value);
+        }
+
+        #[test]
+        fn a_query_never_begun_counts_nothing() {
+            $crate::a_query_never_begun_counts_nothing($value);
         }
 
         #[test]

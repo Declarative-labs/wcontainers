@@ -27,6 +27,7 @@ shared!(
     copies_move_bytes_exactly,
     a_copy_of_nothing_changes_nothing,
     a_read_back_of_nothing_holds_nothing,
+    a_query_never_begun_counts_nothing,
     a_level_is_at_least_a_texel_each_way,
     clears_fill_exactly,
     triangle_covers_the_pixels_whose_centres_it_holds,

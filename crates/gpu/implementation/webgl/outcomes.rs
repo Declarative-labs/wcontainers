@@ -6211,6 +6211,186 @@ fn a_blend_block_writes_the_channels_each_target_has() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Targets loaded, not cleared, take each its own channels of one blend block, a pass after another.
+#[test]
+fn a_loaded_target_takes_its_own_channels() {
+    let mut b = recorded();
+    let vs = shader(&mut b, crate::kept::POSITIONS, "vs", ShaderStage::Vertex);
+    let red = shader(&mut b, crate::kept::POSITIONS, "red", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &red);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let formats = [Format::Bgrx8Unorm, Format::Rgba8Unorm, Format::Bgrx8Unorm];
+    let targets = formats.map(|format| {
+        let (target, tv) = layer_target(&mut b, format, 1);
+        let mut pass = colour_pass(&tv, None);
+        if let Some(a) = &mut pass.colors[0] {
+            a.load = LoadOp::Clear([0; 4]);
+        }
+        b.begin_pass(&pass);
+        b.end_pass();
+        (target, tv)
+    });
+    for (_, tv) in &targets {
+        let mut pass = colour_pass(tv, None);
+        if let Some(a) = &mut pass.colors[0] {
+            a.load = LoadOp::Load;
+        }
+        b.begin_pass(&pass);
+        crate::kept::draw(
+            &mut b,
+            &crate::kept::Draw {
+                program: &p,
+                blocks: &blocks,
+                layout: &layout,
+                vertices: &vertices,
+                set: None,
+                size: 2,
+            },
+        );
+        b.end_pass();
+    }
+    let got = targets.map(|(target, _)| texel(&mut b, &target, 0, false, 4));
+    let (bgrx, rgba) = ([0, 0, 255, 255], [255, 0, 0, 255]);
+    assert_eq!(got, [bgrx, rgba, bgrx]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A draw whose program reads a set it was not given loses the device, by a name that says which binding.
+#[test]
+fn a_draw_without_a_set_its_program_reads_is_refused_by_name() {
+    const READS: &str = "
+@group(0) @binding(0) var<uniform> colour: vec4<f32>;
+@vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> { return vec4<f32>(p, 0.0, 1.0); }
+@fragment fn fs() -> @location(0) vec4<f32> { return colour; }
+";
+    let mut b = recorded();
+    let vs = shader(&mut b, READS, "vs", ShaderStage::Vertex);
+    let fs = shader(&mut b, READS, "fs", ShaderStage::Fragment);
+    let p = program(&mut b, &vs, &fs);
+    let blocks = blocks(&mut b);
+    let layout = positions(&mut b, 8);
+    let vertices = buffer(&mut b, &floats(&COVERING), BufferUsage::VERTEX);
+    let (_, tv) = layer_target(&mut b, Format::Rgba8Unorm, 1);
+    b.begin_pass(&colour_pass(&tv, None));
+    crate::kept::draw(
+        &mut b,
+        &crate::kept::Draw {
+            program: &p,
+            blocks: &blocks,
+            layout: &layout,
+            vertices: &vertices,
+            set: None,
+            size: 2,
+        },
+    );
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    let named = "no fitting resource at set 0 binding 0,";
+    assert!(b.last_log().contains(named), "{}", b.last_log());
+}
+
+/// Levels GL makes are made of what a view of the format's sRGB twin drew into the level above.
+#[test]
+fn levels_are_made_of_what_an_srgb_view_drew() {
+    let mut b = recorded();
+    let desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::Rgba8Unorm,
+        width: 2,
+        height: 2,
+        depth_or_layers: 1,
+        mip_levels: 2,
+        samples: 1,
+        usage: TextureUsage::RENDER | TextureUsage::SAMPLE | TextureUsage::COPY_SRC,
+        cube: false,
+        reinterpret: true,
+    };
+    let t = b.create_texture(&desc).expect("create_texture");
+    let tv = view(&mut b, &t, Format::Rgba8UnormSrgb, (0, 1));
+    let mut pass = colour_pass(&tv, None);
+    if let Some(a) = &mut pass.colors[0] {
+        a.load = LoadOp::Clear([0.0f32, 1.0, 1.0, 1.0].map(f32::to_bits));
+    }
+    b.begin_pass(&pass);
+    b.end_pass();
+    let before = b.mipmaps_generated;
+    b.generate_mips(&t, &desc, Format::Rgba8Unorm, 1..2, 0..1)
+        .expect("generate_mips");
+    assert_eq!(b.mipmaps_generated, before + 1, "by GL");
+    assert_eq!(texel(&mut b, &t, 1, false, 4), [0, 255, 255, 255]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A capture writes the vertices of whole primitives: of five, five points, four of lines and three of triangles, each into
+/// a target of just their size; one a vertex smaller is refused.
+#[test]
+fn a_capture_holds_the_vertices_of_whole_primitives() {
+    let corners: Vec<f32> = (0..10).map(|n| n as f32 / 16.0).collect();
+    for (topology, whole) in [
+        (Topology::PointList, 5),
+        (Topology::LineList, 4),
+        (Topology::TriangleList, 3),
+    ] {
+        let range = || DrawRange::Vertices {
+            first: 0,
+            count: 5,
+            first_instance: 0,
+            instances: 1,
+        };
+        let mut c = Capture::new(&corners);
+        let small = capture_with(&mut c, topology, None, range(), 16 * (whole - 1));
+        assert!(
+            matches!(small, Err(GpuError::Invalid(_))),
+            "{topology:?}: {small:?}"
+        );
+        let taken = capture_with(&mut c, topology, None, range(), 16 * whole);
+        assert_eq!(taken, Ok(()), "{topology:?}");
+        let mut held = [0; 256];
+        let read = ReadSource::Buffer {
+            buffer: &c.out,
+            offset: 0,
+            size: 256,
+        };
+        c.b.read_back_now(&read, &mut held).expect("read_back_now");
+        // Each vertex's four floats begin with its corner's two.
+        for (n, vertex) in held.as_chunks::<16>().0.iter().enumerate() {
+            let want = match n < whole as usize {
+                true => floats(&corners[2 * n..2 * n + 2]),
+                false => vec![0; 8],
+            };
+            assert_eq!(vertex[..8], want, "{topology:?} vertex {n}");
+        }
+        assert_eq!(c.b.status(), DeviceStatus::Ok, "{topology:?}");
+    }
+}
+
+/// The indices of a twin are the bytes a capture wrote into it, as its vertices are: a copy into a buffer of indices alone
+/// takes them.
+#[test]
+fn a_capture_into_a_twin_reaches_its_indices() {
+    let mut c = Capture::new(&[0.25, 0.5]);
+    let copies = BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let both = BufferUsage::INDEX | BufferUsage::VERTEX;
+    c.out = buffer(&mut c.b, &[9; 256], copies | both | BufferUsage::CAPTURE);
+    c.capture(Topology::PointList, 1, 16, false);
+    let indices = buffer(&mut c.b, &[0; 256], copies | BufferUsage::INDEX);
+    c.b.copy_buffer(&c.out, 0, &indices, 0, 256);
+    let mut held = [[0; 256]; 2];
+    for (buffer, held) in [&c.out, &indices].into_iter().zip(&mut held) {
+        let read = ReadSource::Buffer {
+            buffer,
+            offset: 0,
+            size: 256,
+        };
+        c.b.read_back_now(&read, held).expect("read_back_now");
+    }
+    assert_eq!(held[0][..8], floats(&[0.25, 0.5]));
+    assert_eq!(held[0][16..], [9; 240]);
+    assert_eq!(held[1], held[0]);
+    assert_eq!(c.b.status(), DeviceStatus::Ok);
+}
+
 /// What is recorded is sent to the GPU at a submit and where queries are read, so that it is done without another call; a
 /// fence once waited for is done without asking GL again; and a read back's wait asks GL.
 #[test]
@@ -6276,14 +6456,12 @@ fn a_clear_of_rectangles_is_a_pass_of_its_own() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// The time GL says it lost count of is told once GL is asked.
+/// Whether GL lost count of the time is asked of GL, which lost none here.
 #[test]
 fn disjoint_timestamps_are_asked_of_gl() {
     let mut b = recorded();
     b.caps.features |= Features::TIMESTAMPS;
-    let asked = calls_of(&mut b, |b| {
-        let _ = b.timestamps_disjoint().expect("an answer");
-    });
+    let asked = calls_of(&mut b, |b| assert_eq!(b.timestamps_disjoint(), Ok(false)));
     assert_eq!(asked, [format!("get_booleanv({})", gles::GPU_DISJOINT_EXT)]);
 }
 
