@@ -472,6 +472,33 @@ fn each_suite_calls_every_method_of_every_kind() {
     assert_eq!(counts.collect::<Vec<_>>(), [226, 1009, 51]);
 }
 
+/// Checks the first lines of the reports of Gallium's crate, counted here from the files written with them. It needs `GAC_MESA`.
+#[test]
+#[ignore = "needs GAC_MESA"]
+fn galliums_report_counts_what_is_written() {
+    let mesa = std::env::var_os("GAC_MESA").expect("GAC_MESA (the pinned Mesa inputs) must be set");
+    let in_scope = Path::new(env!("CARGO_MANIFEST_DIR")).join("inputs").join("gallium").join("in-scope.txt");
+    let out = std::env::temp_dir().join(format!("gac-gallium-report-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let run = Command::new(env!("CARGO_BIN_EXE_api-crate-generator")).arg("gallium").arg(in_scope).args(GALLIUM_HEADERS.map(|header| Path::new(&mesa).join(header))).arg(&out).output().expect("the generator runs");
+    let read = |file: &str| std::fs::read_to_string(out.join("crates").join("gallium").join(file)).unwrap_or_default();
+    let (interface, values) = (read("interface.rs"), read("values.rs"));
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(run.status.success(), "the generator fails: {}", run.status);
+    let lines = |text: &str, start: &str| text.lines().filter(|line| line.starts_with(start)).count();
+    // Every kind but the screen is a type of its trait, beside Mesa's compiler; a mapped resource (`Mapped`) is the crate's own.
+    let kinds = interface.split("pub trait GalliumContext").next().map_or(0, |screen| lines(screen, "    type "));
+    let expected = format!(
+        "GALLIUM INTERFACE: {} methods, {} structures, {kinds} kinds; left out {} fields; values: {} enumerations, {} values",
+        lines(&interface, "    fn "),
+        lines(&interface, "pub struct ") - 1,
+        lines(&interface, "    // `"),
+        lines(&values, "pub struct "),
+        lines(&values, "    pub const ") + lines(&values, "pub const "),
+    );
+    assert_eq!(String::from_utf8(run.stdout).expect("text").lines().next(), Some(expected.as_str()));
+}
+
 /// Checks a few lines of Gallium's plan, each stated from Mesa's own headers (p_state.h, p_defines.h).
 ///
 /// `pipe_color_union` is a union of three arrays and `pipe_query_result` one of eight members; `pipe_blend_color` is a

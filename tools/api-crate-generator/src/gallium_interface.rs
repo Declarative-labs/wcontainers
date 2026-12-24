@@ -118,8 +118,6 @@ const FIELDS_LEFT_OUT: &[(&str, &str, &str)] = &[
     ("pipe_sampler_view", "reference", "Mesa's count: the glue's"),
     ("pipe_sampler_view", "context", "the context the view is made on: the method's receiver"),
     ("pipe_sampler_view", "texture", "the resource viewed: create_sampler_view's own parameter"),
-    ("pipe_stream_output_target", "reference", "Mesa's count: the glue's"),
-    ("pipe_grid_info", "input", "kernel input of OpenCL's frontend, which our driver does not serve (st/mesa passes none)"),
     ("pipe_grid_info", "globals", "global buffers of OpenCL's frontend (none from st/mesa)"),
     ("pipe_grid_info", "num_globals", "the count of `globals`, left out with it"),
     ("pipe_shader_state", "ir", "the program: the method's received program of its stage"),
@@ -128,7 +126,6 @@ const FIELDS_LEFT_OUT: &[(&str, &str, &str)] = &[
     ("pipe_shader_state", "error_message", "a text the driver allocates for Mesa: the glue writes none"),
     ("pipe_compute_state", "ir_type", "always NIR from st/mesa, the received program's"),
     ("pipe_compute_state", "prog", "the program: the method's received program"),
-    ("pipe_compute_state", "error_message", "a text the driver allocates for Mesa: the glue writes none"),
     ("pipe_vertex_buffer.buffer", "user", "client memory as a vertex buffer: refused, the driver reports no user vertex buffers"),
 ];
 
@@ -1019,6 +1016,67 @@ mod written_crate {
         for method in &methods {
             assert_eq!(files["interface.rs"].lines().filter(|line| line.trim() == format!("{method};")).count(), 1, "{method}");
         }
+    }
+
+    /// Checks a method of each form p_context.h gives a pointer, whole, with what is said before it.
+    ///
+    /// A caller's bytes are `const void *` with a size; a `struct pipe_transfer *` is a mapping, given back by an unmap and only read by
+    /// a flush; a `struct pipe_query *` is of the kind each caller holds; a shader comes with the compiler's program of its stage; a
+    /// `union pipe_color_union` is four words; and more than seven parameters, the context among them, are said to be Mesa's.
+    #[test]
+    #[ignore = "needs GAC_MESA"]
+    fn a_method_of_each_form_is_mesas_pointer() {
+        let files = written();
+        let interface = &files["interface.rs"];
+        let of = |kind: &str| format!("<Self::Screen as Gallium>::{kind}");
+        let received = |stage: &str| format!("<{} as wcontainers_mesa_compiler::MesaCompiler>::Received{stage}", of("Compiler"));
+        let (resource, query, end_only) = (of("Resource"), of("Query"), of("EndOnlyQuery"));
+        let methods = [
+            format!("fn buffer_subdata(&self, arg1: &Arc<{resource}>, usage: values::MapFlags, offset: u32, size: u32, data: &[u8])"),
+            format!("fn buffer_unmap(&self, transfer: {}, written: &[u8])", of("Mapping")),
+            format!("fn helper_transfer_flush_region(&self, ptrans: &{}, written: &[u8], box_: &PipeBox)", of("Mapping")),
+            format!("fn destroy_query(&self, q: {query})"),
+            format!("fn destroy_query_end_only_query(&self, q: {end_only})"),
+            format!("fn end_query_end_only_query(&self, q: &{end_only}) -> bool"),
+            format!("fn get_query_result(&self, q: &{query}, wait: bool, result: &mut [u8]) -> bool"),
+            format!("fn render_condition(&self, query: Option<&{query}>, condition: bool, mode: values::RenderCondFlag)"),
+            format!("fn render_condition_end_only_query(&self, query: &{end_only}, condition: bool, mode: values::RenderCondFlag)"),
+            format!("fn create_sampler_view(&self, texture: &Arc<{resource}>, templat: &SamplerViewTemplate) -> Option<{}>", of("SamplerView")),
+            format!("fn create_vs_state(&self, program: {}, arg1: &ShaderState) -> Option<{}>", received("Vertex"), of("VertexShader")),
+            format!("fn create_compute_state(&self, program: {}, arg1: &ComputeState) -> Option<{}>", received("Compute"), of("ComputeShader")),
+            format!("fn delete_blend_state(&self, arg1: {})", of("Blend")),
+            format!("fn bind_blend_state(&self, arg1: Option<&{}>)", of("Blend")),
+            format!("fn clear_render_target(&self, dst: &Surface<'_, {resource}>, color: &[u32; 4], dstx: u32, dsty: u32, width: u32, height: u32, render_condition_enabled: bool)"),
+            "fn create_vertex_elements_state(&self, arg2: &[VertexElement]) -> Option<<Self::Screen as Gallium>::VertexElements>".to_string(),
+            "fn set_scissor_states(&self, start_slot: u32, arg3: &[ScissorState])".to_string(),
+            "fn set_blend_color(&self, arg1: &BlendColor)".to_string(),
+            "fn get_name(&self) -> Vec<u8>".to_string(),
+        ];
+        for method in &methods {
+            assert_eq!(interface.lines().filter(|line| line.trim() == format!("{method};")).count(), 1, "{method}");
+        }
+        // The methods of more than seven parameters, the receiver among them, and no other.
+        let mut marked = Vec::new();
+        let mut before = "";
+        for line in interface.lines() {
+            if let Some(method) = line.strip_prefix("    fn ") {
+                let parameters = method.split_once('(').map(|(_, rest)| rest.split(") -> ").next().unwrap_or_default().matches(": ").count() + 1).unwrap_or_default();
+                assert_eq!(before.starts_with("    #[expect(clippy::too_many_arguments, "), parameters > 7, "{method} has {parameters}");
+                marked.extend((parameters > 7).then(|| method.split('(').next().unwrap_or_default()));
+            }
+            before = line;
+        }
+        assert_eq!(marked, ["clear", "clear_depth_stencil", "clear_render_target", "resource_copy_region", "texture_subdata"]);
+        // What a turn hands back is said of the turn alone, not of the method of the kind only ended.
+        let said: Vec<&str> = interface.split("\n\n").filter(|text| text.contains("A failure hands back what it took: ")).filter_map(|text| text.split("    fn ").nth(1)?.split('(').next()).collect();
+        assert_eq!(said, ["begin_query", "end_query"]);
+        // The report counts the methods written, and every kind (gallium.rs `KINDS`), the screen among them.
+        let kinds = interface.lines().filter(|line| line.starts_with("    type ") && !line.starts_with("    type Screen: ")).count();
+        let methods = interface.lines().filter(|line| line.starts_with("    fn ")).count();
+        assert_eq!(kinds, 21, "each of the twenty kinds but the screen, and Mesa's compiler");
+        assert_eq!(methods, 97);
+        assert!(interface.contains("    type Context: GalliumContext<Screen = Self>;\n"), "only the context is bound");
+        assert_eq!(files["implementation/recording/implementation.rs"].lines().filter(|line| line.starts_with("    fn ")).count(), methods);
     }
 
     /// Checks the table's entries in Rust and in C, each with the same parameters in the same order, and who fills them.
