@@ -227,6 +227,12 @@ fn fitted_passes_of_many_sizes_keep_a_few_temporaries() {
         assert_eq!(read(&mut b, &small), want, "pass {n}, {width} wide");
         released(&mut b, large);
         assert_eq!(passes.pool.len(), (n + 1).min(most), "pass {n}");
+        if n < sizes.len() {
+            // Of ever other sizes, the ones just used.
+            let mut kept: Vec<u32> = passes.pool.iter().map(|t| t.key.0).collect();
+            kept.sort_unstable();
+            assert_eq!(kept, sizes[(n + 1).saturating_sub(most)..=n], "pass {n}");
+        }
         assert_eq!(b.held(), own + 2 * passes.pool.len(), "pass {n}");
     }
     let mut kept: Vec<u32> = passes.pool.iter().map(|t| t.key.0).collect();
