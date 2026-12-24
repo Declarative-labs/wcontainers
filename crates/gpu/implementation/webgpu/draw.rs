@@ -179,8 +179,8 @@ enum SetRes {
         buffer: HeldBuffer,
         offset: u64,
         size: u64,
-        /// Bound as storage, which programs may write.
-        storage: bool,
+        /// Bound as storage the program may write.
+        writable: bool,
     },
     View(HeldView),
     Sampler(HeldSampler),
@@ -260,10 +260,10 @@ impl SetObj {
         for (_, r) in &self.entries {
             match r {
                 SetRes::Buffer {
-                    buffer, storage, ..
+                    buffer, writable, ..
                 } => {
                     buffer.0.used_in.set(serial);
-                    if *storage {
+                    if *writable {
                         buffer.0.wrote();
                     }
                 }
@@ -592,7 +592,10 @@ pub(crate) fn binding_set(
                     buffer,
                     offset: r.offset,
                     size: r.size,
-                    storage: matches!(e.resource, BindingResource::StorageBuffer { .. }),
+                    writable: matches!(
+                        e.resource,
+                        BindingResource::StorageBuffer { writable: true, .. }
+                    ),
                 }
             }
             BindingResource::Texture(v) => {
