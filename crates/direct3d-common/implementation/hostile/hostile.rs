@@ -561,25 +561,49 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
 /// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
 /// through both glues, and the values of one call differ.
 #[allow(dead_code, reason = "a file of no known value draws none")]
-struct KnownValues(u8);
+struct KnownValues {
+    last: u8,
+    /// Whether each value is nothing: zero, and false.
+    nothing: bool,
+}
 
 #[allow(dead_code, reason = "a file of no known value draws none")]
 impl KnownValues {
     /// A source at its seed: its first value is 1.
     fn new() -> KnownValues {
-        KnownValues(u8::MIN)
+        KnownValues::answering(false)
+    }
+
+    /// A source at its seed, or, where `nothing`, one of zeros and false alone.
+    fn answering(nothing: bool) -> KnownValues {
+        KnownValues {
+            last: u8::MIN,
+            nothing,
+        }
     }
 
     /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
     fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
-        self.0 = self.0 % i8::MAX.unsigned_abs() + 1;
-        T::try_from(self.0).unwrap_or_default()
+        if self.nothing {
+            return T::default();
+        }
+        self.last = self.last % i8::MAX.unsigned_abs() + 1;
+        T::try_from(self.last).unwrap_or_default()
     }
 
     /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
     fn draw_half<T: From<f32>>(&mut self) -> T {
         let whole = f32::from(self.draw::<u8>());
-        T::from((whole * 2.0 + 1.0) / 2.0)
+        T::from(if self.nothing {
+            whole
+        } else {
+            (whole * 2.0 + 1.0) / 2.0
+        })
+    }
+
+    /// True, or false where the source's values are nothing.
+    fn truth(&self) -> bool {
+        !self.nothing
     }
 }
 
@@ -599,6 +623,27 @@ mod known_values_tests {
         assert_eq!(drawn.draw_half::<f64>(), 4.5);
         let mut again = KnownValues::new();
         assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
+        assert!(again.truth());
+    }
+
+    /// A source of nothing draws zeros and false, whatever it drew before.
+    #[test]
+    fn a_source_of_nothing_is_zeros_and_false() {
+        let mut drawn = KnownValues::answering(true);
+        assert_eq!(
+            (
+                drawn.draw::<u64>(),
+                drawn.draw_half::<f32>(),
+                drawn.draw::<i32>(),
+                drawn.truth()
+            ),
+            (0, 0.0, 0, false)
+        );
+        let mut known = KnownValues::answering(false);
+        assert_eq!(
+            (known.draw::<u64>(), known.draw_half::<f32>(), known.truth()),
+            (1, 2.5, true)
+        );
     }
 }
 

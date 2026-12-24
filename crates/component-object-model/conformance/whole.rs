@@ -19,15 +19,15 @@ use super::{RECEIVED, of_place, place_of};
 pub type Shortage<'a> = (&'a str, &'a str, &'a str);
 
 /// The part of a call that is its answer.
-const ANSWER: &str = "the answer";
+pub const ANSWER: &str = "the answer";
 
 /// What may be said of a part of a call.
-const NOT_COMPARED: &str = "is not compared";
+pub const NOT_COMPARED: &str = "is not compared";
 const NOT_LOGGED: &str = "is not logged";
-const NOT_SHOWN: &str = "is not shown whole";
+pub const NOT_SHOWN: &str = "is not shown whole";
 const NOT_WRITTEN: &str = "is not written with known bytes";
 const FAILURE: &str = "is a failure";
-const NONE: &str = "is none";
+pub const NONE: &str = "is none";
 const NEVER_NONE: &str = "is never none";
 const EMPTY: &str = "is empty";
 const ZERO: &str = "is zero";
@@ -313,7 +313,7 @@ pub const SHORT: &[(&[&str], Shortage<'static>, &str)] = &[
 ];
 
 /// The marks of a line the drive notes.
-const ANSWERED: &str = " -> ";
+pub const ANSWERED: &str = " -> ";
 const WROTE: &str = " wrote ";
 /// What the label of a call of the null-element drive ends with.
 const NULLED: &str = " with every object element and optional list none";
@@ -326,7 +326,7 @@ const AN_OBJECT: &str = "an object";
 const NO_VALUES: [&str; 2] = ["None", "none"];
 const SOME: &str = "Some(";
 const SUCCESS: &str = "Ok(";
-const FAILED: &str = "Err(";
+pub const FAILED: &str = "Err(";
 const TRUE_TEXT: &str = "true";
 const FALSE_TEXT: &str = "false";
 const IDENTITY: char = '#';
@@ -341,7 +341,7 @@ const AFTER_A_KIND: char = '@';
 const AFTER_A_VALUE: [char; 4] = [',', ')', ']', ' '];
 const IN_A_NUMBER: [char; 3] = ['.', '-', '+'];
 /// What the name of a list's elements ends with.
-const ELEMENTS_OF: &str = "[]";
+pub const ELEMENTS_OF: &str = "[]";
 const FIELD: &str = ": ";
 const FIELDS: [&str; 2] = [" { ", " }"];
 const VALUES: [&str; 2] = ["(", ")"];
@@ -395,17 +395,19 @@ fn calls(lines: &[String]) -> Vec<Call<'_>> {
 }
 
 /// A reader of the text a value is shown as, by the value's type.
-struct Shown<'a> {
+pub struct Shown<'a> {
     interfaces: &'a Interfaces,
     rest: &'a str,
     /// Whether each object is named, as the log of arguments names it; an answer says only that it is one.
     named: bool,
     /// Each part that is short of a value, with what is said of it.
-    short: Vec<(String, &'static str)>,
+    pub short: Vec<(String, &'static str)>,
+    /// Each part that holds more than nothing: a number, true, a text, or an optional value given.
+    pub given: Vec<String>,
     /// Each object, as it is named, with the part it is.
     objects: Vec<(String, &'a str)>,
     /// How many elements each list held.
-    lists: Vec<(String, usize)>,
+    pub lists: Vec<(String, usize)>,
 }
 
 impl<'a> Shown<'a> {
@@ -415,6 +417,7 @@ impl<'a> Shown<'a> {
             rest,
             named: false,
             short: Vec::new(),
+            given: Vec::new(),
             objects: Vec::new(),
             lists: Vec::new(),
         }
@@ -422,6 +425,15 @@ impl<'a> Shown<'a> {
 
     fn say(&mut self, part: &str, what: &'static str) {
         self.short.push((part.to_string(), what));
+    }
+
+    /// Notes the value at `part`: one that is nothing is short of a value, as `what` says.
+    fn told(&mut self, part: &str, nothing: bool, what: &'static str) {
+        if nothing {
+            self.say(part, what)
+        } else {
+            self.given.push(part.to_string())
+        }
     }
 
     /// Passes `mark` where it comes next; none where it does not.
@@ -447,9 +459,7 @@ impl<'a> Shown<'a> {
             })
             .parse()
             .ok()?;
-        if number == 0.0 {
-            self.say(part, ZERO);
-        }
+        self.told(part, number == 0.0, ZERO);
         Some(())
     }
 
@@ -567,6 +577,7 @@ impl<'a> Shown<'a> {
                     self.say(part, NONE);
                     return Some(());
                 }
+                self.given.push(part.to_string());
                 // (An object or a structure holding one is shown as itself, any other value given as one given.)
                 let marked = self.pass(SOME).is_some();
                 self.read(part, ty, address)?;
@@ -588,11 +599,13 @@ impl<'a> Shown<'a> {
             }
             (LIST, Some(element)) => self.read_elements(part, element, address),
             (BOOL, _) => {
-                if self.pass(FALSE_TEXT).is_some() {
-                    self.say(part, FALSE);
-                    return Some(());
+                let is_false = self.pass(FALSE_TEXT).is_some();
+                self.told(part, is_false, FALSE);
+                if is_false {
+                    Some(())
+                } else {
+                    self.pass(TRUE_TEXT)
                 }
-                self.pass(TRUE_TEXT)
             }
             (HELD_BYTES, _) => {
                 self.read_number(part)?;
@@ -615,12 +628,8 @@ impl<'a> Shown<'a> {
                 self.read_number(&part_of(part, of))
             }
             _ if TEXTS.contains(&name) => {
-                if self
-                    .pass_until(|character| AFTER_A_VALUE.contains(&character))
-                    .is_empty()
-                {
-                    self.say(part, EMPTY);
-                }
+                let text = self.pass_until(|character| AFTER_A_VALUE.contains(&character));
+                self.told(part, text.is_empty(), EMPTY);
                 Some(())
             }
             _ if NUMBERS.contains(&name) => self.read_number(part),
@@ -660,10 +669,10 @@ fn may_be_nulled(ty: &Type) -> bool {
 
 /// What the calls of one API's drive leave out, by place, part and what is said of it.
 #[derive(Default)]
-struct Found(BTreeSet<(String, String, &'static str)>);
+pub struct Found(BTreeSet<(String, String, &'static str)>);
 
 impl Found {
-    fn say(&mut self, place: &str, part: &str, what: &'static str) {
+    pub fn say(&mut self, place: &str, part: &str, what: &'static str) {
         self.0.insert((place.to_string(), part.to_string(), what));
     }
 
@@ -675,7 +684,7 @@ impl Found {
 }
 
 /// Reads the answer `text` of a call of `place`, which its method declares as `ty`.
-fn read_answer<'a>(interfaces: &'a Interfaces, text: &'a str, ty: &Type) -> Shown<'a> {
+pub fn read_answer<'a>(interfaces: &'a Interfaces, text: &'a str, ty: &Type) -> Shown<'a> {
     let mut shown = Shown::new(interfaces, text);
     if *ty == Type::Tuple(Vec::new()) {
         if text != NOTHING {
@@ -1076,7 +1085,15 @@ pub fn differences(
             .filter(|(suites, ..)| suites.contains(&alias))
             .map(|(_, shortage, _)| *shortage)
             .collect::<Vec<_>>(),
+        "SHORT",
     )
+}
+
+/// Returns whether a suite of the API `alias` makes an object of `kind`: each but those `SHORT` names as never made.
+pub fn is_made(alias: &str, kind: &str) -> bool {
+    !SHORT.iter().any(|(suites, (of, _, what), _)| {
+        suites.contains(&alias) && *of == kind && *what == NEVER_MADE
+    })
 }
 
 /// The mark between the method that made an object and the kind its interface id asked for.
@@ -1095,7 +1112,9 @@ fn creates(method: &Method, kind: &str) -> bool {
 }
 
 /// Returns each shortage found that `named` does not name, and each it names that is not found.
-fn differences_from(found: Found, named: &[Shortage<'_>]) -> Vec<String> {
+///
+/// `list` is what the named are listed as.
+pub fn differences_from(found: Found, named: &[Shortage<'_>], list: &str) -> Vec<String> {
     let found: BTreeSet<(String, String, &str)> = found
         .0
         .into_iter()
@@ -1113,7 +1132,7 @@ fn differences_from(found: Found, named: &[Shortage<'_>]) -> Vec<String> {
         .chain(
             named
                 .difference(&found)
-                .map(|shortage| format!("{}, as SHORT says, and it is not so", tell(shortage))),
+                .map(|shortage| format!("{}, as {list} says, and it is not so", tell(shortage))),
         )
         .collect()
 }

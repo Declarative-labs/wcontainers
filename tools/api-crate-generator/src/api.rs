@@ -1187,6 +1187,31 @@ pub const SUITE_DIFFERENT: &[(&str, &str)] = &[
     ("ID3D11ClassInstance::GetClassLinkage", "the serving glue answers the class linkage it made the class instance with, never asking the implementation; the method takes no argument"),
 ];
 
+/// One way the conformance suite has the recorder answer otherwise than known values (src/glue_record.rs `RECORDER_BASE`).
+pub struct SuiteAnswers {
+    /// What is said of it.
+    pub what: &'static str,
+    /// The recorder's function that sets it for the drive through both glues, and the one for the drive made directly.
+    pub through: &'static str,
+    pub directly: &'static str,
+    /// The methods whose call differs through both glues by design while it is set, beside `SUITE_DIFFERENT`, each with the
+    /// reason.
+    pub different: &'static [(&'static str, &'static str)],
+}
+
+/// Every way the conformance suite has the recorder answer otherwise than known values.
+pub const SUITE_ANSWERS: [SuiteAnswers; 3] = [
+    SuiteAnswers {
+        what: "each method failing",
+        through: "answer_failures",
+        directly: "answer_failures",
+        different: &[("ID3D11DeviceContext::Unmap", "a Map that failed lent nothing: the calling glue passes no Unmap of it")],
+    },
+    SuiteAnswers { what: "each method answering nothing", through: "answer_none", directly: "answer_none", different: &[] },
+    // (C has no shorter list: the place past the last object holds null.)
+    SuiteAnswers { what: "each list of objects one short", through: "answer_one_short", directly: "answer_last_none", different: &[] },
+];
+
 /// The choices of an argument (src/glue_choices.rs) no call through both glues hands the implementation.
 ///
 /// The method, the part of its arguments, the choice.
@@ -1285,10 +1310,10 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D11Device::CreateTexture3D", "desc", "&direct3d_11::structures::Texture3DDesc { width: 4_u32, height: 3_u32, depth: 2_u32, mip_levels: 1_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R8G8B8A8_UNORM, usage: direct3d_11::enumerations::D3D11_USAGE_DYNAMIC, bind_flags: 8_u32, cpu_access_flags: 65536_u32, misc_flags: 128_u32 }"),
     ("ID3D11Device::CreateTexture3D", "initial_data", "&[direct3d_11::structures::SubresourceData { sys_mem: (1_u8..=96_u8).collect(), sys_mem_pitch: 16_u32, sys_mem_slice_pitch: 48_u32 }]"),
     // The views' resources: the 2D texture held, and one of D24_UNORM_S8_UINT the device makes in the same call (5 x 3 texels,
-    // one level, two slices, of default usage, bound for depth stencil (0x40) alone; each number its own). With no texture, no
-    // call (each closure's own nothing).
+    // one level, two slices, of default usage, bound for depth stencil (0x40) alone; each number its own), or the texture
+    // held where the device makes none. With no texture, no call (each closure's own nothing).
     ("ID3D11Device::CreateRenderTargetView", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
-    ("ID3D11Device::CreateDepthStencilView", "resource", "match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
+    ("ID3D11Device::CreateDepthStencilView", "resource", "match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }"),
     // The 2D texture's second subresource (its second slice), so that a subresource passed as 0 is seen, and the box of
     // its texel (1, 1) (one row, one slice): one texel of R8G8B8A8_UNORM, 4 bytes, uploaded.
     ("ID3D11DeviceContext::UpdateSubresource", "dst_resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),

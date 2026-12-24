@@ -82,6 +82,30 @@ fn every_call_is_whole_or_says_why_not() {
     );
 }
 
+/// Checks that the recorder asked to fail, to answer nothing or to end each list in none does so for every method, but for
+/// what is named with its reason.
+#[test]
+fn every_method_answers_otherwise_where_asked_to() {
+    use wcontainers_direct3d_11_recorder::{
+        answer_failures, answer_last_none, answer_none, arguments_logged, arguments_since,
+    };
+    let answers = [answer_failures, answer_none, answer_last_none].map(|set| {
+        wcontainers_direct3d_11_conformance::answers_received_while(
+            recorder(),
+            set,
+            arguments_logged,
+            arguments_since,
+        )
+    });
+    assert_eq!(
+        wcontainers_component_object_model_conformance::otherwise::differences(
+            "direct3d_11",
+            &answers
+        ),
+        Vec::<String>::new()
+    );
+}
+
 /// Checks the recorder's answers to the methods the suite compares no answer of.
 ///
 /// Every answer is the text of the recorder's answer (recorder.rs: E_NOTIMPL, a type's made value, or values drawn in

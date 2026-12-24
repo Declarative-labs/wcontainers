@@ -58,8 +58,7 @@ fn fallback_text(writer: &Writer<'_, '_>, result: &str, fallback: &str) -> Optio
 
 /// Returns the text an answer's line shows of a body's answer `value` (its expression) whose parts show as `texts`.
 ///
-/// A part's own text, or a tuple of several; the value itself where it has no part (a literal: `()`, or a not-yet line's
-/// `true`).
+/// A part's own text, or a tuple of several; the value itself where it has no part (`()`).
 fn shown_answer(mut texts: Vec<Option<String>>, value: &str) -> Option<String> {
     match texts.len() {
         0 => Some(value.to_string()),
@@ -198,13 +197,39 @@ pub fn answer_lists_of(length: Option<u32>) {
     LIST_LENGTH.store(length.map_or(2, u64::from), Ordering::SeqCst);
 }
 
-/// Whether every method that may answer an object or none answers none (`answer_none`).
+/// Whether every method answers nothing (`answer_none`).
 static ANSWER_NONE: AtomicBool = AtomicBool::new(false);
 
-/// Sets whether every method that may answer an object or none answers none from now on (as a system answers a getter
-/// of what was never set), so that a test drives the glues' writing of a null answer.
+/// Sets whether every method answers nothing from now on: none where it may answer an object or none (as a system answers
+/// a getter of what was never set), zero for each number and false for each Boolean, so that a test drives the glues'
+/// writing of a null answer and of an empty one.
 pub fn answer_none(none: bool) {
     ANSWER_NONE.store(none, Ordering::SeqCst);
+}
+
+/// Whether every method that may fail fails (`answer_failures`).
+static ANSWER_FAILURES: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether every method that may fail fails from now on, each with a code of its own (`failure_of`), so that a test
+/// drives the glues' passing of a failure.
+pub fn answer_failures(failing: bool) {
+    ANSWER_FAILURES.store(failing, Ordering::SeqCst);
+}
+
+/// Whether every method that may fail fails (`answer_failures`).
+#[allow(dead_code, reason = "a recorder whose methods never fail reads none")]
+fn answering_failures() -> bool {
+    ANSWER_FAILURES.load(Ordering::SeqCst)
+}
+
+/// The bits of a method's own failure that its place gives; the sign bit makes it a failure.
+const FAILURE_BITS: u64 = 0x7fff_ffff;
+
+/// Returns the failure of the method `place`: a code of its own, so that a glue answering another method's, or one of its
+/// own, is seen.
+#[allow(dead_code, reason = "a recorder whose methods never fail makes none")]
+fn failure_of(place: &str) -> wcontainers_component_object_model::structures::HResult {
+    wcontainers_component_object_model::structures::HResult(i32::MIN | i32::try_from(digest(place) & FAILURE_BITS).unwrap_or_default())
 }
 
 /// The value every method whose answer must be one of a list the caller passed answers when the list is empty, in place
@@ -248,14 +273,28 @@ pub fn answer_one_short(short: bool) {
     ANSWER_ONE_SHORT.store(short, Ordering::SeqCst);
 }
 
+/// Whether every list of objects asked for by a count ends in none (`answer_last_none`).
+static ANSWER_LAST_NONE: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether every list of objects asked for by a count ends in none from now on: what a list one object shorter
+/// (`answer_one_short`) reads as in C, whose list has the length asked.
+pub fn answer_last_none(none: bool) {
+    ANSWER_LAST_NONE.store(none, Ordering::SeqCst);
+}
+
+/// Whether every list of objects asked for by a count ends in none (`answer_last_none`).
+#[allow(dead_code, reason = "a recorder with no list of objects reads none")]
+fn answering_last_none() -> bool {
+    ANSWER_LAST_NONE.load(Ordering::SeqCst)
+}
+
 /// One when every list of objects answers one fewer (`answer_one_short`), else zero.
 #[allow(dead_code, reason = "a recorder with no list of objects reads none")]
 fn answered_short_by() -> u32 {
     u32::from(ANSWER_ONE_SHORT.load(Ordering::SeqCst))
 }
 
-/// Whether the recorder answers none where it may (`answer_none`).
-#[allow(dead_code, reason = "a recorder with no method that may answer none reads none")]
+/// Whether every method answers nothing (`answer_none`).
 fn answering_none() -> bool {
     ANSWER_NONE.load(Ordering::SeqCst)
 }
@@ -605,8 +644,8 @@ fn live_for() -> Arc<Live> {
 /// The logs and the list length of an API value of the recorder's, as its trait `Recorded` declares them and `Recorder` writes them.
 ///
 /// The objects of the APIs one extends are types of those APIs' own recorder crates, each with a log of its own.
-const LOGS_DECLARED: &str = "    /// Logs a call one of this API value's objects received (`calls`).\n    fn record(call: String);\n    /// Logs the arguments of one (`arguments_since`).\n    fn record_arguments(call: String);\n    /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).\n    fn answered_list_length() -> u32;\n";
-const LOGS_WRITTEN: &str = "    fn record(call: String) {\n        record(call);\n    }\n    fn record_arguments(call: String) {\n        record_arguments(call);\n    }\n    fn answered_list_length() -> u32 {\n        answered_list_length()\n    }\n";
+const LOGS_DECLARED: &str = "    /// Logs a call one of this API value's objects received (`calls`).\n    fn record(call: String);\n    /// Logs the arguments of one (`arguments_since`).\n    fn record_arguments(call: String);\n    /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).\n    fn answered_list_length() -> u32;\n    /// Whether each method that may fail fails now (`answer_failures`).\n    fn answering_failures() -> bool;\n    /// Whether each method answers nothing now (`answer_none`).\n    fn answering_none() -> bool;\n    /// Whether each list of objects ends in none now (`answer_last_none`).\n    fn answering_last_none() -> bool;\n    /// How many objects fewer than asked each list of them holds now (`answer_one_short`).\n    fn answered_short_by() -> u32;\n";
+const LOGS_WRITTEN: &str = "    fn record(call: String) {\n        record(call);\n    }\n    fn record_arguments(call: String) {\n        record_arguments(call);\n    }\n    fn answered_list_length() -> u32 {\n        answered_list_length()\n    }\n    fn answering_failures() -> bool {\n        answering_failures()\n    }\n    fn answering_none() -> bool {\n        answering_none()\n    }\n    fn answering_last_none() -> bool {\n        answering_last_none()\n    }\n    fn answered_short_by() -> u32 {\n        answered_short_by()\n    }\n";
 
 impl Writer<'_, '_> {
     /// Returns a value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default.
@@ -862,8 +901,14 @@ impl Writer<'_, '_> {
     #[allow(clippy::too_many_arguments, reason = "the method's own parts")]
     fn recorded_method(&self, method: &Method, glued: Option<&Glued>, rust_name: &str, inputs: &[(String, String)], result: &str, place: &str, from: usize) -> String {
         let text = self.recorded_method_text(method, glued, rust_name, inputs, result, place, from);
+        // (The recorder's values are nothing when a test asks it to: `answer_none`.)
+        let source = match (self.hostile.get(), place.contains(PATH_SEPARATOR)) {
+            (true, _) => super::hostile::KNOWN_SOURCE_NEW,
+            (false, true) => "KnownValues::answering(<A as Recorded>::answering_none())",
+            (false, false) => "KnownValues::answering(answering_none())",
+        };
         match text.split_once(LINE_END) {
-            Some((signature, body)) => format!("{signature}\n{}", super::hostile::with_known(body.to_string(), "")),
+            Some((signature, body)) => format!("{signature}\n{}", super::hostile::with_known(body.to_string(), "", source)),
             None => text,
         }
     }
@@ -953,6 +998,10 @@ impl Writer<'_, '_> {
             } else {
                 let _ = writeln!(text, "        {logs}record_arguments(format!(\"{{}}({})\", {named_place}{shown_values}));", shown.join(NAME_LIST_SEPARATOR));
             }
+            // A method that may fail fails when a test asks it to (`answer_failures`), whatever it would answer.
+            if result.starts_with(RESULT_START) {
+                let _ = writeln!(text, "        if {logs}answering_failures() {{ return Err(failure_of({named_place})); }}");
+            }
         }
         // The hostile implementation uses every byte lent to it, as the system writes and reads all it is told of.
         if self.hostile.get() {
@@ -1040,7 +1089,7 @@ impl Writer<'_, '_> {
                     answers.push(if *made {
                         new
                     } else if known {
-                        format!("if answering_none() {{ None }} else {{ Some({new}) }}")
+                        format!("if {logs}answering_none() {{ None }} else {{ Some({new}) }}")
                     } else {
                         format!("Some({new})")
                     });
@@ -1125,11 +1174,12 @@ impl Writer<'_, '_> {
                 Part::ObjectsOut { kind, count } => {
                     let new = format!("{}::new()", self.recorded_type(*kind, from));
                     // As many as asked for (the recorder answers what a system answers; a known count is at most 126).
-                    // Every element none when a test asks it to (`answer_none`).
+                    // Every element none, or the last, when a test asks it to (`answer_none`, `answer_last_none`).
                     answers.push(if self.hostile.get() {
                         format!("(0..{}).map(|_| Some({new})).collect()", glued.parts[*count].0)
                     } else {
-                        format!("(0..{}.saturating_sub(answered_short_by())).map(|_| if answering_none() {{ None }} else {{ Some({new}) }}).collect()", glued.parts[*count].0)
+                        let count = &glued.parts[*count].0;
+                        format!("(1..=({count}).saturating_sub({logs}answered_short_by())).map(|at| if {logs}answering_none() || {logs}answering_last_none() && at == {count} {{ None }} else {{ Some({new}) }}).collect()")
                     });
                     texts.push(None);
                 }
@@ -1213,13 +1263,21 @@ impl Writer<'_, '_> {
                 DEFAULT_VALUE.to_string()
             });
         }
+        if answers.is_empty() && glued.not_yet.is_some() {
+            texts.push(Some(true.to_string()));
+        }
         let value = match (answers.as_slice(), glued.not_yet) {
             // A not-yet exception line: the recorder's data is always ready, the hostile implementation's never (it has
             // touched the bytes all the same), so that both answers cross both glues.
-            ([], Some(_)) => (!self.hostile.get()).to_string(),
+            ([], Some(_)) if self.hostile.get() => false.to_string(),
+            ([], Some(_)) => format!("{}{}", super::hostile::KNOWN_SOURCE, super::hostile::KNOWN_TRUTH),
             ([answer], _) => answer.clone(),
             _ => format!("({})", answers.join(NAME_LIST_SEPARATOR)),
         };
+        if glued.not_yet.is_some() && !fills.is_empty() {
+            // (Data not ready is none written.)
+            fills = format!("        if {}{} {{\n{fills}        }}\n", super::hostile::KNOWN_SOURCE, super::hostile::KNOWN_TRUTH);
+        }
         text.push_str(&fills);
         let shown = shown_answer(texts, &value);
         self.note_answer(place, Answer::of(result, if glued.status { shown.map(|shown| format!("Ok({shown})")) } else { shown }));

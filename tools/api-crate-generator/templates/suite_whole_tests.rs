@@ -234,10 +234,10 @@ fn a_shortage_is_told_where_it_is_not_named_and_where_it_is_not_so() {
         found.say("ID3D12Fence::Signal", "value", ZERO);
         found
     };
-    assert_eq!(differences_from(found(), &[("ID3D12Fence::Signal", "value", ZERO)]), Vec::<String>::new());
-    assert_eq!(differences_from(found(), &[]), ["id3d12fence::signal value is zero, and nothing says why"]);
+    assert_eq!(differences_from(found(), &[("ID3D12Fence::Signal", "value", ZERO)], "SHORT"), Vec::<String>::new());
+    assert_eq!(differences_from(found(), &[], "SHORT"), ["id3d12fence::signal value is zero, and nothing says why"]);
     let named = [("ID3D12Fence::Signal", "value", ZERO), ("ID3D12Fence::Signal", "value", NONE)];
-    assert_eq!(differences_from(found(), &named), ["id3d12fence::signal value is none, as SHORT says, and it is not so"]);
+    assert_eq!(differences_from(found(), &named, "SHORT"), ["id3d12fence::signal value is none, as SHORT says, and it is not so"]);
 }
 
 /// What a suite's test asks: a drive that notes nothing leaves out each method and kind, but for what is named.

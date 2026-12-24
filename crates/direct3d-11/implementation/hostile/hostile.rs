@@ -571,25 +571,49 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
 /// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
 /// through both glues, and the values of one call differ.
 #[allow(dead_code, reason = "a file of no known value draws none")]
-struct KnownValues(u8);
+struct KnownValues {
+    last: u8,
+    /// Whether each value is nothing: zero, and false.
+    nothing: bool,
+}
 
 #[allow(dead_code, reason = "a file of no known value draws none")]
 impl KnownValues {
     /// A source at its seed: its first value is 1.
     fn new() -> KnownValues {
-        KnownValues(u8::MIN)
+        KnownValues::answering(false)
+    }
+
+    /// A source at its seed, or, where `nothing`, one of zeros and false alone.
+    fn answering(nothing: bool) -> KnownValues {
+        KnownValues {
+            last: u8::MIN,
+            nothing,
+        }
     }
 
     /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
     fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
-        self.0 = self.0 % i8::MAX.unsigned_abs() + 1;
-        T::try_from(self.0).unwrap_or_default()
+        if self.nothing {
+            return T::default();
+        }
+        self.last = self.last % i8::MAX.unsigned_abs() + 1;
+        T::try_from(self.last).unwrap_or_default()
     }
 
     /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
     fn draw_half<T: From<f32>>(&mut self) -> T {
         let whole = f32::from(self.draw::<u8>());
-        T::from((whole * 2.0 + 1.0) / 2.0)
+        T::from(if self.nothing {
+            whole
+        } else {
+            (whole * 2.0 + 1.0) / 2.0
+        })
+    }
+
+    /// True, or false where the source's values are nothing.
+    fn truth(&self) -> bool {
+        !self.nothing
     }
 }
 
@@ -609,6 +633,27 @@ mod known_values_tests {
         assert_eq!(drawn.draw_half::<f64>(), 4.5);
         let mut again = KnownValues::new();
         assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
+        assert!(again.truth());
+    }
+
+    /// A source of nothing draws zeros and false, whatever it drew before.
+    #[test]
+    fn a_source_of_nothing_is_zeros_and_false() {
+        let mut drawn = KnownValues::answering(true);
+        assert_eq!(
+            (
+                drawn.draw::<u64>(),
+                drawn.draw_half::<f32>(),
+                drawn.draw::<i32>(),
+                drawn.truth()
+            ),
+            (0, 0.0, 0, false)
+        );
+        let mut known = KnownValues::answering(false);
+        assert_eq!(
+            (known.draw::<u64>(), known.draw_half::<f32>(), known.truth()),
+            (1, 2.5, true)
+        );
     }
 }
 
@@ -51433,7 +51478,7 @@ fn make_in(o: &mut Objects, by_ids: &[bool]) -> usize {
                         let Some(this) = o.k14.as_ref() else {
                             return Default::default();
                         };
-                        let answer = direct3d_11::Device::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None);
+                        let answer = direct3d_11::Device::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None);
                         answer.ok()
                     })
                 };
@@ -65117,7 +65162,7 @@ pub fn drive_where(
     if wanted(ID_3D11_DEVICE) {
         driven.attempt(|| {
         let Some(this) = o.k14.as_ref() else { return Default::default(); };
-        let _ = direct3d_11::Device::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None);
+        let _ = direct3d_11::Device::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, None);
         true
         });
     }
@@ -82601,7 +82646,7 @@ fn fuzz_123(o: &Objects, r: &mut Rng) -> bool {
         0 => None,
         _ => v1,
     };
-    let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok() { Some(ref texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, v2);
+    let _ = <direct3d_11_direct::SystemDevice<Api> as direct3d_11::Device>::create_depth_stencil_view(this, match direct3d_11::Device::create_texture_2d(this, &direct3d_11::structures::Texture2DDesc { width: 5_u32, height: 3_u32, mip_levels: 1_u32, array_size: 2_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_D24_UNORM_S8_UINT, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, usage: direct3d_11::enumerations::D3D11_USAGE_DEFAULT, bind_flags: 64_u32, cpu_access_flags: 0_u32, misc_flags: 0_u32 }, &[]).ok().as_ref().or(o.k36.as_ref()) { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return Default::default() }, v2);
     true
 }
 

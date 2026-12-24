@@ -365,6 +365,21 @@ fn a_method_differing_by_design_twice_in_a_row_is_named_once() {
     assert_eq!(accepted, lines(&["J::N", "I::M", "J::N"]));
 }
 
+/// Where the implementation answers otherwise, a method named may differ in any line, and no other in one.
+#[test]
+fn a_method_named_may_answer_otherwise_and_no_other() {
+    let wanted = lines(&["J::N -> None", "J::N on K: the implementation received [1]", "I::M -> 1", "I::M on K: the implementation received [2]", "J::N -> None"]);
+    let got = lines(&["J::N -> Some(an object)", "J::N on K: the implementation received []", "I::M -> 2", "I::M on K: the implementation received [3]", "J::N -> None"]);
+    let differing = lines(&["0: through both glues I::M -> 2, directly I::M -> 1", "1: through both glues I::M on K: the implementation received [3], directly I::M on K: the implementation received [2]"]);
+    assert_eq!(compare_otherwise(&got, &wanted, &[OTHER], &[]), (differing, vec![OTHER.to_string()]));
+    assert_eq!(compare_otherwise(&got, &wanted, &[OTHER, PLACE], &[]), (Vec::new(), lines(&[PLACE, OTHER])));
+    assert_eq!(compare_otherwise(&wanted, &wanted, &[OTHER], &[]), (Vec::new(), Vec::new()));
+    // A call of the calling glue's own is taken out here too.
+    let extra = lines(&["I::M on K: the implementation received [\"I::Get()\", 2]"]);
+    let without = lines(&["I::M on K: the implementation received [2]"]);
+    assert_eq!(compare_otherwise(&extra, &without, &[], &[(PLACE, "I::Get()")]), (Vec::new(), Vec::new()));
+}
+
 #[test]
 fn each_object_is_numbered_by_the_order_met_within_its_kind() {
     let mut met = Vec::new();

@@ -77,13 +77,41 @@ pub fn answer_lists_of(length: Option<u32>) {
     LIST_LENGTH.store(length.map_or(2, u64::from), Ordering::SeqCst);
 }
 
-/// Whether every method that may answer an object or none answers none (`answer_none`).
+/// Whether every method answers nothing (`answer_none`).
 static ANSWER_NONE: AtomicBool = AtomicBool::new(false);
 
-/// Sets whether every method that may answer an object or none answers none from now on (as a system answers a getter
-/// of what was never set), so that a test drives the glues' writing of a null answer.
+/// Sets whether every method answers nothing from now on: none where it may answer an object or none (as a system answers
+/// a getter of what was never set), zero for each number and false for each Boolean, so that a test drives the glues'
+/// writing of a null answer and of an empty one.
 pub fn answer_none(none: bool) {
     ANSWER_NONE.store(none, Ordering::SeqCst);
+}
+
+/// Whether every method that may fail fails (`answer_failures`).
+static ANSWER_FAILURES: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether every method that may fail fails from now on, each with a code of its own (`failure_of`), so that a test
+/// drives the glues' passing of a failure.
+pub fn answer_failures(failing: bool) {
+    ANSWER_FAILURES.store(failing, Ordering::SeqCst);
+}
+
+/// Whether every method that may fail fails (`answer_failures`).
+#[allow(dead_code, reason = "a recorder whose methods never fail reads none")]
+fn answering_failures() -> bool {
+    ANSWER_FAILURES.load(Ordering::SeqCst)
+}
+
+/// The bits of a method's own failure that its place gives; the sign bit makes it a failure.
+const FAILURE_BITS: u64 = 0x7fff_ffff;
+
+/// Returns the failure of the method `place`: a code of its own, so that a glue answering another method's, or one of its
+/// own, is seen.
+#[allow(dead_code, reason = "a recorder whose methods never fail makes none")]
+fn failure_of(place: &str) -> wcontainers_component_object_model::structures::HResult {
+    wcontainers_component_object_model::structures::HResult(
+        i32::MIN | i32::try_from(digest(place) & FAILURE_BITS).unwrap_or_default(),
+    )
 }
 
 /// The value every method whose answer must be one of a list the caller passed answers when the list is empty, in place
@@ -133,17 +161,28 @@ pub fn answer_one_short(short: bool) {
     ANSWER_ONE_SHORT.store(short, Ordering::SeqCst);
 }
 
+/// Whether every list of objects asked for by a count ends in none (`answer_last_none`).
+static ANSWER_LAST_NONE: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether every list of objects asked for by a count ends in none from now on: what a list one object shorter
+/// (`answer_one_short`) reads as in C, whose list has the length asked.
+pub fn answer_last_none(none: bool) {
+    ANSWER_LAST_NONE.store(none, Ordering::SeqCst);
+}
+
+/// Whether every list of objects asked for by a count ends in none (`answer_last_none`).
+#[allow(dead_code, reason = "a recorder with no list of objects reads none")]
+fn answering_last_none() -> bool {
+    ANSWER_LAST_NONE.load(Ordering::SeqCst)
+}
+
 /// One when every list of objects answers one fewer (`answer_one_short`), else zero.
 #[allow(dead_code, reason = "a recorder with no list of objects reads none")]
 fn answered_short_by() -> u32 {
     u32::from(ANSWER_ONE_SHORT.load(Ordering::SeqCst))
 }
 
-/// Whether the recorder answers none where it may (`answer_none`).
-#[allow(
-    dead_code,
-    reason = "a recorder with no method that may answer none reads none"
-)]
+/// Whether every method answers nothing (`answer_none`).
 fn answering_none() -> bool {
     ANSWER_NONE.load(Ordering::SeqCst)
 }
@@ -387,25 +426,49 @@ mod shortened_tests {
 /// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
 /// through both glues, and the values of one call differ.
 #[allow(dead_code, reason = "a file of no known value draws none")]
-struct KnownValues(u8);
+struct KnownValues {
+    last: u8,
+    /// Whether each value is nothing: zero, and false.
+    nothing: bool,
+}
 
 #[allow(dead_code, reason = "a file of no known value draws none")]
 impl KnownValues {
     /// A source at its seed: its first value is 1.
     fn new() -> KnownValues {
-        KnownValues(u8::MIN)
+        KnownValues::answering(false)
+    }
+
+    /// A source at its seed, or, where `nothing`, one of zeros and false alone.
+    fn answering(nothing: bool) -> KnownValues {
+        KnownValues {
+            last: u8::MIN,
+            nothing,
+        }
     }
 
     /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
     fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
-        self.0 = self.0 % i8::MAX.unsigned_abs() + 1;
-        T::try_from(self.0).unwrap_or_default()
+        if self.nothing {
+            return T::default();
+        }
+        self.last = self.last % i8::MAX.unsigned_abs() + 1;
+        T::try_from(self.last).unwrap_or_default()
     }
 
     /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
     fn draw_half<T: From<f32>>(&mut self) -> T {
         let whole = f32::from(self.draw::<u8>());
-        T::from((whole * 2.0 + 1.0) / 2.0)
+        T::from(if self.nothing {
+            whole
+        } else {
+            (whole * 2.0 + 1.0) / 2.0
+        })
+    }
+
+    /// True, or false where the source's values are nothing.
+    fn truth(&self) -> bool {
+        !self.nothing
     }
 }
 
@@ -425,6 +488,27 @@ mod known_values_tests {
         assert_eq!(drawn.draw_half::<f64>(), 4.5);
         let mut again = KnownValues::new();
         assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
+        assert!(again.truth());
+    }
+
+    /// A source of nothing draws zeros and false, whatever it drew before.
+    #[test]
+    fn a_source_of_nothing_is_zeros_and_false() {
+        let mut drawn = KnownValues::answering(true);
+        assert_eq!(
+            (
+                drawn.draw::<u64>(),
+                drawn.draw_half::<f32>(),
+                drawn.draw::<i32>(),
+                drawn.truth()
+            ),
+            (0, 0.0, 0, false)
+        );
+        let mut known = KnownValues::answering(false);
+        assert_eq!(
+            (known.draw::<u64>(), known.draw_half::<f32>(), known.truth()),
+            (1, 2.5, true)
+        );
     }
 }
 
@@ -1175,6 +1259,14 @@ pub trait Recorded:
     fn record_arguments(call: String);
     /// How many elements a list one is asked how many of first holds now (`answer_lists_of`).
     fn answered_list_length() -> u32;
+    /// Whether each method that may fail fails now (`answer_failures`).
+    fn answering_failures() -> bool;
+    /// Whether each method answers nothing now (`answer_none`).
+    fn answering_none() -> bool;
+    /// Whether each list of objects ends in none now (`answer_last_none`).
+    fn answering_last_none() -> bool;
+    /// How many objects fewer than asked each list of them holds now (`answer_one_short`).
+    fn answered_short_by() -> u32;
 }
 
 impl<A: Recorded> direct3d_12::CommandAllocator for RecordedCommandAllocator<A> {
@@ -1183,6 +1275,11 @@ impl<A: Recorded> direct3d_12::CommandAllocator for RecordedCommandAllocator<A> 
         <A as Recorded>::record_arguments(called(
             direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET,
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_COMMAND_ALLOCATOR_RESET,
+            ));
+        }
         Ok(())
     }
 }
@@ -1237,6 +1334,9 @@ impl<A: Recorded> direct3d_12::CommandQueue for RecordedCommandQueue<A> {
             named(direct3d_12::names::FENCE_KIND, fence.identity()),
             value
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(direct3d_12::names::ID3D12_COMMAND_QUEUE_SIGNAL));
+        }
         Ok(())
     }
 }
@@ -1251,7 +1351,7 @@ impl<A: Recorded> direct3d_12::Object for RecordedCommandQueue<A> {
 
 impl<A: Recorded> direct3d_12::DescriptorHeap for RecordedDescriptorHeap<A> {
     fn get_desc(&self) -> direct3d_12::structures::DescriptorHeapDesc {
-        let mut drawn = KnownValues::new();
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC));
         <A as Recorded>::record_arguments(called(
             direct3d_12::names::ID3D12_DESCRIPTOR_HEAP_GET_DESC,
@@ -1291,6 +1391,11 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             desc,
             riid
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_QUEUE,
+            ));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -1403,6 +1508,11 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             type_,
             riid
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_ALLOCATOR,
+            ));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -1539,6 +1649,11 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             ),
             riid
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_GRAPHICS_PIPELINE_STATE,
+            ));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -1659,6 +1774,11 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             ),
             riid
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMPUTE_PIPELINE_STATE,
+            ));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -1787,6 +1907,11 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             ),
             riid
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMAND_LIST,
+            ));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -1897,6 +2022,11 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             descriptor_heap_desc,
             riid
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_DESCRIPTOR_HEAP,
+            ));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -2012,6 +2142,11 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             blob_with_root_signature,
             riid
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_ROOT_SIGNATURE,
+            ));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -2197,6 +2332,11 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             optimized_clear_value,
             riid_resource
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_COMMITTED_RESOURCE,
+            ));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -2313,6 +2453,9 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             flags,
             riid
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(direct3d_12::names::ID3D12_DEVICE_CREATE_FENCE));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -2418,7 +2561,7 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         Vec<u64>,
         u64,
     ) {
-        let mut drawn = KnownValues::new();
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         let _ = &resource_desc;
         let _ = &first_subresource;
         let _ = &num_subresources;
@@ -2471,6 +2614,11 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             desc,
             riid
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_DEVICE_CREATE_QUERY_HEAP,
+            ));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -2572,7 +2720,7 @@ impl<A: Recorded> direct3d_12::Object for RecordedDevice<A> {
 
 impl<A: Recorded> direct3d_12::Fence for RecordedFence<A> {
     fn get_completed_value(&self) -> u64 {
-        let mut drawn = KnownValues::new();
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE));
         <A as Recorded>::record_arguments(called(
             direct3d_12::names::ID3D12_FENCE_GET_COMPLETED_VALUE,
@@ -2598,6 +2746,11 @@ impl<A: Recorded> direct3d_12::Fence for RecordedFence<A> {
             value,
             h_event
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_FENCE_SET_EVENT_ON_COMPLETION,
+            ));
+        }
         Ok(())
     }
 }
@@ -2618,6 +2771,11 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         <A as Recorded>::record_arguments(called(
             direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLOSE,
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_CLOSE,
+            ));
+        }
         Ok(())
     }
     fn reset(
@@ -2642,6 +2800,11 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
                 |object| named(direct3d_12::names::PIPELINE_STATE_KIND, object.identity())
             )
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(
+                direct3d_12::names::ID3D12_GRAPHICS_COMMAND_LIST_RESET,
+            ));
+        }
         Ok(())
     }
     fn draw_instanced(
@@ -3323,6 +3486,9 @@ impl<A: Recorded> direct3d_12::Resource for RecordedResource<A> {
             subresource,
             read_range
         ));
+        if <A as Recorded>::answering_failures() {
+            return Err(failure_of(direct3d_12::names::ID3D12_RESOURCE_MAP));
+        }
         Ok(RecordedBytes::lent())
     }
     fn unmap(&self, subresource: u32, written_range: Option<&direct3d_12::structures::Range>) {
@@ -3342,7 +3508,7 @@ impl<A: Recorded> direct3d_12::Resource for RecordedResource<A> {
         ));
     }
     fn get_desc(&self) -> direct3d_12::structures::ResourceDesc {
-        let mut drawn = KnownValues::new();
+        let mut drawn = KnownValues::answering(<A as Recorded>::answering_none());
         <A as Recorded>::record(called(direct3d_12::names::ID3D12_RESOURCE_GET_DESC));
         <A as Recorded>::record_arguments(called(direct3d_12::names::ID3D12_RESOURCE_GET_DESC));
         direct3d_12::structures::ResourceDesc {
@@ -3442,6 +3608,9 @@ impl direct3d_12::Direct3D12 for Recorder {
             minimum_feature_level,
             riid
         ));
+        if answering_failures() {
+            return Err(failure_of(direct3d_12::names::D3D12_CREATE_DEVICE));
+        }
         Ok(
             if [
                 direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
@@ -3547,6 +3716,18 @@ impl Recorded for Recorder {
     fn answered_list_length() -> u32 {
         answered_list_length()
     }
+    fn answering_failures() -> bool {
+        answering_failures()
+    }
+    fn answering_none() -> bool {
+        answering_none()
+    }
+    fn answering_last_none() -> bool {
+        answering_last_none()
+    }
+    fn answered_short_by() -> u32 {
+        answered_short_by()
+    }
 }
 
 impl direct3d_common::Direct3DCommon for Recorder {
@@ -3563,6 +3744,18 @@ impl direct3d_common_recorder::Recorded for Recorder {
     }
     fn answered_list_length() -> u32 {
         answered_list_length()
+    }
+    fn answering_failures() -> bool {
+        answering_failures()
+    }
+    fn answering_none() -> bool {
+        answering_none()
+    }
+    fn answering_last_none() -> bool {
+        answering_last_none()
+    }
+    fn answered_short_by() -> u32 {
+        answered_short_by()
     }
 }
 

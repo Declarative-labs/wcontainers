@@ -483,11 +483,11 @@ fn a_shortage_is_told_where_it_is_not_named_and_where_it_is_not_so() {
         found
     };
     assert_eq!(
-        differences_from(found(), &[("ID3D12Fence::Signal", "value", ZERO)]),
+        differences_from(found(), &[("ID3D12Fence::Signal", "value", ZERO)], "SHORT"),
         Vec::<String>::new()
     );
     assert_eq!(
-        differences_from(found(), &[]),
+        differences_from(found(), &[], "SHORT"),
         ["id3d12fence::signal value is zero, and nothing says why"]
     );
     let named = [
@@ -495,7 +495,7 @@ fn a_shortage_is_told_where_it_is_not_named_and_where_it_is_not_so() {
         ("ID3D12Fence::Signal", "value", NONE),
     ];
     assert_eq!(
-        differences_from(found(), &named),
+        differences_from(found(), &named, "SHORT"),
         ["id3d12fence::signal value is none, as SHORT says, and it is not so"]
     );
 }

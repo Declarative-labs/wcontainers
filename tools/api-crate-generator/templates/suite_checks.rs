@@ -5,6 +5,7 @@
 pub mod arguments;
 mod interfaces;
 pub mod logged;
+pub mod otherwise;
 pub mod swept;
 pub mod whole;
 
@@ -201,6 +202,28 @@ pub fn compare_received(got: &[String], wanted: &[String], refused: &[&str], ext
     }
     accepted.dedup();
     (differing, accepted)
+}
+
+/// One way an implementation answers otherwise than known values: what is said of it, what sets it (and unsets it) through both
+/// glues and what sets it directly, and the methods that differ there by design.
+pub type OtherAnswers<'a> = (&'a str, fn(bool), fn(bool), &'a [&'a str]);
+
+/// As `compare_received`, of drives whose implementation answers otherwise than known values: a method `refused` names may
+/// answer otherwise too.
+pub fn compare_otherwise(got: &[String], wanted: &[String], refused: &[&str], extra: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
+    let (mut held, mut held_directly, mut accepted) = (Vec::new(), Vec::new(), Vec::new());
+    for (got_line, wanted_line) in got.iter().zip(wanted) {
+        let place = answer_place(got_line);
+        if got_line != wanted_line && refused.contains(&place) {
+            accepted.push(place.to_string());
+        } else {
+            held.push(got_line.clone());
+            held_directly.push(wanted_line.clone());
+        }
+    }
+    accepted.sort();
+    accepted.dedup();
+    (compare_received(&held, &held_directly, &[], extra).0, accepted)
 }
 
 /// Returns each entry of `refused` and `extra` whose method the drive calls (`wanted`, the lines made directly) and which

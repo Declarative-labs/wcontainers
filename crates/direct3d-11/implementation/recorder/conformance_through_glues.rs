@@ -27,7 +27,49 @@ wcontainers_direct3d_11_conformance::tests!(
             "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)"
         )
     ],
-    wcontainers_direct3d_11_recorder::answer_lists_of
+    wcontainers_direct3d_11_recorder::answer_lists_of,
+    &[
+        (
+            "each method failing",
+            wcontainers_direct3d_11_recorder::answer_failures,
+            wcontainers_direct3d_11_recorder::answer_failures,
+            &[
+                wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE_CONTEXT_UNMAP
+            ]
+        ),
+        (
+            "each method answering nothing",
+            wcontainers_direct3d_11_recorder::answer_none,
+            wcontainers_direct3d_11_recorder::answer_none,
+            &[
+                wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE
+            ]
+        ),
+        (
+            "each list of objects one short",
+            wcontainers_direct3d_11_recorder::answer_one_short,
+            wcontainers_direct3d_11_recorder::answer_last_none,
+            &[
+                wcontainers_direct3d_11::names::ID3D11_DEVICE_GET_IMMEDIATE_CONTEXT,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE1_GET_IMMEDIATE_CONTEXT1,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE2_GET_IMMEDIATE_CONTEXT2,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE3_GET_IMMEDIATE_CONTEXT3,
+                wcontainers_direct3d_11::names::ID3D11_DEVICE_CHILD_GET_DEVICE,
+                wcontainers_direct3d_11::names::ID3D11_CLASS_INSTANCE_GET_CLASS_LINKAGE
+            ]
+        ),
+    ]
 );
 
 /// Returns the recorder, whose getters of a bound object answer one from now on.

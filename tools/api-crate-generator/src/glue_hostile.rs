@@ -1566,7 +1566,7 @@ impl Writer<'_, '_> {
         // By the trait's path, the receiver's type inferred: the linter's conformance_untested_method reads a call of
         // `Trait::method(value)`, not one through a qualified self type (`<T as Trait>::method`).
         let call = format!("{trait_path}::{rust_name}({receiver}{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
-        Some((with_known(prelude, &call), call))
+        Some((with_known(prelude, &call, KNOWN_SOURCE_NEW), call))
     }
 
     /// Returns one fuzzed call: the receiver bound as `driven_call` binds it, every argument random.
@@ -1599,7 +1599,7 @@ impl Writer<'_, '_> {
             args.push(if valid.is_empty() { random } else { suited_argument(&valid, &random, &mut prelude, &mut numbers) });
         }
         let call = format!("<{receiver_type} as {trait_path}>::{rust_name}({receiver}{})", args.iter().map(|a| format!(", {a}")).collect::<String>());
-        Some((with_known(prelude, &call), call))
+        Some((with_known(prelude, &call, KNOWN_SOURCE_NEW), call))
     }
 
     /// Returns the interface the suite's compared call of a method handing one out by id (`riid`) asks for.
@@ -1997,6 +1997,10 @@ fn argument_union_failure(place: &str, name: &str, why: &str) -> String {
 
 /// The variable a call's (or a recorded method's) source of known values is bound to (`KNOWN_VALUES`, `with_known`).
 pub(super) const KNOWN_SOURCE: &str = "drawn";
+/// A new source of known values, and what a call asks of one: a number, or a Boolean, which draws none.
+pub(super) const KNOWN_SOURCE_NEW: &str = "KnownValues::new()";
+const KNOWN_DRAW: &str = ".draw";
+pub(super) const KNOWN_TRUTH: &str = ".truth()";
 
 /// The source of known values each file that passes or answers them holds once.
 ///
@@ -2009,25 +2013,42 @@ pub(super) const KNOWN_VALUES: &str = r#"
 /// integer type. Each call draws from a source of its own, so that the same call draws the same values, directly and
 /// through both glues, and the values of one call differ.
 #[allow(dead_code, reason = "a file of no known value draws none")]
-struct KnownValues(u8);
+struct KnownValues {
+    last: u8,
+    /// Whether each value is nothing: zero, and false.
+    nothing: bool,
+}
 
 #[allow(dead_code, reason = "a file of no known value draws none")]
 impl KnownValues {
     /// A source at its seed: its first value is 1.
     fn new() -> KnownValues {
-        KnownValues(u8::MIN)
+        KnownValues::answering(false)
+    }
+
+    /// A source at its seed, or, where `nothing`, one of zeros and false alone.
+    fn answering(nothing: bool) -> KnownValues {
+        KnownValues { last: u8::MIN, nothing }
     }
 
     /// The next value, as an integer type (every one holds 1 to `i8::MAX`, so none takes the default instead).
     fn draw<T: TryFrom<u8> + Default>(&mut self) -> T {
-        self.0 = self.0 % i8::MAX.unsigned_abs() + 1;
-        T::try_from(self.0).unwrap_or_default()
+        if self.nothing {
+            return T::default();
+        }
+        self.last = self.last % i8::MAX.unsigned_abs() + 1;
+        T::try_from(self.last).unwrap_or_default()
     }
 
     /// The next value and a half, as a floating-point type, so that a glue dropping a fraction is seen.
     fn draw_half<T: From<f32>>(&mut self) -> T {
         let whole = f32::from(self.draw::<u8>());
-        T::from((whole * 2.0 + 1.0) / 2.0)
+        T::from(if self.nothing { whole } else { (whole * 2.0 + 1.0) / 2.0 })
+    }
+
+    /// True, or false where the source's values are nothing.
+    fn truth(&self) -> bool {
+        !self.nothing
     }
 }
 
@@ -2047,17 +2068,32 @@ mod known_values_tests {
         assert_eq!(drawn.draw_half::<f64>(), 4.5);
         let mut again = KnownValues::new();
         assert_eq!(again.draw::<i32>(), 1, "a new source starts at its seed");
+        assert!(again.truth());
+    }
+
+    /// A source of nothing draws zeros and false, whatever it drew before.
+    #[test]
+    fn a_source_of_nothing_is_zeros_and_false() {
+        let mut drawn = KnownValues::answering(true);
+        assert_eq!((drawn.draw::<u64>(), drawn.draw_half::<f32>(), drawn.draw::<i32>(), drawn.truth()), (0, 0.0, 0, false));
+        let mut known = KnownValues::answering(false);
+        assert_eq!((known.draw::<u64>(), known.draw_half::<f32>(), known.truth()), (1, 2.5, true));
     }
 }
 "#;
 
 /// Returns `lines` with the line that binds a fresh source of known values first, when they or the call `then` draw any.
 ///
-/// The lines are those before a call, or a recorded method's body after its first line (`KNOWN_SOURCE`).
-pub(super) fn with_known(lines: String, then: &str) -> String {
-    let draw = format!("{KNOWN_SOURCE}.draw");
-    if lines.contains(&draw) || then.contains(&draw) {
-        format!("        let mut {KNOWN_SOURCE} = KnownValues::new();\n{lines}")
+/// The lines are those before a call, or a recorded method's body after its first line (`KNOWN_SOURCE`); `source` makes it.
+pub(super) fn with_known(lines: String, then: &str, source: &str) -> String {
+    let drawn = |of: &str| {
+        let used = format!("{KNOWN_SOURCE}{of}");
+        lines.contains(&used) || then.contains(&used)
+    };
+    if drawn(KNOWN_DRAW) {
+        format!("        let mut {KNOWN_SOURCE} = {source};\n{lines}")
+    } else if drawn(KNOWN_TRUTH) {
+        format!("        let {KNOWN_SOURCE} = {source};\n{lines}")
     } else {
         lines
     }
@@ -2165,7 +2201,7 @@ impl Shapes {
             return Ok(Some(format!("{KNOWN_SOURCE}.draw_half::<{ty}>()")));
         }
         if ty == rust_types::BOOL {
-            return Ok(Some("true".to_string()));
+            return Ok(Some(if valid { "true".to_string() } else { format!("{KNOWN_SOURCE}{KNOWN_TRUTH}") }));
         }
         if ty.ends_with("CString") {
             return Ok(Some(format!("std::ffi::CString::from(c{KNOWN_TEXT:?})")));
@@ -2203,7 +2239,10 @@ impl Shapes {
         let Some((fields, union)) = self.structs.get(ty) else { return Ok(None) };
         if *union {
             let Some(salt) = salt else { return Err(format!("{ty} is a C union, whose known bytes are folded from a salt")) };
-            return Ok(self.union_known(ty, salt));
+            let known = self.union_known(ty, salt);
+            // (An answer's is nothing where its source's values are: every member zero.)
+            let Some((_, nothing)) = known.as_ref().filter(|_| !valid) else { return Ok(known.map(|(known, _)| known)) };
+            return Ok(known.as_ref().map(|(known, _)| format!("if {KNOWN_SOURCE}{KNOWN_TRUTH} {{ {known} }} else {{ {nothing} }}")));
         }
         let mut parts = Vec::new();
         let mut union_met = None;
@@ -2220,13 +2259,13 @@ impl Shapes {
         }
     }
 
-    /// Returns a known value of the C union `ty` the same in every member.
+    /// Returns a known value of the C union `ty` the same in every member, and the value of zeros alone.
     ///
     /// Bytes of 1 to 126 (salted; no `f32` or `f64` of them is a NaN or an infinity), the bytes the member that reads the
     /// most of them does not read (its padding) made zero, and every member read from those bytes as C lays it out.
     ///
     /// None where a member's layout is not known here (a `bool`, whose C type the Rust form does not say).
-    fn union_known(&self, ty: &str, salt: usize) -> Option<String> {
+    fn union_known(&self, ty: &str, salt: usize) -> Option<(String, String)> {
         let (fields, _) = self.structs.get(ty)?;
         let (size, _) = self.layout(ty)?;
         let mut bytes: Vec<u8> = (0..size).map(|at| u8::try_from(1 + (salt + at) % KNOWN_SPAN).unwrap_or(1)).collect();
@@ -2240,9 +2279,12 @@ impl Shapes {
         for (byte, _) in bytes.iter_mut().zip(&read).filter(|(_, was_read)| !**was_read) {
             *byte = 0;
         }
-        let mut ignored = vec![false; size];
-        let parts: Option<Vec<String>> = fields.iter().map(|(name, field)| self.read_value(field, &bytes, 0, &mut ignored).map(|value| format!("{name}: {value}"))).collect();
-        parts.map(|parts| format!("{ty} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
+        let of = |bytes: &[u8]| -> Option<String> {
+            let mut ignored = vec![false; size];
+            let parts: Option<Vec<String>> = fields.iter().map(|(name, field)| self.read_value(field, bytes, 0, &mut ignored).map(|value| format!("{name}: {value}"))).collect();
+            parts.map(|parts| format!("{ty} {{ {} }}", parts.join(NAME_LIST_SEPARATOR)))
+        };
+        Some((of(&bytes)?, of(&vec![u8::MIN; size])?))
     }
 
     /// Returns the C size and alignment of `ty` as the Rust form names it (x86-64 and ARM64 Windows); none where not known here.
@@ -2837,6 +2879,18 @@ fn every_call_is_whole_or_says_why_not() {
 }
 "#;
 
+/// The recorder's test that each other way it answers (`answer_failures` and the like) is what it says, by the interfaces' text.
+const RECORDER_OTHER_ANSWERS: &str = r#"
+/// Checks that the recorder asked to fail, to answer nothing or to end each list in none does so for every method, but for
+/// what is named with its reason.
+#[test]
+fn every_method_answers_otherwise_where_asked_to() {
+    use @RECORDER@::{answer_failures, answer_last_none, answer_none, arguments_logged, arguments_since};
+    let answers = [answer_failures, answer_none, answer_last_none].map(|set| @SUITE@::answers_received_while(@VALUE@, set, arguments_logged, arguments_since));
+    assert_eq!(@CHECKS@::otherwise::differences("@ALIAS@", &answers), Vec::<String>::new());
+}
+"#;
+
 /// The recorder's test that it logs every argument it receives (component-object-model's conformance crate, logged.rs).
 const RECORDER_LOGGED: &str = "//! Whether the recorder of @FOLDER@ logs everything its methods are given, held to the interfaces' own text.\n\n/// Checks that each parameter of each method a call reaches is logged as it was received.\n#[test]\nfn every_argument_is_logged() {\n    assert_eq!(@CHECKS@::logged::unlogged(\"@ALIAS@\", include_str!(\"recorder.rs\")), Vec::<String>::new());\n}\n";
 
@@ -2918,6 +2972,40 @@ const RECORDER_LOGGED_LIST: &str = r#"    let logged: &[&'static str] = &[@LOGGE
 const RECORDER_NONE_MAKES: &str = r#"    let none_makes: &[&str] = &[@NONE_MAKES@];
     println!("ANSWERS NOT COMPARED, reached by nothing: {} methods", none_makes.len());
     assert_eq!(@CHECKS@::unreached(&every, none_makes), none_makes.iter().map(|place| place.to_string()).collect::<Vec<String>>(), "a method of a kind the suite makes none of is reached");
+"#;
+
+/// The suite's run of the drive while the implementation answers otherwise than known values.
+///
+/// `@TOP@` is the API's top-level trait, `@FOLDER@` its crate.
+const OTHER_ANSWERS: &str = r#"
+/// As `answers_received_of`, the implementation answering otherwise during the drive: `set` sets that, and unsets it.
+pub fn answers_received_while<A: @TOP@>(api: A, set: fn(bool), logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {
+    let mut o = Objects::new(api);
+    make_all(&mut o);
+    let answers = Answers::with_received((logged, since, None));
+    set(true);
+    drive(&o, &answers);
+    set(false);
+    answers.lines()
+}
+
+/// Drives `api` and `reference` alike while the implementation answers otherwise than known values, in each way of `others`,
+/// and compares every answer and argument as `every_answer_and_argument_equals_the_reference` does.
+///
+/// The methods `others` names differ there by design: src/api.rs `SUITE_ANSWERS`, each with the reason.
+pub fn every_other_answer_equals_the_reference<A: @TOP@, R: @TOP@>(api: impl Fn() -> A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, others: &[checks::OtherAnswers<'_>], extra: &[(&str, &str)]) {
+    for (what, through, directly, refused) in others {
+        let wanted = answers_received_while(reference(), *directly, logged, since);
+        let got = answers_received_while(api(), *through, logged, since);
+        let (differing, accepted) = checks::compare_otherwise(&got, &wanted, refused, extra);
+        println!("ANSWERS AND ARGUMENTS @FOLDER@, {what}: {} lines directly, {} through both glues; {} methods differing as src/api.rs SUITE_ANSWERS states: {accepted:?}", wanted.len(), got.len(), accepted.len());
+        for line in &differing {
+            println!("DIFFERS {line}");
+        }
+        assert_answers_hold(&differing, got.len(), wanted.len());
+        assert_eq!(checks::needless(&got, &wanted, &accepted, refused, &[]), Vec::<String>::new(), "src/api.rs names a difference there is not");
+    }
+}
 "#;
 
 /// The check that a call the implementation logs as another method's is reported misplaced.
@@ -3473,7 +3561,8 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// Returns how many objects of each kind the drives above hold of `api`'s, by the kind's name, and the method that made the\n/// second (empty where there is none), which is passed where a call names two of one kind.\npub fn objects_made_of<A: {top}>(api: A) -> Vec<(&'static str, usize, &'static str)> {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let made_by = |kind: &str| o.seconds.iter().find(|(of, _)| *of == kind).map_or(\"\", |(_, method)| *method);\n    vec![\n{}\n    ]\n}}\n", made.join(LINE_BREAK));
         let _ = writeln!(text, "/// As `every_answer_of`, with each call checked against the implementation's own logs (`Answers::misplaced_since`).\n///\n/// `logged`, `since` and `calls` read its logs of arguments and of calls. Returns every call's answer, the label of each\n/// call the check held, and each call it found misplaced.\npub fn every_answer_and_call_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>) -> (Vec<String>, Vec<String>, Vec<(String, String)>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received((logged, since, Some(calls)));\n    drive(&o, &answers);\n    let held = answers.held();\n    let misplaced = answers.misplaced();\n    (answers.every_lines(), held, misplaced)\n}}\n");
         let _ = writeln!(text, "/// As `answers_of`, with what the implementation received during each compared call after its answer (`logged` and\n/// `since`: the implementation's own log of the arguments it received).\npub fn answers_received_of<A: {top}>(api: A, logged: fn() -> usize, since: fn(usize) -> Vec<String>) -> Vec<String> {{\n    drive_received(api, (logged, since, None)).0\n}}\n\n/// Returns the drive's lines made with `received`, every call logged as another method's, and every call held.\n///\n/// The lines are what each compared call answered and what the implementation received; a call is held and found\n/// misplaced as `Answers::misplaced_since` says.\nfn drive_received<A: {top}>(api: A, received: Received) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {{\n    let mut o = Objects::new(api);\n    make_all(&mut o);\n    let answers = Answers::with_received(received);\n    drive(&o, &answers);\n    let misplaced = answers.misplaced();\n    let held = answers.held();\n    (answers.lines(), misplaced, held)\n}}\n\n/// Drives `api` and `reference` alike and compares, in the order called, every answer noted (field by field: `api` is\n/// `reference` served and called through both glues, so each answer must be what the implementation gave) and every\n/// argument the implementation received through both glues with what it received from the same call made directly: nothing the caller passed is dropped, zeroed or mixed up on the\n/// way. A method whose call through both glues differs by design (a check of the glue's on an argument the suite\n/// passes, an answer the glue gives from its own record, a bit a row clears) must be one of `refused` (src/api.rs\n/// `SUITE_DIFFERENT`, each with the reason). A call the calling glue makes of its own for a method (`extra`: the method and\n/// the line, src/api.rs `SUITE_EXTRA_CALLS`) is taken out of what the implementation received before the comparison.\n//\n// Made directly, every call is logged under its own method in both of the implementation's logs (`calls`: of calls).\npub fn every_answer_and_argument_equals_the_reference<A: {top}, R: {top}>(api: A, reference: impl Fn() -> R, logged: fn() -> usize, since: fn(usize) -> Vec<String>, calls: fn(&str) -> Vec<String>, refused: &[&str], extra: &[(&str, &str)]) {{\n    let (wanted, misplaced, _) = drive_received(reference(), (logged, since, Some(calls)));\n    let got = answers_received_of(api, logged, since);\n    let (differing, accepted) = compare_received(&got, &wanted, refused, extra);\n    println!(\"ANSWERS AND ARGUMENTS {}: {{}} lines directly, {{}} through both glues; {{}} methods differing as src/api.rs SUITE_DIFFERENT states: {{accepted:?}}\", wanted.len(), got.len(), accepted.len());\n    for line in &differing {{\n        println!(\"DIFFERS {{line}}\");\n    }}\n    for (label, logged) in &misplaced {{\n        println!(\"MISPLACED {{label}}: {{logged}}\");\n    }}\n    assert_answers_hold(&differing, got.len(), wanted.len());\n    assert_eq!(needless(&got, &wanted, &accepted, refused, extra), Vec::<String>::new(), \"src/api.rs names a difference there is not\");\n    an_answer_changed_through_both_glues_is_reported(&got, &wanted, refused, extra);\n    assert_placed(&misplaced);\n    a_misplaced_call_is_reported(reference, logged, since, calls);\n}}\n", spec.folder);
-        let _ = writeln!(text, "/// Runs each suite function above as its own test on the value an implementation gives; given a reference and the\n/// implementation's logs, also compares every answer and argument of the value with the reference's.\n#[macro_export]\nmacro_rules! tests {{\n    ($value:expr) => {{\n        #[test]\n        fn every_method_answers() {{\n            $crate::every_method_answers($value);\n        }}\n    }};\n    ($value:expr, $reference:expr, $logged:expr, $since:expr, $calls:expr, $refused:expr, $extra:expr, $lists:expr) => {{\n        // One test, so that no other drive adds to the implementation's log of arguments while it is read.\n        #[test]\n        fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {{\n            $crate::every_method_answers($value);\n            $crate::every_answer_and_argument_equals_the_reference($value, || $reference, $logged, $since, $calls, $refused, $extra);\n            $crate::every_limit_holds_through_both_glues(|| $value, || $reference, $logged, $since, $lists, $extra);\n        }}\n    }};\n}}");
+        text.push_str(&OTHER_ANSWERS.replace("@TOP@", &top).replace("@FOLDER@", spec.folder));
+        let _ = writeln!(text, "/// Runs each suite function above as its own test on the value an implementation gives; given a reference and the\n/// implementation's logs, also compares every answer and argument of the value with the reference's.\n#[macro_export]\nmacro_rules! tests {{\n    ($value:expr) => {{\n        #[test]\n        fn every_method_answers() {{\n            $crate::every_method_answers($value);\n        }}\n    }};\n    ($value:expr, $reference:expr, $logged:expr, $since:expr, $calls:expr, $refused:expr, $extra:expr, $lists:expr, $others:expr) => {{\n        // One test, so that no other drive adds to the implementation's log of arguments while it is read.\n        #[test]\n        fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {{\n            $crate::every_method_answers($value);\n            $crate::every_answer_and_argument_equals_the_reference($value, || $reference, $logged, $since, $calls, $refused, $extra);\n            $crate::every_other_answer_equals_the_reference(|| $value, || $reference, $logged, $since, $others, $extra);\n            $crate::every_limit_holds_through_both_glues(|| $value, || $reference, $logged, $since, $lists, $extra);\n        }}\n    }};\n}}");
         let mut imports: Vec<String> = Vec::new();
         for other in g.apis.iter() {
             if text.lines().any(|line| !line.starts_with("//") && line.contains(&format!("{}::", alias(other)))) {
@@ -3522,6 +3611,8 @@ fn write_suite_checks(crates: &Path) -> Result<(), String> {
         ("interfaces_tests.rs", include_str!("../templates/suite_interfaces_tests.rs")),
         ("arguments.rs", include_str!("../templates/suite_arguments.rs")),
         ("arguments_tests.rs", include_str!("../templates/suite_arguments_tests.rs")),
+        ("otherwise.rs", include_str!("../templates/suite_otherwise.rs")),
+        ("otherwise_tests.rs", include_str!("../templates/suite_otherwise_tests.rs")),
         ("whole.rs", include_str!("../templates/suite_whole.rs")),
         ("whole_tests.rs", include_str!("../templates/suite_whole_tests.rs")),
         ("logged.rs", include_str!("../templates/suite_logged.rs")),
@@ -3630,6 +3721,20 @@ impl HeldPlaces {
     }
 }
 
+/// Returns each other way the recorder of `recorder_crate` answers, as the suite's run through both glues takes it.
+///
+/// They are what is said of it, what sets it through both glues and directly, and the methods src/api.rs names as differing
+/// by design, always (`SUITE_DIFFERENT`) and there, each by `constant` (its constant's path).
+fn other_answers(recorder_crate: &str, constant: impl Fn(&str) -> String) -> String {
+    crate::api::SUITE_ANSWERS
+        .iter()
+        .map(|crate::api::SuiteAnswers { what, through, directly, different }| {
+            let different: Vec<String> = crate::api::SUITE_DIFFERENT.iter().chain(*different).map(|(place, _)| constant(place)).collect();
+            format!("        ({what:?}, {recorder_crate}::{through}, {recorder_crate}::{directly}, &[{}]),\n", different.join(NAME_LIST_SEPARATOR))
+        })
+        .collect()
+}
+
 /// Writes into implementation `implementation` of API `api` (under `crate_folder`) its tests, and names each run in `runs`.
 ///
 /// They are its runs of `suite` (the suite's text; none when the API has no suite) directly and through both glues, the
@@ -3676,6 +3781,7 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
         }
         if implementation == RECORDER_FOLDER {
             known.push_str(&filled(RECORDER_WHOLE_CALLS));
+            known.push_str(&filled(RECORDER_OTHER_ANSWERS));
         }
         let split = NotCompared::of(&writer.not_compared.borrow(), &writer.suite_made.borrow());
         if implementation == RECORDER_FOLDER {
@@ -3711,7 +3817,7 @@ fn write_runs(writer: &Writer<'_, '_>, api: usize, crate_folder: &Path, implemen
             // The recorder's every answer through both glues is compared with the recorder's own (its answers are known
             // values, never a type's default); the hostile implementation's answers are its lies, so only checked.
             let run = if implementation == RECORDER_FOLDER {
-                format!("//! The conformance suite of {}, run on this implementation through both glues (`served`), every answer and every\n//! argument the implementation received compared with the same call made on the implementation directly.\n\n{suite_crate}::tests!(\n    {direct_crate}::served({value}),\n    {value},\n    {recorder_crate}::arguments_logged,\n    {recorder_crate}::arguments_since,\n    {recorder_crate}::calls,\n    &[{refused}],\n    &[{extra}],\n    {recorder_crate}::answer_lists_of\n);\n", spec.folder, refused = crate::api::SUITE_DIFFERENT.iter().map(|(place, _)| package_path(&writer.text_constant(place))).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR), extra = crate::api::SUITE_EXTRA_CALLS.iter().map(|(place, line, _)| format!("({}, \"{line}\")", package_path(&writer.text_constant(place)))).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR))
+                format!("//! The conformance suite of {}, run on this implementation through both glues (`served`), every answer and every\n//! argument the implementation received compared with the same call made on the implementation directly.\n\n{suite_crate}::tests!(\n    {direct_crate}::served({value}),\n    {value},\n    {recorder_crate}::arguments_logged,\n    {recorder_crate}::arguments_since,\n    {recorder_crate}::calls,\n    &[{refused}],\n    &[{extra}],\n    {recorder_crate}::answer_lists_of,\n    &[\n{others}    ]\n);\n", spec.folder, others = other_answers(&recorder_crate, |place| package_path(&writer.text_constant(place))), refused = crate::api::SUITE_DIFFERENT.iter().map(|(place, _)| package_path(&writer.text_constant(place))).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR), extra = crate::api::SUITE_EXTRA_CALLS.iter().map(|(place, line, _)| format!("({}, \"{line}\")", package_path(&writer.text_constant(place)))).collect::<Vec<_>>().join(NAME_LIST_SEPARATOR))
             } else {
                 format!("//! The conformance suite of {}, run on this implementation through both glues (`served`).\n\n{suite_crate}::tests!({direct_crate}::served({value}));\n", spec.folder)
             };
@@ -4401,7 +4507,7 @@ mod answer_text_tests {
         assert_eq!(shapes.known_answer_without_union("[a::structures::Either; 2]"), union);
         assert_eq!(shapes.known_argument_without_union("a::structures::Either"), union);
         assert_eq!(shapes.known_argument_without_union("Vec<a::structures::UnionThenDesc>"), union);
-        let desc = "a::structures::Desc { width: drawn.draw::<u32>(), format: a::enumerations::Format(drawn.draw()), wide: true, \
+        let desc = "a::structures::Desc { width: drawn.draw::<u32>(), format: a::enumerations::Format(drawn.draw()), wide: drawn.truth(), \
                     scale: drawn.draw_half::<f32>(), pair: core::array::from_fn(|_| drawn.draw::<u16>()), name: None, list: vec![drawn.draw::<u8>()] }";
         assert_eq!(shapes.known_answer_without_union("a::structures::Desc"), Ok(Some(desc.to_string())));
         assert_eq!(shapes.known("a::structures::Desc", 1_000, false).as_deref(), Some(desc));
@@ -4415,6 +4521,31 @@ mod answer_text_tests {
         assert_eq!(shapes.known_answer_without_union("a::enumerations::Mode"), Ok(Some("a::enumerations::Mode(drawn.draw())".to_string())));
     }
 
+    /// Checks that the lines that draw a known value, or ask a Boolean of the source, bind it first, and no other do.
+    #[test]
+    fn lines_that_use_the_source_bind_it_first() {
+        let bound = |lines: &str, then: &str| super::with_known(lines.to_string(), then, "Made::so()");
+        assert_eq!(bound("a(drawn.draw());", ""), "        let mut drawn = Made::so();\na(drawn.draw());");
+        assert_eq!(bound("a();", "b(drawn.draw_half::<f32>())"), "        let mut drawn = Made::so();\na();");
+        assert_eq!(bound("a(drawn.truth(), drawn.draw());", ""), "        let mut drawn = Made::so();\na(drawn.truth(), drawn.draw());");
+        assert_eq!(bound("a(drawn.truth());", ""), "        let drawn = Made::so();\na(drawn.truth());");
+        assert_eq!(bound("a(1);", "b()"), "a(1);");
+    }
+
+    /// Checks that each other way of answering names its functions and the methods that differ by design, always and there.
+    #[test]
+    fn each_other_way_of_answering_names_what_sets_it_and_what_differs() {
+        let written = super::other_answers("made_up_recorder", |place| format!("<{place}>"));
+        let lines: Vec<&str> = written.lines().map(str::trim).collect();
+        let always: Vec<String> = crate::api::SUITE_DIFFERENT.iter().map(|(place, _)| format!("<{place}>")).collect();
+        let always = always.join(", ");
+        assert_eq!(lines, [
+            format!("(\"each method failing\", made_up_recorder::answer_failures, made_up_recorder::answer_failures, &[{always}, <ID3D11DeviceContext::Unmap>]),"),
+            format!("(\"each method answering nothing\", made_up_recorder::answer_none, made_up_recorder::answer_none, &[{always}]),"),
+            format!("(\"each list of objects one short\", made_up_recorder::answer_one_short, made_up_recorder::answer_last_none, &[{always}]),"),
+        ]);
+    }
+
     /// Checks that a suite's argument holding a C union in a form that takes no salt fails generation naming the argument and the union.
     #[test]
     fn an_argument_holding_a_union_unsalted_fails_generation_naming_it() {
@@ -4426,19 +4557,22 @@ mod answer_text_tests {
 
     /// Checks that a salted known value folds a union's bytes from the salt: 1 to 126 from salt + offset, read little-endian by each member.
     ///
-    /// A list's or an array's element takes the list's salt, a structure's field the salt 7 further per field.
+    /// A list's or an array's element takes the list's salt, a structure's field the salt 7 further per field. An answer's is
+    /// each member read from zeros where the source's values are nothing.
     #[test]
     fn a_salted_union_is_its_salts_bytes_read_by_each_member() {
         let shapes = shapes();
         // Salt 3: bytes 4, 5, 6, 7.
         let either = "a::structures::Either { x: 0x7060504_u32, y: f32::from_bits(0x7060504) }";
-        assert_eq!(shapes.known_answer("a::structures::Either", 3).as_deref(), Some(either));
-        assert_eq!(shapes.known_answer("Vec<a::structures::Either>", 3), Some(format!("vec![{either}]")));
+        assert_eq!(shapes.known_argument("a::structures::Either", 3).as_deref(), Some(either));
+        let or_nothing = |either: &str| format!("if drawn.truth() {{ {either} }} else {{ a::structures::Either {{ x: 0x0_u32, y: f32::from_bits(0x0) }} }}");
+        assert_eq!(shapes.known_answer("a::structures::Either", 3), Some(or_nothing(either)));
+        assert_eq!(shapes.known_answer("Vec<a::structures::Either>", 3), Some(format!("vec![{}]", or_nothing(either))));
         assert_eq!(shapes.known_argument("[a::structures::Either; 2]", 3), Some(format!("core::array::from_fn(|_| {either})")));
         // The first field: salt 3 + 7 = 10, bytes 11 to 14.
         let field = "a::structures::Either { x: 0xe0d0c0b_u32, y: f32::from_bits(0xe0d0c0b) }";
         assert_eq!(shapes.known_answer("a::structures::UnionThenUnknown", 3), None);
-        assert!(shapes.known_answer("a::structures::UnionThenDesc", 3).is_some_and(|value| value.starts_with(&format!("a::structures::UnionThenDesc {{ either: {field}, desc: "))));
+        assert!(shapes.known_answer("a::structures::UnionThenDesc", 3).is_some_and(|value| value.starts_with(&format!("a::structures::UnionThenDesc {{ either: {}, desc: ", or_nothing(field)))));
         // A salt past 126 folds back: salt 126 is bytes 1 to 4.
         assert_eq!(shapes.known_argument("a::structures::Either", 126).as_deref(), Some("a::structures::Either { x: 0x4030201_u32, y: f32::from_bits(0x4030201) }"));
     }
